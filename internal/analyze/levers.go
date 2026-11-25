@@ -2,6 +2,7 @@ package analyze
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -347,7 +348,7 @@ func orderChecksLever(checks []checkRecord, cfg config.Config) Lever {
 	switch {
 	case totalGates == 0:
 		lever.Summary = "no per-turn gates have run"
-	case !evidence.Parallel && !equalStrings(evidence.ConfigOrder, evidence.SuggestedOrder):
+	case !evidence.Parallel && !slices.Equal(evidence.ConfigOrder, evidence.SuggestedOrder):
 		lever.Status = leverFires
 		lever.Fires = true
 		lever.Summary = "sorted by failure rate per second: " +
@@ -577,19 +578,6 @@ func taskSample(samples []timingSample, run string, phase, task int) (timingSamp
 		}
 	}
 	return timingSample{}, false
-}
-
-// equalStrings reports whether two string slices hold the same values in order.
-func equalStrings(a, b []string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
 }
 
 // percent turns a fraction into whole percentage points for a summary.

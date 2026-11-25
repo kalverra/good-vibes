@@ -1,17 +1,13 @@
 package analyze
 
 import (
-	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"sort"
-	"strings"
 
 	"github.com/kalverra/good-vibes/internal/config"
-	"github.com/kalverra/good-vibes/internal/docshape"
-	"github.com/kalverra/good-vibes/internal/frontmatter"
+	"github.com/kalverra/good-vibes/internal/lens"
 )
 
 // lensGuidanceShortBytes bounds the guidance that rides in every reviewer
@@ -61,8 +57,6 @@ var guardFiles = []string{
 	".pre-commit-config.yaml",
 	".husky/pre-commit",
 	".husky/pre-push",
-	".git/hooks/pre-commit",
-	".git/hooks/pre-push",
 	"eslint.config.js",
 	"eslint.config.mjs",
 	"eslint.config.cjs",
@@ -82,18 +76,11 @@ var guardFiles = []string{
 // error; it never stops the digest.
 func buildInventory(projectDir string, cfg config.Config) Inventory {
 	inventory := Inventory{
-		Checks: []InventoryCheck{},
-		Lenses: []InventoryLens{},
+		Checks: inventoryChecks(cfg),
+		Lenses: inventoryLenses(projectDir, cfg),
 		Guards: []GuardFile{},
 	}
-	inventory.Checks = inventoryChecks(cfg)
-	inventory.Lenses = inventoryLenses(projectDir, cfg)
-	names := make(map[string]bool, len(guardFiles)*2)
 	for _, path := range guardFiles {
-		if names[path] {
-			continue
-		}
-		names[path] = true
 		_, err := os.Stat(filepath.Join(projectDir, path))
 		inventory.Guards = append(inventory.Guards, GuardFile{
 			Path:    path,
@@ -157,14 +144,14 @@ func inventoryLenses(projectDir string, cfg config.Config) []InventoryLens {
 
 	lenses := make([]InventoryLens, 0, len(names))
 	for _, name := range names {
-		lens := cfg.Lenses[name]
+		configured := cfg.Lenses[name]
 		entry := InventoryLens{
 			Name:     name,
-			Title:    lens.Title,
-			Stages:   lens.StagesOrDefault(),
-			Guidance: lens.Guidance,
+			Title:    configured.Title,
+			Stages:   configured.StagesOrDefault(),
+			Guidance: configured.Guidance,
 		}
-		body, err := readInventoryGuidance(projectDir, lens.Guidance)
+		body, err := lens.ReadGuidance(projectDir, configured.Guidance)
 		if err != nil {
 			entry.Error = err.Error()
 		} else {
@@ -174,51 +161,4 @@ func inventoryLenses(projectDir string, cfg config.Config) []InventoryLens {
 		lenses = append(lenses, entry)
 	}
 	return lenses
-}
-
-// readInventoryGuidance reads one guidance file the way the lens loader does,
-// but reports the error to the caller instead of stopping the digest.
-func readInventoryGuidance(projectDir, guidance string) (string, error) {
-	if strings.TrimSpace(guidance) == "" {
-		return "", errors.New("guidance path is empty")
-	}
-	path, err := resolveInventoryPath(projectDir, guidance)
-	if err != nil {
-		return "", err
-	}
-	content, err := os.ReadFile(path) //nolint:gosec // the path comes from project config
-	if err != nil {
-		return "", fmt.Errorf("read guidance %s: %w", guidance, err)
-	}
-	body := content
-	if _, after, ok := frontmatter.Split(content); ok {
-		body = after
-	}
-	text := strings.TrimSpace(string(body))
-	switch {
-	case text == "":
-		return "", fmt.Errorf("guidance %s is empty", guidance)
-	case !docshape.FitsInHint(text):
-		return "", fmt.Errorf("guidance %s contains %q, which would end the scaffold comment", guidance, "-->")
-	}
-	return text, nil
-}
-
-// resolveInventoryPath turns a guidance path into a filesystem path under the
-// home folder, absolute, or the project.
-func resolveInventoryPath(projectDir, guidance string) (string, error) {
-	if guidance == "~" || strings.HasPrefix(guidance, "~/") {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return "", fmt.Errorf("find home folder for %s: %w", guidance, err)
-		}
-		if guidance == "~" {
-			return home, nil
-		}
-		return filepath.Join(home, strings.TrimPrefix(guidance, "~/")), nil
-	}
-	if filepath.IsAbs(guidance) {
-		return guidance, nil
-	}
-	return filepath.Join(projectDir, guidance), nil
 }

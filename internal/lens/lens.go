@@ -124,7 +124,7 @@ func Load(projectDir string, cfg config.Config) (Set, error) {
 	lenses := make([]Lens, 0, len(names))
 	for _, name := range names {
 		entry := cfg.Lenses[name]
-		guidance, err := readGuidance(projectDir, entry.Guidance)
+		guidance, err := ReadGuidance(projectDir, entry.Guidance)
 		if err != nil {
 			return Set{}, fmt.Errorf("lens %q: %w", name, err)
 		}
@@ -153,9 +153,10 @@ func forStage(lenses []Lens, stage Stage) []Lens {
 	return out
 }
 
-// readGuidance reads one guidance file and returns its body. Front matter is
-// dropped because it describes the file, not the lens.
-func readGuidance(projectDir, guidance string) (string, error) {
+// ReadGuidance reads one guidance file and returns its body. Front matter is
+// dropped because it describes the file, not the lens. The caller decides how
+// to report an error.
+func ReadGuidance(projectDir, guidance string) (string, error) {
 	path, err := resolvePath(projectDir, guidance)
 	if err != nil {
 		return "", err

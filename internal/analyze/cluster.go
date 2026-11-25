@@ -102,7 +102,10 @@ func buildClusters(findings []Finding, thresholds Thresholds, full bool) []Clust
 		if clusters[i].FirstSeen != clusters[j].FirstSeen {
 			return clusters[i].FirstSeen > clusters[j].FirstSeen
 		}
-		return clusters[i].Name < clusters[j].Name
+		if clusters[i].Name != clusters[j].Name {
+			return clusters[i].Name < clusters[j].Name
+		}
+		return findingLess(clusters[i].members[0], clusters[j].members[0])
 	})
 	for i := range clusters {
 		clusters[i].ID = fmt.Sprintf("cluster-%02d", i+1)

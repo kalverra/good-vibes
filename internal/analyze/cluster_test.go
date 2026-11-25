@@ -85,6 +85,36 @@ func TestClusterResultDoesNotDependOnOrder(t *testing.T) {
 	}
 }
 
+func TestClusterTieBreaksAreStable(t *testing.T) {
+	t.Parallel()
+
+	// Both findings normalize to the same three named terms plus one different
+	// placeholder, so they keep the same cluster name and counts but sit on
+	// opposite sides of the cross-category threshold. The shortened ids must not
+	// depend on map order.
+	first := parseFinding(
+		"[Correctness] alpha beta gamma internal/api/server.go. Fix: one.",
+		"", taskMeta(), findingRun(), "claude@sonnet", "2026-11-01T09:40:00Z",
+	)
+	second := parseFinding(
+		"[Docs] alpha beta gamma `coreHost.prompt`. Fix: two.",
+		"", taskMeta(), findingRun(), "claude@sonnet", "2026-11-01T09:40:00Z",
+	)
+
+	want := buildClusters([]Finding{first, second}, clusterThresholds(), false)
+	require.Len(t, want, 2)
+	assert.Equal(t, want[0].Name, want[1].Name, "the tie case needs two clusters with the same name")
+
+	for range 20 {
+		got := buildClusters([]Finding{second, first}, clusterThresholds(), false)
+		require.Len(t, got, 2)
+		for i := range want {
+			assert.Equal(t, want[i].ID, got[i].ID)
+			assert.Equal(t, want[i].members[0].Rule, got[i].members[0].Rule)
+		}
+	}
+}
+
 func TestClusterRecurrenceAndRepeat(t *testing.T) {
 	t.Parallel()
 

@@ -65,18 +65,10 @@ normalized. Its `id` is citable: `cluster-01`, then so on.
 
 ## Turn a cluster into a guard
 
-Pick the cheapest guard that prevents the issue. Work down this list and name the one you chose:
-
-1. A linter rule or config change. Write the exact setting.
-2. A new or tighter verify check. Write the `[[implement.verify.checks]]` table, with `paths` so it runs only when its
-   files change.
-3. A test helper or a fixture that makes the right thing easy.
-4. One line in `AGENTS.md` or a repo skill, when the rule is about how work is done.
-5. A repo lens, when the concern belongs in every proposal, design, or review of a stage.
-6. A reviewer or worker prompt edit, when the issue is about what the reviewer asks for or how the worker fixes it.
-
 Read `inventory` first so you do not propose a check, lens, or guard file the repo already has. If an existing guard
-nearly covers the issue, say how to tighten it instead of adding a second one.
+nearly covers the issue, say how to tighten it instead of adding a second one. The `gv-analyze` skill lists the guard
+types in order, from a linter rule to a prompt edit, and says which one fits each kind of cluster; run
+`good-vibes guide analyze` to read that list before you choose one.
 
 ## Act on a speed lever
 
@@ -87,8 +79,8 @@ cannot answer the question yet.
 - `defer-check:<name>` fires when one check takes a large share of verify time and rarely fails. Read its `catches` and
   `final_failures`: those are the failures it did catch, and any that reached a later gate. Prefer moving an expensive
   check to the phase end or final gate over deleting it, and keep it early when it fails often.
-- `order-checks` fires when the configured order differs from sorting by failure rate per second. Keep every fixing check
-  before every reading check; a reorder that lets a reader fail first wastes the fixer's pass.
+- `order-checks` fires when the configured order differs from sorting by failure rate per second. Keep every fixing
+  check before every reading check; a reorder that lets a reader fail first wastes the fixer's pass.
 - `coarser-review-cadence` fires when task reviews approve on the first round almost every time. Read the rejections it
   lists and whether their themes show up again in later phase or final reviews.
 - `guard-cluster:<id>` points back at a recurring cluster and estimates the wall time its rounds cost. The estimate
@@ -99,21 +91,10 @@ Say what a move could lose before recommending it. Reviewer turn time is not rec
 
 ## Suggest a lens only when it belongs everywhere
 
-A lens adds a section to every proposal or design in its stage and rides in every reviewer prompt. It also makes
-`check` fail every later change that leaves it empty, so a careless suggestion becomes a permanent tax.
-
-Suggest one only when all three hold:
-
-- the cluster spans different changes,
-- the concern applies to every future change,
-- no configured lens already covers it.
-
-Name the narrowest `stages` (`proposal`, `design`, or `review`), keep the guidance body at or under
-`thresholds.lens_guidance_short_bytes`, and write the `[lenses.<name>]` table beside the draft. Use a lowercase slug, a
-unique title, and no built-in heading. Never suggest a lens for a one-off finding, a single-task repeat, or a worker
-round problem; those want a guard or a prompt change.
-
-The skill only writes the suggestion. A person adds it with `gv-configure` or a normal change.
+A lens adds a section to every proposal or design in its stage and rides in every reviewer prompt. It also makes `check`
+fail every later change that leaves it empty, so a careless suggestion becomes a permanent tax. The skill's rules say
+when a lens is the right guard and how to shape its `[lenses.<name>]` table; run `good-vibes guide analyze` to read
+them. The skill only writes the suggestion. A person adds it with `gv-configure` or a normal change.
 
 ## What the report can and cannot say
 

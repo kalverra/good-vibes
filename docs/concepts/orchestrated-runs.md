@@ -25,7 +25,7 @@ covers:
   - internal/tui/styles.go
   - internal/watch
 budget:
-  max_lines: 1250
+  max_lines: 1240
   max_spans_per_100_lines: 70
   extra_fences: [toml, sh, markdown]
   reason: The run loop has many knobs and no reference doc yet; the diff-packet layout and saved prompt need describing here until a run-loop reference exists.
@@ -1219,12 +1219,6 @@ log holds every check with its status, output, duration, and any files it change
 finish time, and original duration in the heading, such as `### test (passed, reused from gate at 19:18:03, ran 1m50s)`,
 then prints the stored tail of its output. Lanes use their own phase number, so two teams never write the same verify
 file. No step overwrites another step's log.
-
-The run folder is also the record `good-vibes analyze` reads. Each review verdict keeps its front matter and `## Bad`
-bullets, each verify log keeps a `### <check> (<status>, <duration>)` header per check, and each checkpoint keeps its
-`at` time and `usage.roles`. An older run may use `-r<round>` names, `blocker:` / `nit:` findings, or no `###` header;
-`analyze` counts those runs in coverage and leaves them out of the sums it cannot fill. See
-[analyze review history](../guides/analyze-reviews.md).
 
 Only one process drives a change at a time. A run holds a claim beside the run records, and a second start or resume
 fails with the pid, host, and start time of the process that holds it. The claim ends when that process exits, including

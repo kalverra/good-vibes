@@ -576,14 +576,6 @@
         "present": false
       },
       {
-        "path": ".git/hooks/pre-commit",
-        "present": false
-      },
-      {
-        "path": ".git/hooks/pre-push",
-        "present": false
-      },
-      {
         "path": ".golangci.yaml",
         "present": true
       },

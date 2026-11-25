@@ -305,3 +305,7 @@ Complexity: low (adds embedded skill and docs) Risk: low (skill text and living 
       read the report and act on a lever or a lens suggestion, a note in `docs/concepts/orchestrated-runs.md` on what a
       run folder keeps for analysis, the skill list in `README.md` and `AGENTS.md`, and a glossary entry for **Digest**
       (the deterministic summary `analyze` builds from run history)
+
+## Reviews
+
+- [x] Final review: claude@claude-sonnet-5-5

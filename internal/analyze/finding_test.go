@@ -1,10 +1,13 @@
 package analyze
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/kalverra/good-vibes/internal/orchestrate"
 )
@@ -32,6 +35,35 @@ func TestParseCurrentFinding(t *testing.T) {
 	assert.Equal(t, "return the error.", finding.Fix)
 	assert.True(t, finding.tokens["handler"])
 	assert.False(t, finding.tokens["the"])
+}
+
+// TestParseReviewerPromptExample keeps the finding grammar tied to the reviewer
+// prompt. A prompt edit that changes the example shape fails here instead of
+// silently emptying the analysis.
+func TestParseReviewerPromptExample(t *testing.T) {
+	t.Parallel()
+
+	content, err := os.ReadFile(filepath.Join("..", "orchestrate", "prompts", "reviewer.md"))
+	require.NoError(t, err)
+	_, after, ok := strings.Cut(string(content), "## Bad")
+	require.True(t, ok, "the reviewer prompt keeps a ## Bad section")
+
+	example := ""
+	for _, line := range strings.Split(after, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "- ") {
+			example = strings.TrimSpace(trimmed[2:])
+			break
+		}
+	}
+	require.NotEmpty(t, example, "the reviewer prompt keeps a ## Bad example bullet")
+
+	finding := parseFinding(example, "", taskMeta(), findingRun(), "claude@sonnet", "")
+	assert.Equal(t, "Category", finding.Category)
+	assert.Equal(t, "path/to/file.go", finding.Path)
+	assert.Equal(t, 42, finding.Line)
+	assert.Equal(t, "Violated rule or defect.", finding.Rule)
+	assert.Equal(t, "concrete change to make.", finding.Fix)
 }
 
 func TestParseCurrentFindingWithoutPath(t *testing.T) {

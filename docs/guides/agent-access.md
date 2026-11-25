@@ -86,8 +86,9 @@ one install does not write the same stub twice.
 
 Each stub is a `gv-<skill>/SKILL.md` file for an embedded skill: the five lifecycle steps plus `gv-configure` for
 project setup, `gv-docs-prune` for whole-tree doc pruning, and `gv-analyze` for review-history analysis. Its front
-matter carries the same name and description as the embedded skill, so the trigger text stays in one place. Its body carries a managed marker and one instruction: run `good-vibes guide gv-<skill>` and follow the
-output. If the repo has `.agents/skills/gv-<skill>/SKILL.md`, the stub says to read that instead.
+matter carries the same name and description as the embedded skill, so the trigger text stays in one place. Its body
+carries a managed marker and one instruction: run `good-vibes guide gv-<skill>` and follow the output. If the repo has
+`.agents/skills/gv-<skill>/SKILL.md`, the stub says to read that instead.
 
 A stub and a repo skill share one name on purpose: the skill is `gv-propose` in both places, so an agent asks for one
 thing. A harness that finds both should prefer the project copy, as Claude Code does, and both point at the same rules,

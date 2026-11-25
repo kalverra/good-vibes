@@ -9,7 +9,7 @@ covers:
   - internal/cli
   - internal/templates/templates.go
 budget:
-  max_lines: 680
+  max_lines: 663
   reason: Each section maps to one command group; splitting it would break the generated command tables and their anchors.
 ---
 
@@ -127,14 +127,13 @@ user config. See [configuration](config.md#herdr-app).
 <!-- good-vibes:end commands-changes -->
 
 `guide` with no argument prints the flow overview. `guide <skill>` prints the embedded skill (`propose`, `design`,
-`implement`, `docs`, `close`, `configure`, `docs-prune`, or `analyze`) without its front matter, and accepts `gv-<skill>`
-too. `configure`, `docs-prune`, and `analyze` are utility skills, not lifecycle steps. An unknown name fails and lists
-the valid ones.
-When the repo has its own `.agents/skills/gv-<skill>/SKILL.md`, the guide names it and says it takes precedence, then
-prints the embedded text below. The overview is the same text `init` writes into `AGENTS.md`, pointed at `guide` instead
-of repo skills, so the two cannot drift. It needs no project setup and works outside a repo, where it skips the repo
-notes. `propose` and `design` print a one-line `Next:` hint that points at `guide`; a repo skill for that step silences
-it.
+`implement`, `docs`, `close`, `configure`, `docs-prune`, or `analyze`) without its front matter, and accepts
+`gv-<skill>` too. `configure`, `docs-prune`, and `analyze` are utility skills, not lifecycle steps. An unknown name
+fails and lists the valid ones. When the repo has its own `.agents/skills/gv-<skill>/SKILL.md`, the guide names it and
+says it takes precedence, then prints the embedded text below. The overview is the same text `init` writes into
+`AGENTS.md`, pointed at `guide` instead of repo skills, so the two cannot drift. It needs no project setup and works
+outside a repo, where it skips the repo notes. `propose` and `design` print a one-line `Next:` hint that points at
+`guide`; a repo skill for that step silences it.
 
 `init` is optional. The flow commands work in a repo without `good-vibes.toml`, reading the embedded config defaults,
 and they create `changes/` and `docs/` on demand. Nothing else appears: no `AGENTS.md`, no `.agents/`, no config file.
@@ -550,22 +549,16 @@ and a failed load shows one error line and retries on the next tick instead of c
 uses its own width. It never starts, stops, or resumes a run.
 
 `analyze [--json] [--since <window>] [--change <slug>] [--runs <n>] [--min-count <n>] [--min-runs <n>] [--full]` reads
-every finished run folder under `.good-vibes/runs` and prints what the review history holds: how many runs have findings,
-verify logs, and task timing; the recurring findings grouped by what they say; where verify and task time went; and the
-speed levers the history supports. It writes nothing and never changes a run. `--since` takes a Go duration or a `d`/`w`
-suffix (`30d`, `2w`), `--change` keeps one slug, and `--runs` keeps the newest N after those filters. `--min-count` and
-`--min-runs` move only the recurrence line, which defaults to three findings across two runs. The command uses the
-merged config for its inventory, so `--set` and the user layer apply.
+every finished run folder under `.good-vibes/runs` and prints what the review history holds: how many runs have
+findings, verify logs, and task timing; the recurring findings grouped by what they say; where verify and task time
+went; and the speed levers the history supports. It writes nothing and never changes a run. `--since` takes a Go
+duration or a `d`/`w` suffix (`30d`, `2w`), `--change` keeps one slug, and `--runs` keeps the newest N after those
+filters. `--min-count` and `--min-runs` move only the recurrence line, which defaults to three findings across two runs.
+The command uses the merged config for its inventory, so `--set` and the user layer apply.
 
-The text view is a coverage line, a cluster table, a verify-time table by check, one task-time line, and every lever with
-its status. `--json` prints the digest the `gv-analyze` skill reads. Its top-level keys are `window` (runs selected,
-`since`/`until`, change, limit), `coverage` (runs with findings, verify logs, and task timing, plus review files,
-findings, and unreadable files), `thresholds` (the recurrence line and every lever threshold), `clusters` (id, name,
-recurring, count, runs, changes, tasks, first and last seen, reviewer and category mix, top paths and packages, up to
-three quotes, `repeated_next_round`, and the findings `--full` adds), `timetable` (run, task, phase, per-task, per-check,
-and review-scope timing), `levers` (id, rule, status, summary, and its evidence), and `inventory` (configured checks,
-lenses, and guard files). The default digest holds the top 20 clusters; `--full` adds every finding to each. See the
-[analyze guide](../guides/analyze-reviews.md).
+The text view is a coverage line, a cluster table, a verify-time table by check, one task-time line, and every lever
+with its status. `--json` prints the digest the `gv-analyze` skill reads, and `--full` adds every finding to each
+cluster. See the [analyze guide](../guides/analyze-reviews.md) for the digest fields and how to read them.
 
 `commit` turns the checkpoints an orchestrated run wrote into real commits. `--per task` writes one commit per approved
 task, `--per phase` one per phase, and `--per squash` one for the whole run. Replaying is idempotent: the branch is

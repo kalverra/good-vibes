@@ -19,7 +19,9 @@ weigh each lever against what it could cost.
    and the fired levers.
 3. Read `inventory` before proposing a guard. It lists `checks` (name, `run`, `paths`, `fix`, `gates`), `lenses` (name,
    title, `stages`, guidance, `short`, `error`), and `guards` (path, `present`). Open the files you cite when their
-   contents decide the advice. A lens with an `error` is still listed; do not treat it as a working guard.
+   contents decide the advice. A lens with an `error` is still listed; do not treat it as a working guard. The guard
+   list cannot see raw git hooks, because a worktree's `.git` is a file; check `.git/hooks` or `core.hooksPath` yourself
+   before proposing a hook.
 4. Rename every cluster from its `quotes`, `top_paths`, `top_packages`, `categories`, and `reviewers`. The digest's
    `name` is only three tokens. Merge or split a cluster only when the evidence supports it, and keep the original `id`
    in the report.

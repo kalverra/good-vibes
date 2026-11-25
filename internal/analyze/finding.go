@@ -116,7 +116,7 @@ func parseFinding(text, label string, meta reviewMeta, run *orchestrate.Run, rev
 func taskKey(meta reviewMeta) string {
 	switch meta.scope {
 	case scopeTask:
-		return fmt.Sprintf("p%d/t%d", meta.phase, meta.task)
+		return taskWorkKey(meta.phase, meta.task)
 	case scopePhase:
 		return fmt.Sprintf("p%d/review", meta.phase)
 	case scopeHandoff:
