@@ -156,3 +156,96 @@ func TestPreCheckTimeoutDuration(t *testing.T) {
 	assert.Equal(t, 2*time.Second, config.PreCheckConfig{Timeout: "2s"}.TimeoutDuration())
 	assert.Equal(t, config.DefaultPreCheckTimeout, config.PreCheckConfig{Timeout: "soon"}.TimeoutDuration())
 }
+
+func TestRunPreChecksRunsBuiltinAfterConfigured(t *testing.T) {
+	t.Parallel()
+	var ran []string
+	err := implement.RunPreChecks(t.Context(), implement.PreCheckOptions{
+		Checks: map[string]config.PreCheckConfig{
+			"tools": {Run: "tools", Remedy: "install tools"},
+		},
+		Exec: func(_ context.Context, _, command string) (string, error) {
+			ran = append(ran, command)
+			return "", nil
+		},
+		Builtin: []implement.BuiltinCheck{
+			{
+				Name:   "signing key",
+				Remedy: "Load the key.",
+				Run: func(context.Context) error {
+					ran = append(ran, "sign")
+					return nil
+				},
+			},
+			{
+				Name:   "base branch",
+				Remedy: "Check out the base branch.",
+				Run: func(context.Context) error {
+					ran = append(ran, "base")
+					return nil
+				},
+			},
+		},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"tools", "sign", "base"}, ran,
+		"configured checks run first, then built-ins in slice order")
+}
+
+func TestRunPreChecksReportsBuiltinFailure(t *testing.T) {
+	t.Parallel()
+	err := implement.RunPreChecks(t.Context(), implement.PreCheckOptions{
+		Checks: map[string]config.PreCheckConfig{
+			"tools": {Run: "tools", Remedy: "install tools"},
+		},
+		Exec: func(_ context.Context, _, _ string) (string, error) {
+			return "", nil
+		},
+		Builtin: []implement.BuiltinCheck{{
+			Name:   "signing key",
+			Remedy: "Set user.signingkey.",
+			Run: func(context.Context) error {
+				return errors.New("no secret key")
+			},
+		}},
+	})
+	require.Error(t, err)
+	assert.Equal(t, `pre-checks failed:
+  signing key: no secret key
+    next: Set user.signingkey.`, err.Error())
+}
+
+func TestRunPreChecksBuiltinSkippedWithoutRun(t *testing.T) {
+	t.Parallel()
+	err := implement.RunPreChecks(t.Context(), implement.PreCheckOptions{
+		Builtin: []implement.BuiltinCheck{{Name: "empty"}},
+	})
+	require.NoError(t, err)
+}
+
+func TestRunPreChecksReturnsCancellationFromBuiltin(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancel(t.Context())
+	var ran []string
+	err := implement.RunPreChecks(ctx, implement.PreCheckOptions{
+		Builtin: []implement.BuiltinCheck{
+			{
+				Name: "signing key",
+				Run: func(ctx context.Context) error {
+					ran = append(ran, "sign")
+					cancel()
+					return ctx.Err()
+				},
+			},
+			{
+				Name: "base branch",
+				Run: func(context.Context) error {
+					ran = append(ran, "base")
+					return nil
+				},
+			},
+		},
+	})
+	require.ErrorIs(t, err, context.Canceled)
+	assert.Equal(t, []string{"sign"}, ran, "a canceled caller stops later built-ins")
+}

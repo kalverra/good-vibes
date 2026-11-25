@@ -25,10 +25,10 @@ covers:
   - internal/tui/styles.go
   - internal/watch
 budget:
-  max_lines: 1240
+  max_lines: 1270
   max_spans_per_100_lines: 70
   extra_fences: [toml, sh, markdown]
-  reason: The run loop has many knobs and no reference doc yet; the diff-packet layout and saved prompt need describing here until a run-loop reference exists.
+  reason: The run loop has many knobs and no reference doc yet; the diff-packet layout, saved prompt, and recipe readiness checks need describing here until a run-loop reference exists.
 ---
 
 # Orchestrated runs
@@ -170,6 +170,22 @@ worktree and no worker or reviewer turn starts. A failed resume leaves the saved
 unchanged. Both paths read the current merged user and project checks rather than the saved run settings, so fixing the
 environment lets the same resume proceed. `--print` and `--print --resume` never run a check. The
 [configuration reference](../reference/config.md#pre-checks) covers the fields, merges, and validation.
+
+After the configured checks, a run adds the built-in checks its ship recipe needs. A resume reads the recipe the run
+saved, so an old run keeps the checks it started with. The same failure list reports both kinds, and a failed built-in
+check also stops the run before the claim and the worktree.
+
+| Recipe step | Built-in check | Remedy |
+|---|---|---|
+| `sign`, or `implement.commit = "sign"` | Signs a probe commit on the empty tree. It writes one dangling commit object and no ref. | Set `user.signingkey` and `gpg.format`, or load the key into the agent. |
+| `pr` | The publish provider's `EnsureReady` passes, a remote exists, and a base branch resolves. | Run `gh auth login`, add a remote, or set `publish.base`. |
+| `merge` | The base branch exists. | Check out the base branch. |
+| `push` | The base branch exists and has an upstream. | Set an upstream for the base branch. |
+
+The signing probe runs in one shot with a timeout. On a terminal it may ask for a passphrase, which also warms a GPG
+agent for the end of the run. Without a terminal, a probe that needs a passphrase fails with the remedy instead of
+hanging. The `pr` check uses the same local base resolution as `good-vibes pr`; the `push` check only looks at local
+refs, so it needs no network.
 
 ## Styles, profiles, and tiers
 

@@ -21,6 +21,18 @@ const preCheckWaitDelay = 2 * time.Second
 // output. Tests inject a fake; nil runs sh -c.
 type PreCheckExec func(ctx context.Context, dir, command string) (string, error)
 
+// BuiltinCheck is one readiness check the binary knows how to run, such as a
+// signing probe or a forge login. Run reports a failure; the remedy says what
+// to do about it.
+type BuiltinCheck struct {
+	// Name labels the failure, for example "signing key".
+	Name string
+	// Remedy says how to make the check pass.
+	Remedy string
+	// Run performs the check. A nil Run is skipped.
+	Run func(ctx context.Context) error
+}
+
 // PreCheckOptions is one readiness run. An empty Checks map is ready.
 type PreCheckOptions struct {
 	// Dir is the project root the checks run from.
@@ -29,6 +41,9 @@ type PreCheckOptions struct {
 	Checks map[string]config.PreCheckConfig
 	// Exec runs one command. Nil uses sh -c.
 	Exec PreCheckExec
+	// Builtin are the checks the binary runs itself. They run after the
+	// configured checks, in slice order.
+	Builtin []BuiltinCheck
 }
 
 // RunPreChecks runs every enabled readiness check in name order. It keeps going
@@ -67,6 +82,24 @@ func RunPreChecks(ctx context.Context, opts PreCheckOptions) error {
 			failure.reason = err.Error()
 		}
 		failures = append(failures, failure)
+	}
+	for _, check := range opts.Builtin {
+		if check.Run == nil {
+			continue
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := check.Run(ctx); err != nil {
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return ctxErr
+			}
+			failures = append(failures, preCheckFailure{
+				name:   check.Name,
+				reason: err.Error(),
+				remedy: check.Remedy,
+			})
+		}
 	}
 	if len(failures) == 0 {
 		return nil

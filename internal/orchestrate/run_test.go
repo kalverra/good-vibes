@@ -5926,7 +5926,7 @@ func TestRunSavesSettings(t *testing.T) {
 	cfg.Implement.ReviewerSession = "phase"
 	cfg.Implement.ReviewCadence = "task"
 	cfg.Implement.ReviewContext = []string{"saved.md"}
-	cfg.Implement.Final.Ship = []string{config.ShipSign, config.ShipMerge}
+	cfg.Implement.Final.Ship = []string{config.ShipMerge}
 	cfg.Implement.Verify.MaxFails = 4
 	stopped := startBlockedRun(t, dir, cfg, orchestrate.Roles{
 		Worker:    orchestrate.Role{Harness: "claude", Tier: "mid"},
@@ -5942,7 +5942,7 @@ func TestRunSavesSettings(t *testing.T) {
 	assert.Equal(t, []string{"saved.md"}, stored.Settings.ReviewContext)
 	assert.Equal(t, cfg.Implement.Prompts, stored.Settings.Prompts)
 	assert.Equal(t, 4, stored.Settings.VerifyMaxFails)
-	assert.Equal(t, []string{config.ShipSign, config.ShipMerge}, stored.Settings.Ship)
+	assert.Equal(t, []string{config.ShipMerge}, stored.Settings.Ship)
 }
 
 func TestRunResumeUsesSavedSettings(t *testing.T) {
@@ -5959,7 +5959,7 @@ func TestRunResumeUsesSavedSettings(t *testing.T) {
 	cfg.Implement.ReviewerSession = "phase"
 	cfg.Implement.ReviewCadence = "task"
 	cfg.Implement.ReviewContext = []string{"saved.md"}
-	cfg.Implement.Final.Ship = []string{config.ShipSign, config.ShipMerge}
+	cfg.Implement.Final.Ship = []string{config.ShipMerge}
 	stopped := startBlockedRun(t, dir, cfg, orchestrate.Roles{
 		Worker:    orchestrate.Role{Harness: "claude", Tier: "mid"},
 		Reviewers: []orchestrate.Role{{Harness: "claude", Tier: "top"}},
@@ -5979,7 +5979,7 @@ func TestRunResumeUsesSavedSettings(t *testing.T) {
 	assert.Equal(t, "task", run.Settings.ReviewCadence)
 	assert.Equal(
 		t,
-		[]string{config.ShipSign, config.ShipMerge},
+		[]string{config.ShipMerge},
 		run.Settings.Ship,
 		"a resume keeps the saved ship recipe",
 	)

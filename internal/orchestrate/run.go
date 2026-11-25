@@ -23,6 +23,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/implement"
 	"github.com/kalverra/good-vibes/internal/markdown"
 	"github.com/kalverra/good-vibes/internal/pricing"
+	"github.com/kalverra/good-vibes/internal/publish"
 	herdrrunner "github.com/kalverra/good-vibes/internal/runner"
 )
 
@@ -59,6 +60,9 @@ type Options struct {
 	Harness func(string, harness.Options) (harness.Adapter, error)
 	// PreCheckExec runs one readiness check. Nil uses sh -c.
 	PreCheckExec implement.PreCheckExec
+	// Provider checks and controls pull request publishing. Nil means no
+	// provider is available, so a pr ship step fails its readiness check.
+	Provider publish.Provider
 	// Now is the clock. Nil uses time.Now.
 	Now func() time.Time
 	// Environ tells the display which Herdr this run sits in: HC_TERMINAL_ID
@@ -113,20 +117,20 @@ func Start(ctx context.Context, opts Options) (*Run, error) {
 	if err := implement.CheckDependencies(opts.ProjectDir, opts.Config, opts.Slug); err != nil {
 		return nil, err
 	}
+	runs := NewStore(opts.ProjectDir)
+	runs.Now = opts.Now
 	// Readiness is checked before the run claim, the record, and the worktree,
 	// so a failed start or resume changes nothing. Start and resume read the
 	// current merged checks here; they are environment checks, not saved run
-	// settings.
+	// settings. The built-in checks follow the ship recipe the run will use.
 	if err := implement.RunPreChecks(ctx, implement.PreCheckOptions{
-		Dir:    opts.ProjectDir,
-		Checks: opts.Config.Implement.PreChecks,
-		Exec:   opts.PreCheckExec,
+		Dir:     opts.ProjectDir,
+		Checks:  opts.Config.Implement.PreChecks,
+		Exec:    opts.PreCheckExec,
+		Builtin: recipeChecks(opts, savedRecipeRun(opts, runs)),
 	}); err != nil {
 		return nil, err
 	}
-
-	runs := NewStore(opts.ProjectDir)
-	runs.Now = opts.Now
 
 	// The claim is per change, not per run id: a resume must take the same
 	// claim as the run it continues. The kernel releases it when this process

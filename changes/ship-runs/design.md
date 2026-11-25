@@ -255,7 +255,7 @@ Risk: high (touches the main checkout, signing, and the remote; terminal and net
       step and printing the finishing command without a terminal. Update `docs/reference/config.md` and the landing
       section of `docs/concepts/orchestrated-runs.md`, add **Ship recipe** to `GLOSSARY.md`, and amend the Overview
       diagram in `ARCHITECTURE.md` so land and publish read as one ship step.
-- [ ] Add `BuiltinCheck` to `implement.PreCheckOptions` and the recipe checks: the signing probe, provider readiness
+- [x] Add `BuiltinCheck` to `implement.PreCheckOptions` and the recipe checks: the signing probe, provider readiness
       with remote and base, and the base branch and upstream for `merge` and `push`. Document them in the readiness
       checks section of `docs/concepts/orchestrated-runs.md`.
 

@@ -772,6 +772,10 @@ func (c *command) runOrchestrated(
 			teams = selection.Teams
 		}
 	}
+	provider, err := c.resolvePublishProvider(cfg.Publish, true)
+	if err != nil {
+		return err
+	}
 	run, err := orchestrate.Start(runCtx, orchestrate.Options{
 		ProjectDir:  dir,
 		Config:      cfg,
@@ -785,6 +789,7 @@ func (c *command) runOrchestrated(
 		Teams:       teams,
 		Plan:        plan,
 		Harness:     c.app.Harnesses,
+		Provider:    provider,
 		Prices:      prices,
 		Now:         c.app.Now,
 		Environ:     c.app.Environ,

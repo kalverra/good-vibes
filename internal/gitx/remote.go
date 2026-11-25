@@ -104,6 +104,24 @@ func (r *Repo) DefaultBranch(remote string) (string, error) {
 	return "main", nil
 }
 
+// UpstreamOf returns the remote-tracking branch that the given local branch
+// pushes to, for example "origin/main". It reports false when the branch has no
+// upstream.
+func (r *Repo) UpstreamOf(branch string) (string, bool, error) {
+	if branch == "" {
+		return "", false, errors.New("branch is required")
+	}
+	out, ok, err := r.runOptional("rev-parse", "--abbrev-ref", "--symbolic-full-name", branch+"@{upstream}")
+	if err != nil || !ok {
+		return "", false, err
+	}
+	upstream := strings.TrimSpace(string(out))
+	if upstream == "" {
+		return "", false, nil
+	}
+	return upstream, true, nil
+}
+
 // PushBranch pushes branch to remote with upstream tracking. When leaseSHA is
 // non-empty, it uses --force-with-lease to refuse overwriting a remote tip that
 // moved past leaseSHA.
