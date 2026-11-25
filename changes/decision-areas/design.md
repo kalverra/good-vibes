@@ -198,7 +198,7 @@ live/replaced state shared with the lookup)
 
 Risk: medium (the map is what every agent reads first, and tests check its text but not how an agent reads it)
 
-- [ ] Render the top map and one `areas/<area>.txt` per area when areas are declared, split into live and replaced ADRs
+- [x] Render the top map and one `areas/<area>.txt` per area when areas are declared, split into live and replaced ADRs
       with an `unsorted` bucket, keep the flat map when none are declared, and make `docs index` delete orphan area maps
       and `StaleIndexes` report them. Amend the glossary: redefine **ADR map** as the generated top map plus one map per
       area, and add the **Area** term. Docs: `concepts/living-docs.md` where it describes the decision map.

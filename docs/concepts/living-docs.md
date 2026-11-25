@@ -171,7 +171,15 @@ marker stays valid before a project turns a check on.
 `good-vibes docs index` writes `docs/llms.txt`, a flat map of titles, paths, and summaries grouped by type, with the
 high-level docs first under `## High-level`. A type with `own_map = true` moves into `<dir>/llms.txt`, and the main map
 holds one link to it. The default gives ADRs `docs/decisions/llms.txt`, so history does not bury the living docs.
-`good-vibes check` warns once for each map that no longer matches the tree. To look up docs from code, run
+
+When `good-vibes.toml` declares `[docs.areas.<name>]`, the ADR map becomes two levels. `docs/decisions/llms.txt` lists
+one line per area with its summary and live count, and each `docs/decisions/areas/<area>.txt` lists that area's ADRs,
+live ones first and replaced ones after, each replaced one linking the ADR that replaced it. An ADR with no area goes in
+`areas/unsorted.txt` until it gets one. The top map's size follows the area list, not the number of ADRs, so a reader
+opens a small map and then one area. With no declared areas the map stays flat, as it was.
+
+`good-vibes check` warns once for each map that no longer matches the tree, including an area map left behind by a
+removed area; `good-vibes docs index` deletes that orphan. To look up docs from code, run
 `good-vibes docs for <path...>` (`--type`, `--json`, `--git`): it returns living docs whose `covers` overlap the path
 and ADRs matched via `touched`, transitive `related` ids, or git history.
 

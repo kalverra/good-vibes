@@ -71,8 +71,16 @@ _Avoid:_ decision doc
 
 ## ADR map
 
-The generated map at `docs/decisions/llms.txt` that lists every ADR. The main docs map links it instead of listing
-history. A doc type gets its own map by setting `own_map = true`, which places it at `<dir>/llms.txt`.
+The generated map of history. `docs/decisions/llms.txt` lists one line per [area](#area), and each
+`docs/decisions/areas/<area>.txt` lists that area's ADRs, live first and replaced after. The main docs map links the top
+map instead of listing history. A project with no declared areas keeps one flat `docs/decisions/llms.txt`. A doc type
+gets its own map by setting `own_map = true`, which places it at `<dir>/llms.txt`.
+
+## Area
+
+A declared topic that groups ADRs. A decision doc carries one in its `area` front matter, and a proposal picks it from
+the list in `good-vibes.toml` under `[docs.areas.<name>]`, where each area has a one-line summary. An ADR with no
+declared area is unsorted, and lint flags it. An area is a field, not a folder, so an ADR keeps one path and one id.
 
 ## Living docs
 

@@ -3,13 +3,16 @@ package docs
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
 	"sort"
 	"strings"
 
+	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/fsx"
 )
 
@@ -80,15 +83,20 @@ func (s Scan) highLevelDocs() []*Doc {
 
 // Map is one generated docs map.
 type Map struct {
-	// Rel is the path relative to the docs root: "llms.txt" or
-	// "decisions/llms.txt".
+	// Rel is the path relative to the docs root: "llms.txt",
+	// "decisions/llms.txt", or "decisions/areas/herdr.txt".
 	Rel  string
 	Body []byte
 }
 
+// unsortedArea is the bucket for decision docs that name no area. It sorts last
+// and only exists while such a doc does.
+const unsortedArea = "unsorted"
+
 // Maps renders every docs map: the main map first, then one map per type that
-// sets own_map. A type with no docs gets no map, because it has nothing to move
-// out of the main map.
+// sets own_map. When areas are declared, the decision type's own map becomes a
+// top map with one link per area plus one map per area. A type with no docs gets
+// no map, because it has nothing to move out of the main map.
 func (s Scan) Maps(projectName string) []Map {
 	maps := []Map{{Rel: IndexFile, Body: s.mainMap(projectName)}}
 	for _, group := range s.groups() {
@@ -96,10 +104,201 @@ func (s Scan) Maps(projectName string) []Map {
 		if !ok || !docType.OwnMap || docType.Dir == "" {
 			continue
 		}
+		if group.name == "decision" && len(s.Areas) > 0 {
+			maps = append(maps, s.areaMaps(projectName, group, docType.Dir)...)
+			continue
+		}
 		rel := path.Join(docType.Dir, IndexFile)
 		maps = append(maps, Map{Rel: rel, Body: s.typeMap(projectName, group, docType.Dir)})
 	}
 	return maps
+}
+
+// areaBucket holds one area's docs split by whether a newer ADR replaces them.
+type areaBucket struct {
+	live     []*Doc
+	replaced []*Doc
+}
+
+// areaMaps renders the top map and one map per area that has an ADR. Areas sort
+// by name, with the unsorted bucket last.
+func (s Scan) areaMaps(projectName string, group group, dir string) []Map {
+	replacedBy := replacedBy(group.docs)
+	buckets, names := s.areaBuckets(group, replacedBy)
+	maps := []Map{{
+		Rel:  path.Join(dir, IndexFile),
+		Body: s.areaTopMap(projectName, buckets, names),
+	}}
+	for _, name := range names {
+		maps = append(maps, Map{
+			Rel:  path.Join(areaMapDir(dir), name+".txt"),
+			Body: s.areaMap(projectName, dir, buckets[name], replacedBy),
+		})
+	}
+	return maps
+}
+
+// areaBuckets groups a type's docs by area and returns the groups in map order:
+// declared or undeclared names by name, then unsorted last.
+func (s Scan) areaBuckets(group group, replaced map[string][]*Doc) (map[string]*areaBucket, []string) {
+	buckets := make(map[string]*areaBucket)
+	for _, doc := range group.docs {
+		name := strings.TrimSpace(doc.Meta.Area)
+		if name == "" || !config.ValidAreaName(name) {
+			name = unsortedArea
+		}
+		bucket, ok := buckets[name]
+		if !ok {
+			bucket = &areaBucket{}
+			buckets[name] = bucket
+		}
+		if len(replaced[doc.Meta.ID]) > 0 {
+			bucket.replaced = append(bucket.replaced, doc)
+			continue
+		}
+		bucket.live = append(bucket.live, doc)
+	}
+	names := make([]string, 0, len(buckets))
+	for name := range buckets {
+		names = append(names, name)
+	}
+	sort.Slice(names, func(i, j int) bool {
+		iUnsorted := names[i] == unsortedArea
+		jUnsorted := names[j] == unsortedArea
+		if iUnsorted != jUnsorted {
+			return jUnsorted
+		}
+		return names[i] < names[j]
+	})
+	for _, bucket := range buckets {
+		sort.Slice(bucket.live, func(i, j int) bool { return bucket.live[i].Meta.ID < bucket.live[j].Meta.ID })
+		sort.Slice(bucket.replaced, func(i, j int) bool {
+			return bucket.replaced[i].Meta.ID < bucket.replaced[j].Meta.ID
+		})
+	}
+	return buckets, names
+}
+
+// replacedBy maps a replaced ADR id to the ADRs that name it in replaces.
+func replacedBy(docs []*Doc) map[string][]*Doc {
+	replacedBy := make(map[string][]*Doc)
+	for _, doc := range docs {
+		for _, id := range doc.Meta.Replaces {
+			replacedBy[id] = append(replacedBy[id], doc)
+		}
+	}
+	for id := range replacedBy {
+		sort.Slice(replacedBy[id], func(i, j int) bool {
+			return replacedBy[id][i].Meta.ID < replacedBy[id][j].Meta.ID
+		})
+	}
+	return replacedBy
+}
+
+// areaTopMap renders one line per area: title, summary, live count, and link.
+func (s Scan) areaTopMap(projectName string, buckets map[string]*areaBucket, names []string) []byte {
+	var out strings.Builder
+	writeMapHeader(&out, projectName)
+	out.WriteString("\n## Areas\n\n")
+	for _, name := range names {
+		bucket := buckets[name]
+		fmt.Fprintf(&out, "- [%s](%s): %s %s\n",
+			titleCase(name),
+			path.Join("areas", name+".txt"),
+			sentence(s.areaSummary(name)),
+			areaCount(len(bucket.live), len(bucket.replaced)),
+		)
+	}
+	return []byte(out.String())
+}
+
+// areaSummary returns the declared summary, with a bucket-specific fallback.
+func (s Scan) areaSummary(name string) string {
+	if name == unsortedArea {
+		return "Decisions that name no area yet."
+	}
+	if area, ok := s.Areas[name]; ok {
+		return area.Summary
+	}
+	return "(no summary)"
+}
+
+// areaCount renders the live and replaced counts one top-map line ends with.
+func areaCount(live, replaced int) string {
+	count := fmt.Sprintf("%d live", live)
+	if replaced > 0 {
+		count += fmt.Sprintf(", %d replaced", replaced)
+	}
+	return count + "."
+}
+
+// areaMap renders one area's map, live ADRs first, then replaced ones. Links
+// resolve from the area folder, one level below the decisions folder.
+func (s Scan) areaMap(projectName, dir string, bucket *areaBucket, replacedBy map[string][]*Doc) []byte {
+	var out strings.Builder
+	writeMapHeader(&out, projectName)
+	if len(bucket.live) > 0 {
+		out.WriteString("\n## Live\n\n")
+		for _, doc := range bucket.live {
+			writeAreaDoc(&out, doc, dir, "")
+		}
+	}
+	if len(bucket.replaced) > 0 {
+		out.WriteString("\n## Replaced\n\n")
+		for _, doc := range bucket.replaced {
+			writeAreaDoc(&out, doc, dir, replacedClause(doc, dir, replacedBy))
+		}
+	}
+	return []byte(out.String())
+}
+
+// writeAreaDoc writes one ADR line, with the replaced clause when it has one.
+func writeAreaDoc(out *strings.Builder, doc *Doc, dir, clause string) {
+	summary := doc.summaryOrFallback()
+	if clause != "" {
+		summary = sentence(summary)
+		clause = " " + clause
+	}
+	fmt.Fprintf(out, "- [%s](%s): %s%s\n", doc.titleOrFallback(), areaLink(doc, dir), summary, clause)
+}
+
+// replacedClause names the ADRs that replace doc, or returns "" for a live one.
+func replacedClause(doc *Doc, dir string, replacedBy map[string][]*Doc) string {
+	replacers := replacedBy[doc.Meta.ID]
+	if len(replacers) == 0 {
+		return ""
+	}
+	links := make([]string, 0, len(replacers))
+	for _, replacer := range replacers {
+		links = append(links, fmt.Sprintf("[%s](%s)", replacer.titleOrFallback(), areaLink(replacer, dir)))
+	}
+	return "Replaced by " + strings.Join(links, ", ") + "."
+}
+
+// areaLink returns doc's path relative to the area map's folder.
+func areaLink(doc *Doc, dir string) string {
+	rel, err := filepath.Rel(
+		filepath.FromSlash(areaMapDir(dir)),
+		filepath.FromSlash(doc.DocsRel),
+	)
+	if err != nil {
+		return doc.DocsRel
+	}
+	return filepath.ToSlash(rel)
+}
+
+// areaMapDir returns the folder holding one type's area maps.
+func areaMapDir(dir string) string {
+	return path.Join(dir, "areas")
+}
+
+// sentence ends text with a period unless it already ends a sentence.
+func sentence(text string) string {
+	text = strings.TrimSpace(text)
+	if text == "" || strings.ContainsAny(text[len(text)-1:], ".!?") {
+		return text
+	}
+	return text + "."
 }
 
 // LLMSTxt renders the main docs map that agents read first.
@@ -194,20 +393,33 @@ func (s Scan) NavJSON() ([]byte, error) {
 	return append(encoded, '\n'), nil
 }
 
-// WriteIndex writes every docs map and, when navPath is set, the nav file.
-// Paths are relative to the project root. It returns the files it wrote.
+// WriteIndex writes every docs map and, when navPath is set, the nav file. It
+// deletes area maps no longer in the set, so a removed or renamed area leaves
+// nothing behind. Paths are relative to the project root. It returns the files
+// it wrote.
 func (t *Tree) WriteIndex(projectName, navPath string) ([]string, error) {
 	scan, err := t.Scan()
 	if err != nil {
 		return nil, err
 	}
-	written := make([]string, 0)
-	for _, docMap := range scan.Maps(projectName) {
+	maps := scan.Maps(projectName)
+	wanted := make(map[string]bool, len(maps))
+	written := make([]string, 0, len(maps))
+	for _, docMap := range maps {
 		indexPath := filepath.Join(t.Root, filepath.FromSlash(docMap.Rel))
 		if err := fsx.WriteFile(indexPath, docMap.Body); err != nil {
 			return nil, fmt.Errorf("write %s: %w", indexPath, err)
 		}
+		wanted[docMap.Rel] = true
 		written = append(written, indexPath)
+	}
+	for _, docType := range scan.Types {
+		if !docType.OwnMap || docType.Dir == "" {
+			continue
+		}
+		if err := t.removeOrphanAreaMaps(docType.Dir, wanted); err != nil {
+			return nil, err
+		}
 	}
 	if navPath != "" {
 		nav, err := scan.NavJSON()
@@ -231,15 +443,47 @@ func (t *Tree) WriteIndex(projectName, navPath string) ([]string, error) {
 	return rels, nil
 }
 
+// removeOrphanAreaMaps deletes every .txt in one type's area folder that the
+// current maps do not include. The folder holds generated files only.
+func (t *Tree) removeOrphanAreaMaps(dir string, wanted map[string]bool) error {
+	relDir := areaMapDir(dir)
+	folder := filepath.Join(t.Root, filepath.FromSlash(relDir))
+	entries, err := os.ReadDir(folder)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read %s: %w", folder, err)
+	}
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".txt") {
+			continue
+		}
+		if wanted[path.Join(relDir, entry.Name())] {
+			continue
+		}
+		if err := os.Remove(filepath.Join(folder, entry.Name())); err != nil {
+			return fmt.Errorf("remove orphan map %s: %w", path.Join(relDir, entry.Name()), err)
+		}
+	}
+	return nil
+}
+
 // StaleIndexes returns the generated files that are missing or differ,
-// relative to the project root. A missing main map means the project opted out
-// of generated maps, so no map is reported. A missing own map is reported when
-// the main map exists, because the main map links it. A configured nav file is
-// always reported when missing.
+// relative to the project root. An orphan area map comes first. A missing main
+// map means the project opted out of generated maps, so no map is reported. A
+// missing own map is reported when the main map exists, because the main map
+// links it. A configured nav file is always reported when missing.
 func (t *Tree) StaleIndexes(scan Scan, projectName, navPath string) []string {
 	var stale []string
 	if _, err := os.Stat(filepath.Join(t.Root, IndexFile)); err == nil {
-		for _, docMap := range scan.Maps(projectName) {
+		maps := scan.Maps(projectName)
+		wanted := make(map[string]bool, len(maps))
+		for _, docMap := range maps {
+			wanted[docMap.Rel] = true
+		}
+		stale = append(stale, t.orphanAreaMaps(scan, wanted)...)
+		for _, docMap := range maps {
 			full := filepath.Join(t.Root, filepath.FromSlash(docMap.Rel))
 			have, readErr := os.ReadFile(full) //nolint:gosec // path is built from the docs root
 			if readErr == nil && bytes.Equal(have, docMap.Body) {
@@ -264,6 +508,38 @@ func (t *Tree) StaleIndexes(scan Scan, projectName, navPath string) []string {
 		stale = append(stale, navPath)
 	}
 	return stale
+}
+
+// orphanAreaMaps returns every generated area map on disk that the current scan
+// would not write, relative to the project root.
+func (t *Tree) orphanAreaMaps(scan Scan, wanted map[string]bool) []string {
+	var orphans []string
+	for _, docType := range scan.Types {
+		if !docType.OwnMap || docType.Dir == "" {
+			continue
+		}
+		relDir := areaMapDir(docType.Dir)
+		folder := filepath.Join(t.Root, filepath.FromSlash(relDir))
+		entries, err := os.ReadDir(folder)
+		if err != nil {
+			continue
+		}
+		for _, entry := range entries {
+			if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".txt") {
+				continue
+			}
+			rel := path.Join(relDir, entry.Name())
+			if wanted[rel] {
+				continue
+			}
+			if projectRel, err := relPath(t.ProjectDir, filepath.Join(folder, entry.Name())); err == nil {
+				rel = projectRel
+			}
+			orphans = append(orphans, rel)
+		}
+	}
+	sort.Strings(orphans)
+	return orphans
 }
 
 // titleCase upper-cases the first letter of a type name for group headings.

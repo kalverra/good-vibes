@@ -410,7 +410,7 @@ func (c *command) docsIndexCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:     "index",
 		Short:   "Write the docs index",
-		Long:    "Writes docs/llms.txt, one <type dir>/llms.txt per type with own_map set, and, when docs.nav is set, the site nav file.",
+		Long:    "Writes docs/llms.txt, one <type dir>/llms.txt per type with own_map set, one <type dir>/areas/<area>.txt per ADR area when docs.areas is declared, and, when docs.nav is set, the site nav file.",
 		Example: `good-vibes docs index`,
 		Args:    cobra.NoArgs,
 		RunE: func(_ *cobra.Command, _ []string) error {

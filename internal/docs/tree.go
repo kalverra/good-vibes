@@ -52,6 +52,9 @@ type Scan struct {
 	// Types holds the configured doc types, so the index can give a type its own
 	// map.
 	Types map[string]config.DocType
+	// Areas holds the declared ADR areas, so the index can render the top map
+	// and one map per area.
+	Areas map[string]config.Area
 }
 
 // Scan reads every Markdown file under the docs root, plus each configured
@@ -59,7 +62,12 @@ type Scan struct {
 // skipped. A high-level doc outside the docs root keeps its project-relative
 // path; a missing one is skipped, not reported.
 func (t *Tree) Scan() (Scan, error) {
-	scan := Scan{ProjectDir: t.ProjectDir, HighLevel: t.Config.HighLevel, Types: t.Config.Types}
+	scan := Scan{
+		ProjectDir: t.ProjectDir,
+		HighLevel:  t.Config.HighLevel,
+		Types:      t.Config.Types,
+		Areas:      t.Config.Areas,
+	}
 	highLevel := highLevelPaths(t.Config)
 	err := filepath.WalkDir(t.Root, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
