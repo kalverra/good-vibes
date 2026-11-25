@@ -32,6 +32,7 @@ type Draft struct {
 	roles              Roles
 	roster             []PhaseLineup
 	pair               *PairRecord
+	pairRating         string
 	final              *FinalLineup
 	finalWorkerEdited  bool
 	finalWorkerFromRun bool
@@ -50,10 +51,11 @@ func NewDraft(choice StartChoice, phases []change.Phase) Draft {
 	}
 
 	d := Draft{
-		choice:    c,
-		maxRounds: c.Roles.MaxRounds,
-		phases:    append([]change.Phase(nil), phases...),
-		roles:     c.Roles,
+		choice:     c,
+		maxRounds:  c.Roles.MaxRounds,
+		phases:     append([]change.Phase(nil), phases...),
+		roles:      c.Roles,
+		pairRating: c.PairRating,
 	}
 	if c.Pair != nil {
 		pair := c.Pair.Clone()
@@ -187,14 +189,17 @@ func (d *Draft) SetAll(roles Roles) {
 }
 
 // editedPair records a person's run-wide lineup as the run's pair. The name is
-// dropped because the edited lineup no longer matches a configured pair.
+// dropped because the edited lineup no longer matches a configured pair. The
+// rating comes from the start choice, so an edit from a plain orchestrated
+// choice still reaches history for the same rating.
 func (d *Draft) editedPair(roles Roles) *PairRecord {
 	record := PairRecord{
 		Worker:    roles.Worker,
 		Reviewers: append([]Role(nil), roles.Reviewers...),
+		Rating:    d.pairRating,
 		Source:    PairSourceEdited,
 	}
-	if d.pair != nil {
+	if record.Rating == "" && d.pair != nil {
 		record.Rating = d.pair.Rating
 	}
 	return &record

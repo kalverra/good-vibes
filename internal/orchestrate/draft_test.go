@@ -841,3 +841,39 @@ func TestDraftRunEditSavesEditedPair(t *testing.T) {
 	assert.Equal(t, "high", got.Pair.Rating, "the resolved rating stays for history")
 	assert.Equal(t, PairSourceEdited, got.Pair.Source)
 }
+
+func TestDraftRunEditKeepsPairRatingFromPlainOrchestrated(t *testing.T) {
+	t.Parallel()
+
+	cfg := config.Config{
+		DefaultHarness: "claude",
+		Implement: config.ImplementConfig{
+			Style:         config.StyleOrchestrated,
+			Worker:        "claude@plain-worker",
+			Reviewers:     []string{"claude@plain-reviewer"},
+			ReviewCadence: config.CadenceChange,
+			MaxRounds:     2,
+		},
+	}
+	brief := &implement.Brief{
+		Ratings: change.Ratings{Complexity: change.LevelHigh, Risk: change.LevelLow},
+		Phases:  testDraftPhases(),
+	}
+	plan, err := PlanStart(StartInput{Config: cfg, Brief: brief})
+	require.NoError(t, err)
+
+	def := plan.Default()
+	require.Nil(t, def.Pair, "no pair resolves, so the run starts from the plain roles")
+	require.Equal(t, "high", def.PairRating)
+
+	d := NewDraft(def, testDraftPhases())
+	d.SetAll(Roles{
+		Worker:    Role{Harness: "opencode", Model: "edited-worker"},
+		Reviewers: []Role{{Harness: "codex", Model: "edited-reviewer"}},
+	})
+	got, err := d.Result(1)
+	require.NoError(t, err)
+	require.NotNil(t, got.Pair)
+	assert.Equal(t, "high", got.Pair.Rating, "history needs the rating to offer the edit again")
+	assert.Equal(t, PairSourceEdited, got.Pair.Source)
+}

@@ -59,7 +59,7 @@ and `+/-` change the team count. The footer lists only the keys the focused pane
 canceling changes nothing.
 
 A run-wide edit replaces the worker and reviewers on every phase, keeps each phase's cadence, and replans an inherited
-final gate. Selecting a phase or the final gate narrows the edit to that row. A by-rating or resumed roster whose phases
+final gate. Selecting a phase or the final gate narrows the edit to that row. An edited or resumed roster whose phases
 differ shows `mixed across phases`; run scope leaves it alone until a person confirms an edit. A one-phase run focuses
 the same worker and reviewer controls without an All phases row.
 [Orchestrated runs](orchestrated-runs.md#picking-agents) covers the full flow.

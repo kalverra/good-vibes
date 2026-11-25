@@ -466,8 +466,8 @@ a phase, or the final gate and `enter` edits the selected row. Run scope sets th
 selecting a phase edits it alone, `c` cycles that phase's review cadence, and `A` copies its worker, reviewers, and
 cadence to every phase. A run-wide edit keeps each phase's cadence, clears any profile-prefill marker, and replans an
 inherited final gate, while an explicitly configured final lineup stays independent. A one-phase run focuses the same
-controls without the `All phases` row. A mixed by-rating or resumed roster reads `mixed across phases`; navigating,
-refreshing discovery, or starting unchanged leaves it alone, and a confirmed run-wide edit replaces the saved agents. A
+controls without the `All phases` row. An edited or resumed roster reads `mixed across phases`; navigating, refreshing
+discovery, or starting unchanged leaves it alone, and a confirmed run-wide edit replaces the saved agents. A
 change-cadence phase shows only its worker and reads `final review`; its reviewers stay saved, hidden from the detail
 pane, and come back when the phase returns to `phase` or `task`. With no reviewer anywhere and no final gate, the row
 reads `no review` in the warning tone. The `Final gate` row reads

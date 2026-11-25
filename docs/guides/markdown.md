@@ -32,6 +32,7 @@ linter, [rumdl](https://github.com/rvben/rumdl), checks the repo and the templat
   of the task.
 - A phase's `Complexity:` and `Risk:` lines need a blank line between them. Without it, reflow joins the two lines into
   one paragraph and the TODO parser no longer sees two ratings.
+- `changes/**/handoffs/**` is excluded, because a handoff note's headings quote design tasks and cannot wrap.
 
 ## Run the linter
 

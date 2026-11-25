@@ -273,4 +273,4 @@ Complexity: low (pure rules over data the catalog already loads, following the e
 
 ## Reviews
 
-- [ ] Final review: claude@claude-sonnet-5-5
+- [x] Final review: claude@claude-sonnet-5-5

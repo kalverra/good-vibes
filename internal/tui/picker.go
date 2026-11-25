@@ -24,8 +24,8 @@ type PickOptions struct {
 	PhaseLabel string
 	MaxRounds  int
 	Profile    string
-	// ProfileName is the run's chosen profile even when the style labels
-	// itself by rating.
+	// ProfileName is the run's chosen profile even when the choice's label names
+	// a pair instead.
 	ProfileName string
 	// ProfileSource names where the chosen profile came from, for the header.
 	ProfileSource string

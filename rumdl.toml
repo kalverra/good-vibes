@@ -7,16 +7,9 @@
 [global]
 line-length = 120
 disable = ["MD041"]
-# Fixtures and scaffold sources must stay byte-identical for their tests, so
-# lint owns the living docs and repo Markdown, not their expected text. Handoff
-# notes are run bookkeeping: their headings quote design tasks and cannot wrap,
-# and the progress guard already ignores them.
-exclude = [
-  "**/testdata/**",
-  "changes/**/handoffs/**",
-  "internal/orchestrate/prompts/**",
-  "internal/templates/files/**",
-]
+# Handoff notes are run bookkeeping: their headings quote design tasks and
+# cannot wrap, and the progress guard already ignores them.
+exclude = ["changes/**/handoffs/**"]
 
 [MD013]
 line-length = 120

@@ -71,14 +71,14 @@ func PairWarnings(in PairWarningInput) []Warning {
 				worker.IQ,
 			))
 		}
-		workerTier := knownTier(in.Pair.Worker, worker, workerKnown)
-		reviewerTier := knownTier(reviewer, candidate, known)
-		if worker.IQ <= 0 && candidate.IQ <= 0 && tierRank(reviewerTier) > 0 &&
-			tierRank(reviewerTier) < tierRank(workerTier) {
+		workerTierName := knownTier(in.Pair.Worker, worker, workerKnown)
+		reviewerTierName := knownTier(reviewer, candidate, known)
+		if worker.IQ <= 0 && candidate.IQ <= 0 && tierRank(reviewerTierName) > 0 &&
+			tierRank(reviewerTierName) < tierRank(workerTierName) {
 			add(fmt.Sprintf(
 				"reviewer tier (%s) is below the worker tier (%s)",
-				reviewerTier,
-				workerTier,
+				reviewerTierName,
+				workerTierName,
 			))
 		}
 

@@ -51,7 +51,11 @@ type StartChoice struct {
 	// Pair is the run's resolved pair, when a flag, profile, rating, history,
 	// or suggestion supplied one. Reason on it explains a suggestion. The start
 	// screen saves the record with the run.
-	Pair         *PairRecord
+	Pair *PairRecord
+	// PairRating is the change's pair rating, the higher of its complexity and
+	// risk. A run-wide edit saves it on the edited pair so history can offer the
+	// person's own lineup for the same rating next time.
+	PairRating   string
 	cfg          config.Config // plans the final gate for an edited roster
 	canPlanFinal bool          // true when PlanStart populated cfg for StyleOrchestrated
 }
@@ -144,12 +148,21 @@ func PlanStart(in StartInput) (StartPlan, error) {
 	sort.Strings(names)
 
 	profileRoles := make(map[string]Roles, len(names))
+	profilePairs := make(map[string]*PairRecord, len(names))
+	rating := pairRating(in.Brief)
 	for _, name := range names {
 		resolved, err := ResolveRoles(in.Profiles[name])
 		if err != nil {
 			return StartPlan{}, fmt.Errorf("profile %q: %w", name, err)
 		}
 		profileRoles[name] = resolved
+		if pairName := strings.TrimSpace(in.Profiles[name].Implement.Pair); pairName != "" {
+			record, err := pairRecord(in.Profiles[name], pairName, PairSourceProfile, rating)
+			if err != nil {
+				return StartPlan{}, fmt.Errorf("profile %q: %w", name, err)
+			}
+			profilePairs[name] = record
+		}
 	}
 
 	choices := make([]StartChoice, 0, 3+len(names))
@@ -181,6 +194,15 @@ func PlanStart(in StartInput) (StartPlan, error) {
 	if err != nil {
 		return StartPlan{}, err
 	}
+	selectedProfile := strings.TrimSpace(cfg.Implement.Profile)
+	carriedPair := profilePairs[selectedProfile]
+	if carriedPair != nil {
+		// The selected profile's own choice now carries its pair, so the
+		// standalone profile-sourced choice would show the same lineup twice.
+		pairs = slices.DeleteFunc(pairs, func(pair *PairRecord) bool {
+			return pair.Source == PairSourceProfile && samePair(*pair, *carriedPair)
+		})
+	}
 	pairIndexes := make([]int, 0, len(pairs))
 	for _, pair := range pairs {
 		roster, pairRoles, pairCfg := buildPairRoster(cfg, roles, in.Brief, in.ExplicitMaxRounds, *pair)
@@ -192,6 +214,7 @@ func PlanStart(in StartInput) (StartPlan, error) {
 			FinalConfig:  cloneFinalConfigPtr(pairCfg.Implement.Final),
 			Teams:        cfg.Implement.Teams,
 			Pair:         pair,
+			PairRating:   rating,
 			cfg:          pairCfg,
 			canPlanFinal: true,
 		}
@@ -209,6 +232,7 @@ func PlanStart(in StartInput) (StartPlan, error) {
 		Roles:        roles,
 		FinalConfig:  cloneFinalConfigPtr(cfg.Implement.Final),
 		Teams:        cfg.Implement.Teams,
+		PairRating:   rating,
 		cfg:          cfg,
 		canPlanFinal: true,
 	}
@@ -220,17 +244,29 @@ func PlanStart(in StartInput) (StartPlan, error) {
 
 	for _, name := range names {
 		pCfg := in.Profiles[name]
+		pRoles := profileRoles[name]
 		pChoice := StartChoice{
 			Style:        StyleOrchestrated,
 			Label:        name,
 			Profile:      name,
-			Roles:        profileRoles[name],
+			Roles:        pRoles,
 			FinalConfig:  cloneFinalConfigPtr(pCfg.Implement.Final),
 			Teams:        pCfg.Implement.Teams,
+			PairRating:   rating,
 			cfg:          pCfg,
 			canPlanFinal: true,
 		}
-		pChoice.Final, err = pChoice.PlanFinal(nil)
+		if pair := profilePairs[name]; pair != nil {
+			// Picking a profile behaves like --profile <name>, so its choice
+			// applies the profile's pair to every phase.
+			roster, pPairRoles, pairCfg := buildPairRoster(pCfg, pRoles, in.Brief, in.ExplicitMaxRounds, *pair)
+			pChoice.Roster = roster
+			pChoice.Roles = pPairRoles
+			pChoice.FinalConfig = cloneFinalConfigPtr(pairCfg.Implement.Final)
+			pChoice.Pair = pair
+			pChoice.cfg = pairCfg
+		}
+		pChoice.Final, err = pChoice.PlanFinal(pChoice.Roster)
 		if err != nil {
 			return StartPlan{}, fmt.Errorf("profile %q: %w", name, err)
 		}
@@ -242,7 +278,12 @@ func PlanStart(in StartInput) (StartPlan, error) {
 	}
 
 	initial, fallbackProfile := selectInitialChoice(choices, cfg, in.ExplicitProfile)
-	if len(pairIndexes) > 0 && pairOpens(pairs[0].Source, cfg.Implement.Style, in.ExplicitProfile) {
+	// A profile choice that carries its own pair already opens on it, and that
+	// pair outranks a config, history, or suggested one. A flag pair still opens
+	// because --pair names the lineup on purpose.
+	if len(pairIndexes) > 0 &&
+		pairOpens(pairs[0].Source, cfg.Implement.Style, in.ExplicitProfile) &&
+		(carriedPair == nil || pairs[0].Source == PairSourceFlag) {
 		initial = pairIndexes[0]
 	}
 	return StartPlan{

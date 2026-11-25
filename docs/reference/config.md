@@ -358,7 +358,7 @@ run-wide edit sets the worker and reviewers for every phase, keeps each phase's 
 marker, and replans an inherited final gate; an explicitly configured final lineup stays independent. `tab` moves from
 the agent controls to the phase list, where `↑/↓` select the All phases row, a phase, or the final gate. Selecting a
 phase edits it alone, `c` cycles its cadence, and `A` copies its lineup to every phase; `A` never copies into the final
-gate. A one-phase run focuses the same controls without an All phases row. A mixed pair or resumed roster reads
+gate. A one-phase run focuses the same controls without an All phases row. An edited or resumed roster reads
 `mixed across phases` and is not unified until a person confirms an edit. The screen also lists the start styles and
 profiles, and each lineup lists the configured favorites by concrete model name and a custom model field. `--worker`,
 `--reviewer`, and `--no-reviewers` prefill every phase and rule out a single session; `--no-pick` skips the start screen

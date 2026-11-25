@@ -751,3 +751,86 @@ func TestPlanStartResolvedPair(t *testing.T) {
 		assert.Equal(t, "rating-pair", def.Pair.Name)
 	})
 }
+
+func TestPlanStartProfilePair(t *testing.T) {
+	t.Parallel()
+
+	deep := config.PairConfig{
+		Worker:    "opencode@deep-worker",
+		Reviewers: []string{"codex@deep-reviewer"},
+	}
+	deepCfg := func(name string) config.Config {
+		return config.Config{
+			DefaultHarness: "claude",
+			Implement: config.ImplementConfig{
+				Style:         config.StyleOrchestrated,
+				Profile:       name,
+				Worker:        "claude@" + name + "-worker",
+				Reviewers:     []string{"claude@" + name + "-reviewer"},
+				ReviewCadence: config.CadenceChange,
+				MaxRounds:     3,
+				Pairs:         map[string]config.PairConfig{"deep": deep},
+			},
+		}
+	}
+	profiles := map[string]config.Config{
+		"deep": func() config.Config {
+			cfg := deepCfg("deep")
+			cfg.Implement.Pair = "deep"
+			return cfg
+		}(),
+		"quick": deepCfg("quick"),
+	}
+	cfg := deepCfg("deep")
+	cfg.Implement.Pair = "deep"
+	brief := &implement.Brief{
+		Ratings: change.Ratings{Complexity: change.LevelHigh, Risk: change.LevelLow},
+		Phases: []change.Phase{
+			{Number: 1, Name: "Phase 1: Storage"},
+			{Number: 2, Name: "Phase 2: API"},
+		},
+	}
+
+	plan, err := PlanStart(StartInput{
+		Config:          cfg,
+		Profiles:        profiles,
+		Brief:           brief,
+		ExplicitProfile: true,
+	})
+	require.NoError(t, err)
+
+	labels := make([]string, 0, len(plan.Choices))
+	for _, choice := range plan.Choices {
+		labels = append(labels, choice.Label)
+	}
+	assert.Equal(t, []string{"single session", "orchestrated", "deep", "quick"}, labels,
+		"the profile's own choice carries its pair, so no second pair choice appears")
+	assert.Equal(t, 2, plan.Initial)
+
+	choice := plan.Default()
+	require.NotNil(t, choice.Pair)
+	assert.Equal(t, "deep", choice.Pair.Name)
+	assert.Equal(t, PairSourceProfile, choice.Pair.Source)
+	assert.Equal(t, "high", choice.Pair.Rating)
+	assert.Equal(t, Role{Harness: "opencode", Model: "deep-worker"}, choice.Roles.Worker)
+	assert.Equal(t, []Role{{Harness: "codex", Model: "deep-reviewer"}}, choice.Roles.Reviewers)
+	require.Len(t, choice.Roster, 2)
+	for _, lineup := range choice.Roster {
+		assert.Equal(t, choice.Pair.Worker, lineup.Worker)
+		assert.Equal(t, choice.Pair.Reviewers, lineup.Reviewers)
+	}
+	require.NotNil(t, choice.Final)
+	assert.Equal(t, FinalReviewersFromPair, choice.Final.ReviewersFrom)
+	assert.Equal(t, choice.Pair.Reviewers, choice.Final.Reviewers)
+
+	// Picking the profile choice saves the pair with the run.
+	draft := NewDraft(choice, brief.Phases)
+	result, err := draft.Result(1)
+	require.NoError(t, err)
+	require.NotNil(t, result.Pair)
+	assert.Equal(t, "deep", result.Pair.Name)
+	assert.Equal(t, PairSourceProfile, result.Pair.Source)
+	assert.Equal(t, "high", result.Pair.Rating)
+	assert.Equal(t, Role{Harness: "opencode", Model: "deep-worker"}, result.Roles.Worker)
+	assert.Equal(t, []Role{{Harness: "codex", Model: "deep-reviewer"}}, result.Roles.Reviewers)
+}

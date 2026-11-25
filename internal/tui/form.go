@@ -37,8 +37,8 @@ type formOptions struct {
 	start *orchestrate.StartPlan
 	// profile is the selected profile for a boundary picker.
 	profile string
-	// profileName is the run's chosen profile, even when the selected style
-	// labels itself by rating instead of by profile.
+	// profileName is the run's chosen profile, even when the choice's label
+	// names a pair instead of the profile.
 	profileName string
 	// profileSource names where the selected profile came from, for the header.
 	profileSource string
