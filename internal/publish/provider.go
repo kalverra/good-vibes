@@ -30,6 +30,16 @@ type PRRequest struct {
 	Draft bool
 }
 
+// Links answers read-only questions about where a repo lives on the forge.
+type Links interface {
+	// RepoURL returns the repo's web base URL (https://github.com/owner/repo).
+	// remoteURL is the git remote's configured URL, or "" when the remote is
+	// missing. ok is false when no source resolves a URL.
+	RepoURL(ctx context.Context, dir, remoteURL string) (base string, ok bool)
+	// Permalink returns the web URL of relPath at commit sha under base.
+	Permalink(base, sha, relPath string) string
+}
+
 // Provider creates, updates, and links pull requests on a remote forge.
 type Provider interface {
 	Name() string

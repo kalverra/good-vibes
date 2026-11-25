@@ -1,6 +1,6 @@
 ---
 slug: github-host-port
-status: designed
+status: implementing
 created: "2026-11-23"
 accepted_by:
     - adam

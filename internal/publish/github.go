@@ -165,11 +165,19 @@ func (p *GitHubProvider) viewPR(ctx context.Context, dir, ref string) (*PR, erro
 }
 
 func (p *GitHubProvider) run(ctx context.Context, dir, stdin string, args ...string) (string, string, error) {
+	return p.runCommand(ctx, dir, stdin, "gh", args...)
+}
+
+func (p *GitHubProvider) runCommand(
+	ctx context.Context,
+	dir, stdin, name string,
+	args ...string,
+) (string, string, error) {
 	fn := p.exec
 	if fn == nil {
 		fn = defaultExec
 	}
-	return fn(ctx, dir, stdin, "gh", args...)
+	return fn(ctx, dir, stdin, name, args...)
 }
 
 func defaultExec(ctx context.Context, dir, stdin, name string, args ...string) (string, string, error) {

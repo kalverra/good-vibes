@@ -200,7 +200,7 @@ render links without a literal GitHub remote inject a fake `Links`, either throu
 Complexity: medium (moves parsing rules across packages and must keep the literal, alias, and gh fallback order exact)
 Risk: low (pure parsing plus a fake ExecFunc pins every argv; no caller changes yet)
 
-- [ ] Add `publish.Links` and implement `GitHubProvider.RepoURL` and `Permalink` through `p.exec`, moving the remote
+- [x] Add `publish.Links` and implement `GitHubProvider.RepoURL` and `Permalink` through `p.exec`, moving the remote
       parsers and their table tests from `gitx/permalink_test.go`, with adapter tests for every branch in the RepoURL
       flow
 - [ ] Add `gitx.Repo.RemoteURL` with tests for a named remote, the default `origin`, a missing remote, and a non-repo
