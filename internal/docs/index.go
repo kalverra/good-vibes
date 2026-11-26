@@ -47,9 +47,34 @@ func (s Scan) groups() []group {
 	sort.Strings(names)
 	groups := make([]group, 0, len(names))
 	for _, name := range names {
-		groups = append(groups, group{name: name, docs: byType[name]})
+		docs := byType[name]
+		if name == "decision" {
+			sort.Slice(docs, func(i, j int) bool { return newestFirst(docs[i], docs[j]) })
+		}
+		groups = append(groups, group{name: name, docs: docs})
 	}
 	return groups
+}
+
+// newestFirst orders decision docs by close date, newest first. Two docs on
+// the same day sort by id, and a doc with no close date sorts last.
+func newestFirst(a, b *Doc) bool {
+	aDate := strings.TrimSpace(a.Meta.Closed)
+	bDate := strings.TrimSpace(b.Meta.Closed)
+	if aDate != bDate {
+		switch {
+		case aDate == "":
+			return false
+		case bDate == "":
+			return true
+		default:
+			return aDate > bDate
+		}
+	}
+	if a.Meta.ID != b.Meta.ID {
+		return a.Meta.ID < b.Meta.ID
+	}
+	return a.Rel < b.Rel
 }
 
 // isHighLevel reports whether a type names a configured high-level doc.
@@ -171,9 +196,9 @@ func (s Scan) areaBuckets(group group, replaced map[string][]*Doc) (map[string]*
 		return names[i] < names[j]
 	})
 	for _, bucket := range buckets {
-		sort.Slice(bucket.live, func(i, j int) bool { return bucket.live[i].Meta.ID < bucket.live[j].Meta.ID })
+		sort.Slice(bucket.live, func(i, j int) bool { return newestFirst(bucket.live[i], bucket.live[j]) })
 		sort.Slice(bucket.replaced, func(i, j int) bool {
-			return bucket.replaced[i].Meta.ID < bucket.replaced[j].Meta.ID
+			return newestFirst(bucket.replaced[i], bucket.replaced[j])
 		})
 	}
 	return buckets, names
@@ -252,14 +277,24 @@ func (s Scan) areaMap(projectName, dir string, bucket *areaBucket, replacedBy ma
 	return []byte(out.String())
 }
 
-// writeAreaDoc writes one ADR line, with the replaced clause when it has one.
+// writeAreaDoc writes one ADR line, with the date and the replaced clause when
+// it has them.
 func writeAreaDoc(out *strings.Builder, doc *Doc, dir, clause string) {
 	summary := doc.summaryOrFallback()
 	if clause != "" {
 		summary = sentence(summary)
 		clause = " " + clause
 	}
-	fmt.Fprintf(out, "- [%s](%s): %s%s\n", doc.titleOrFallback(), areaLink(doc, dir), summary, clause)
+	fmt.Fprintf(out, "- [%s](%s)%s: %s%s\n", doc.titleOrFallback(), areaLink(doc, dir), mapDate(doc), summary, clause)
+}
+
+// mapDate returns the close date a map line shows, or "" for an undated doc.
+func mapDate(doc *Doc) string {
+	closed := strings.TrimSpace(doc.Meta.Closed)
+	if closed == "" {
+		return ""
+	}
+	return " (" + closed + ")"
 }
 
 // replacedClause names the ADRs that replace doc, or returns "" for a live one.
@@ -326,7 +361,14 @@ func (s Scan) mainMap(projectName string) []byte {
 			continue
 		}
 		for _, doc := range group.docs {
-			fmt.Fprintf(&out, "- [%s](%s): %s\n", doc.titleOrFallback(), doc.DocsRel, doc.summaryOrFallback())
+			fmt.Fprintf(
+				&out,
+				"- [%s](%s)%s: %s\n",
+				doc.titleOrFallback(),
+				doc.DocsRel,
+				mapDate(doc),
+				doc.summaryOrFallback(),
+			)
 		}
 	}
 	return []byte(out.String())
@@ -339,7 +381,7 @@ func (s Scan) typeMap(projectName string, group group, dir string) []byte {
 	fmt.Fprintf(&out, "\n## %s\n\n", titleCase(group.name))
 	for _, doc := range group.docs {
 		link := strings.TrimPrefix(doc.DocsRel, strings.TrimSuffix(dir, "/")+"/")
-		fmt.Fprintf(&out, "- [%s](%s): %s\n", doc.titleOrFallback(), link, doc.summaryOrFallback())
+		fmt.Fprintf(&out, "- [%s](%s)%s: %s\n", doc.titleOrFallback(), link, mapDate(doc), doc.summaryOrFallback())
 	}
 	return []byte(out.String())
 }

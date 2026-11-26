@@ -3,6 +3,7 @@ package docs_test
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -96,6 +97,48 @@ func TestMapsNoAreasStayFlat(t *testing.T) {
 		"- [adr-next](next.md): One decision this change made.\n",
 		string(maps[1].Body))
 	assert.NotContains(t, string(maps[1].Body), "areas/")
+}
+
+// decisionSortProject writes five ADRs: two share a date, one is older, and
+// one has no close date.
+func decisionSortProject(t *testing.T) string {
+	t.Helper()
+	return newProject(t, map[string]string{
+		"docs/decisions/new.md":   adr("adr-new", "area: herdr\nclosed: 2026-11-20\n"),
+		"docs/decisions/tie-a.md": adr("adr-tie-a", "area: herdr\nclosed: 2026-06-01\n"),
+		"docs/decisions/tie-b.md": adr("adr-tie-b", "area: herdr\nclosed: 2026-06-01\n"),
+		"docs/decisions/old.md":   adr("adr-old", "area: herdr\nclosed: 2026-01-02\n"),
+		"docs/decisions/lone.md":  adr("adr-lone", "area: herdr\n"),
+	})
+}
+
+func TestMapsSortDecisionsNewestFirst(t *testing.T) {
+	t.Parallel()
+	want := "## Decision\n\n" +
+		"- [adr-new](new.md) (2026-11-20): One decision this change made.\n" +
+		"- [adr-tie-a](tie-a.md) (2026-06-01): One decision this change made.\n" +
+		"- [adr-tie-b](tie-b.md) (2026-06-01): One decision this change made.\n" +
+		"- [adr-old](old.md) (2026-01-02): One decision this change made.\n" +
+		"- [adr-lone](lone.md): One decision this change made.\n"
+
+	t.Run("flat", func(t *testing.T) {
+		t.Parallel()
+		cfg := decisionConfig()
+		cfg.Types["decision"] = config.DocType{Dir: "decisions", OwnMap: true}
+		maps := scanWith(t, decisionSortProject(t), cfg).Maps("demo")
+		require.Len(t, maps, 2)
+		assert.Contains(t, string(maps[1].Body), want)
+	})
+
+	t.Run("area", func(t *testing.T) {
+		t.Parallel()
+		cfg := areasMapConfig()
+		maps := scanWith(t, decisionSortProject(t), cfg).Maps("demo")
+		require.Len(t, maps, 3, "main map, top map, and the herdr area map")
+		area := strings.ReplaceAll(want, "](", "](../")
+		area = strings.Replace(area, "## Decision", "## Live", 1)
+		assert.Contains(t, string(maps[2].Body), area)
+	})
 }
 
 func TestWriteIndexRemovesOrphanAreaMaps(t *testing.T) {
