@@ -955,6 +955,9 @@ type LintConfig struct {
 	// SummaryMax caps a doc summary's length in characters. Zero turns the cap
 	// off.
 	SummaryMax int `toml:"summary_max"`
+	// SummaryMin is the length floor a doc summary should reach in characters.
+	// Lint warns under it, and zero turns the warning off.
+	SummaryMin int `toml:"summary_min"`
 	// AreaMaxLive caps the live ADRs one declared area should hold. Lint warns
 	// once per area over it. Zero turns the cap off.
 	AreaMaxLive int `toml:"area_max_live"`
@@ -1833,6 +1836,9 @@ func (c Config) validateDocs() error {
 	}
 	if c.Docs.Lint.SummaryMax < 0 {
 		return fmt.Errorf("docs.lint.summary_max must not be negative, got %d", c.Docs.Lint.SummaryMax)
+	}
+	if c.Docs.Lint.SummaryMin < 0 {
+		return fmt.Errorf("docs.lint.summary_min must not be negative, got %d", c.Docs.Lint.SummaryMin)
 	}
 	if c.Docs.Lint.AreaMaxLive < 0 {
 		return fmt.Errorf(

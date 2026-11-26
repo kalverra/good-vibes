@@ -18,6 +18,11 @@ import (
 // 0 turns the cap off.
 const DefaultSummaryMax = 240
 
+// DefaultSummaryMin is the length floor docs.lint.summary_min ships with. A
+// summary under it is likely a phrase rather than a sentence; the config's 0
+// turns the warning off.
+const DefaultSummaryMin = 40
+
 // Severity ranks a lint finding.
 type Severity string
 
@@ -146,7 +151,7 @@ func lintDoc(
 		if len(missing) > 0 {
 			add("front-matter", "missing "+strings.Join(missing, ", "))
 		}
-		lintSummary(doc.Meta.Summary, cfg.Lint.SummaryMax, add)
+		lintSummary(doc.Meta.Summary, cfg.Lint.SummaryMax, cfg.Lint.SummaryMin, add, addAt)
 	}
 
 	highLevel, isHighLevel := cfg.HighLevel[doc.Meta.Type]
@@ -195,16 +200,48 @@ func lintDoc(
 	}
 }
 
-// lintSummary reports a summary that is not one plain sentence.
-func lintSummary(summary string, limit int, add func(rule, message string)) {
-	if problem := summaryProblem(summary, limit); problem != "" {
+// lintSummary reports a summary that is not one plain sentence, and warns when
+// it is shorter than docs.lint.summary_min. The short rule is a separate
+// warning because the fixer cannot write a better sentence than the one it has.
+func lintSummary(
+	summary string,
+	maxLen, minLen int,
+	add func(rule, message string),
+	addAt func(rule, message string, severity Severity),
+) {
+	if problem := summaryProblem(summary, maxLen); problem != "" {
 		add("summary", problem)
+		return
+	}
+	if problem := SummaryShortProblem(summary, minLen); problem != "" {
+		addAt("summary-short", problem, SeverityWarn)
 	}
 }
 
+// SummaryProblem returns the finding for a summary that is not one plain
+// sentence, or "" when it passes. check applies it to a proposal summary with
+// the same rules docs lint applies to a doc summary.
+func SummaryProblem(summary string, limit int) string {
+	return summaryProblem(summary, limit)
+}
+
+// SummaryShortProblem returns the warning for a summary under min characters,
+// or "" when it passes. A min of zero turns the warning off.
+func SummaryShortProblem(summary string, minLen int) string {
+	summary = strings.TrimSpace(summary)
+	if minLen <= 0 || summary == "" {
+		return ""
+	}
+	if length := utf8.RuneCountInString(summary); length < minLen {
+		return fmt.Sprintf("summary is %d characters, shorter than %d; write a full sentence", length, minLen)
+	}
+	return ""
+}
+
 // summaryProblem returns the finding for a summary that is not one plain
-// sentence, or "" when it passes. A fence or a second line is always wrong;
-// docs.lint.summary_max sets the length cap, and 0 turns the cap off.
+// sentence, or "" when it passes. A fence, a second line, a trailing colon, or
+// a trailing list marker is always wrong; docs.lint.summary_max sets the length
+// cap, and 0 turns the cap off.
 func summaryProblem(summary string, limit int) string {
 	summary = strings.TrimSpace(summary)
 	switch {
@@ -214,12 +251,25 @@ func summaryProblem(summary string, limit int) string {
 		return "summary holds a code fence; write one plain sentence"
 	case strings.ContainsAny(summary, "\r\n"):
 		return "summary spans more than one line"
+	case strings.HasSuffix(summary, ":"):
+		return "summary ends with a colon; finish the sentence"
+	case endsWithListMarker(summary):
+		return "summary ends with a list marker; finish the sentence"
 	}
 	length := utf8.RuneCountInString(summary)
 	if limit > 0 && length > limit {
 		return fmt.Sprintf("summary is %d characters, max %d", length, limit)
 	}
 	return ""
+}
+
+// endsWithListMarker reports whether summary ends in a numbered or lettered
+// list marker such as "1." or "a.".
+func endsWithListMarker(summary string) bool {
+	if !strings.HasSuffix(summary, ".") {
+		return false
+	}
+	return isListMarker(lastWord(summary[:len(summary)-1]))
 }
 
 // lintSections requires every named level-two section. A section's accepted

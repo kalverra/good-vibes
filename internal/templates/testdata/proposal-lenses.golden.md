@@ -2,6 +2,8 @@
 slug: rate-limit-api
 status: proposed
 created: 2026-10-28
+# summary: One sentence for the ADR. Leave it out to use the Decision section's
+# first sentence.
 # complexity: low | medium | high
 # risk: low | medium | high
 ---

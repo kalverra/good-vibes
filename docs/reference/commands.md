@@ -205,7 +205,8 @@ unrelated changes keep the order you gave them. A dependency outside the batch n
 The ADR lands at `docs/decisions/<slug>.md` with id `adr-<slug>`, `closed` set to the UTC date of the close, `touched`
 set to the modified code directories (from the run diff or handoff `Files touched`), and `related` set to touched or
 checked living doc ids. `tickets` copies the proposal's ticket references, and `builds_on` names each `depends_on`
-change whose ADR already exists. A proposal's `area` carries over unchanged, and each `replaces` slug becomes an ADR id
+change whose ADR already exists. The summary is the proposal's `summary` when it sets one, otherwise the first sentence
+of the `## Decision` section. A proposal's `area` carries over unchanged, and each `replaces` slug becomes an ADR id
 such as `adr-<slug>`. Every other `##` proposal section follows the three standard ones into the ADR, so a lens section
 survives `done`. Each close refreshes an existing docs index (`docs/llms.txt`, any `own_map` type map, and the
 configured nav) with the project name, so `check` reports no stale index. After each close, `done` removes any leftover

@@ -3,6 +3,7 @@ package docs
 import (
 	"fmt"
 	"strings"
+	"unicode"
 
 	"gopkg.in/yaml.v3"
 
@@ -17,8 +18,11 @@ type Section struct {
 
 // Decision is an ADR to render.
 type Decision struct {
-	ID       string
-	Title    string
+	ID    string
+	Title string
+	// Summary overrides the first sentence of the Decision section. A supplied
+	// summary that fails the summary rule falls back to the title.
+	Summary  string
 	Area     string
 	Touched  []string
 	Related  []string
@@ -61,9 +65,16 @@ func RenderDecision(d Decision) ([]byte, error) {
 	return frontmatter.Join(header, []byte(body.String())), nil
 }
 
-// decisionSummary uses the first sentence of the Decision section, or the
-// title when that section is empty or its sentence fails the summary rule.
+// decisionSummary uses the supplied summary when the proposal gives one, and
+// otherwise the first sentence of the Decision section. The title is the
+// fallback when neither passes the summary rule.
 func decisionSummary(d Decision, title string) string {
+	if summary := strings.TrimSpace(d.Summary); summary != "" {
+		if summaryProblem(summary, DefaultSummaryMax) == "" {
+			return summary
+		}
+		return title
+	}
 	for _, section := range d.Sections {
 		if strings.EqualFold(section.Heading, "Decision") {
 			return DecisionSummary(section.Body, title, DefaultSummaryMax)
@@ -86,13 +97,47 @@ func DecisionSummary(body, title string, limit int) string {
 
 // FirstSentence returns the first sentence of the prose outside code fences,
 // with whitespace collapsed so it fits in front matter. A decision often opens
-// with a diagram, which must not become the summary.
+// with a diagram, which must not become the summary. A dot after a number or a
+// single letter is a list marker, not a sentence end, so "ADRs: 1. Foo" stays
+// whole until a real sentence ends.
 func FirstSentence(text string) string {
 	flat := strings.Join(strings.Fields(stripFences(text)), " ")
-	if i := strings.Index(flat, ". "); i >= 0 {
+	for i := 0; i+1 < len(flat); i++ {
+		if flat[i] != '.' || flat[i+1] != ' ' {
+			continue
+		}
+		if isListMarker(lastWord(flat[:i])) {
+			continue
+		}
 		return flat[:i+1]
 	}
 	return flat
+}
+
+// lastWord returns the token ending at the given offset, after the last space.
+func lastWord(text string) string {
+	if _, after, ok := strings.CutLast(text, " "); ok {
+		return after
+	}
+	return text
+}
+
+// isListMarker reports whether word is a numbered or lettered list marker
+// without its dot: digits such as "1" or a single letter such as "a".
+func isListMarker(word string) bool {
+	if word == "" {
+		return false
+	}
+	runes := []rune(word)
+	if len(runes) == 1 {
+		return unicode.IsLetter(runes[0]) || unicode.IsDigit(runes[0])
+	}
+	for _, r := range runes {
+		if !unicode.IsDigit(r) {
+			return false
+		}
+	}
+	return true
 }
 
 // stripFences removes fenced code blocks and keeps the prose around them.

@@ -347,6 +347,36 @@ func TestChangeTicketsWarnsOncePerSystem(t *testing.T) {
 	assert.Equal(t, check.Warn, findings[0].Severity)
 }
 
+func TestChangeProposalSummary(t *testing.T) {
+	t.Parallel()
+	c := newChange(t, proposal("proposed", "summary: \"The ADRs need provenance:\"\n"), "")
+
+	findings := check.Change(c, config.Config{}, noDependencies(c), lens.New())
+	require.Len(t, findings, 1)
+	assert.Equal(t, "summary", findings[0].Rule)
+	assert.Equal(t, check.Error, findings[0].Severity)
+	assert.Contains(t, findings[0].Message, "summary ends with a colon")
+
+	good := newChange(t, proposal("proposed", "summary: The ADRs need provenance.\n"), "")
+	assert.Empty(t, check.Change(good, config.Config{}, noDependencies(good), lens.New()))
+
+	// A summary over the configured cap fails like a doc summary does.
+	cfg := config.Config{Docs: config.DocsConfig{Lint: config.LintConfig{SummaryMax: 20}}}
+	over := newChange(t, proposal("proposed", "summary: This proposal summary is far too long.\n"), "")
+	findings = check.Change(over, cfg, noDependencies(over), lens.New())
+	require.Len(t, findings, 1)
+	assert.Equal(t, "summary", findings[0].Rule)
+	assert.Contains(t, findings[0].Message, "max 20")
+
+	short := newChange(t, proposal("proposed", "summary: Short.\n"), "")
+	cfg = config.Config{Docs: config.DocsConfig{Lint: config.LintConfig{SummaryMin: 40}}}
+	findings = check.Change(short, cfg, noDependencies(short), lens.New())
+	require.Len(t, findings, 1)
+	assert.Equal(t, "summary-short", findings[0].Rule)
+	assert.Equal(t, check.Warn, findings[0].Severity)
+	assert.Contains(t, findings[0].Message, "shorter than 40")
+}
+
 func TestChangeAcceptanceGate(t *testing.T) {
 	t.Parallel()
 	tests := []struct {

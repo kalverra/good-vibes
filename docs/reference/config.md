@@ -58,6 +58,7 @@ already uses the XDG path, and Windows uses `%AppData%\good-vibes\config.toml`.
 | `docs.lint.existing` | `warn` | off, warn, or error. Existing docs get a lighter check than changed ones. |
 | `docs.lint.changed` | `error` | Lint level for docs this change touched. |
 | `docs.lint.summary_max` | `240` | Longest a doc summary may be, in characters. One plain sentence passes; 0 turns the cap off. |
+| `docs.lint.summary_min` | `40` | Shortest a doc summary should be, in characters. Lint warns under it; 0 turns the warning off. |
 | `docs.lint.area_max_live` | `25` | Live ADRs one declared area should hold. Lint warns once per area over it, and `docs area` flags the area. 0 turns the cap off. |
 | `docs.lint.covers_overlap` | `warn` | off, warn, or error. Reports non-ADR docs whose covers entries overlap. |
 | `docs.lint.root_docs` | `warn` | off, warn, or error. Reports top-level Markdown files outside docs/. |

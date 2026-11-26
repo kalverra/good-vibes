@@ -162,8 +162,9 @@ valid before a project turns a check on.
 `good-vibes docs lint` checks:
 
 - required front matter fields are present
-- `summary` is one plain sentence: no code fence, no second line, and no more than `docs.lint.summary_max` characters
-  (240 by default; `0` turns the cap off)
+- `summary` is one plain sentence: no code fence, no second line, no trailing colon or list marker such as `1.` or `a.`,
+  and no more than `docs.lint.summary_max` characters (240 by default; `0` turns the cap off)
+- `summary` reaches `docs.lint.summary_min` characters (`summary-short`; 40 by default, and `0` turns the warning off)
 - `type` is configured and the doc lives in that type's folder
 - every required section for the type exists
 - every section in the type's `diagram_sections` holds a fenced `mermaid` block (`diagram`)
@@ -201,9 +202,9 @@ High-level docs use their own `max_prose_lines` and `diagram_sections` instead.
 
 See [code fences](../concepts/living-docs.md#code-fences) for the fence checks a marker opts out of.
 
-`docs lint --fix` rewrites a decision doc's summary when the rule fails: it uses the first sentence of the Decision
-section, or the title when that sentence fails too. Other doc types are reported and left alone, because code cannot
-write their sentence.
+`docs lint --fix` rewrites a decision doc's summary when the summary rule fails: it uses the first sentence of the
+Decision section, or the title when that sentence fails too. A `summary-short` finding is left alone, because code
+cannot write a better sentence than the one it has. Other doc types are reported and left alone for the same reason.
 
 For a high-level doc, the folder rule is replaced by its configured path, and the diagram, prose, and entries rules
 above apply too.
@@ -212,4 +213,5 @@ Severity comes from the config. Changed files use `docs.lint.changed` and everyt
 Both accept `off`, `warn`, or `error`. A missing `covers` entry uses the changed level when the entry, or a path under
 it, changed, so a change that deletes code fails until the doc covering it drops the entry. `covers-overlap` and
 `root-doc` use `docs.lint.covers_overlap` and `docs.lint.root_docs` (both default to `warn` and accept `off`, `warn`, or
-`error`). `area-size` is always a warning, because splitting an area is advice.
+`error`). `area-size` and `summary-short` are always warnings: splitting an area and writing a fuller sentence are
+advice, and `docs lint --fix` cannot write a better summary than the one it has.

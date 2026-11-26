@@ -236,6 +236,22 @@ func TestDoneWritesClosedTicketsAndBuildsOn(t *testing.T) {
 	assert.Equal(t, []string{"adr-base"}, doc.Meta.BuildsOn)
 }
 
+func TestDoneUsesProposalSummary(t *testing.T) {
+	t.Parallel()
+	store, c, adrPath := doneFixture(t, finishedDesign)
+	proposal, err := c.LoadProposal()
+	require.NoError(t, err)
+	proposal.Meta.Summary = "Limits are keyed by client."
+	require.NoError(t, proposal.Save())
+
+	_, err = store.Done("rate-limit-api", change.DoneOptions{ADRPath: adrPath})
+	require.NoError(t, err)
+
+	doc, err := docs.Load(adrPath)
+	require.NoError(t, err)
+	assert.Equal(t, "Limits are keyed by client.", doc.Meta.Summary)
+}
+
 func TestDoneRequiresCloseout(t *testing.T) {
 	t.Parallel()
 	store, c, adrPath := doneFixture(t, finishedDesign)

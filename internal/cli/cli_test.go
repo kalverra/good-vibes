@@ -1510,7 +1510,7 @@ const cliDoc = `---
 id: flow
 title: The flow
 type: concept
-summary: How a change moves through good-vibes.
+summary: How a change moves from proposal to ADR.
 tags: [flow]
 ---
 # The flow
@@ -1572,7 +1572,7 @@ Ship it.
 	assert.Contains(t, out, "ID")
 	assert.Contains(t, out, "flow")
 	assert.Contains(t, out, "docs/concepts/flow.md")
-	assert.Contains(t, out, "How a change moves through good-vibes.")
+	assert.Contains(t, out, "How a change moves from proposal to ADR.")
 	assert.Contains(t, out, "deploy-api")
 
 	out = h.mustRun("docs", "list", "--type", "runbook")
@@ -1785,7 +1785,7 @@ func TestDocsLintRejectsRetiredKeys(t *testing.T) {
 id: flow
 title: The flow
 type: concept
-summary: How a change moves through good-vibes.
+summary: How a change moves from proposal to ADR.
 sources:
   - "internal/cli/*.go"
 tags: [flow]
@@ -1807,6 +1807,7 @@ tags: [flow]
 func TestDocsLintFixSummaries(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
+	require.NoError(t, fsx.WriteFile(h.path("good-vibes.toml"), []byte("[docs.lint]\nsummary_min = 0\n")))
 	doc := `---
 id: adr-flow
 title: The flow

@@ -34,7 +34,7 @@ func TestLintRootDocsStrayAndStandardMeta(t *testing.T) {
 		"SECURITY.md":        "# Security\n",
 		"license.md":         "# License\n",
 		"NOTES.txt":          "not markdown\n",
-		"docs/concepts/a.md": "---\nid: a\ntitle: A\ntype: concept\nsummary: A.\n---\n# A\n",
+		"docs/concepts/a.md": "---\nid: a\ntitle: A\ntype: concept\nsummary: One concept.\n---\n# A\n",
 	})
 	require.NoError(t, fsx.WriteFile(filepath.Join(root, "subdir.md", "keep.txt"), []byte("dir\n")))
 

@@ -162,8 +162,8 @@ summary: How a change moves.
 func TestFindRejectsDuplicateIDs(t *testing.T) {
 	t.Parallel()
 	root := newProject(t, map[string]string{
-		"docs/concepts/one.md": "---\nid: same\ntitle: One\ntype: concept\nsummary: A.\n---\n# One\n",
-		"docs/concepts/two.md": "---\nid: same\ntitle: Two\ntype: concept\nsummary: B.\n---\n# Two\n",
+		"docs/concepts/one.md": "---\nid: same\ntitle: One\ntype: concept\nsummary: One concept.\n---\n# One\n",
+		"docs/concepts/two.md": "---\nid: same\ntitle: Two\ntype: concept\nsummary: Two concept.\n---\n# Two\n",
 	})
 
 	_, err := scan(t, root).Find("same")
@@ -327,6 +327,21 @@ func TestLintSummary(t *testing.T) {
 			name:    "at the cap",
 			summary: `"` + strings.Repeat("a", 240) + `"`,
 		},
+		{
+			name:    "trailing colon",
+			summary: `"The ADRs need provenance:"`,
+			message: "summary ends with a colon",
+		},
+		{
+			name:    "numbered list marker",
+			summary: `"The ADRs need provenance: 1."`,
+			message: "summary ends with a list marker",
+		},
+		{
+			name:    "lettered list marker",
+			summary: `"Pick one: a."`,
+			message: "summary ends with a list marker",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -361,6 +376,43 @@ func TestLintSummaryCapOff(t *testing.T) {
 		Changed: map[string]bool{"docs/concepts/flow.md": true},
 	})
 	assert.Empty(t, findings)
+}
+
+func TestLintSummaryShort(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		summary string
+		min     int
+		want    bool
+	}{
+		{name: "under the floor", summary: strings.Repeat("a", 39), min: 40, want: true},
+		{name: "at the floor", summary: strings.Repeat("a", 40), min: 40, want: false},
+		{name: "over the floor", summary: strings.Repeat("a", 41), min: 40, want: false},
+		{name: "turned off", summary: strings.Repeat("a", 39), min: 0, want: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			root := newProject(t, map[string]string{
+				"docs/concepts/flow.md": "---\nid: flow\ntitle: The flow\ntype: concept\nsummary: \"" +
+					tt.summary + "\"\n---\n# The flow\n",
+			})
+			cfg := testConfig()
+			cfg.Lint.SummaryMin = tt.min
+			findings := scanWith(t, root, cfg).Lint(cfg, docs.LintOptions{
+				Changed: map[string]bool{"docs/concepts/flow.md": true},
+			})
+			if !tt.want {
+				assert.Empty(t, findings)
+				return
+			}
+			require.Len(t, findings, 1)
+			assert.Equal(t, "summary-short", findings[0].Rule)
+			assert.Equal(t, docs.SeverityWarn, findings[0].Severity)
+			assert.Contains(t, findings[0].Message, "shorter than 40")
+		})
+	}
 }
 
 func TestLintBudgets(t *testing.T) {
@@ -1282,8 +1334,8 @@ func handTableDoc(rows ...string) string {
 func TestLintDuplicateID(t *testing.T) {
 	t.Parallel()
 	root := newProject(t, map[string]string{
-		"docs/concepts/one.md": "---\nid: same\ntitle: One\ntype: concept\nsummary: A.\n---\n# One\n",
-		"docs/concepts/two.md": "---\nid: same\ntitle: Two\ntype: concept\nsummary: B.\n---\n# Two\n",
+		"docs/concepts/one.md": "---\nid: same\ntitle: One\ntype: concept\nsummary: One concept.\n---\n# One\n",
+		"docs/concepts/two.md": "---\nid: same\ntitle: Two\ntype: concept\nsummary: Two concept.\n---\n# Two\n",
 	})
 
 	findings := scan(t, root).Lint(testConfig(), docs.LintOptions{})
@@ -1733,12 +1785,59 @@ func TestFirstSentence(t *testing.T) {
 	assert.Equal(t, "One thing, with two lines.", docs.FirstSentence("One thing, with\ntwo lines."))
 	assert.Equal(
 		t,
+		"The proposal adds provenance on ADRs: 1. Foo bar.",
+		docs.FirstSentence("The proposal adds provenance on ADRs: 1. Foo bar. Next sentence."),
+	)
+	assert.Equal(t, "Pick one: a. Then ship.", docs.FirstSentence("Pick one: a. Then ship."))
+	assert.Equal(t, "Use v1.2 here.", docs.FirstSentence("Use v1.2 here. Next."))
+	assert.Equal(
+		t,
 		"Use TOML.",
 		docs.FirstSentence("```mermaid\nflowchart LR\n  A --> B\n```\n\nUse TOML. It is strict."),
 	)
 	assert.Equal(t, "Use TOML.", docs.FirstSentence("~~~\ndiagram\n~~~\n\nUse TOML. It is strict."))
 	assert.Empty(t, docs.FirstSentence("  "))
 	assert.Empty(t, docs.FirstSentence("```mermaid\nflowchart LR\n  A --> B\n```"))
+}
+
+func TestRenderDecisionUsesSuppliedSummary(t *testing.T) {
+	t.Parallel()
+	content, err := docs.RenderDecision(docs.Decision{
+		ID:      "use-toml",
+		Title:   "Use TOML: config files",
+		Summary: "TOML keeps the config strict and small.",
+		Sections: []docs.Section{
+			{Heading: "Decision", Body: "Use TOML. It is strict and small."},
+		},
+	})
+	require.NoError(t, err)
+
+	path := filepath.Join(t.TempDir(), "use-toml.md")
+	require.NoError(t, fsx.WriteFile(path, content))
+	doc, err := docs.Load(path)
+	require.NoError(t, err)
+
+	assert.Equal(t, "TOML keeps the config strict and small.", doc.Meta.Summary)
+}
+
+func TestRenderDecisionFallsBackToTitleOnBadSuppliedSummary(t *testing.T) {
+	t.Parallel()
+	content, err := docs.RenderDecision(docs.Decision{
+		ID:      "use-toml",
+		Title:   "Use TOML: config files",
+		Summary: "The ADRs need provenance:",
+		Sections: []docs.Section{
+			{Heading: "Decision", Body: "Use TOML. It is strict and small."},
+		},
+	})
+	require.NoError(t, err)
+
+	path := filepath.Join(t.TempDir(), "use-toml.md")
+	require.NoError(t, fsx.WriteFile(path, content))
+	doc, err := docs.Load(path)
+	require.NoError(t, err)
+
+	assert.Equal(t, "Use TOML: config files", doc.Meta.Summary, "a bad supplied summary falls back to the title")
 }
 
 func TestRenderDecisionSkipsDiagramInSummary(t *testing.T) {

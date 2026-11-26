@@ -258,7 +258,7 @@ func TestLintCoversOverlapSeverities(t *testing.T) {
 id: a
 title: A
 type: concept
-summary: A.
+summary: One concept.
 covers:
   - internal/alpha
 ---
@@ -268,7 +268,7 @@ covers:
 id: b
 title: B
 type: concept
-summary: B.
+summary: Two concept.
 covers:
   - internal/alpha
 ---

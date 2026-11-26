@@ -442,6 +442,9 @@ func proposalFindings(c *change.Change, proposal *change.Proposal, cfg config.Co
 	add := func(rule, message string) {
 		findings = append(findings, Finding{Path: path, Rule: rule, Severity: Error, Message: message})
 	}
+	addWarn := func(rule, message string) {
+		findings = append(findings, Finding{Path: path, Rule: rule, Severity: Warn, Message: message})
+	}
 
 	if proposal.Meta.Slug != c.Slug {
 		add("proposal", fmt.Sprintf("front matter slug %q does not match the folder %q", proposal.Meta.Slug, c.Slug))
@@ -508,6 +511,13 @@ func proposalFindings(c *change.Change, proposal *change.Proposal, cfg config.Co
 	}
 	for _, problem := range proposal.Meta.TicketProblems() {
 		add("tickets", problem)
+	}
+	if summary := strings.TrimSpace(proposal.Meta.Summary); summary != "" {
+		if problem := docs.SummaryProblem(summary, cfg.Docs.Lint.SummaryMax); problem != "" {
+			add("summary", problem)
+		} else if problem := docs.SummaryShortProblem(summary, cfg.Docs.Lint.SummaryMin); problem != "" {
+			addWarn("summary-short", problem)
+		}
 	}
 	return findings
 }

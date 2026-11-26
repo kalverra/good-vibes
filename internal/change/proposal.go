@@ -30,6 +30,7 @@ type Meta struct {
 	Slug       string   `yaml:"slug"`
 	Status     Status   `yaml:"status"`
 	Created    string   `yaml:"created"`
+	Summary    string   `yaml:"summary,omitempty"`
 	AcceptedBy []string `yaml:"accepted_by,omitempty"`
 	AcceptedAt string   `yaml:"accepted_at,omitempty"`
 	AcceptedIn string   `yaml:"accepted_in,omitempty"`

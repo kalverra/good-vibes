@@ -398,6 +398,7 @@ func renderADR(
 	return docs.RenderDecision(docs.Decision{
 		ID:       ADRID(c.Slug),
 		Title:    markdown.Title(proposal.Body),
+		Summary:  strings.TrimSpace(proposal.Meta.Summary),
 		Area:     strings.TrimSpace(proposal.Meta.Area),
 		Touched:  provenance.Touched,
 		Related:  provenance.Related,

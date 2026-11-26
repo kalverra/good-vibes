@@ -170,7 +170,7 @@ table tests)
       an injectable UTC clock, the proposal's tickets, and the ADR ids of the `depends_on` changes that have one. Lint
       `closed` (valid date) and `builds_on` (resolves to a decision, not itself). Docs: `reference/doc-front-matter.md`
       fields and lint rules, `reference/commands.md` for what `done` writes.
-- [ ] Add optional `summary` to the proposal, checked by `check`, and used by close ahead of the Decision sentence. Fix
+- [x] Add optional `summary` to the proposal, checked by `check`, and used by close ahead of the Decision sentence. Fix
       `FirstSentence` so a list marker is not a sentence end, make `summaryProblem` reject a trailing `:` or list
       marker, and add the `summary-short` rule with `docs.lint.summary_min` (default 40). Update the proposal template
       and the `propose` and `close` skills, then refresh the repo's installed skills with `good-vibes update`. Docs:

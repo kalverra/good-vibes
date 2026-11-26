@@ -25,6 +25,7 @@ Every proposal starts with YAML front matter, a blank line, and an H1 title. The
 | `slug` | string | `propose` | Change slug; it must match the folder name |
 | `status` | string | the flow commands | One of `proposed`, `accepted`, `designed`, `implementing`, `done`, or `rejected` |
 | `created` | date | `propose` | Creation date as `YYYY-MM-DD` |
+| `summary` | string | hand | Optional ADR summary; overrides the Decision section's first sentence |
 | `accepted_by` | list of strings | `accept` | Names of the people who agreed |
 | `accepted_at` | RFC 3339 time | `accept` | When the change was accepted |
 | `accepted_in` | URL | `accept` | Optional `http` or `https` link to the review |
@@ -52,6 +53,20 @@ before `## TODO`. Each section is a heading from the lens's `title` and an HTML 
 
 Replace the comment with the answer. Guidance must not contain `-->`, because that would end the comment; the loader
 fails on such a file, so `propose` and `design` stop before writing.
+
+### `summary`
+
+`summary` is optional. When set, `good-vibes done` uses it as the ADR summary ahead of the `## Decision` section's first
+sentence:
+
+```yaml
+summary: Give each API client its own rate limit.
+```
+
+Leave it out to use the Decision section's first sentence. `good-vibes check` applies the same rules docs lint applies
+to a doc summary: one plain sentence, no code fence or second line, no trailing colon or list marker, and no more than
+`docs.lint.summary_max` characters. It warns under `docs.lint.summary_min` characters. A summary that fails the sentence
+rule falls back to the title when the ADR renders, so write it in the proposal where a person can see it.
 
 ### `depends_on`
 
