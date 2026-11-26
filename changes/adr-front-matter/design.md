@@ -185,7 +185,7 @@ Risk: medium (the map is what every agent reads first, and tests check its text 
 
 - [x] Sort every ADR list newest first, ties by id and undated last, and show the date on each ADR map line, in the flat
       map and in each area map. Docs: `concepts/living-docs.md` where it describes the decision maps.
-- [ ] Add `docs list --since` and `--ticket`, and order `docs for` decisions newest first with `closed` in text and
+- [x] Add `docs list --since` and `--ticket`, and order `docs for` decisions newest first with `closed` in text and
       JSON. Docs: `reference/commands.md` for both commands.
 
 ### Phase 3: Backfill this repo

@@ -211,6 +211,126 @@ func lookupLine(out, id string) string {
 	return ""
 }
 
+func TestDocsListSinceTicketAndForOrder(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	h.mustRun("init")
+
+	writeTestFile(t, h.path("pkg", "alpha", "alpha.go"), "package alpha\n")
+	writeTestFile(t, h.path("docs", "decisions", "new.md"), `---
+id: adr-new
+title: New decision
+type: decision
+summary: The newest decision, linked to two tickets.
+closed: 2026-11-20
+tickets: [gh:12, jira:ABC-1]
+touched:
+  - pkg/alpha
+---
+
+# New decision
+`)
+	writeTestFile(t, h.path("docs", "decisions", "tie.md"), `---
+id: adr-tie
+title: Tie decision
+type: decision
+summary: A decision closed on the same day as the newest one.
+closed: 2026-11-20
+tickets: [linear:ENG-1]
+touched:
+  - pkg/alpha
+---
+
+# Tie decision
+`)
+	writeTestFile(t, h.path("docs", "decisions", "old.md"), `---
+id: adr-old
+title: Old decision
+type: decision
+summary: A decision closed earlier in the year.
+closed: 2026-01-01
+touched:
+  - pkg/alpha
+---
+
+# Old decision
+`)
+	writeTestFile(t, h.path("docs", "decisions", "undated.md"), `---
+id: adr-undated
+title: Undated decision
+type: decision
+summary: A decision that carries no close date yet.
+touched:
+  - pkg/alpha
+---
+
+# Undated decision
+`)
+
+	since := h.mustRun("docs", "list", "--since", "2026-06-01", "--type", "decision")
+	assert.Contains(t, since, "adr-new")
+	assert.Contains(t, since, "adr-tie")
+	assert.NotContains(t, since, "adr-old")
+	assert.NotContains(t, since, "adr-undated")
+
+	withPrefix := h.mustRun("docs", "list", "--ticket", "gh:12", "--type", "decision")
+	assert.Contains(t, withPrefix, "adr-new")
+	assert.NotContains(t, withPrefix, "adr-tie")
+
+	withoutPrefix := h.mustRun("docs", "list", "--ticket", "12", "--type", "decision")
+	assert.Equal(t, withPrefix, withoutPrefix)
+
+	assert.Contains(t, h.mustRun("docs", "list", "--ticket", "ENG-1", "--type", "decision"), "adr-tie")
+	assert.Equal(t, "no docs\n", h.mustRun("docs", "list", "--ticket", "nope"))
+
+	combined := h.mustRun("docs", "list", "--since", "2026-06-01", "--ticket", "ENG-1", "--type", "decision")
+	assert.Contains(t, combined, "adr-tie")
+	assert.NotContains(t, combined, "adr-new")
+
+	err := h.run("docs", "list", "--since", "November")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "invalid --since")
+
+	out := h.mustRun("docs", "for", "pkg/alpha", "--type", "decision")
+	assert.Equal(t, []string{"adr-new", "adr-tie", "adr-old", "adr-undated"}, decisionIDs(out))
+	assert.Contains(t, lookupLine(out, "adr-new"), "2026-11-20")
+	undated := strings.Fields(lookupLine(out, "adr-undated"))
+	require.GreaterOrEqual(t, len(undated), 4)
+	assert.Equal(t, []string{"-", "-"}, undated[2:4])
+
+	jsonOut := h.mustRun("docs", "for", "pkg/alpha", "--type", "decision", "--json")
+	var parsed struct {
+		Decisions []struct {
+			ID     string `json:"id"`
+			Closed string `json:"closed"`
+		} `json:"decisions"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(jsonOut), &parsed))
+	require.Len(t, parsed.Decisions, 4)
+	assert.Equal(t, "adr-new", parsed.Decisions[0].ID)
+	assert.Equal(t, "2026-11-20", parsed.Decisions[0].Closed)
+	assert.Equal(t, "adr-tie", parsed.Decisions[1].ID)
+	assert.Equal(t, "2026-11-20", parsed.Decisions[1].Closed)
+	assert.Equal(t, "adr-old", parsed.Decisions[2].ID)
+	assert.Equal(t, "2026-01-01", parsed.Decisions[2].Closed)
+	assert.Equal(t, "adr-undated", parsed.Decisions[3].ID)
+	assert.Empty(t, parsed.Decisions[3].Closed)
+}
+
+// decisionIDs returns the ADR ids in output order, reading the first column of
+// each decision table row.
+func decisionIDs(out string) []string {
+	var ids []string
+	for line := range strings.SplitSeq(out, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) > 0 && strings.HasPrefix(fields[0], "adr-") {
+			ids = append(ids, fields[0])
+		}
+	}
+	return ids
+}
+
 func TestDocsForGitHistory(t *testing.T) {
 	t.Parallel()
 

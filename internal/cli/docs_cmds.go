@@ -8,9 +8,9 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strings"
 	"text/tabwriter"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -63,15 +63,23 @@ func (c *command) docsListCmd() *cobra.Command {
 	var typeName string
 	var tag string
 	var area string
+	var since string
+	var ticket string
 	cmd := &cobra.Command{
 		Use:   "list",
 		Short: "List docs with id, path, and summary",
 		Example: `good-vibes docs list
 good-vibes docs list --type runbook
 good-vibes docs list --tag cli
-good-vibes docs list --area herdr`,
+good-vibes docs list --area herdr
+good-vibes docs list --since 2026-01-01
+good-vibes docs list --ticket PLAT-123`,
 		Args: cobra.NoArgs,
 		RunE: func(_ *cobra.Command, _ []string) error {
+			sinceDate, err := parseSince(since)
+			if err != nil {
+				return err
+			}
 			tree, _, _, err := c.docsTree()
 			if err != nil {
 				return err
@@ -97,6 +105,12 @@ good-vibes docs list --area herdr`,
 				if area != "" && strings.TrimSpace(doc.Meta.Area) != area {
 					continue
 				}
+				if !sinceDate.IsZero() && !closedOnOrAfter(doc, sinceDate) {
+					continue
+				}
+				if ticket != "" && !ticketMatches(doc.Meta.Tickets, ticket) {
+					continue
+				}
 				listed = append(listed, doc)
 			}
 			if len(listed) == 0 {
@@ -114,7 +128,44 @@ good-vibes docs list --area herdr`,
 	cmd.Flags().StringVar(&typeName, "type", "", "only docs of this type")
 	cmd.Flags().StringVar(&tag, "tag", "", "only docs with this tag")
 	cmd.Flags().StringVar(&area, "area", "", "only docs in this area")
+	cmd.Flags().StringVar(&since, "since", "", "only docs closed on or after this YYYY-MM-DD date")
+	cmd.Flags().StringVar(&ticket, "ticket", "", "only docs whose tickets hold this key (system prefix optional)")
 	return cmd
+}
+
+// parseSince parses the --since date. An empty value returns the zero time.
+func parseSince(value string) (time.Time, error) {
+	if strings.TrimSpace(value) == "" {
+		return time.Time{}, nil
+	}
+	date, err := time.Parse(docs.CloseDateLayout, value)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("invalid --since %q: use YYYY-MM-DD", value)
+	}
+	return date, nil
+}
+
+// closedOnOrAfter reports whether doc carries a closed date on or after date.
+// A doc with no closed date, or a malformed one, is dropped.
+func closedOnOrAfter(doc *docs.Doc, date time.Time) bool {
+	closed, err := time.Parse(docs.CloseDateLayout, strings.TrimSpace(doc.Meta.Closed))
+	return err == nil && !closed.Before(date)
+}
+
+// ticketMatches reports whether tickets holds key, with or without the
+// <system>: prefix.
+func ticketMatches(tickets []string, key string) bool {
+	key = strings.TrimSpace(key)
+	if key == "" {
+		return false
+	}
+	for _, ticket := range tickets {
+		ticket = strings.TrimSpace(ticket)
+		if ticket == key || strings.HasSuffix(ticket, ":"+key) {
+			return true
+		}
+	}
+	return false
 }
 
 func (c *command) docsAreaCmd() *cobra.Command {
@@ -905,9 +956,7 @@ func appendGitHistoryMatches(
 		})
 		already[doc.Rel] = true
 	}
-	sort.Slice(result.Decisions, func(i, j int) bool {
-		return result.Decisions[i].Doc.Rel < result.Decisions[j].Doc.Rel
-	})
+	docs.SortDecisions(result.Decisions)
 	return nil
 }
 
@@ -916,6 +965,7 @@ type lookupJSONMatch struct {
 	Path       string   `json:"path"`
 	Type       string   `json:"type"`
 	Area       string   `json:"area,omitempty"`
+	Closed     string   `json:"closed,omitempty"`
 	Match      string   `json:"match"`
 	Summary    string   `json:"summary"`
 	ReplacedBy []string `json:"replaced_by,omitempty"`
@@ -946,6 +996,7 @@ func writeLookupJSON(w io.Writer, result docs.LookupResult, replacedBy map[strin
 			Path:       m.Doc.Rel,
 			Type:       m.Doc.Meta.Type,
 			Area:       strings.TrimSpace(m.Doc.Meta.Area),
+			Closed:     strings.TrimSpace(m.Doc.Meta.Closed),
 			Match:      m.Match,
 			Summary:    m.Doc.Meta.Summary,
 			ReplacedBy: replacerIDs(m.Doc, replacedBy),
@@ -988,21 +1039,25 @@ func writeLookupSection(w io.Writer, matches []docs.LookupMatch) error {
 	return tw.Flush()
 }
 
-// writeDecisionSection lists ADRs with their area, and marks a replaced ADR
-// with the ids that replaced it so a reader learns it is history.
+// writeDecisionSection lists ADRs with their area and close date, and marks a
+// replaced ADR with the ids that replaced it so a reader learns it is history.
 func writeDecisionSection(w io.Writer, matches []docs.LookupMatch, replacedBy map[string][]*docs.Doc) error {
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	writef(tw, "ID\tPATH\tAREA\tMATCH\tSUMMARY\n")
+	writef(tw, "ID\tPATH\tAREA\tCLOSED\tMATCH\tSUMMARY\n")
 	for _, m := range matches {
 		area := strings.TrimSpace(m.Doc.Meta.Area)
 		if area == "" {
 			area = "-"
 		}
+		closed := strings.TrimSpace(m.Doc.Meta.Closed)
+		if closed == "" {
+			closed = "-"
+		}
 		summary := m.Doc.Meta.Summary
 		if replaced := replacerIDs(m.Doc, replacedBy); len(replaced) > 0 {
 			summary = fmt.Sprintf("%s (replaced by %s)", summary, strings.Join(replaced, ", "))
 		}
-		writef(tw, "%s\t%s\t%s\t%s\t%s\n", m.Doc.Meta.ID, m.Doc.Rel, area, m.Match, summary)
+		writef(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", m.Doc.Meta.ID, m.Doc.Rel, area, closed, m.Match, summary)
 	}
 	return tw.Flush()
 }

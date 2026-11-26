@@ -7,8 +7,8 @@ import (
 	"time"
 )
 
-// closeDateLayout is the date format a decision doc's closed field uses.
-const closeDateLayout = "2006-01-02"
+// CloseDateLayout is the date format a decision doc's closed field uses.
+const CloseDateLayout = "2006-01-02"
 
 // lintDecisionFields checks the decision-only close fields: closed, tickets,
 // and builds_on. A living doc may not carry any of them. Every decision doc
@@ -60,6 +60,6 @@ func lintBuildsOn(buildsOn []string, id string, idTypes map[string][]string, add
 
 // validCloseDate reports whether value parses as a YYYY-MM-DD date.
 func validCloseDate(value string) bool {
-	_, err := time.Parse(closeDateLayout, value)
+	_, err := time.Parse(CloseDateLayout, value)
 	return err == nil
 }

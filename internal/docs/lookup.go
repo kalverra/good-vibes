@@ -22,7 +22,8 @@ type LookupResult struct {
 
 // ForPaths returns living docs whose covers overlap paths and decision docs
 // whose touched paths overlap paths or whose related IDs reference a matched
-// living doc. Results are sorted by doc path.
+// living doc. Living matches are sorted by doc path, and decisions newest
+// first with undated ones last.
 func (s Scan) ForPaths(paths []string) LookupResult {
 	queries := cleanQueryPaths(paths)
 	if len(queries) == 0 {
@@ -67,11 +68,16 @@ func (s Scan) ForPaths(paths []string) LookupResult {
 	}
 
 	sort.Slice(result.Living, func(i, j int) bool { return result.Living[i].Doc.Rel < result.Living[j].Doc.Rel })
-	sort.Slice(
-		result.Decisions,
-		func(i, j int) bool { return result.Decisions[i].Doc.Rel < result.Decisions[j].Doc.Rel },
-	)
+	SortDecisions(result.Decisions)
 	return result
+}
+
+// SortDecisions orders decision matches newest first, ties by id, and a match
+// with no close date last. The map lists use the same order.
+func SortDecisions(matches []LookupMatch) {
+	sort.SliceStable(matches, func(i, j int) bool {
+		return newestFirst(matches[i].Doc, matches[j].Doc)
+	})
 }
 
 // ReplacedBy maps an ADR id to the decision docs that name it in replaces. It

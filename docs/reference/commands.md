@@ -703,7 +703,7 @@ paths offline, whereas `pr` omits the footer when no GitHub URL can be resolved.
 | `good-vibes docs impact [--base <name>]` | List docs whose coverage the diff touched |
 | `good-vibes docs index` | Write the docs index |
 | `good-vibes docs lint [--all] [--fix]` | Check doc front matter and sections |
-| `good-vibes docs list [--area <name>] [--tag <name>] [--type <name>]` | List docs with id, path, and summary |
+| `good-vibes docs list [--area <name>] [--since <name>] [--tag <name>] [--ticket <name>] [--type <name>]` | List docs with id, path, and summary |
 | `good-vibes docs names` | Check names in code spans against configured vocabularies |
 | `good-vibes docs template <type> [--id <name>] [--title <name>]` | Print a starter doc |
 <!-- good-vibes:end commands-docs -->
@@ -715,6 +715,9 @@ reports the other doc types without changing them.
 
 `docs list` prints each doc's id, path, and summary. `--type` and `--tag` narrow the list, and `--area` keeps only
 decision docs that carry that declared area, which is how a reader surveys one part of the ADR map.
+`--since <YYYY-MM-DD>` keeps only docs closed on or after that date and drops docs with no `closed`, and
+`--ticket <key>` keeps docs whose `tickets` hold the key, with or without its `<system>:` prefix. Every filter combines,
+so `--since 2026-01-01 --ticket PLAT-123` lists decisions that satisfy both.
 
 `docs area` reports each declared area with its live and replaced ADR counts and flags an area whose live count passes
 `docs.lint.area_max_live`, then the ADRs with no `area` and each area an ADR names that `docs.areas` does not declare.
@@ -728,9 +731,10 @@ target that `docs.areas` does not declare. Renaming onto an area that ADRs alrea
 ADRs with `set`. Neither command rewrites the generated maps, so run `docs index` after them.
 
 `docs for` prints living docs whose `covers` entries overlap the path, plus ADRs matched through `touched`, a related
-living doc, or, with `--git`, git history. Each decision row carries its area, or `-` when it has none, and a replaced
-ADR names the ADR that replaced it, as `(replaced by adr-x)`. `--json` adds `area` and `replaced_by` to each decision
-match, so a tool learns the same thing without opening the ADR.
+living doc, or, with `--git`, git history. Decisions print newest first, ties by id, and an ADR with no `closed` last.
+Each decision row carries its area and close date, each `-` when it has none, and a replaced ADR names the ADR that
+replaced it, as `(replaced by adr-x)`. `--json` adds `area`, `closed`, and `replaced_by` to each decision match, so a
+tool learns the same thing without opening the ADR.
 
 `docs index` writes `docs/llms.txt`, one `<type dir>/llms.txt` for each type with `own_map` set, and, when `docs.nav` is
 set, the nav file. `docs template` needs `--id`; an omitted `--title` is derived from the id.
