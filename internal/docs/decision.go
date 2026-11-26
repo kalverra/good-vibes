@@ -23,6 +23,9 @@ type Decision struct {
 	Touched  []string
 	Related  []string
 	Replaces []string
+	Closed   string
+	Tickets  []string
+	BuildsOn []string
 	Sections []Section
 }
 
@@ -42,6 +45,9 @@ func RenderDecision(d Decision) ([]byte, error) {
 		Touched:  d.Touched,
 		Related:  d.Related,
 		Replaces: d.Replaces,
+		Closed:   d.Closed,
+		Tickets:  d.Tickets,
+		BuildsOn: d.BuildsOn,
 	}
 	header, err := yaml.Marshal(meta)
 	if err != nil {

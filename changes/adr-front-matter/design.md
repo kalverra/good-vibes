@@ -51,9 +51,9 @@ flowchart TD
   `<system>:<key>` entries), and `builds_on` (ADR ids). A non-decision doc that sets any of them fails lint, as with
   `touched`.
 - **`builds_on`** holds the ADR id for each `depends_on` slug whose ADR exists when the change closes. A dependency with
-  no ADR yet is left out, since an id that resolves to nothing would fail lint. `OrderDone` already closes a batch in
-  dependency order, so batched changes record each other. `BuildDoneProvenance` computes it from the scan, next to
-  `Related`.
+  no ADR yet is left out, since an id that resolves to nothing would fail lint. `BuildDoneProvenance` computes it from
+  the scan, next to `Related`. A batch renders every plan before the first write, so a change records only dependencies
+  whose ADRs are already on disk, not the ones closing later in the same batch.
 - **`closed`** comes from a clock on `DoneOptions` that `closing.Prepare` sets, so tests can pin the date. The date is
   UTC, like `accepted_at`.
 - **Proposal** gains optional `summary`. `check` runs it through the same rules lint runs on a summary. `renderADR`
@@ -166,7 +166,7 @@ check, and lint)
 Risk: medium (the close step runs at the end of every orchestrated run, and its output is checked mostly by golden and
 table tests)
 
-- [ ] Add decision-only `closed`, `tickets`, and `builds_on` to doc front matter. Make close write them: the date from
+- [x] Add decision-only `closed`, `tickets`, and `builds_on` to doc front matter. Make close write them: the date from
       an injectable UTC clock, the proposal's tickets, and the ADR ids of the `depends_on` changes that have one. Lint
       `closed` (valid date) and `builds_on` (resolves to a decision, not itself). Docs: `reference/doc-front-matter.md`
       fields and lint rules, `reference/commands.md` for what `done` writes.

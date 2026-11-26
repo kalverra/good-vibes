@@ -1,6 +1,6 @@
 ---
 slug: adr-front-matter
-status: designed
+status: implementing
 created: "2026-11-25"
 accepted_by:
     - adam

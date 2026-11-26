@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -305,6 +306,7 @@ func TestReadRecordRoundTripsThroughADR(t *testing.T) {
 		sections,
 		"",
 		change.DoneProvenance{},
+		time.Date(2026, 11, 25, 0, 0, 0, 0, time.UTC),
 	)
 	require.NoError(t, err)
 

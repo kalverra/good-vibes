@@ -8,6 +8,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/docs"
@@ -112,6 +113,7 @@ func Prepare(tree Tree, req Request) (*Plan, error) {
 		Skips:      skipsFor(req.Force),
 		Provenance: provenance(tree, req.Run, scan, c),
 		Areas:      tree.Config.Docs.AreaNames(),
+		Now:        time.Now,
 	})
 
 	var problems []string

@@ -17,7 +17,8 @@ import (
 // FrontMatter is the YAML header every living doc carries. Covers names the
 // code the doc describes: project-relative files or directories. Touched
 // records historical code paths on decision docs, and Area and Replaces group
-// and supersede decision docs.
+// and supersede decision docs. Closed, Tickets, and BuildsOn record a decision
+// doc's close date, the tickets its proposal named, and the ADRs it builds on.
 type FrontMatter struct {
 	ID       string   `yaml:"id"`
 	Title    string   `yaml:"title"`
@@ -29,6 +30,9 @@ type FrontMatter struct {
 	Tags     []string `yaml:"tags,omitempty"`
 	Related  []string `yaml:"related,omitempty"`
 	Replaces []string `yaml:"replaces,omitempty"`
+	Closed   string   `yaml:"closed,omitempty"`
+	Tickets  []string `yaml:"tickets,omitempty"`
+	BuildsOn []string `yaml:"builds_on,omitempty"`
 	Budget   *Budget  `yaml:"budget,omitempty"`
 }
 

@@ -184,6 +184,7 @@ func lintDoc(
 			}
 		}
 		lintAreas(doc, cfg, idTypes, add)
+		lintDecisionFields(doc, idTypes, add)
 	}
 	lintNames(doc, projectDir, cfg, opts.ChangeDir, add)
 	lintHandTables(doc, cfg, vocabs, add)

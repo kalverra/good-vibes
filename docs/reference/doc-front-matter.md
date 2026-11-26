@@ -33,6 +33,9 @@ and the Markdown linter requires it.
 | `touched` | list of strings | no | Historical project-relative paths on `decision` docs; not checked for disk existence |
 | `area` | string | no | Name of a declared `docs.areas` area; decision docs only |
 | `replaces` | list of strings | no | Decision doc ids this ADR replaces; each must be another decision doc |
+| `closed` | string | yes on `decision` docs | UTC date the change closed, `YYYY-MM-DD`; `good-vibes done` writes it |
+| `tickets` | list of strings | no | `<system>:<key>` ticket references copied from the proposal; decision docs only |
+| `builds_on` | list of strings | no | Decision doc ids this ADR builds on, from the proposal's `depends_on`; decision docs only |
 | `budget` | table | no | Per-doc limits that replace the type's; see [Budget overrides](#budget-overrides) |
 
 ```yaml
@@ -178,8 +181,10 @@ valid before a project turns a check on.
   existence
 - when `docs.areas` declares any areas, a decision doc has an `area` that is declared there; a repo with no declared
   areas skips the `area` and `replaces` rules
-- only decision docs carry `area` and `replaces`
+- only decision docs carry `area`, `replaces`, `closed`, `tickets`, and `builds_on`
+- every decision doc carries `closed`, a `YYYY-MM-DD` date
 - every `replaces` id resolves to another decision doc, so an ADR never replaces itself or a living doc
+- every `builds_on` id resolves to another decision doc, so an ADR never builds on itself or a living doc
 - no declared area holds more live ADRs than `docs.lint.area_max_live` (`area-size`; 25 by default, and `0` turns the
   cap off)
 - a table of three or more names from one configured vocabulary is hand-written (`hand-table`); make it a generated

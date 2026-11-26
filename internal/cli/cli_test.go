@@ -1813,6 +1813,7 @@ title: The flow
 type: decision
 summary: '` + "```mermaid" + ` flowchart LR A --> B` + "```" + `'
 tags: [flow]
+closed: 2026-11-25
 ---
 
 # The flow

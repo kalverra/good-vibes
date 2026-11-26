@@ -25,9 +25,44 @@ func BuildDoneProvenance(
 	ch *Change,
 ) DoneProvenance {
 	return DoneProvenance{
-		Touched: collapseTouchedDirs(changesRel, docsRel, slug, changedPaths),
-		Related: collectRelatedDocIDs(scan, changedPaths, ch),
+		Touched:  collapseTouchedDirs(changesRel, docsRel, slug, changedPaths),
+		Related:  collectRelatedDocIDs(scan, changedPaths, ch),
+		BuildsOn: buildsOnIDs(scan, ch),
 	}
+}
+
+// buildsOnIDs maps each depends_on slug whose ADR exists in the scan to its
+// ADR id, keeping depends_on order and dropping blanks and duplicates. A
+// dependency with no ADR yet is left out, since lint would not resolve it.
+func buildsOnIDs(scan docs.Scan, ch *Change) []string {
+	if ch == nil {
+		return nil
+	}
+	proposal, err := ch.LoadProposal()
+	if err != nil {
+		return nil
+	}
+	decisions := make(map[string]bool, len(scan.Docs))
+	for _, doc := range scan.Docs {
+		if doc.Meta.Type == "decision" && doc.Meta.ID != "" {
+			decisions[doc.Meta.ID] = true
+		}
+	}
+	seen := make(map[string]bool, len(proposal.Meta.DependsOn))
+	var ids []string
+	for _, dep := range proposal.Meta.DependsOn {
+		dep = strings.TrimSpace(dep)
+		if dep == "" {
+			continue
+		}
+		id := ADRID(dep)
+		if !decisions[id] || seen[id] {
+			continue
+		}
+		seen[id] = true
+		ids = append(ids, id)
+	}
+	return ids
 }
 
 // HandoffFilesTouched extracts project-relative paths from Files touched

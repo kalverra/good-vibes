@@ -426,7 +426,7 @@ func TestDocsIndexOwnMap(t *testing.T) {
 		Root:  "docs",
 		Types: map[string]config.DocType{"decision": {Dir: "decisions", OwnMap: true}},
 	}}
-	adr := "---\nid: one\ntitle: One\ntype: decision\nsummary: One call.\n---\n# One\n"
+	adr := "---\nid: one\ntitle: One\ntype: decision\nsummary: One call.\nclosed: 2026-11-25\n---\n# One\n"
 	require.NoError(t, fsx.WriteFile(filepath.Join(root, "docs", "decisions", "one.md"), []byte(adr)))
 
 	findings, err := check.Docs(check.Options{ProjectDir: root, Config: cfg})
@@ -440,7 +440,7 @@ func TestDocsIndexOwnMap(t *testing.T) {
 	assert.Empty(t, findings)
 
 	require.NoError(t, fsx.WriteFile(filepath.Join(root, "docs", "decisions", "two.md"), []byte(
-		"---\nid: two\ntitle: Two\ntype: decision\nsummary: Two call.\n---\n# Two\n")))
+		"---\nid: two\ntitle: Two\ntype: decision\nsummary: Two call.\nclosed: 2026-11-25\n---\n# Two\n")))
 
 	findings, err = check.Docs(check.Options{ProjectDir: root, Config: cfg})
 	require.NoError(t, err)

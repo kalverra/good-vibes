@@ -7,6 +7,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/kalverra/good-vibes/internal/docs"
 	"github.com/kalverra/good-vibes/internal/docshape"
@@ -18,8 +19,9 @@ import (
 // rendered ADR. The CLI gathers it from git/run state and the docs tree, which
 // this package cannot import.
 type DoneProvenance struct {
-	Touched []string
-	Related []string
+	Touched  []string
+	Related  []string
+	BuildsOn []string
 }
 
 // Check names tag every problem PlanDone reports. The closing package owns the
@@ -41,12 +43,15 @@ type DoneOptions struct {
 	// Skips names the checks this close does not run. The closing package builds
 	// it from --force; a nil or empty set runs every check.
 	Skips map[string]bool
-	// Provenance records the directories touched and living docs related to the
-	// change on the rendered ADR.
+	// Provenance records the directories touched, living docs related to the
+	// change, and ADR ids it builds on.
 	Provenance DoneProvenance
 	// Areas names the declared docs areas. An empty list turns the area check
 	// off, so a project that declares none closes as it did before.
 	Areas []string
+	// Now reads the clock. Its UTC date becomes the ADR's closed field. Nil
+	// uses time.Now, so a test can pin the date.
+	Now func() time.Time
 }
 
 // DonePlan is a change that passed every check, with its ADR rendered and ready
@@ -145,7 +150,11 @@ func (s *Store) PlanDone(slug string, opts DoneOptions) (*DonePlan, error) {
 		return nil, errors.New(strings.Join(problems, "; "))
 	}
 
-	adr, err := renderADR(c, proposal, closeout, checked, opts.Provenance)
+	now := time.Now
+	if opts.Now != nil {
+		now = opts.Now
+	}
+	adr, err := renderADR(c, proposal, closeout, checked, opts.Provenance, now())
 	if err != nil {
 		return nil, err
 	}
@@ -351,6 +360,7 @@ func renderADR(
 	closeout []string,
 	docsChecked string,
 	provenance DoneProvenance,
+	closed time.Time,
 ) ([]byte, error) {
 	sections := make([]docs.Section, 0, len(docshape.ProposalSections())+len(closeout)+1)
 	for _, name := range docshape.ProposalSections() {
@@ -392,6 +402,9 @@ func renderADR(
 		Touched:  provenance.Touched,
 		Related:  provenance.Related,
 		Replaces: adrIDs(proposal.Meta.Replaces),
+		Closed:   closed.UTC().Format(DateLayout),
+		Tickets:  proposal.Meta.Tickets,
+		BuildsOn: provenance.BuildsOn,
 		Sections: sections,
 	})
 }

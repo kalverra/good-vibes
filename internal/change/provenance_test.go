@@ -96,6 +96,51 @@ func TestBuildDoneProvenanceHandoffFallback(t *testing.T) {
 	assert.Equal(t, []string{"limits"}, got.Related)
 }
 
+func TestBuildDoneProvenanceBuildsOn(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	store := change.NewStore(filepath.Join(root, "changes"))
+	ch, err := store.Create("rate-limit-api", []byte(`---
+slug: rate-limit-api
+status: designed
+created: 2026-10-28
+depends_on: [base, missing, living, base]
+---
+# Rate limit the API
+
+## Context
+
+Clients hammer the API.
+
+## Goals and non-goals
+
+Add per-key limits.
+
+## Decision
+
+Add per-key limits.
+`))
+	require.NoError(t, err)
+
+	scan := docs.Scan{
+		Docs: []*docs.Doc{
+			{
+				Rel:  "docs/decisions/base.md",
+				Meta: docs.FrontMatter{ID: "adr-base", Type: "decision"},
+			},
+			{
+				Rel:  "docs/concepts/living.md",
+				Meta: docs.FrontMatter{ID: "adr-living", Type: "concept"},
+			},
+		},
+	}
+
+	got := change.BuildDoneProvenance("changes", "docs", "rate-limit-api", scan, nil, ch)
+	assert.Equal(t, []string{"adr-base"}, got.BuildsOn,
+		"only an existing decision is recorded, once, in depends_on order")
+}
+
 func TestBuildDoneProvenanceDocsCheckedSummary(t *testing.T) {
 	t.Parallel()
 

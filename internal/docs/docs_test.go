@@ -1543,6 +1543,7 @@ summary: |
     A --> B
   ` + "```" + `
 tags: [flow]
+closed: 2026-11-25
 ---
 
 # The flow
@@ -1570,6 +1571,7 @@ title: The flow
 type: decision
 summary: Use the flow.
 tags: [flow]
+closed: 2026-11-25
 ---
 
 # The flow
@@ -1639,6 +1641,7 @@ id: adr-flow
 title: The flow
 type: decision
 summary: '` + "```mermaid" + ` flowchart LR A --> B` + "```" + `'
+closed: 2026-11-25
 ---
 
 # The flow

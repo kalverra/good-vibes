@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -65,6 +66,9 @@ func TestDoneWritesADRAndRemovesChange(t *testing.T) {
 	assert.Equal(t, "Rate limit the API", doc.Meta.Title)
 	assert.Equal(t, "decision", doc.Meta.Type)
 	assert.Equal(t, "Add per-key limits.", doc.Meta.Summary)
+	assert.NotEmpty(t, doc.Meta.Closed, "a close writes the date it ran")
+	assert.Empty(t, doc.Meta.Tickets)
+	assert.Empty(t, doc.Meta.BuildsOn)
 	assert.True(t, markdown.HasSection(doc.Body, "Context"))
 	assert.True(t, markdown.HasSection(doc.Body, "Goals and non-goals"))
 	assert.True(t, markdown.HasSection(doc.Body, "Decision"))
@@ -204,6 +208,32 @@ func TestDoneWritesProvenanceToADR(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{"internal/api", "internal/store"}, doc.Meta.Touched)
 	assert.Equal(t, []string{"api-limits", "living-docs"}, doc.Meta.Related)
+}
+
+func TestDoneWritesClosedTicketsAndBuildsOn(t *testing.T) {
+	t.Parallel()
+	store, c, adrPath := doneFixture(t, finishedDesign)
+	proposal, err := c.LoadProposal()
+	require.NoError(t, err)
+	proposal.Meta.Tickets = []string{"gh:12", "jira:ABC-1"}
+	require.NoError(t, proposal.Save())
+
+	// The clock reads local evening; the ADR records the UTC day.
+	clock := time.Date(2026, 11, 25, 23, 30, 0, 0, time.FixedZone("evening", -7*60*60))
+	_, err = store.Done("rate-limit-api", change.DoneOptions{
+		ADRPath: adrPath,
+		Now:     func() time.Time { return clock },
+		Provenance: change.DoneProvenance{
+			BuildsOn: []string{"adr-base"},
+		},
+	})
+	require.NoError(t, err)
+
+	doc, err := docs.Load(adrPath)
+	require.NoError(t, err)
+	assert.Equal(t, "2026-11-26", doc.Meta.Closed, "closed is the UTC date")
+	assert.Equal(t, []string{"gh:12", "jira:ABC-1"}, doc.Meta.Tickets)
+	assert.Equal(t, []string{"adr-base"}, doc.Meta.BuildsOn)
 }
 
 func TestDoneRequiresCloseout(t *testing.T) {

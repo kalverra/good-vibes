@@ -4,6 +4,7 @@ title: Group ADRs into areas with a bounded map
 type: decision
 summary: Give each ADR one **area**, a topic from a short list the project declares in config (for example `herdr`, `tui`, `runs`, `docs`, `changes`).
 area: docs
+closed: 2026-11-25
 touched:
     - .agents/skills/gv-areas
     - .agents/skills/gv-close
@@ -191,8 +192,8 @@ flowchart LR
   name the replacement, and `docs for` shows the same in text and JSON.
 - **Easier:** close carries the proposal's `area` and `replaces` into the ADR, and rejects a missing or undeclared area
   before it writes, so a close cannot leave an ADR that fails `docs lint`.
-- **Easier:** one flow handles the first backfill, a rename, a merge, a split, and a later rethink: `docs area`, a config
-  edit, `set` or `rename`, `docs index`, `docs lint`, with the `areas` skill walking it.
+- **Easier:** one flow handles the first backfill, a rename, a merge, a split, and a later rethink: `docs area`, a
+  config edit, `set` or `rename`, `docs index`, `docs lint`, with the `areas` skill walking it.
 - **Easier:** removing or renaming an area leaves no stale map. `docs index` deletes orphan area maps and the docs check
   reports them first.
 - **Harder:** once a repo declares areas, every ADR and every open proposal needs one. A close without one fails, and
@@ -231,9 +232,9 @@ flowchart LR
 - The design left several shapes open. Chosen: a top line such as
   `- [Herdr](areas/herdr.txt): summary. 11 live, 2 replaced.`, area maps split into `## Live` and `## Replaced`, an
   `OVER` column and `over_cap` JSON field for the cap, and the `area-size` lint rule with default 25.
-- The design did not say what happens to an `area` value that is not a valid slug. The maps put those ADRs in
-  `unsorted` so an arbitrary value cannot write outside `areas/`, while `docs area` lists the name as undeclared so its
-  ids stay visible and `set` or `rename` can fix them. The two views can disagree about which bucket holds those ADRs.
+- The design did not say what happens to an `area` value that is not a valid slug. The maps put those ADRs in `unsorted`
+  so an arbitrary value cannot write outside `areas/`, while `docs area` lists the name as undeclared so its ids stay
+  visible and `set` or `rename` can fix them. The two views can disagree about which bucket holds those ADRs.
 - A declared area with no ADR gets no map and no top-map line, so a newly declared area stays invisible until something
   claims it.
 - Two review findings are worth carrying forward. Close now rejects a declared-but-missing area, not just an empty one,
@@ -269,4 +270,5 @@ flowchart LR
 ## Docs checked
 
 - docs/concepts/change-lifecycle.md — updated
-- docs/guides/git-hooks.md — still true: pre-commit still runs `check --fast` over proposals, and the new `area` and `replaces` findings are part of that proposal check. No claim in the guide changed. (claude@claude-sonnet-5-5)
+- docs/guides/git-hooks.md — still true: pre-commit still runs `check --fast` over proposals, and the new `area` and
+  `replaces` findings are part of that proposal check. No claim in the guide changed. (claude@claude-sonnet-5-5)
