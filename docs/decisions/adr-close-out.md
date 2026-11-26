@@ -4,6 +4,7 @@ title: Close changes into a richer ADR
 type: decision
 summary: Make the ADR the only record a finished change leaves.
 area: docs
+closed: "2026-11-01"
 ---
 
 # Close changes into a richer ADR

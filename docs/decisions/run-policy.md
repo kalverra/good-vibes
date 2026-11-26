@@ -17,6 +17,7 @@ related:
     - herdr
     - orchestrated-runs
 area: runs
+closed: "2026-11-24"
 ---
 
 # One effective run policy for the loop and every view

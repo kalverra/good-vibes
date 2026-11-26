@@ -4,6 +4,7 @@ title: Let every lane own its tree, roles, and adapters
 type: decision
 summary: The run builds every lane with its own worktree, roles, and adapters.
 area: orchestration
+closed: "2026-11-05"
 ---
 
 # Let every lane own its tree, roles, and adapters

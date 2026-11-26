@@ -4,6 +4,7 @@ title: Site starters and a Pages workflow
 type: decision
 summary: Add `--site mkdocs|starlight` to `good-vibes init`.
 area: release
+closed: "2026-10-29"
 ---
 
 # Site starters and a Pages workflow

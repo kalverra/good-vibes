@@ -30,6 +30,7 @@ related:
     - herdr
     - orchestrated-runs
 area: changes
+closed: "2026-11-23"
 ---
 
 # Let a repo add its own lenses to proposals, designs, and reviews

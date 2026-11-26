@@ -4,6 +4,7 @@ title: Orchestrated implementation runs
 type: decision
 summary: Add `good-vibes implement <slug> --mode <name>` with the presets `simple`, `balanced`, `intense`, and `extreme`, model tiers mapped per harness, and custom modes that extend a preset.
 area: orchestration
+closed: "2026-10-28"
 ---
 
 # Orchestrated implementation runs

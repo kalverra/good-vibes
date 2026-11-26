@@ -4,6 +4,7 @@ title: Add guarded architecture and glossary docs
 type: decision
 summary: 'Treat high-level docs as one feature with per-doc settings: a path, required shape, and a guard level.'
 area: docs
+closed: "2026-11-13"
 ---
 
 # Add guarded architecture and glossary docs

@@ -29,6 +29,7 @@ related:
     - glossary
     - orchestrated-runs
 area: review
+closed: "2026-11-25"
 ---
 
 # Find recurring review issues across runs

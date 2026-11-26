@@ -4,6 +4,7 @@ title: Redesign the Herdr panel for phase progress and parallel runs
 type: decision
 summary: Redesign the Herdr panel around phases and lanes, and extend the status feed to include the per-lane state that the binary already computes for `watch`.
 area: herdr
+closed: "2026-11-03"
 ---
 
 # Redesign the Herdr panel for phase progress and parallel runs

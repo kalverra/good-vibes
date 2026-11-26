@@ -4,6 +4,7 @@ title: Show Artificial Analysis data in the model picker
 type: decision
 summary: Add Artificial Analysis as an optional quality data source.
 area: agents
+closed: "2026-11-02"
 ---
 
 # Show Artificial Analysis data in the model picker

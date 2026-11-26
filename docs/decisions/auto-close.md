@@ -18,6 +18,7 @@ related:
     - getting-started
     - orchestrated-runs
 area: runs
+closed: "2026-11-20"
 ---
 
 # Close finished runs automatically before landing

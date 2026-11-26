@@ -4,6 +4,7 @@ title: Herdr progress and notifications
 type: decision
 summary: 'When `HERDR_ENV=1`, report run progress to the current pane through `herdr pane report-metadata`: change, run, phase, task, and state.'
 area: herdr
+closed: "2026-10-29"
 ---
 
 # Herdr progress and notifications

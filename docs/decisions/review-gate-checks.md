@@ -4,6 +4,7 @@ title: Lock passing reviews into binary checks
 type: decision
 summary: Lock passing reviews into the binary's own checks alongside task completion.
 area: review
+closed: "2026-11-16"
 ---
 
 # Lock passing reviews into binary checks

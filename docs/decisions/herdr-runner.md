@@ -4,6 +4,7 @@ title: Run agents in Herdr panes
 type: decision
 summary: Add a Herdr runner alongside the headless one.
 area: herdr
+closed: "2026-10-29"
 ---
 
 # Run agents in Herdr panes

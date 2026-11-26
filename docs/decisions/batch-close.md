@@ -4,6 +4,7 @@ title: Draft close-outs during the run and close changes together
 type: decision
 summary: Add one agent turn after the final gate approves.
 area: runs
+closed: "2026-11-17"
 ---
 
 # Draft close-outs during the run and close changes together

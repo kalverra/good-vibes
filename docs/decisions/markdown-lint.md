@@ -2,8 +2,9 @@
 id: adr-markdown-lint
 title: Lint Markdown with rumdl
 type: decision
-summary: Adopt rumdl as the Markdown linter.
+summary: Adopt rumdl as the Markdown linter with one shared config, a pinned tool, and a fixed corpus.
 area: docs
+closed: "2026-11-01"
 ---
 
 # Lint Markdown with rumdl

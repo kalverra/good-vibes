@@ -4,6 +4,7 @@ title: Prefix every good-vibes skill with gv-
 type: decision
 summary: Rename each embedded skill to `gv-<step>`.
 area: agents
+closed: "2026-11-17"
 ---
 
 # Prefix every good-vibes skill with gv-

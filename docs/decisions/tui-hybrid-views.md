@@ -4,6 +4,7 @@ title: Hybrid DAG and Live Inspector TUI Views
 type: decision
 summary: Adopt a two-mode hybrid TUI layout that balances pipeline visualization with deep agent inspection.
 area: tui
+closed: "2026-11-03"
 ---
 
 # Hybrid DAG and Live Inspector TUI Views

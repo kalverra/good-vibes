@@ -197,6 +197,6 @@ Risk: low (the edit is one front matter line per file, `docs lint` flags any mis
 
 - [x] Add `good-vibes docs dates` with `--check`: write `closed` on every ADR that lacks one from the first commit that
       added its file, skip an ADR with no history, and never overwrite an existing date. Docs: `reference/commands.md`.
-- [ ] Run it on this repo. Run `docs lint --fix` for the summaries cut at a list marker, rewrite by hand each summary
+- [x] Run it on this repo. Run `docs lint --fix` for the summaries cut at a list marker, rewrite by hand each summary
       that `summary-short` names so it says what changed, run `good-vibes docs index`, and confirm `docs lint --all`,
       `check`, and `docs index` pass with the maps newest first.

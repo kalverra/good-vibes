@@ -4,6 +4,7 @@ title: Show what agents are doing, and let a person step in
 type: decision
 summary: Add a small narration seam in the harness layer.
 area: tui
+closed: "2026-11-03"
 ---
 
 # Show what agents are doing, and let a person step in

@@ -17,6 +17,7 @@ related:
     - git-hooks
     - orchestrated-runs
 area: changes
+closed: "2026-11-24"
 ---
 
 # Make the lens package answer every stage's lens question

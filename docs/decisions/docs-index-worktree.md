@@ -4,6 +4,7 @@ title: Name llms.txt after the main project
 type: decision
 summary: Derive the project name from the main git worktree, not from the current directory.
 area: docs
+closed: "2026-10-29"
 ---
 
 # Name llms.txt after the main project

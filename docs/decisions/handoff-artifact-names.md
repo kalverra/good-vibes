@@ -4,6 +4,7 @@ title: Make handoff transcripts unmistakable
 type: decision
 summary: Rename the handoff-worker transcript to worker-handoff-p<n>.log so handoff notes and debugging transcripts have distinct names.
 area: runs
+closed: "2026-11-10"
 ---
 
 # Make handoff transcripts unmistakable

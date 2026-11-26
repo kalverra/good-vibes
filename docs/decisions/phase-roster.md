@@ -4,6 +4,7 @@ title: Set every phase's agents before a run starts
 type: decision
 summary: Turn the start screen's single lineup into a phase roster.
 area: orchestration
+closed: "2026-11-03"
 ---
 
 # Set every phase's agents before a run starts

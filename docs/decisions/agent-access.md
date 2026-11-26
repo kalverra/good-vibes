@@ -4,6 +4,7 @@ title: Use good-vibes in repos without init
 type: decision
 summary: Make the binary the source of the instructions, and offer two ways to reach them.
 area: agents
+closed: "2026-11-07"
 ---
 
 # Use good-vibes in repos without init

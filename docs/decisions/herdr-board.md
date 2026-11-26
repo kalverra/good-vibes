@@ -4,6 +4,7 @@ title: Live pipeline board for the running change
 type: decision
 summary: Add a live pipeline board to the Herdr mod that shows the running change's phases, active work, and task checklist.
 area: herdr
+closed: "2026-11-07"
 ---
 
 # Live pipeline board for the running change

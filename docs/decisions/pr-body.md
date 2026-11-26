@@ -12,6 +12,7 @@ related:
     - commands
     - orchestrated-runs
 area: release
+closed: "2026-11-19"
 ---
 
 # Draft a concise PR body from a change's ADR

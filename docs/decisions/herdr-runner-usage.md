@@ -4,6 +4,7 @@ title: Record usage for Herdr-run agents
 type: decision
 summary: Read usage from the harness's own session store after each turn.
 area: herdr
+closed: "2026-11-06"
 ---
 
 # Record usage for Herdr-run agents

@@ -4,6 +4,7 @@ title: Watch a run in the terminal
 type: decision
 summary: 'Add `good-vibes watch [slug]`: a read-only terminal dashboard for one run.'
 area: tui
+closed: "2026-10-29"
 ---
 
 # Watch a run in the terminal

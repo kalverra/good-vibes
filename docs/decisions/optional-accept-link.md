@@ -2,8 +2,9 @@
 id: adr-optional-accept-link
 title: Make the acceptance link optional
 type: decision
-summary: Make `--in` optional.
+summary: Make `--in` optional and record the acceptance link only when someone supplies one.
 area: changes
+closed: "2026-11-01"
 ---
 
 # Make the acceptance link optional

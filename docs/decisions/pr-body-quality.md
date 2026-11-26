@@ -18,6 +18,7 @@ related:
     - commands
     - orchestrated-runs
 area: release
+closed: "2026-11-20"
 ---
 
 # Make PR bodies visual, concise, and link cleanly on GitHub

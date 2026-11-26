@@ -4,6 +4,7 @@ title: Phase-level review cadence and vertical task scoping
 type: decision
 summary: Make review cadence a plain setting that defaults to phase.
 area: review
+closed: "2026-11-03"
 ---
 
 # Phase-level review cadence and vertical task scoping

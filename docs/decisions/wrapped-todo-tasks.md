@@ -4,6 +4,7 @@ title: Read wrapped TODO tasks
 type: decision
 summary: Read the whole task, including its continuation lines, so a reflowed task means the same thing as an unwrapped one.
 area: changes
+closed: "2026-11-01"
 ---
 
 # Read wrapped TODO tasks

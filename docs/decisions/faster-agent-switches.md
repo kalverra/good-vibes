@@ -2,8 +2,9 @@
 id: adr-faster-agent-switches
 title: Cut the dead time between agent turns
 type: decision
-summary: "Trust a harness's own turn-end record and start the next turn's agent during verify, so a switch costs seconds instead of 20 to 30."
+summary: Trust a harness's own end signal and start the next agent during verify, so switching costs seconds.
 area: orchestration
+closed: "2026-11-12"
 ---
 
 # Cut the dead time between agent turns

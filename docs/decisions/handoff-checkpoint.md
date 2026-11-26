@@ -4,6 +4,7 @@ title: Include the phase handoff in the commit
 type: decision
 summary: Re-snapshot the phase's last checkpoint after the handoff and reviewer notes are written, so the checkpoint tree contains them.
 area: runs
+closed: "2026-10-29"
 ---
 
 # Include the phase handoff in the commit

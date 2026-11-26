@@ -2,8 +2,9 @@
 id: adr-concise-docs
 title: Keep living docs concise and non-duplicative
 type: decision
-summary: 'Combine three lightweight layers so conciseness holds both during normal changes and over time: 1.'
+summary: Combine three lightweight layers so docs stay concise during a change and over time.
 area: docs
+closed: "2026-11-19"
 ---
 
 # Keep living docs concise and non-duplicative

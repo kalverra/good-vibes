@@ -4,6 +4,7 @@ title: Use native Herdr agent panes for live inspection
 type: decision
 summary: 'A run with one worker and one reviewer would look like this: Move the existing role-slot agent grid into the run''s Herdr tab, beside the run terminal, and give the dashboard a Herdr-specific status-only composition.'
 area: herdr
+closed: "2026-11-15"
 ---
 
 # Use native Herdr agent panes for live inspection

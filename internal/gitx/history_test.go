@@ -1,6 +1,7 @@
 package gitx_test
 
 import (
+	"os"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -116,6 +117,39 @@ func TestFirstAddedDate(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, ok)
 	assert.True(t, when.IsZero())
+}
+
+func TestFirstAddedDateFromMerge(t *testing.T) {
+	t.Parallel()
+
+	dir := newRepo(t)
+	git(t, dir, "config", "user.email", "test@example.com")
+	git(t, dir, "config", "user.name", "Test")
+	repo := gitx.New(dir)
+
+	write(t, filepath.Join(dir, "base.txt"), "base\n")
+	commitAll(t, dir, "2026-01-01T00:00:00Z", "Base")
+
+	git(t, dir, "checkout", "-q", "-b", "side")
+	write(t, filepath.Join(dir, "changes", "foo", "proposal.md"), "proposal line\n")
+	commitAll(t, dir, "2026-02-02T00:00:00Z", "Propose foo")
+
+	git(t, dir, "checkout", "-q", "-")
+	write(t, filepath.Join(dir, "main.txt"), "main\n")
+	commitAll(t, dir, "2026-03-03T00:00:00Z", "Work on main")
+
+	// The merge result first carries the ADR, so neither parent has it. A
+	// plain `git log --diff-filter=A` hides merge diffs, and the add would
+	// look absent without --diff-merges.
+	git(t, dir, "merge", "-q", "--no-ff", "--no-commit", "side")
+	require.NoError(t, os.Remove(filepath.Join(dir, "changes", "foo", "proposal.md")))
+	write(t, filepath.Join(dir, "docs", "decisions", "foo.md"), "# Foo\n")
+	commitAll(t, dir, "2026-04-04T00:00:00Z", "Merge foo")
+
+	when, ok, err := repo.FirstAddedDate("docs/decisions/foo.md")
+	require.NoError(t, err)
+	assert.True(t, ok)
+	assert.Equal(t, "2026-04-04", when.Format("2006-01-02"))
 }
 
 func TestLastCommitWithPath(t *testing.T) {

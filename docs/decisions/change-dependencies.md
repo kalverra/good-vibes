@@ -4,6 +4,7 @@ title: Let a change depend on other changes
 type: decision
 summary: Add an optional `depends_on` list of change slugs to proposal front matter.
 area: changes
+closed: "2026-11-04"
 ---
 
 # Let a change depend on other changes

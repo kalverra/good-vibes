@@ -4,6 +4,7 @@ title: Run independent phases in parallel
 type: decision
 summary: The design marks parallel groups, and the run gives each team its own worktree.
 area: orchestration
+closed: "2026-11-03"
 ---
 
 # Run independent phases in parallel

@@ -4,6 +4,7 @@ title: Lint docs against the principles they should follow
 type: decision
 summary: Write the principles down once, in the concept doc and the skill, and back each one with the cheapest check that catches its common failure.
 area: docs
+closed: "2026-11-17"
 ---
 
 # Lint docs against the principles they should follow

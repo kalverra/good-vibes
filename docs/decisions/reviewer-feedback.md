@@ -4,6 +4,7 @@ title: Replace blocker/nit verdicts with compact, actionable reviews
 type: decision
 summary: Replace blocker/nit verdicts with compact, actionable reviews
 area: review
+closed: "2026-11-07"
 ---
 
 # Replace blocker/nit verdicts with compact, actionable reviews

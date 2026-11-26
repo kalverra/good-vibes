@@ -12,6 +12,7 @@ related:
     - glossary
     - orchestrated-runs
 area: runs
+closed: "2026-11-24"
 ---
 
 # One operation writes a run's checkpoints to its branch

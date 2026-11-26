@@ -4,6 +4,7 @@ title: Check the code samples in docs, and pull longer ones from tests
 type: decision
 summary: Two mechanisms, both in config so good-vibes stays language-agnostic.
 area: docs
+closed: "2026-11-17"
 ---
 
 # Check the code samples in docs, and pull longer ones from tests

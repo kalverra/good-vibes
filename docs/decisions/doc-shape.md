@@ -22,6 +22,7 @@ related:
     - living-docs
     - orchestrated-runs
 area: docs
+closed: "2026-11-24"
 ---
 
 # Give the flow's document shape one leaf module

@@ -4,6 +4,7 @@ title: Redesign the verify gate as a pre-review check
 type: decision
 summary: Treat the gate as a pre-commit check the binary owns and the worker can rehearse.
 area: review
+closed: "2026-11-04"
 ---
 
 # Redesign the verify gate as a pre-review check

@@ -144,7 +144,11 @@ func (r *Repo) FirstAddedDate(relPath string) (time.Time, bool, error) {
 		return time.Time{}, false, nil
 	}
 	out, ok, err := r.runOptional(
-		"log", "--follow", "--diff-filter=A", "--format=%aI", "--", filepath.FromSlash(slashPath),
+		// --diff-merges=first-parent makes a merge commit report a file that
+		// only the merge result carries, such as a conflict resolution that
+		// first introduces the path, so the add is not invisible.
+		"log", "--follow", "--diff-filter=A", "--diff-merges=first-parent", "--no-patch", "--format=%aI", "--",
+		filepath.FromSlash(slashPath),
 	)
 	if err != nil || !ok {
 		return time.Time{}, false, err

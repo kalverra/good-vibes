@@ -4,6 +4,7 @@ title: Run state, worktrees, and checkpoints
 type: decision
 summary: Add a run state file under `.good-vibes/runs/<id>/state.json` that records the change, mode, branch, worktree, position, sessions, and checkpoints.
 area: runs
+closed: "2026-10-28"
 ---
 
 # Run state, worktrees, and checkpoints

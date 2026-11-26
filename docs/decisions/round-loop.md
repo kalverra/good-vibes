@@ -11,6 +11,7 @@ related:
     - glossary
     - orchestrated-runs
 area: orchestration
+closed: "2026-11-18"
 ---
 
 # One round loop for tasks, phase reviews, integration, and the final gate

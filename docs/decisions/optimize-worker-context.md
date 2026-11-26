@@ -4,6 +4,7 @@ title: Optimize worker sessions and prompt context
 type: decision
 summary: First, make the Herdr runner session-aware.
 area: orchestration
+closed: "2026-11-04"
 ---
 
 # Optimize worker sessions and prompt context

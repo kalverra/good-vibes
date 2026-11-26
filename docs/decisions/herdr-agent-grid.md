@@ -4,6 +4,7 @@ title: Show run agents in a steady grid, without the wall
 type: decision
 summary: Show every run agent in a fixed slot in a small grid, keep placeholder terminals in the tab so a swap never closes it, and let the run terminal draw the dashboard.
 area: herdr
+closed: "2026-11-13"
 ---
 
 # Show run agents in a steady grid, without the wall

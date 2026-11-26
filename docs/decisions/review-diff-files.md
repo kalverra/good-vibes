@@ -17,6 +17,7 @@ related:
     - glossary
     - orchestrated-runs
 area: review
+closed: "2026-11-24"
 ---
 
 # Hand reviewers the diff as files, not prompt text

@@ -4,6 +4,7 @@ title: Guided landing screen and recovery at the end of a run
 type: decision
 summary: Replace the one-line landing prompt with a preflight check, an interactive landing screen, and in-place recovery for dirty trees and merge conflicts.
 area: runs
+closed: "2026-11-10"
 ---
 
 # Guided landing screen and recovery at the end of a run

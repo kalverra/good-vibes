@@ -4,6 +4,7 @@ title: Rate changes and phases by effort
 type: decision
 summary: Add an optional effort rating to the proposal, the design, and each phase in the design's TODO.
 area: review
+closed: "2026-11-05"
 ---
 
 # Rate changes and phases by effort

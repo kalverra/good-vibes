@@ -2,7 +2,7 @@
 id: adr-change-record
 title: Read a change's record through one module
 type: decision
-summary: Add a change-record module to `change`.
+summary: Add a change-record module so the change flow and PR renderer share one section table.
 touched:
     - internal/change
     - internal/cli
@@ -13,6 +13,7 @@ related:
     - commands
     - orchestrated-runs
 area: changes
+closed: "2026-11-24"
 ---
 
 # Read a change's record through one module

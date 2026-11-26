@@ -4,6 +4,7 @@ title: Render the TUI dashboard from the run view
 type: decision
 summary: The orchestrator sends a small event each time it saves run state.
 area: tui
+closed: "2026-11-05"
 ---
 
 # Render the TUI dashboard from the run view

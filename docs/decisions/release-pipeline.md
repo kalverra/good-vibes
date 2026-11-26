@@ -4,6 +4,7 @@ title: Release pipeline and Homebrew tap
 type: decision
 summary: Add a goreleaser config and a tag-triggered GitHub Actions workflow.
 area: release
+closed: "2026-10-28"
 ---
 
 # Release pipeline and Homebrew tap

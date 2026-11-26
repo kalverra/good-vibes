@@ -4,6 +4,7 @@ title: Review once per change by default
 type: decision
 summary: Add a third value to `review_cadence`, `change`, and make it the default.
 area: review
+closed: "2026-11-04"
 ---
 
 # Review once per change by default

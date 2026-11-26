@@ -4,6 +4,7 @@ title: Pin mmdc for Herdr diagram rendering
 type: decision
 summary: Extend the existing installation-time binary pinning to mmdc.
 area: herdr
+closed: "2026-11-17"
 ---
 
 # Pin mmdc for Herdr diagram rendering

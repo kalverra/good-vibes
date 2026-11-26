@@ -4,6 +4,7 @@ title: Build one run view for status, watch, and the panel
 type: decision
 summary: Add one run view module that takes a project and a change and returns a single read-only view of the run.
 area: tui
+closed: "2026-11-04"
 ---
 
 # Build one run view for status, watch, and the panel

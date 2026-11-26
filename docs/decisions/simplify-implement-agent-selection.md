@@ -4,6 +4,7 @@ title: Simplify implement agent selection
 type: decision
 summary: Make the run-wide worker and reviewer lineup the primary workflow.
 area: orchestration
+closed: "2026-11-13"
 ---
 
 # Simplify implement agent selection

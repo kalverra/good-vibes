@@ -4,6 +4,7 @@ title: Living docs and the change archive
 type: decision
 summary: Add an `internal/docs` package that owns doc types, front matter, lint, list/get, the generated `llms.txt` map, and stale detection.
 area: docs
+closed: "2026-10-28"
 ---
 
 # Living docs and the change archive

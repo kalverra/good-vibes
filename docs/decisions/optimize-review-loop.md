@@ -4,6 +4,7 @@ title: Optimize the review loop and run efficiency
 type: decision
 summary: 'Optimize the review loop and run accounting in five focused adjustments: First, send the review context only on the first turn of a conversation, matching the existing first-turn-only rule for proposals and designs.'
 area: review
+closed: "2026-11-03"
 ---
 
 # Optimize the review loop and run efficiency

@@ -4,6 +4,7 @@ title: Auto-discover models and harnesses
 type: decision
 summary: Discover harnesses and models automatically and feed them to the preview screen.
 area: agents
+closed: "2026-11-02"
 ---
 
 # Auto-discover models and harnesses

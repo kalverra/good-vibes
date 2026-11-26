@@ -15,6 +15,7 @@ related:
     - config
     - orchestrated-runs
 area: changes
+closed: "2026-11-19"
 ---
 
 # Write standard, why-focused commit messages for runs

@@ -4,6 +4,7 @@ title: Write handoff notes while the task's context is live
 type: decision
 summary: 'At the end of every task, the worker writes short task notes in the same turn: deviations from the design, open issues, notes for later tasks, and any correction to the design''s approach or risks.'
 area: changes
+closed: "2026-11-12"
 ---
 
 # Write handoff notes while the task's context is live

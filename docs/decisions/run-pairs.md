@@ -2,7 +2,7 @@
 id: adr-run-pairs
 title: Start a run from a suggested worker and reviewer pair
 type: decision
-summary: Make the pair the unit a person picks.
+summary: Make the suggested worker and reviewer pair the unit a person picks at run start.
 touched:
     - GLOSSARY.md
     - good-vibes.toml
@@ -22,6 +22,7 @@ related:
     - orchestrated-runs
     - run-state
 area: runs
+closed: "2026-11-25"
 ---
 
 # Start a run from a suggested worker and reviewer pair

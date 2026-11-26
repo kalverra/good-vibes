@@ -15,6 +15,7 @@ related:
     - architecture
     - glossary
 area: runs
+closed: "2026-11-18"
 ---
 
 # Plan a new run's setup in one place

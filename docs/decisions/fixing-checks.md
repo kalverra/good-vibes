@@ -4,6 +4,7 @@ title: Let a check fix what it reports
 type: decision
 summary: A check gains one flag that says it may rewrite files.
 area: review
+closed: "2026-11-15"
 ---
 
 # Let a check fix what it reports

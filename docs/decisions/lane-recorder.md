@@ -15,6 +15,7 @@ related:
     - herdr
     - orchestrated-runs
 area: orchestration
+closed: "2026-11-25"
 ---
 
 # One recorder for lane position, events, and saves

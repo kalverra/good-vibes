@@ -2,8 +2,9 @@
 id: adr-default-implement
 title: Default implement and the Claude Code adapter
 type: decision
-summary: Add `good-vibes implement <slug>`.
+summary: Add `good-vibes implement <slug>` with a harness adapter seam that starts an interactive session.
 area: orchestration
+closed: "2026-10-28"
 ---
 
 # Default implement and the Claude Code adapter

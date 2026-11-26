@@ -4,6 +4,7 @@ title: Show the CI check in the hooks guide
 type: decision
 summary: Add a short GitHub Actions example to the git hooks guide.
 area: release
+closed: "2026-10-29"
 ---
 
 # Show the CI check in the hooks guide

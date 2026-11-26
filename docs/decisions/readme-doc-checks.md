@@ -2,8 +2,9 @@
 id: adr-readme-doc-checks
 title: Run standard doc checks on README.md
 type: decision
-summary: Run standard doc checks on README.md
+summary: Run the standard doc checks on README.md and guard it like the other high-level docs.
 area: docs
+closed: "2026-11-18"
 ---
 
 # Run standard doc checks on README.md

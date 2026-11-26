@@ -4,6 +4,7 @@ title: Add a safe repository update command
 type: decision
 summary: Add a dedicated repository `update` command with the same optional harness selection as `init`.
 area: agents
+closed: "2026-11-18"
 ---
 
 # Add a safe repository update command

@@ -2,8 +2,9 @@
 id: adr-doc-name-check
 title: Check that names in docs still exist
 type: decision
-summary: Teach lint to read code spans.
+summary: Teach lint to check code spans against repo paths and project vocabularies.
 area: docs
+closed: "2026-11-17"
 ---
 
 # Check that names in docs still exist

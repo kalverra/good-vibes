@@ -2,8 +2,9 @@
 id: adr-implement-profiles
 title: Replace implement modes with profiles
 type: decision
-summary: Replace modes with profiles.
+summary: Replace implement modes with profiles that layer over defaults and resume cleanly.
 area: orchestration
+closed: "2026-11-03"
 ---
 
 # Replace implement modes with profiles

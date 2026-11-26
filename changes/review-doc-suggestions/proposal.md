@@ -2,6 +2,7 @@
 slug: review-doc-suggestions
 status: proposed
 created: 2026-11-25
+area: review
 complexity: low
 risk: low
 depends_on: [review-and-security-docs]

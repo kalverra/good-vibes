@@ -4,6 +4,7 @@ title: Show how to find a run's agents
 type: decision
 summary: Add a short section to the Herdr guide that shows `herdr agent list`, explains the role prefix in an agent name, and points out that the stop reason uses the same name.
 area: herdr
+closed: "2026-10-29"
 ---
 
 # Show how to find a run's agents

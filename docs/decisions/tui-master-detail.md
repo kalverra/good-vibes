@@ -4,6 +4,7 @@ title: Master-detail implement TUI layout
 type: decision
 summary: Put the plan, roster, and event log on the left and give the Live Inspector the full body height on the right, with progressive disclosure for completed work and active gates.
 area: tui
+closed: "2026-11-13"
 ---
 
 # Master-detail implement TUI layout

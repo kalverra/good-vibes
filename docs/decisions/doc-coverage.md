@@ -2,8 +2,9 @@
 id: adr-doc-coverage
 title: Pick the docs a change must re-check from what they cover
 type: decision
-summary: Split the job by who does it best.
+summary: Pick the docs a change must re-check from the directories and files each doc covers.
 area: docs
+closed: "2026-11-17"
 ---
 
 # Pick the docs a change must re-check from what they cover

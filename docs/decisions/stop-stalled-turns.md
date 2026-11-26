@@ -20,6 +20,7 @@ related:
     - orchestrated-runs
     - run-state
 area: orchestration
+closed: "2026-11-25"
 ---
 
 # Stop implement runs that cannot make progress

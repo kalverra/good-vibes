@@ -18,6 +18,7 @@ related:
     - implement-sessions
     - orchestrated-runs
 area: orchestration
+closed: "2026-11-24"
 ---
 
 # Check run readiness before starting agents

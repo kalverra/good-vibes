@@ -4,6 +4,7 @@ title: Sign commits on the landing screen
 type: decision
 summary: Add a sign option and signing step to the landing screen that replays the run branch with signatures using the current commit grouping, then returns to the landing screen with the updated commit status.
 area: runs
+closed: "2026-11-18"
 ---
 
 # Sign commits on the landing screen

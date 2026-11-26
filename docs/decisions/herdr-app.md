@@ -2,8 +2,9 @@
 id: adr-herdr-app
 title: Integrate with the Herdr desktop app
 type: decision
-summary: 'Make good-vibes work natively in the Herdr desktop app, in two parts that match today''s two parts: 1.'
+summary: Make good-vibes report runs and start agents natively inside the Herdr desktop app.
 area: herdr
+closed: "2026-11-03"
 ---
 
 # Integrate with the Herdr desktop app

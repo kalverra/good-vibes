@@ -48,6 +48,7 @@ related:
     - implement-sessions
     - orchestrated-runs
 area: review
+closed: "2026-11-20"
 ---
 
 # Split ratings into complexity and risk

@@ -2,7 +2,7 @@
 id: adr-close-step
 title: Close a change through one module
 type: decision
-summary: Add one close module below `cli`.
+summary: Add one close module below `cli` that owns the checks, ADR write, and both status machines.
 touched:
     - ARCHITECTURE.md
     - GLOSSARY.md
@@ -17,6 +17,7 @@ related:
     - glossary
     - orchestrated-runs
 area: changes
+closed: "2026-11-24"
 ---
 
 # Close a change through one module

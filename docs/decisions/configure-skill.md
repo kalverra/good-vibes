@@ -4,6 +4,7 @@ title: Guide agents to write focused project config
 type: decision
 summary: Add one embedded configuration skill alongside the existing skills.
 area: agents
+closed: "2026-11-17"
 ---
 
 # Guide agents to write focused project config

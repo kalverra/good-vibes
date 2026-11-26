@@ -4,6 +4,7 @@ title: Choose the team count per implement run
 type: decision
 summary: Treat the team count as a run setting, like agents and max rounds.
 area: orchestration
+closed: "2026-11-03"
 ---
 
 # Choose the team count per implement run

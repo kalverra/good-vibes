@@ -37,6 +37,7 @@ related:
     - orchestrated-runs
     - run-state
 area: runs
+closed: "2026-11-25"
 ---
 
 # Ship a finished run in one step, synced with its base

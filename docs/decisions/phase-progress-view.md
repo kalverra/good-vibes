@@ -4,6 +4,7 @@ title: Show phase and task progress in the live run view
 type: decision
 summary: Give the dashboard the design's phase and task plan up front, then keep it current from the run events it already receives.
 area: tui
+closed: "2026-11-03"
 ---
 
 # Show phase and task progress in the live run view

@@ -13,6 +13,7 @@ related:
     - commands
     - orchestrated-runs
 area: release
+closed: "2026-11-25"
 ---
 
 # Put GitHub repo URL and permalink lookup behind the forge provider

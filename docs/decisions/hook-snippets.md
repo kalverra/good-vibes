@@ -4,6 +4,7 @@ title: Git hook snippets
 type: decision
 summary: Add `good-vibes hooks print [lefthook|pre-commit|husky]` that prints a ready-to-paste snippet for the selected manager.
 area: release
+closed: "2026-10-29"
 ---
 
 # Git hook snippets

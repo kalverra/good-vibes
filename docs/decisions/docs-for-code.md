@@ -2,8 +2,9 @@
 id: adr-docs-for-code
 title: Look up living docs and ADRs for any code path
 type: decision
-summary: 'Add a path-based doc lookup command and automatic historical provenance on ADRs: 1.'
+summary: Look up living docs and ADRs for any code path
 area: docs
+closed: "2026-11-19"
 ---
 
 # Look up living docs and ADRs for any code path

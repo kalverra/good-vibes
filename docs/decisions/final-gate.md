@@ -4,6 +4,7 @@ title: Add a final gate to orchestrated runs
 type: decision
 summary: Add a final stage to the orchestrated loop that runs after the last phase's handoff and before the run is marked done.
 area: review
+closed: "2026-11-03"
 ---
 
 # Add a final gate to orchestrated runs

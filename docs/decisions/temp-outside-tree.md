@@ -4,6 +4,7 @@ title: Keep run temp files out of the module root
 type: decision
 summary: Move the run temp folder out of the module root and keep everything else about the profile.
 area: runs
+closed: "2026-11-15"
 ---
 
 # Keep run temp files out of the module root
