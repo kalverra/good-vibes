@@ -263,13 +263,27 @@ func summaryProblem(summary string, limit int) string {
 	return ""
 }
 
-// endsWithListMarker reports whether summary ends in a numbered or lettered
-// list marker such as "1." or "a.".
+// endsWithListMarker reports whether summary ends in a list marker that starts
+// a list, such as "ADRs: 1." or "a.". A number or single letter that ends a
+// sentence, such as "Cap retries at 3.", is a value and does not count.
 func endsWithListMarker(summary string) bool {
 	if !strings.HasSuffix(summary, ".") {
 		return false
 	}
-	return isListMarker(lastWord(summary[:len(summary)-1]))
+	return listMarkerBefore(summary[:len(summary)-1])
+}
+
+// listMarkerBefore reports whether text ends in a numbered or lettered marker
+// that introduces a list: the marker is the whole text or follows a colon. That
+// is the "…ADRs: 1." shape a cut-off first sentence leaves behind. Any other
+// trailing number or single letter is part of the sentence.
+func listMarkerBefore(text string) bool {
+	word := lastWord(text)
+	if !isListMarker(word) {
+		return false
+	}
+	prefix := strings.TrimSpace(strings.TrimSuffix(text, word))
+	return prefix == "" || strings.HasSuffix(prefix, ":")
 }
 
 // lintSections requires every named level-two section. A section's accepted

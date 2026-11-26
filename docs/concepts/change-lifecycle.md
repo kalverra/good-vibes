@@ -9,6 +9,9 @@ covers:
   - internal/check
   - internal/templates/files/proposal.md
   - internal/templates/files/design.md
+budget:
+  max_spans_per_100_lines: 65
+  reason: The lifecycle names each proposal and ADR front matter field, and the new summary, tickets, builds_on, and closed fields carry it past the concept span cap.
 ---
 
 # Change lifecycle
@@ -60,6 +63,8 @@ A proposal is strict YAML front matter plus three sections: Context, Goals and n
 `slug`, `status`, and `created`; `accept` records who agreed and when. The optional keys declare relationships the flow
 acts on, and each can be edited by hand at any point:
 
+- **`summary`** sets the ADR summary. `done` prefers it over the Decision section's first sentence, and `check` applies
+  the same sentence rules lint applies to a doc summary. See [the field reference](../reference/change-files.md#summary).
 - **`depends_on`** names the changes that must close first. `implement` refuses to start while a dependency is open. The
   gate reads the main checkout, so closing a dependency there unblocks a resume even though a run worktree still holds
   the old copy.
@@ -168,11 +173,13 @@ These carry what the work taught, which the proposal could not know. Overview mu
 what shipped; the remaining sections must exist and have content, where "None." is enough. A run summary ending in
 `## Docs checked` adds that section last, so the ADR keeps what the final gate judged about the docs the change touched.
 `done` refuses to close without a close-out unless `--force` is passed, and then writes only the proposal's sections.
-The ADR's summary is the first sentence of Decision. Its doc id is `adr-<slug>`, so it cannot collide with a doc named
-after the change; `done` refuses to run when that id is already taken. `done` also stamps `touched` with the code
-directories the change modified (from the latest run's diff, falling back to handoff `Files touched` bullets) and
-`related` with the ids of touched or checked living docs. It copies the proposal's area onto the ADR and turns each
-`replaces` slug into the `adr-<slug>` id of the ADR it supersedes.
+The ADR's summary is the proposal's [`summary`](../reference/change-files.md#summary) when set, else the first sentence
+of Decision. Its doc id is `adr-<slug>`, so it cannot collide with a doc named after the change; `done` refuses to run
+when that id is already taken. `done` also stamps `closed` with the UTC close date, copies the proposal's `tickets`, and
+sets `builds_on` from the `depends_on` changes whose ADRs already exist. It stamps `touched` with the code directories
+the change modified (from the latest run's diff, falling back to handoff `Files touched` bullets) and `related` with the
+ids of touched or checked living docs. It copies the proposal's area onto the ADR and turns each `replaces` slug into
+the `adr-<slug>` id of the ADR it supersedes.
 
 ## Drafting a PR body
 

@@ -200,3 +200,7 @@ Risk: low (the edit is one front matter line per file, `docs lint` flags any mis
 - [x] Run it on this repo. Run `docs lint --fix` for the summaries cut at a list marker, rewrite by hand each summary
       that `summary-short` names so it says what changed, run `good-vibes docs index`, and confirm `docs lint --all`,
       `check`, and `docs index` pass with the maps newest first.
+
+## Reviews
+
+- [x] Final review: claude@claude-sonnet-5-5

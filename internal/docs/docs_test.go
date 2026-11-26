@@ -342,6 +342,14 @@ func TestLintSummary(t *testing.T) {
 			summary: `"Pick one: a."`,
 			message: "summary ends with a list marker",
 		},
+		{
+			name:    "number at the end of a sentence",
+			summary: `"Cap retries at 3."`,
+		},
+		{
+			name:    "lettered label in a sentence",
+			summary: `"Plan B. Next."`,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1790,6 +1798,8 @@ func TestFirstSentence(t *testing.T) {
 	)
 	assert.Equal(t, "Pick one: a. Then ship.", docs.FirstSentence("Pick one: a. Then ship."))
 	assert.Equal(t, "Use v1.2 here.", docs.FirstSentence("Use v1.2 here. Next."))
+	assert.Equal(t, "Cap retries at 3.", docs.FirstSentence("Cap retries at 3. Next."))
+	assert.Equal(t, "Plan B.", docs.FirstSentence("Plan B. Next."))
 	assert.Equal(
 		t,
 		"Use TOML.",

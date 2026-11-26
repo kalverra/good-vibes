@@ -97,16 +97,17 @@ func DecisionSummary(body, title string, limit int) string {
 
 // FirstSentence returns the first sentence of the prose outside code fences,
 // with whitespace collapsed so it fits in front matter. A decision often opens
-// with a diagram, which must not become the summary. A dot after a number or a
-// single letter is a list marker, not a sentence end, so "ADRs: 1. Foo" stays
-// whole until a real sentence ends.
+// with a diagram, which must not become the summary. A dot after a list marker
+// that follows a colon is not a sentence end, so "ADRs: 1. Foo" stays whole
+// until a real sentence ends. A number or single letter that ends a sentence,
+// as in "Cap retries at 3.", still ends it.
 func FirstSentence(text string) string {
 	flat := strings.Join(strings.Fields(stripFences(text)), " ")
 	for i := 0; i+1 < len(flat); i++ {
 		if flat[i] != '.' || flat[i+1] != ' ' {
 			continue
 		}
-		if isListMarker(lastWord(flat[:i])) {
+		if listMarkerBefore(flat[:i]) {
 			continue
 		}
 		return flat[:i+1]
