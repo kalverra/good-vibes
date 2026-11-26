@@ -106,9 +106,9 @@ flowchart TD
   ALL --> WRITE[write all, or none if one read fails]
 ```
 
-It never changes an existing `closed`. `--check` lists ADRs that lack one and exits `1` without writing. Outside a git
-repo, or for a file with no history, the ADR is reported as skipped and the command still succeeds; lint keeps naming
-it.
+It never changes an existing `closed`. `--check` lists the ADRs it would date and exits `1` without writing; when every
+ADR without a date is also skipped, it exits `0`, because no command can supply those dates. Outside a git repo, or for
+a file with no history, the ADR is reported as skipped and the command still succeeds; lint keeps naming it.
 
 ### Rejected inside the design
 
@@ -195,7 +195,7 @@ history, and must write all or nothing)
 
 Risk: low (the edit is one front matter line per file, `docs lint` flags any miss, and git reverts it)
 
-- [ ] Add `good-vibes docs dates` with `--check`: write `closed` on every ADR that lacks one from the first commit that
+- [x] Add `good-vibes docs dates` with `--check`: write `closed` on every ADR that lacks one from the first commit that
       added its file, skip an ADR with no history, and never overwrite an existing date. Docs: `reference/commands.md`.
 - [ ] Run it on this repo. Run `docs lint --fix` for the summaries cut at a list marker, rewrite by hand each summary
       that `summary-short` names so it says what changed, run `good-vibes docs index`, and confirm `docs lint --all`,

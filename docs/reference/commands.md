@@ -696,6 +696,7 @@ paths offline, whereas `pr` omits the footer when no GitHub URL can be resolved.
 | `good-vibes docs area rename <old> <new>` | Move every ADR from one area to another |
 | `good-vibes docs area set <area> <adr-id>...` | Move ADRs into a declared area |
 | `good-vibes docs coverage` | List code directories no doc covers |
+| `good-vibes docs dates [--check]` | Write a closed date on every ADR that has none |
 | `good-vibes docs fences` | Run configured checks on fenced code samples in docs |
 | `good-vibes docs for <path...> [--git] [--json] [--type <name>]` | Find living docs and ADRs for a code path |
 | `good-vibes docs generate [name...] [--check]` | Run doc generators and rewrite marked regions |
@@ -729,6 +730,11 @@ every ADR whose area is `<old>`. Both check the area and every id before writing
 both rewrite only the `area` line, leaving every other key and the body alone. Declare the new area first: both refuse a
 target that `docs.areas` does not declare. Renaming onto an area that ADRs already use merges the two; move only some
 ADRs with `set`. Neither command rewrites the generated maps, so run `docs index` after them.
+
+`docs dates` fills `closed` on every decision doc that has none, from the UTC author date of the commit that first added
+the file. It follows renames, never rewrites an existing date, and reports an ADR no commit adds, such as an uncommitted
+one, as skipped; lint keeps naming it. `--check` prints the dates it would write and exits `1` without writing, or `0`
+when every undated ADR is also skipped. Run `docs index` after it so the maps show the new dates.
 
 `docs for` prints living docs whose `covers` entries overlap the path, plus ADRs matched through `touched`, a related
 living doc, or, with `--git`, git history. Decisions print newest first, ties by id, and an ADR with no `closed` last.

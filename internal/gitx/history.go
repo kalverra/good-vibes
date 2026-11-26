@@ -1,10 +1,12 @@
 package gitx
 
 import (
+	"fmt"
 	"path"
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 )
 
 const historyCommitLimit = "200"
@@ -127,6 +129,44 @@ func (r *Repo) decisionCommits(decisionsDirRel, prefix string) (map[string][]str
 		byCommit[currentHash] = append(byCommit[currentHash], slug)
 	}
 	return byCommit, nil
+}
+
+// FirstAddedDate returns the author date of the first commit that added
+// relPath, following renames. It returns ok == false when no commit adds the
+// path, such as an uncommitted file, an unborn HEAD, or a project outside a git
+// repository. The date is in UTC.
+func (r *Repo) FirstAddedDate(relPath string) (time.Time, bool, error) {
+	if !r.IsRepo() {
+		return time.Time{}, false, nil
+	}
+	slashPath := path.Clean(filepath.ToSlash(relPath))
+	if slashPath == "" || slashPath == "." || slashPath == ".." || strings.HasPrefix(slashPath, "../") {
+		return time.Time{}, false, nil
+	}
+	out, ok, err := r.runOptional(
+		"log", "--follow", "--diff-filter=A", "--format=%aI", "--", filepath.FromSlash(slashPath),
+	)
+	if err != nil || !ok {
+		return time.Time{}, false, err
+	}
+	// git log prints newest first, so the last add it reports is the first
+	// commit that added the file.
+	var first time.Time
+	for line := range strings.SplitSeq(strings.TrimSpace(string(out)), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		date, err := time.Parse(time.RFC3339, line)
+		if err != nil {
+			return time.Time{}, false, fmt.Errorf("parse author date of %s: %w", slashPath, err)
+		}
+		first = date
+	}
+	if first.IsZero() {
+		return time.Time{}, false, nil
+	}
+	return first.UTC(), true, nil
 }
 
 // LastCommitWithPath returns the full commit SHA of rev when relPath exists at

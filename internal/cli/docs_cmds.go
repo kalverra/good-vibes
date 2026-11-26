@@ -31,12 +31,14 @@ good-vibes docs lint --all
 good-vibes docs names
 good-vibes docs fences
 good-vibes docs coverage
+good-vibes docs dates --check
 good-vibes docs generate --check`,
 	}
 	cmd.AddCommand(
 		c.docsListCmd(),
 		c.docsGetCmd(),
 		c.docsAreaCmd(),
+		c.docsDatesCmd(),
 		c.docsForCmd(),
 		c.docsImpactCmd(),
 		c.docsLintCmd(),
@@ -305,6 +307,96 @@ func writeAreaUpdates(w io.Writer, written []string) {
 	}
 	for _, rel := range written {
 		writef(w, "updated %s\n", rel)
+	}
+}
+
+func (c *command) docsDatesCmd() *cobra.Command {
+	var check bool
+	cmd := &cobra.Command{
+		Use:   "dates",
+		Short: "Write a closed date on every ADR that has none",
+		Long: "Fills the closed field of every decision doc with the author date of the\n" +
+			"commit that first added the file, following renames. An ADR that already\n" +
+			"has a date keeps it, and one with no git history is reported as skipped.\n" +
+			"With --check it reports the dates it would write and exits 1 without\n" +
+			"writing anything.",
+		Example: `good-vibes docs dates
+good-vibes docs dates --check`,
+		Args: cobra.NoArgs,
+		RunE: func(_ *cobra.Command, _ []string) error {
+			tree, _, dir, err := c.docsTree()
+			if err != nil {
+				return err
+			}
+			scan, err := tree.Scan()
+			if err != nil {
+				return err
+			}
+			for _, broken := range scan.Broken {
+				writef(c.app.Stderr, "warning: %s: %v\n", broken.Rel, broken.Err)
+			}
+			type plannedDate struct {
+				doc  *docs.Doc
+				date string
+			}
+			repo := gitx.New(dir)
+			missing := scan.MissingClosed()
+			planned := make([]plannedDate, 0, len(missing))
+			skipped := make([]string, 0)
+			for _, doc := range missing {
+				added, ok, err := repo.FirstAddedDate(doc.Rel)
+				if err != nil {
+					return fmt.Errorf("%s: %w", doc.Rel, err)
+				}
+				if !ok {
+					skipped = append(skipped, doc.Rel)
+					continue
+				}
+				planned = append(planned, plannedDate{
+					doc:  doc,
+					date: added.Format(docs.CloseDateLayout),
+				})
+			}
+			if check {
+				for _, plan := range planned {
+					writef(c.app.Stdout, "would date %s %s\n", plan.doc.Rel, plan.date)
+				}
+				writeSkippedDates(c.app.Stdout, skipped)
+				if len(planned) == 0 {
+					if len(skipped) == 0 {
+						writef(c.app.Stdout, "no missing dates\n")
+					}
+					return nil
+				}
+				return ErrFindings
+			}
+			dates := make([]docs.CloseDate, 0, len(planned))
+			for _, plan := range planned {
+				dates = append(dates, docs.CloseDate{ID: plan.doc.Meta.ID, Date: plan.date})
+			}
+			written, err := scan.SetClosedDates(dates)
+			if err != nil {
+				return err
+			}
+			for _, rel := range written {
+				writef(c.app.Stdout, "dated %s\n", rel)
+			}
+			writeSkippedDates(c.app.Stdout, skipped)
+			if len(written) == 0 && len(skipped) == 0 {
+				writef(c.app.Stdout, "no changes\n")
+			}
+			return nil
+		},
+	}
+	cmd.Flags().BoolVar(&check, "check", false, "report missing dates without writing")
+	return cmd
+}
+
+// writeSkippedDates names each ADR the git history could not date, so a reader
+// knows lint will keep reporting it.
+func writeSkippedDates(w io.Writer, skipped []string) {
+	for _, rel := range skipped {
+		writef(w, "skipped %s: no git history\n", rel)
 	}
 }
 

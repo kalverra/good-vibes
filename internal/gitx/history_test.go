@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -56,6 +57,65 @@ func TestDecisionSlugsForPaths(t *testing.T) {
 	if !slices.Equal(slugs, want) {
 		t.Fatalf("got slugs %v, want %v", slugs, want)
 	}
+}
+
+func TestFirstAddedDate(t *testing.T) {
+	t.Parallel()
+
+	// Non-repo returns false without error.
+	nonRepo := gitx.New(t.TempDir())
+	when, ok, err := nonRepo.FirstAddedDate("docs/decisions/x.md")
+	require.NoError(t, err)
+	assert.False(t, ok)
+	assert.True(t, when.IsZero())
+
+	dir := newRepo(t)
+	git(t, dir, "config", "user.email", "test@example.com")
+	git(t, dir, "config", "user.name", "Test")
+	repo := gitx.New(dir)
+
+	// A file with an unborn HEAD has no history yet.
+	write(t, filepath.Join(dir, "docs", "decisions", "x.md"), "# X\n")
+	_, ok, err = repo.FirstAddedDate("docs/decisions/x.md")
+	require.NoError(t, err)
+	assert.False(t, ok)
+
+	// The author date is read in UTC, so a late local add moves to the next day.
+	commitAll(t, dir, "2026-01-02T23:30:00-05:00", "Add x")
+	when, ok, err = repo.FirstAddedDate("docs/decisions/x.md")
+	require.NoError(t, err)
+	assert.True(t, ok)
+	assert.Equal(t, "2026-01-03", when.Format("2006-01-02"))
+	assert.Equal(t, time.UTC, when.Location())
+
+	// A later edit does not move the add date.
+	write(t, filepath.Join(dir, "docs", "decisions", "x.md"), "# X v2\n")
+	commitAll(t, dir, "2026-03-03T12:00:00Z", "Edit x")
+	when, ok, err = repo.FirstAddedDate("docs/decisions/x.md")
+	require.NoError(t, err)
+	assert.True(t, ok)
+	assert.Equal(t, "2026-01-03", when.Format("2006-01-02"))
+
+	// A rename keeps the date of the commit that first added the file.
+	git(t, dir, "mv", "docs/decisions/x.md", "docs/decisions/y.md")
+	commitAll(t, dir, "2026-04-04T12:00:00Z", "Rename x to y")
+	when, ok, err = repo.FirstAddedDate("docs/decisions/y.md")
+	require.NoError(t, err)
+	assert.True(t, ok)
+	assert.Equal(t, "2026-01-03", when.Format("2006-01-02"))
+
+	// An uncommitted file has no add commit.
+	write(t, filepath.Join(dir, "docs", "decisions", "z.md"), "# Z\n")
+	when, ok, err = repo.FirstAddedDate("docs/decisions/z.md")
+	require.NoError(t, err)
+	assert.False(t, ok)
+	assert.True(t, when.IsZero())
+
+	// A path outside the project has no history to report.
+	when, ok, err = repo.FirstAddedDate("../outside.md")
+	require.NoError(t, err)
+	assert.False(t, ok)
+	assert.True(t, when.IsZero())
 }
 
 func TestLastCommitWithPath(t *testing.T) {
