@@ -493,7 +493,10 @@ func (t *Tree) StaleIndexes(scan Scan, projectName, navPath string) []string {
 		orphans, err := t.orphanAreaMaps(scan, wanted)
 		if err == nil {
 			for _, orphan := range orphans {
-				if projectRel, relErr := relPath(t.ProjectDir, filepath.Join(t.Root, filepath.FromSlash(orphan))); relErr == nil {
+				if projectRel, relErr := relPath(
+					t.ProjectDir,
+					filepath.Join(t.Root, filepath.FromSlash(orphan)),
+				); relErr == nil {
 					orphan = projectRel
 				}
 				stale = append(stale, orphan)
