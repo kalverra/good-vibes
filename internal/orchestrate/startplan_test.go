@@ -674,7 +674,7 @@ func TestPlanStartListsResolvedPairs(t *testing.T) {
 	assert.Equal(t, []string{
 		"single session",
 		"Pair · cfg · config",
-		"Pair · hist · last used",
+		"Pair · hist · used",
 		"Pair · suggested",
 		"orchestrated",
 	}, labels)

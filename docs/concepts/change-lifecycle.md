@@ -64,7 +64,8 @@ A proposal is strict YAML front matter plus three sections: Context, Goals and n
 acts on, and each can be edited by hand at any point:
 
 - **`summary`** sets the ADR summary. `done` prefers it over the Decision section's first sentence, and `check` applies
-  the same sentence rules lint applies to a doc summary. See [the field reference](../reference/change-files.md#summary).
+  the same sentence rules lint applies to a doc summary. See
+  [the field reference](../reference/change-files.md#summary).
 - **`depends_on`** names the changes that must close first. `implement` refuses to start while a dependency is open. The
   gate reads the main checkout, so closing a dependency there unblocks a resume even though a run worktree still holds
   the old copy.

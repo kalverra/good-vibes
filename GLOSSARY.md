@@ -350,7 +350,8 @@ A saved set of run settings that `--profile` starts from. It changes values, not
 
 A named worker-and-reviewer lineup from `[implement.pairs.<name>]`, applied to a whole run. `implement.rating_pairs`
 maps a change's rating to a pair, and a profile may name one. The pair replaces per-level workers and reviewers, so
-every phase uses its worker and reviewers.
+every phase uses its worker and reviewers. The start screen also offers the lineups that past runs used, labeled `used`,
+most used first.
 
 _Avoid:_ team, combo
 
@@ -407,9 +408,8 @@ The JSON from `good-vibes status --json`. A wire shape over the run view for the
 
 ## Start plan
 
-What a new run can start with: single session, each resolved pair (flag, profile, rating config, last used, or
-suggested), the current config, and each named profile, plus the initial choice and the `--no-pick` and `--print`
-default.
+What a new run can start with: single session, each resolved pair (flag, profile, rating config, used, or suggested),
+the current config, and each named profile, plus the initial choice and the `--no-pick` and `--print` default.
 
 ## Resume plan
 

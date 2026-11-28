@@ -1,6 +1,7 @@
 package orchestrate
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -206,9 +207,10 @@ func TestResolvePairsReadsHistory(t *testing.T) {
 		Installed: map[string]bool{"claude": true},
 	})
 	require.NoError(t, err)
-	require.Len(t, pairs, 1)
-	assert.Equal(t, "new", pairs[0].Name, "the newest matching run wins")
+	require.Len(t, pairs, 2)
+	assert.Equal(t, "new", pairs[0].Name, "the newest run breaks the tie")
 	assert.Equal(t, PairSourceHistory, pairs[0].Source)
+	assert.Equal(t, "old", pairs[1].Name)
 
 	// A pair whose harness is no longer installed is skipped.
 	pairs, err = ResolvePairs(PairInput{
@@ -267,6 +269,14 @@ func TestResolvePairsSkipsSuggestionsWithNoBrief(t *testing.T) {
 	cfg := pairTestConfig()
 	cfg.Implement.Pair = ""
 	cfg.Implement.RatingPairs = map[string]string{}
+	store := NewStore(t.TempDir())
+	addRunState(t, store, "saved", time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), Run{
+		Roster: []PhaseLineup{{
+			Phase:     1,
+			Worker:    Role{Harness: "claude", Model: "worker"},
+			Reviewers: []Role{{Harness: "codex", Model: "reviewer"}},
+		}},
+	})
 	worker := PairCandidate{
 		Role:   Role{Harness: "claude", Model: "worker"},
 		Family: "alpha",
@@ -282,19 +292,327 @@ func TestResolvePairsSkipsSuggestionsWithNoBrief(t *testing.T) {
 
 	pairs, err := ResolvePairs(PairInput{
 		Config:     cfg,
+		Store:      store,
 		Candidates: []PairCandidate{worker, reviewer},
 	})
 	require.NoError(t, err)
-	assert.Empty(t, pairs, "flags that pin the lineup leave no suggestion")
+	assert.Empty(t, pairs, "flags that pin the lineup leave no history or suggestion")
+}
+
+func TestUsedPairsDerivesOldRunShapes(t *testing.T) {
+	t.Parallel()
+
+	started := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	worker := Role{Harness: "claude", Model: "worker"}
+	reviewer := Role{Harness: "codex", Model: "reviewer"}
+	tests := []struct {
+		name     string
+		run      Run
+		want     *PairRecord
+		wantSkip bool
+	}{
+		{
+			name: "saved pair wins over the rest of the record",
+			run: Run{
+				Pair: &PairRecord{
+					Name:      "saved",
+					Worker:    worker,
+					Reviewers: []Role{reviewer},
+					Rating:    "high",
+					Source:    PairSourceConfig,
+				},
+				Roster: []PhaseLineup{{
+					Phase:     1,
+					Worker:    Role{Harness: "opencode", Model: "roster"},
+					Reviewers: []Role{{Harness: "opencode", Model: "roster"}},
+				}},
+			},
+			want: &PairRecord{
+				Name:      "saved",
+				Worker:    worker,
+				Reviewers: []Role{reviewer},
+				Rating:    "high",
+				Source:    PairSourceHistory,
+				Reason:    "ran in 1 of the last 50 runs",
+			},
+		},
+		{
+			name: "roster supplies the worker and first phase the reviewers",
+			run: Run{Roster: []PhaseLineup{
+				{Phase: 2, Worker: worker, Reviewers: []Role{{Harness: "codex", Model: "late"}}},
+				{Phase: 1, Worker: worker, Reviewers: []Role{reviewer}},
+			}},
+			want: &PairRecord{
+				Worker:    worker,
+				Reviewers: []Role{reviewer},
+				Rating:    "high",
+				Source:    PairSourceHistory,
+				Reason:    "ran in 1 of the last 50 runs",
+			},
+		},
+		{
+			name: "roles supply an empty roster",
+			run: Run{Roles: &Roles{
+				Worker:    worker,
+				Reviewers: []Role{reviewer},
+			}},
+			want: &PairRecord{
+				Worker:    worker,
+				Reviewers: []Role{reviewer},
+				Rating:    "high",
+				Source:    PairSourceHistory,
+				Reason:    "ran in 1 of the last 50 runs",
+			},
+		},
+		{
+			name: "final gate supplies the reviewers",
+			run: Run{
+				Roster: []PhaseLineup{{
+					Phase:     1,
+					Worker:    worker,
+					Reviewers: []Role{{Harness: "opencode", Model: "phase-reviewer"}},
+				}},
+				Final: &FinalLineup{Reviewers: []Role{reviewer}},
+			},
+			want: &PairRecord{
+				Worker:    worker,
+				Reviewers: []Role{reviewer},
+				Rating:    "high",
+				Source:    PairSourceHistory,
+				Reason:    "ran in 1 of the last 50 runs",
+			},
+		},
+		{
+			name: "empty final reviewers mean no reviewers",
+			run: Run{
+				Roster: []PhaseLineup{{
+					Phase:     1,
+					Worker:    worker,
+					Reviewers: []Role{reviewer},
+				}},
+				Final: &FinalLineup{},
+			},
+			want: &PairRecord{
+				Worker: worker,
+				Rating: "high",
+				Source: PairSourceHistory,
+				Reason: "ran in 1 of the last 50 runs",
+			},
+		},
+		{
+			name: "mixed roster workers have no single lineup",
+			run: Run{Roster: []PhaseLineup{
+				{Phase: 1, Worker: worker},
+				{Phase: 2, Worker: Role{Harness: "opencode", Model: "other"}},
+			}},
+			wantSkip: true,
+		},
+		{
+			name:     "no worker harness has no lineup",
+			run:      Run{Roles: &Roles{Reviewers: []Role{reviewer}}},
+			wantSkip: true,
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			store := NewStore(t.TempDir())
+			addRunState(t, store, "run", started, test.run)
+
+			pairs, err := usedPairs(PairInput{
+				Store:     store,
+				Installed: map[string]bool{"claude": true, "codex": true, "opencode": true},
+			}, "high")
+			require.NoError(t, err)
+			if test.wantSkip {
+				assert.Empty(t, pairs)
+				return
+			}
+			require.Len(t, pairs, 1)
+			assert.Equal(t, *test.want, *pairs[0])
+		})
+	}
+}
+
+func TestUsedPairsRanksByUse(t *testing.T) {
+	t.Parallel()
+
+	store := NewStore(t.TempDir())
+	started := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	worker := Role{Harness: "opencode", Model: "deepseek"}
+	sonnet := Role{Harness: "claude", Model: "sonnet"}
+	opus := Role{Harness: "claude", Model: "opus"}
+	for i := range 23 {
+		addRunState(t, store, fmt.Sprintf("sonnet-%d", i), started.Add(time.Duration(i)*time.Minute), Run{
+			Roster: []PhaseLineup{{Phase: 1, Worker: worker, Reviewers: []Role{sonnet}}},
+		})
+	}
+	for i := range 6 {
+		addRunState(t, store, fmt.Sprintf("opus-%d", i), started.Add(time.Duration(100+i)*time.Minute), Run{
+			Roster: []PhaseLineup{{Phase: 1, Worker: worker, Reviewers: []Role{opus}}},
+		})
+	}
+	addRunState(t, store, "newest", started.Add(200*time.Minute), Run{
+		Roster: []PhaseLineup{{
+			Phase:     1,
+			Worker:    Role{Harness: "claude", Model: "terra"},
+			Reviewers: []Role{opus},
+		}},
+	})
+
+	pairs, err := usedPairs(PairInput{
+		Store:     store,
+		Installed: map[string]bool{"claude": true, "opencode": true},
+	}, "high")
+	require.NoError(t, err)
+	require.Len(t, pairs, 3)
+	assert.Equal(t, worker, pairs[0].Worker)
+	assert.Equal(t, []Role{sonnet}, pairs[0].Reviewers)
+	assert.Equal(t, "ran in 23 of the last 50 runs", pairs[0].Reason)
+	assert.Equal(t, PairSourceHistory, pairs[0].Source)
+	assert.Equal(t, []Role{opus}, pairs[1].Reviewers, "the second lineup follows its count")
+	assert.Equal(t, Role{Harness: "claude", Model: "terra"}, pairs[2].Worker,
+		"one newest run does not outrank a habit")
+}
+
+func TestUsedPairsBreaksTiesByRatingThenNewest(t *testing.T) {
+	t.Parallel()
+
+	store := NewStore(t.TempDir())
+	started := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	worker := Role{Harness: "claude", Model: "worker"}
+	high := Role{Harness: "claude", Model: "high-reviewer"}
+	low := Role{Harness: "claude", Model: "low-reviewer"}
+	plain := Role{Harness: "claude", Model: "plain-reviewer"}
+	// Equal counts: the high-rated saved pair wins, then the newest run.
+	addRunState(t, store, "high", started, Run{
+		Pair: &PairRecord{
+			Worker:    worker,
+			Reviewers: []Role{high},
+			Rating:    "high",
+			Source:    PairSourceConfig,
+		},
+	})
+	addRunState(t, store, "low", started.Add(time.Hour), Run{
+		Pair: &PairRecord{
+			Worker:    worker,
+			Reviewers: []Role{low},
+			Rating:    "low",
+			Source:    PairSourceConfig,
+		},
+	})
+	addRunState(t, store, "plain", started.Add(2*time.Hour), Run{
+		Roster: []PhaseLineup{{Phase: 1, Worker: worker, Reviewers: []Role{plain}}},
+	})
+
+	pairs, err := usedPairs(PairInput{
+		Store:     store,
+		Installed: map[string]bool{"claude": true},
+	}, "high")
+	require.NoError(t, err)
+	require.Len(t, pairs, 3)
+	assert.Equal(t, []Role{high}, pairs[0].Reviewers, "the matching rating breaks the tie")
+	assert.Equal(t, []Role{plain}, pairs[1].Reviewers, "the newest run breaks the next tie")
+	assert.Equal(t, []Role{low}, pairs[2].Reviewers)
+}
+
+func TestUsedPairsIgnoresRunsOutsideTheWindow(t *testing.T) {
+	t.Parallel()
+
+	store := NewStore(t.TempDir())
+	started := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	worker := Role{Harness: "claude", Model: "worker"}
+	old := Role{Harness: "claude", Model: "old-reviewer"}
+	newest := Role{Harness: "claude", Model: "new-reviewer"}
+	for i := range 40 {
+		addRunState(t, store, fmt.Sprintf("old-%d", i), started.Add(time.Duration(i)*time.Minute), Run{
+			Roster: []PhaseLineup{{Phase: 1, Worker: worker, Reviewers: []Role{old}}},
+		})
+	}
+	for i := range historyWindow {
+		addRunState(t, store, fmt.Sprintf("new-%d", i), started.Add(time.Duration(1000+i)*time.Minute), Run{
+			Roster: []PhaseLineup{{Phase: 1, Worker: worker, Reviewers: []Role{newest}}},
+		})
+	}
+
+	pairs, err := usedPairs(PairInput{
+		Store:     store,
+		Installed: map[string]bool{"claude": true},
+	}, "high")
+	require.NoError(t, err)
+	require.Len(t, pairs, 1, "the older habit is outside the window")
+	assert.Equal(t, []Role{newest}, pairs[0].Reviewers)
+	assert.Equal(t, "ran in 50 of the last 50 runs", pairs[0].Reason)
+}
+
+func TestUsedPairsLimitsToThree(t *testing.T) {
+	t.Parallel()
+
+	store := NewStore(t.TempDir())
+	started := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	used := 0
+	for count := 5; count >= 1; count-- {
+		worker := Role{Harness: "claude", Model: fmt.Sprintf("worker-%d", count)}
+		for i := range count {
+			addRunState(t, store, fmt.Sprintf("run-%d-%d", count, i), started.Add(time.Duration(used)*time.Minute), Run{
+				Roster: []PhaseLineup{{Phase: 1, Worker: worker}},
+			})
+			used++
+		}
+	}
+
+	pairs, err := usedPairs(PairInput{
+		Store:     store,
+		Installed: map[string]bool{"claude": true},
+	}, "high")
+	require.NoError(t, err)
+	require.Len(t, pairs, usedLimit)
+	assert.Equal(t, "worker-5", pairs[0].Worker.Model)
+	assert.Equal(t, "worker-4", pairs[1].Worker.Model)
+	assert.Equal(t, "worker-3", pairs[2].Worker.Model)
+}
+
+func TestUsedPairsGroupsEqualLineupsByNewestName(t *testing.T) {
+	t.Parallel()
+
+	store := NewStore(t.TempDir())
+	started := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	worker := Role{Harness: "claude", Model: "grouped"}
+	addRunState(t, store, "named-old", started, Run{
+		Pair: &PairRecord{Name: "old-name", Worker: worker},
+	})
+	addRunState(t, store, "named-new", started.Add(time.Minute), Run{
+		Pair: &PairRecord{Name: "new-name", Worker: worker},
+	})
+
+	pairs, err := usedPairs(PairInput{
+		Store:     store,
+		Installed: map[string]bool{"claude": true},
+	}, "high")
+	require.NoError(t, err)
+	require.Len(t, pairs, 1, "equal lineups group into one count")
+	assert.Equal(t, "new-name", pairs[0].Name)
+	assert.Equal(t, "ran in 2 of the last 50 runs", pairs[0].Reason)
 }
 
 // addPairRun saves one run with an optional pair record. started orders it in
 // the store.
 func addPairRun(t *testing.T, store *Store, slug string, started time.Time, pair *PairRecord) {
 	t.Helper()
+	addRunState(t, store, slug, started, Run{Pair: pair})
+}
+
+// addRunState saves one run with the fields history reads.
+func addRunState(t *testing.T, store *Store, slug string, started time.Time, state Run) {
+	t.Helper()
 	run, err := store.New(slug, "", started)
 	require.NoError(t, err)
 	run.Started = started.UTC().Format(time.RFC3339)
-	run.Pair = pair
+	run.Pair = state.Pair
+	run.Roles = state.Roles
+	run.Roster = state.Roster
+	run.Final = state.Final
+	run.Status = state.Status
 	require.NoError(t, store.Save(run))
 }

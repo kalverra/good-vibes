@@ -6617,7 +6617,7 @@ func TestRoleFormPairStartsFromHeader(t *testing.T) {
 	plan := testFinalStartPlan(t, roles, nil)
 	idx := plan.Initial
 	choice := plan.Choices[idx]
-	choice.Label = "Pair · deep · last used"
+	choice.Label = "Pair · deep · used"
 	choice.Pair = &orchestrate.PairRecord{
 		Name:      "deep",
 		Worker:    roles.Worker,
@@ -6638,7 +6638,7 @@ func TestRoleFormPairStartsFromHeader(t *testing.T) {
 
 	require.Equal(t, focusHeader, form.focus, "a pair opens the screen on the header")
 	header := plain(form.renderHeader(160))
-	assert.Contains(t, header, "Pair: deep · last used")
+	assert.Contains(t, header, "Pair: deep · used")
 	assert.Contains(t, header, "build claude · sonnet")
 	assert.Contains(t, header, "review claude · opus")
 	assert.Contains(t, header, "cheapest worker over the high floor")

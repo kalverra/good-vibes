@@ -30,10 +30,10 @@ type StartInput struct {
 	ExplicitProfile   bool                     // --profile was passed
 	ExplicitMaxRounds bool                     // --max-rounds was passed
 	PairFlag          string                   // --pair
-	// Store supplies the last-used pair. Nil skips history.
+	// Store supplies the lineups a person used. Nil skips history.
 	Store *Store
 	// Installed names the harnesses discovery found, so history never offers
-	// a pair whose harness is gone. Nil trusts a saved pair.
+	// a lineup whose harness is gone. Nil trusts a saved lineup.
 	Installed map[string]bool
 	// Candidates are the installed models suggestions rank.
 	Candidates []PairCandidate
@@ -314,7 +314,7 @@ func pairIsExplicit(source string) bool {
 }
 
 // pairChoiceLabel names the choice a resolved pair adds. A suggestion has no
-// configured name, and a history pair keeps the name it was saved with.
+// configured name, and a used lineup keeps the name it was saved with.
 func pairChoiceLabel(pair PairRecord) string {
 	parts := []string{"Pair"}
 	if name := strings.TrimSpace(pair.Name); name != "" {
@@ -330,7 +330,7 @@ func pairChoiceLabel(pair PairRecord) string {
 func PairSourceLabel(source string) string {
 	switch source {
 	case PairSourceHistory:
-		return "last used"
+		return "used"
 	default:
 		return source
 	}

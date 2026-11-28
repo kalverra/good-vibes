@@ -19,7 +19,7 @@ const (
 	PairSourceProfile = "profile"
 	// PairSourceConfig means implement.rating_pairs mapped the change's rating.
 	PairSourceConfig = "config"
-	// PairSourceHistory means a past run of the same rating saved the pair.
+	// PairSourceHistory means past runs ran the same lineup.
 	PairSourceHistory = "history"
 	// PairSourceSuggested means the ranking rule picked an installed lineup.
 	PairSourceSuggested = "suggested"
@@ -76,9 +76,9 @@ type PairInput struct {
 	// Brief carries the change's effective ratings. Nil for a resume or when
 	// flags pin the lineup.
 	Brief *implement.Brief
-	// Store reads past runs for the last-used pair. Nil skips history.
+	// Store reads past runs for the lineups a person used. Nil skips history.
 	Store *Store
-	// Installed names the harnesses discovery found. Nil trusts a saved pair,
+	// Installed names the harnesses discovery found. Nil trusts a saved lineup,
 	// which keeps --print useful without a catalog.
 	Installed map[string]bool
 	// Candidates are the installed models suggestions rank. Nil skips
@@ -101,12 +101,12 @@ func ResolvePair(in PairInput) (*PairRecord, error) {
 }
 
 // ResolvePairs returns every pair a start screen may offer, in resolve order:
-// flag, profile, rating config, history, then suggestions. Equivalent lineups
-// collapse, so a last-used pair that matches config appears once. A nil result
-// means no pair applies and the plain implement roles do.
+// flag, profile, rating config, used lineups, then suggestions. Equivalent
+// lineups collapse, so a used lineup that matches config appears once. A nil
+// result means no pair applies and the plain implement roles do.
 func ResolvePairs(in PairInput) ([]*PairRecord, error) {
 	rating := pairRating(in.Brief)
-	pairs := make([]*PairRecord, 0, 1+len(in.Candidates))
+	pairs := make([]*PairRecord, 0, 1+usedLimit+len(in.Candidates))
 	add := func(record *PairRecord) {
 		if record == nil {
 			return
@@ -141,15 +141,16 @@ func ResolvePairs(in PairInput) ([]*PairRecord, error) {
 		}
 	}
 
-	history, err := lastUsedPair(in, rating)
-	if err != nil {
-		return nil, err
-	}
-	add(history)
-
-	// A nil brief means flags pinned the lineup for every phase, so suggestions
-	// would fight the explicit worker or reviewers.
+	// A nil brief means flags pinned the lineup for every phase, so used
+	// lineups and suggestions would fight the explicit worker or reviewers.
 	if in.Brief != nil {
+		used, err := usedPairs(in, rating)
+		if err != nil {
+			return nil, err
+		}
+		for _, record := range used {
+			add(record)
+		}
 		for _, suggestion := range SuggestPairs(in.Candidates, rating) {
 			add(&PairRecord{
 				Worker:    suggestion.Worker,
@@ -163,34 +164,154 @@ func ResolvePairs(in PairInput) ([]*PairRecord, error) {
 	return pairs, nil
 }
 
-// lastUsedPair returns the newest past run whose saved pair has this rating and
-// whose harnesses are still installed. Runs from before pairs existed have no
-// record and are skipped.
-func lastUsedPair(in PairInput, rating string) (*PairRecord, error) {
-	if in.Store == nil || rating == "" {
+// History tuning. The window makes a lineup fade when a person stops using it,
+// and the limit keeps the used lineups ahead of the suggestion tail.
+const (
+	// historyWindow is how many of the newest runs count.
+	historyWindow = 50
+	// usedLimit caps the used lineups one start screen offers.
+	usedLimit = 3
+)
+
+// usedLineup is one distinct lineup and how the person has used it.
+type usedLineup struct {
+	record    PairRecord // newest spelling, newest saved name
+	count     int
+	newest    string // Run.Started of the newest run
+	ratingHit bool   // some run saved a pair with the change's rating
+}
+
+// usedPairs returns up to usedLimit lineups ranked by how often the person ran
+// them in the newest historyWindow runs. The rating only breaks ties, so a
+// lineup trusted at one rating is a better guess than an untried model. Equal
+// lineups group together even when their saved names differ.
+func usedPairs(in PairInput, rating string) ([]*PairRecord, error) {
+	if in.Store == nil {
 		return nil, nil
 	}
 	runs, err := in.Store.List()
 	if err != nil {
 		return nil, fmt.Errorf("read run history: %w", err)
 	}
-	for _, run := range slices.Backward(runs) {
-		if run.Pair == nil || run.Pair.Rating != rating {
-			continue
-		}
-		if !pairInstalled(*run.Pair, in.Installed) {
-			continue
-		}
-		record := run.Pair.Clone()
-		record.Source = PairSourceHistory
-		record.Reason = ""
-		return &record, nil
+	if len(runs) > historyWindow {
+		runs = runs[len(runs)-historyWindow:]
 	}
-	return nil, nil
+
+	groups := make([]*usedLineup, 0, len(runs))
+	for _, run := range runs {
+		record, ok := lineupFromRun(run)
+		if !ok {
+			continue
+		}
+		var group *usedLineup
+		for _, existing := range groups {
+			if samePair(existing.record, record) {
+				group = existing
+				break
+			}
+		}
+		if group == nil {
+			group = &usedLineup{record: record}
+			groups = append(groups, group)
+		}
+		group.count++
+		if run.Started > group.newest {
+			group.newest = run.Started
+			group.record = record
+		}
+		if run.Pair != nil && rating != "" && run.Pair.Rating == rating {
+			group.ratingHit = true
+		}
+	}
+
+	slices.SortStableFunc(groups, func(a, b *usedLineup) int {
+		if a.count != b.count {
+			return b.count - a.count
+		}
+		switch {
+		case a.ratingHit && !b.ratingHit:
+			return -1
+		case b.ratingHit && !a.ratingHit:
+			return 1
+		}
+		return strings.Compare(b.newest, a.newest)
+	})
+
+	out := make([]*PairRecord, 0, usedLimit)
+	for _, group := range groups {
+		if len(out) == usedLimit {
+			break
+		}
+		if !pairInstalled(group.record, in.Installed) {
+			continue
+		}
+		record := group.record.Clone()
+		record.Source = PairSourceHistory
+		record.Rating = rating
+		record.Reason = fmt.Sprintf("ran in %d of the last %d runs", group.count, historyWindow)
+		out = append(out, &record)
+	}
+	return out, nil
 }
 
-// pairInstalled reports whether every harness a pair names is installed. A nil
-// installed set has no discovery data, so the saved pair is trusted.
+// lineupFromRun reads the lineup a saved run ran. The saved pair wins because a
+// person chose it as one unit. Without one, the roster supplies the worker, and
+// the final gate supplies the reviewers that ran at change cadence. A mixed
+// roster has no single lineup and is skipped.
+func lineupFromRun(run *Run) (PairRecord, bool) {
+	if run == nil {
+		return PairRecord{}, false
+	}
+	if run.Pair != nil {
+		if run.Pair.Worker.Harness == "" {
+			return PairRecord{}, false
+		}
+		return run.Pair.Clone(), true
+	}
+
+	var worker Role
+	if len(run.Roster) > 0 {
+		worker = run.Roster[0].Worker
+		for _, lineup := range run.Roster[1:] {
+			if lineup.Worker != worker {
+				return PairRecord{}, false
+			}
+		}
+	} else if run.Roles != nil {
+		worker = run.Roles.Worker
+	}
+	if worker.Harness == "" {
+		return PairRecord{}, false
+	}
+
+	var reviewers []Role
+	switch {
+	case run.Final != nil:
+		reviewers = run.Final.Reviewers
+	case len(run.Roster) > 0:
+		reviewers = firstRosterLineup(run.Roster).Reviewers
+	case run.Roles != nil:
+		reviewers = run.Roles.Reviewers
+	}
+	return PairRecord{
+		Worker:    worker,
+		Reviewers: append([]Role(nil), reviewers...),
+	}, true
+}
+
+// firstRosterLineup returns the lowest-numbered phase in a roster.
+func firstRosterLineup(roster []PhaseLineup) PhaseLineup {
+	first := roster[0]
+	for _, lineup := range roster[1:] {
+		if lineup.Phase < first.Phase {
+			first = lineup
+		}
+	}
+	return first
+}
+
+// pairInstalled reports whether every harness a lineup names is installed. A
+// nil installed set has no discovery data, so the saved lineup is trusted.
 func pairInstalled(pair PairRecord, installed map[string]bool) bool {
 	if installed == nil {
 		return true

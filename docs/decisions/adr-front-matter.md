@@ -4,6 +4,7 @@ title: Carry dates, tickets, and better summaries into ADRs
 type: decision
 summary: 'Close writes three things the binary already knows into the ADR: the date it closed, the proposal''s tickets, and the ADRs the change built on.'
 area: docs
+closed: "2026-11-26"
 touched:
     - .agents/skills/gv-close
     - .agents/skills/gv-propose
@@ -144,8 +145,8 @@ flowchart LR
   gate.
 - Harder: every decision doc needs `closed`, so a hand-written ADR fails lint until it is dated, and an older binary
   rejects the field outright. The binary must roll out before the repo.
-- Harder: close gained a clock seam and a scan lookup, so a caller that builds `DoneOptions` directly must set the
-  clock and scan or the ADR renders without them.
+- Harder: close gained a clock seam and a scan lookup, so a caller that builds `DoneOptions` directly must set the clock
+  and scan or the ADR renders without them.
 - Harder: maps are generated, so any later doc edit needs another `docs index` before the gate passes.
 - Revisit: the tree carries two `closed` shapes — 119 backfilled values are quoted (`"2026-10-29"`) and a new close
   writes the value bare (`2026-11-25`). Both parse, but a reader sees two forms for one field.
@@ -175,8 +176,8 @@ flowchart LR
 ## Implementation notes
 
 - The design said a batch close records dependencies that close in the same batch. It cannot: every plan is rendered
-  before the first write, so `builds_on` sees only ADRs already on disk. The design sentence was corrected, but the
-  gap remains.
+  before the first write, so `builds_on` sees only ADRs already on disk. The design sentence was corrected, but the gap
+  remains.
 - The design said `--check` exits `1` whenever an ADR lacks `closed`. It exits `1` only when a date is available;
   undatable ADRs are printed as skipped in both modes.
 - `git log --diff-filter=A` hides merge diffs. One ADR first appeared in a merge commit that neither parent carried, so
@@ -193,16 +194,19 @@ flowchart LR
   field has one form.
 - Have `docs dates` refresh the decision maps itself, so the ordered pair is one command and a partially indexed repo
   cannot pass lint while showing a stale map.
-- Record same-batch dependencies in `builds_on`: render the whole batch's plans against a scan that includes the ADRs
-  it is about to write.
-- Decide whether `docs.lint.summary_min` at 40 is the right default. Sample the ADRs the floor named and either lower
-  it or keep the warning and update the close skill to ask for a longer summary.
+- Record same-batch dependencies in `builds_on`: render the whole batch's plans against a scan that includes the ADRs it
+  is about to write.
+- Decide whether `docs.lint.summary_min` at 40 is the right default. Sample the ADRs the floor named and either lower it
+  or keep the warning and update the close skill to ask for a longer summary.
 - Consider the staleness signal the proposal set aside: with `closed` and `touched` in hand, "this ADR is older than the
   code it touches" is now computable.
 
 ## Docs checked
 
 - docs/concepts/change-lifecycle.md — updated
-- docs/concepts/orchestrated-runs.md — still true: the only `internal/gitx` change is `FirstAddedDate`, used by `docs dates`, and the doc makes no claim about it. (claude@claude-sonnet-5-5)
-- docs/guides/agent-access.md — still true: the propose and close skills only gain a `summary` note; the guide's `guide` command, stub, and skill-name claims are unchanged. (claude@claude-sonnet-5-5)
-- docs/guides/git-hooks.md — still true: pre-commit and pre-push still run the same `check`; the new `summary` finding is one more proposal check, and the guide claims nothing about individual rules. (claude@claude-sonnet-5-5)
+- docs/concepts/orchestrated-runs.md — still true: the only `internal/gitx` change is `FirstAddedDate`, used by
+  `docs dates`, and the doc makes no claim about it. (claude@claude-sonnet-5-5)
+- docs/guides/agent-access.md — still true: the propose and close skills only gain a `summary` note; the guide's `guide`
+  command, stub, and skill-name claims are unchanged. (claude@claude-sonnet-5-5)
+- docs/guides/git-hooks.md — still true: pre-commit and pre-push still run the same `check`; the new `summary` finding
+  is one more proposal check, and the guide claims nothing about individual rules. (claude@claude-sonnet-5-5)
