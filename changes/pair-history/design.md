@@ -202,7 +202,7 @@ by hand)
 - [x] Replace `PairInput.Installed` with `Harnesses map[string]PairHarness` end to end (`StartInput`, `cli`, and an
       exported `Catalog.PairHarnesses`), and drop a used lineup whose harness is not installed or whose exact model is
       missing from a non-empty list.
-- [ ] Add `PairInput.Resolve`, wired from `Catalog.ModelFor`, so tier and exact-model spellings of one model count as
+- [x] Add `PairInput.Resolve`, wired from `Catalog.ModelFor`, so tier and exact-model spellings of one model count as
       one lineup, and the availability check reads the resolved model.
 - [ ] Docs: note in `docs/concepts/orchestrated-runs.md` that a used lineup is offered only while its harness and model
       are available.

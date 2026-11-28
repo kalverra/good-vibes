@@ -374,6 +374,7 @@ func (c *command) chooseStart(
 		PairFlag:          flags.pair,
 		Store:             orchestrate.NewStore(dir),
 		Harnesses:         catalog.PairHarnesses(),
+		Resolve:           catalog.ModelFor,
 		Candidates:        catalog.PairCandidates(),
 	})
 	if err != nil {
@@ -962,6 +963,7 @@ func (c *command) printRunPlan(
 		PairFlag:          flags.pair,
 		Store:             orchestrate.NewStore(dir),
 		Harnesses:         catalog.PairHarnesses(),
+		Resolve:           catalog.ModelFor,
 		Candidates:        catalog.PairCandidates(),
 	})
 	if err != nil {

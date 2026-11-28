@@ -755,6 +755,65 @@ func TestPlanStartOpensOnMostUsedLineup(t *testing.T) {
 	assert.Equal(t, "ran in 23 of the last 50 runs", choice.Pair.Reason)
 }
 
+func TestPlanStartGroupsTierAndModelSpellings(t *testing.T) {
+	t.Parallel()
+
+	cfg := config.Config{
+		DefaultHarness: "claude",
+		Implement: config.ImplementConfig{
+			Style:         config.StyleOrchestrated,
+			Worker:        "claude:mid",
+			Reviewers:     []string{"claude:top"},
+			ReviewCadence: config.CadenceChange,
+			MaxRounds:     2,
+		},
+	}
+	brief := &implement.Brief{
+		Ratings: change.Ratings{Complexity: change.LevelHigh},
+		Phases:  []change.Phase{{Number: 1, Name: "Phase 1"}},
+	}
+	store := NewStore(t.TempDir())
+	started := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	tier := Role{Harness: "opencode", Tier: "mid"}
+	exact := Role{Harness: "opencode", Model: "deepseek"}
+	reviewer := Role{Harness: "claude", Model: "sonnet"}
+	for i := range 2 {
+		addRunState(t, store, fmt.Sprintf("exact-%d", i), started.Add(time.Duration(i)*time.Minute), Run{
+			Roster: []PhaseLineup{{Phase: 1, Worker: exact, Reviewers: []Role{reviewer}}},
+		})
+	}
+	for i := range 3 {
+		addRunState(t, store, fmt.Sprintf("tier-%d", i), started.Add(time.Duration(10+i)*time.Minute), Run{
+			Roster: []PhaseLineup{{Phase: 1, Worker: tier, Reviewers: []Role{reviewer}}},
+		})
+	}
+	resolve := func(role Role) string {
+		if role.Harness == "opencode" && role.Tier == "mid" {
+			return "deepseek"
+		}
+		return role.Model
+	}
+
+	plan, err := PlanStart(StartInput{
+		Config:    cfg,
+		Brief:     brief,
+		Store:     store,
+		Harnesses: map[string]PairHarness{"opencode": {Installed: true}, "claude": {Installed: true}},
+		Resolve:   resolve,
+	})
+	require.NoError(t, err)
+
+	used := make([]StartChoice, 0, 1)
+	for _, choice := range plan.Choices {
+		if choice.Pair != nil && choice.Pair.Source == PairSourceHistory {
+			used = append(used, choice)
+		}
+	}
+	require.Len(t, used, 1, "StartInput passes Resolve through, so both spellings group")
+	assert.Equal(t, tier, used[0].Pair.Worker)
+	assert.Equal(t, "ran in 5 of the last 50 runs", used[0].Pair.Reason)
+}
+
 func TestPlanStartResolvedPair(t *testing.T) {
 	t.Parallel()
 

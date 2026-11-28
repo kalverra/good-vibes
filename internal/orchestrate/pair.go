@@ -83,6 +83,11 @@ type PairInput struct {
 	// catalog. A harness absent from a non-nil map was never probed, so its
 	// lineup stays.
 	Harnesses map[string]PairHarness
+	// Resolve returns a role's exact model, the catalog's tier lookup. It lets
+	// tier and exact-model spellings of one lineup group into one count, and it
+	// checks a tier's model against the harness list. Nil uses the role as
+	// saved.
+	Resolve func(Role) string
 	// Candidates are the installed models suggestions rank. Nil skips
 	// suggestions.
 	Candidates []PairCandidate
@@ -185,6 +190,7 @@ const (
 // usedLineup is one distinct lineup and how the person has used it.
 type usedLineup struct {
 	record    PairRecord // newest spelling, newest saved name
+	key       string     // resolved identity shared by equal lineups
 	count     int
 	newest    string // Run.Started of the newest run
 	ratingHit bool   // some run saved a pair with the change's rating
@@ -212,15 +218,16 @@ func usedPairs(in PairInput, rating string) ([]*PairRecord, error) {
 		if !ok {
 			continue
 		}
+		key := lineupKey(record, in.Resolve)
 		var group *usedLineup
 		for _, existing := range groups {
-			if samePair(existing.record, record) {
+			if existing.key == key {
 				group = existing
 				break
 			}
 		}
 		if group == nil {
-			group = &usedLineup{record: record}
+			group = &usedLineup{record: record, key: key}
 			groups = append(groups, group)
 		}
 		group.count++
@@ -251,7 +258,7 @@ func usedPairs(in PairInput, rating string) ([]*PairRecord, error) {
 		if len(out) == usedLimit {
 			break
 		}
-		if !pairAvailable(group.record, in.Harnesses) {
+		if !pairAvailable(group.record, in.Harnesses, in.Resolve) {
 			continue
 		}
 		record := group.record.Clone()
@@ -322,9 +329,10 @@ func firstRosterLineup(roster []PhaseLineup) PhaseLineup {
 // pairAvailable reports whether a lineup can run on this machine. A nil
 // harness map has no discovery data, so the saved lineup is trusted. A harness
 // absent from the map was never probed, so it stays. Otherwise every role's
-// harness must be installed, and an exact model must appear in a non-empty
-// model list. An empty list cannot tell a typo from an unlisted model.
-func pairAvailable(pair PairRecord, harnesses map[string]PairHarness) bool {
+// harness must be installed, and its exact model must appear in a non-empty
+// model list. A tier role is checked through resolve. An empty list cannot tell
+// a typo from an unlisted model.
+func pairAvailable(pair PairRecord, harnesses map[string]PairHarness, resolve func(Role) string) bool {
 	if harnesses == nil {
 		return true
 	}
@@ -340,11 +348,37 @@ func pairAvailable(pair PairRecord, harnesses map[string]PairHarness) bool {
 		if !check.Installed {
 			return false
 		}
-		if role.Model != "" && len(check.Models) > 0 && !slices.Contains(check.Models, role.Model) {
+		model := role.Model
+		if model == "" && resolve != nil {
+			model = resolve(role)
+		}
+		if model != "" && len(check.Models) > 0 && !slices.Contains(check.Models, model) {
 			return false
 		}
 	}
 	return true
+}
+
+// lineupKey is a lineup's spelling-independent identity. With resolve, each
+// role contributes its harness and exact model, so a tier and the model it
+// names compare equal. A role resolve cannot place keeps its saved spelling.
+func lineupKey(record PairRecord, resolve func(Role) string) string {
+	keys := make([]string, 0, 1+len(record.Reviewers))
+	keys = append(keys, roleKey(record.Worker, resolve))
+	for _, reviewer := range record.Reviewers {
+		keys = append(keys, roleKey(reviewer, resolve))
+	}
+	return strings.Join(keys, "\x01")
+}
+
+// roleKey is one role's part of a lineup key.
+func roleKey(role Role, resolve func(Role) string) string {
+	if resolve != nil {
+		if model := resolve(role); model != "" {
+			return role.Harness + "\x00" + model
+		}
+	}
+	return role.Harness + "\x00" + role.Tier + "\x00" + role.Model
 }
 
 // samePair reports whether two records name the same worker and reviewers. The

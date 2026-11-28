@@ -653,6 +653,105 @@ func TestUsedPairsGroupsEqualLineupsByNewestName(t *testing.T) {
 	assert.Equal(t, "ran in 2 of the last 50 runs", pairs[0].Reason)
 }
 
+func TestUsedPairsGroupsTierAndModelSpellings(t *testing.T) {
+	t.Parallel()
+
+	store := NewStore(t.TempDir())
+	started := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	reviewer := Role{Harness: "claude", Model: "sonnet"}
+	tier := Role{Harness: "opencode", Tier: "mid"}
+	exact := Role{Harness: "opencode", Model: "deepseek"}
+	resolve := func(role Role) string {
+		if role.Harness == "opencode" && role.Tier == "mid" {
+			return "deepseek"
+		}
+		return role.Model
+	}
+	for i := range 2 {
+		addRunState(t, store, fmt.Sprintf("exact-%d", i), started.Add(time.Duration(i)*time.Minute), Run{
+			Roster: []PhaseLineup{{Phase: 1, Worker: exact, Reviewers: []Role{reviewer}}},
+		})
+	}
+	for i := range 3 {
+		addRunState(t, store, fmt.Sprintf("tier-%d", i), started.Add(time.Duration(10+i)*time.Minute), Run{
+			Roster: []PhaseLineup{{Phase: 1, Worker: tier, Reviewers: []Role{reviewer}}},
+		})
+	}
+
+	pairs, err := usedPairs(PairInput{
+		Store:     store,
+		Harnesses: map[string]PairHarness{"opencode": {Installed: true}, "claude": {Installed: true}},
+		Resolve:   resolve,
+	}, "high")
+	require.NoError(t, err)
+	require.Len(t, pairs, 1, "a tier and the model it names are one lineup")
+	assert.Equal(t, tier, pairs[0].Worker, "the newest run keeps its tier spelling")
+	assert.Equal(t, "ran in 5 of the last 50 runs", pairs[0].Reason)
+}
+
+func TestUsedPairsChecksResolvedTierModel(t *testing.T) {
+	t.Parallel()
+
+	worker := Role{Harness: "claude", Tier: "mid"}
+	resolve := func(role Role) string {
+		if role.Harness == "claude" && role.Tier == "mid" {
+			return "claude-mid"
+		}
+		return role.Model
+	}
+	tests := []struct {
+		name     string
+		models   []string
+		resolve  func(Role) string
+		wantKeep bool
+	}{
+		{
+			name:     "resolved model listed",
+			models:   []string{"claude-mid"},
+			resolve:  resolve,
+			wantKeep: true,
+		},
+		{
+			name:    "resolved model absent from a non-empty list",
+			models:  []string{"other"},
+			resolve: resolve,
+		},
+		{
+			name:     "empty list cannot check a tier",
+			resolve:  resolve,
+			wantKeep: true,
+		},
+		{
+			name:     "nil resolve cannot check a tier",
+			models:   []string{"other"},
+			wantKeep: true,
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			store := NewStore(t.TempDir())
+			addPairRun(t, store, "tier", time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), &PairRecord{
+				Worker: worker,
+			})
+
+			pairs, err := usedPairs(PairInput{
+				Store:     store,
+				Harnesses: map[string]PairHarness{"claude": {Installed: true, Models: test.models}},
+				Resolve:   test.resolve,
+			}, "high")
+			require.NoError(t, err)
+			if test.wantKeep {
+				require.Len(t, pairs, 1)
+				assert.Equal(t, worker, pairs[0].Worker)
+				return
+			}
+			assert.Empty(t, pairs)
+		})
+	}
+}
+
 func TestUsedPairsDropsUnavailableLineups(t *testing.T) {
 	t.Parallel()
 
