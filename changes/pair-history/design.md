@@ -206,3 +206,7 @@ by hand)
       one lineup, and the availability check reads the resolved model.
 - [x] Docs: note in `docs/concepts/orchestrated-runs.md` that a used lineup is offered only while its harness and model
       are available.
+
+## Reviews
+
+- [x] Final review: claude@claude-sonnet-5-5

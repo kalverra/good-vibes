@@ -118,8 +118,9 @@ func ResolvePairs(in PairInput) ([]*PairRecord, error) {
 		if record == nil {
 			return
 		}
+		key := lineupKey(*record, in.Resolve)
 		for _, existing := range pairs {
-			if samePair(*existing, *record) {
+			if lineupKey(*existing, in.Resolve) == key {
 				return
 			}
 		}
@@ -208,8 +209,9 @@ func usedPairs(in PairInput, rating string) ([]*PairRecord, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read run history: %w", err)
 	}
-	if len(runs) > historyWindow {
-		runs = runs[len(runs)-historyWindow:]
+	window := min(len(runs), historyWindow)
+	if len(runs) > window {
+		runs = runs[len(runs)-window:]
 	}
 
 	groups := make([]*usedLineup, 0, len(runs))
@@ -264,7 +266,11 @@ func usedPairs(in PairInput, rating string) ([]*PairRecord, error) {
 		record := group.record.Clone()
 		record.Source = PairSourceHistory
 		record.Rating = rating
-		record.Reason = fmt.Sprintf("ran in %d of the last %d runs", group.count, historyWindow)
+		if window == historyWindow {
+			record.Reason = fmt.Sprintf("ran in %d of the last %d runs", group.count, window)
+		} else {
+			record.Reason = fmt.Sprintf("ran in %d of %d runs", group.count, window)
+		}
 		out = append(out, &record)
 	}
 	return out, nil

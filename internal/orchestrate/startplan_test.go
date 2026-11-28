@@ -752,7 +752,7 @@ func TestPlanStartOpensOnMostUsedLineup(t *testing.T) {
 	assert.Equal(t, PairSourceHistory, choice.Pair.Source)
 	assert.Equal(t, deepseek, choice.Pair.Worker)
 	assert.Equal(t, []Role{sonnet}, choice.Pair.Reviewers)
-	assert.Equal(t, "ran in 23 of the last 50 runs", choice.Pair.Reason)
+	assert.Equal(t, "ran in 23 of 30 runs", choice.Pair.Reason)
 }
 
 func TestPlanStartGroupsTierAndModelSpellings(t *testing.T) {
@@ -811,7 +811,7 @@ func TestPlanStartGroupsTierAndModelSpellings(t *testing.T) {
 	}
 	require.Len(t, used, 1, "StartInput passes Resolve through, so both spellings group")
 	assert.Equal(t, tier, used[0].Pair.Worker)
-	assert.Equal(t, "ran in 5 of the last 50 runs", used[0].Pair.Reason)
+	assert.Equal(t, "ran in 5 of 5 runs", used[0].Pair.Reason)
 }
 
 func TestPlanStartResolvedPair(t *testing.T) {

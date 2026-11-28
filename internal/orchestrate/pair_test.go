@@ -263,6 +263,36 @@ func TestResolvePairsOrdersHistoryBeforeSuggestions(t *testing.T) {
 	assert.Equal(t, PairSourceHistory, pairs[0].Source)
 }
 
+func TestResolvePairsCollapsesTierAndModelSpellings(t *testing.T) {
+	t.Parallel()
+
+	cfg := pairTestConfig()
+	cfg.Implement.Pair = "tier-pair"
+	cfg.Implement.Pairs["tier-pair"] = config.PairConfig{Worker: "claude:mid"}
+	resolve := func(role Role) string {
+		if role.Harness == "claude" && role.Tier == "mid" {
+			return "sonnet"
+		}
+		return role.Model
+	}
+	store := NewStore(t.TempDir())
+	addPairRun(t, store, "saved", time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), &PairRecord{
+		Worker: Role{Harness: "claude", Model: "sonnet"},
+	})
+
+	pairs, err := ResolvePairs(PairInput{
+		Config:    cfg,
+		Brief:     &implement.Brief{},
+		Store:     store,
+		Harnesses: map[string]PairHarness{"claude": {Installed: true}},
+		Resolve:   resolve,
+	})
+	require.NoError(t, err)
+	require.Len(t, pairs, 1, "the config's tier and the used model are one lineup")
+	assert.Equal(t, PairSourceProfile, pairs[0].Source)
+	assert.Equal(t, Role{Harness: "claude", Tier: "mid"}, pairs[0].Worker)
+}
+
 func TestResolvePairsTrimsSuggestionsAfterUsedLineups(t *testing.T) {
 	t.Parallel()
 
@@ -386,7 +416,7 @@ func TestUsedPairsDerivesOldRunShapes(t *testing.T) {
 				Reviewers: []Role{reviewer},
 				Rating:    "high",
 				Source:    PairSourceHistory,
-				Reason:    "ran in 1 of the last 50 runs",
+				Reason:    "ran in 1 of 1 runs",
 			},
 		},
 		{
@@ -400,7 +430,7 @@ func TestUsedPairsDerivesOldRunShapes(t *testing.T) {
 				Reviewers: []Role{reviewer},
 				Rating:    "high",
 				Source:    PairSourceHistory,
-				Reason:    "ran in 1 of the last 50 runs",
+				Reason:    "ran in 1 of 1 runs",
 			},
 		},
 		{
@@ -414,7 +444,7 @@ func TestUsedPairsDerivesOldRunShapes(t *testing.T) {
 				Reviewers: []Role{reviewer},
 				Rating:    "high",
 				Source:    PairSourceHistory,
-				Reason:    "ran in 1 of the last 50 runs",
+				Reason:    "ran in 1 of 1 runs",
 			},
 		},
 		{
@@ -432,7 +462,7 @@ func TestUsedPairsDerivesOldRunShapes(t *testing.T) {
 				Reviewers: []Role{reviewer},
 				Rating:    "high",
 				Source:    PairSourceHistory,
-				Reason:    "ran in 1 of the last 50 runs",
+				Reason:    "ran in 1 of 1 runs",
 			},
 		},
 		{
@@ -449,7 +479,7 @@ func TestUsedPairsDerivesOldRunShapes(t *testing.T) {
 				Worker: worker,
 				Rating: "high",
 				Source: PairSourceHistory,
-				Reason: "ran in 1 of the last 50 runs",
+				Reason: "ran in 1 of 1 runs",
 			},
 		},
 		{
@@ -526,7 +556,7 @@ func TestUsedPairsRanksByUse(t *testing.T) {
 	require.Len(t, pairs, 3)
 	assert.Equal(t, worker, pairs[0].Worker)
 	assert.Equal(t, []Role{sonnet}, pairs[0].Reviewers)
-	assert.Equal(t, "ran in 23 of the last 50 runs", pairs[0].Reason)
+	assert.Equal(t, "ran in 23 of 30 runs", pairs[0].Reason)
 	assert.Equal(t, PairSourceHistory, pairs[0].Source)
 	assert.Equal(t, []Role{opus}, pairs[1].Reviewers, "the second lineup follows its count")
 	assert.Equal(t, Role{Harness: "claude", Model: "terra"}, pairs[2].Worker,
@@ -650,7 +680,7 @@ func TestUsedPairsGroupsEqualLineupsByNewestName(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, pairs, 1, "equal lineups group into one count")
 	assert.Equal(t, "new-name", pairs[0].Name)
-	assert.Equal(t, "ran in 2 of the last 50 runs", pairs[0].Reason)
+	assert.Equal(t, "ran in 2 of 2 runs", pairs[0].Reason)
 }
 
 func TestUsedPairsGroupsTierAndModelSpellings(t *testing.T) {
@@ -686,7 +716,7 @@ func TestUsedPairsGroupsTierAndModelSpellings(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, pairs, 1, "a tier and the model it names are one lineup")
 	assert.Equal(t, tier, pairs[0].Worker, "the newest run keeps its tier spelling")
-	assert.Equal(t, "ran in 5 of the last 50 runs", pairs[0].Reason)
+	assert.Equal(t, "ran in 5 of 5 runs", pairs[0].Reason)
 }
 
 func TestUsedPairsChecksResolvedTierModel(t *testing.T) {

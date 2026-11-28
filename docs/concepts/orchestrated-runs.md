@@ -25,10 +25,10 @@ covers:
   - internal/tui/styles.go
   - internal/watch
 budget:
-  max_lines: 1295
+  max_lines: 1290
   max_spans_per_100_lines: 70
   extra_fences: [toml, sh, markdown]
-  reason: The run loop has many knobs and no reference doc yet; the diff-packet layout, saved prompt, per-turn pre-check stop, recipe readiness checks, pair warnings, and why a used lineup can be dropped need describing here until a run-loop reference exists.
+  reason: The run loop has many knobs and no reference doc yet; the diff-packet layout, saved prompt, per-turn pre-check stop, recipe readiness checks, and pair warnings need describing here until a run-loop reference exists.
 ---
 
 # Orchestrated runs
@@ -123,19 +123,16 @@ choice without starting a run.
 
 When `implement.style = "orchestrated"`, the screen offers every pair it can resolve and starts on the first unless
 `--profile` names one. Pairs resolve in this order: flag or profile, `implement.rating_pairs`, up to three used lineups,
-then ranked suggestions. A used lineup comes from the newest 50 runs: each run's saved pair, roster, final gate, or
-roles gives its lineup; equal lineups group and rank by use, with a matching saved rating then the newest run breaking
-ties, and a tier and its exact model share a count. A mixed roster or a run with no worker is skipped. So is a lineup
-whose harness is not installed, or whose model is missing from a non-empty model list; a tier counts as the model it
-maps to. A harness never probed, an empty model list, and a bare role keep the lineup. A used lineup reads
-`Pair · <name> · used` with `ran in N of the last 50 runs`, and only two suggestions follow it; with none, all three
-show. A profile's own `pair` rides on its mode. Each pair applies its worker and reviewers to every phase, and each
-phase keeps its review cadence from `implement.risk`. A change with no pair rating and no used or suggested pair keeps
-the base lineup. Each row's title ends with its rating tags (`c:<badge> r:<badge>`), with `high` in the warning tone;
-the right detail pane shows the selected phase's `Complexity:` and `Risk:` reasons above the task list. The change's
-maximum complexity sets `max_rounds` (unless `--max-rounds` is passed) and its maximum risk overlays `final.*` onto
-`implement.final`. `--worker` and `--reviewer` still fill every phase and replace the pair. `--no-pick` and `--print`
-resolve the same roster the screen shows.
+then ranked suggestions. A used lineup comes from the newest 50 runs: equal lineups group and rank by use, then by a
+saved pair matching the change's rating, then by the newest run. A lineup with an uninstalled harness or a model absent
+from a non-empty list is dropped. A used lineup reads `Pair · <name> · used` and says `ran in 23 of the last 50 runs`;
+only two suggestions follow it, and with none all three show. A profile's own `pair` rides on its mode. Each pair
+applies its worker and reviewers to every phase, and each phase keeps its review cadence from `implement.risk`. A change
+with no pair rating and no used or suggested pair keeps the base lineup. Each row's title ends with its rating tags
+(`c:<badge> r:<badge>`), with `high` in the warning tone; the right detail pane shows the selected phase's `Complexity:`
+and `Risk:` reasons above the task list. The change's maximum complexity sets `max_rounds` (unless `--max-rounds` is
+passed) and its maximum risk overlays `final.*` onto `implement.final`. `--worker` and `--reviewer` still fill every
+phase and replace the pair. `--no-pick` and `--print` resolve the same roster the screen shows.
 
 The roster is saved with the run. Phase boundaries follow it silently, so a run can be left alone from the first task to
 the last. `--pick-phases` keeps the older flow: the boundary picker opens, prefilled with that phase's roster entry, and
