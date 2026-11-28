@@ -68,9 +68,9 @@ reads `build claude · Claude Sonnet 4.5 · final review`, a phase cadence reads
 row follows the phases and reads `fix claude · Claude Opus 4.5 · review opencode · GLM 5.3`, with `reviewers from run`
 beneath it when the gate inherits its reviewers.
 
-Each pair is its own mode, labeled `Pair · deep · last used` or `Pair · suggested`, cycled with `←/→`; a profile's own
-pair rides on that profile's mode instead. A pair opens the header focused, where `enter` starts, and its `Pair:` line
-names the source, worker, reviewers, and reason.
+Each pair is its own mode, labeled `Pair · deep · used` or `Pair · suggested`, cycled with `←/→`; a profile's own pair
+rides on that profile's mode instead. A pair opens the header focused, where `enter` starts, and its `Pair:` line names
+the source, worker, reviewers, and reason.
 
 Pair warnings never block a run. The start screen draws them in the warning tone beneath its `Review:` line, `--print`
 lists them after the pair, and a run without a terminal prints them as `warning:` lines before it starts. They are
@@ -122,15 +122,18 @@ configured roles. `--print` shows the resolved plan, roster, final gate lineup, 
 choice without starting a run.
 
 When `implement.style = "orchestrated"`, the screen offers every pair it can resolve and starts on the first unless
-`--profile` names one. Pairs resolve in this order: the flag or profile pair, `implement.rating_pairs`, the pair a past
-run of the same rating saved, then ranked suggestions from installed models. A profile that sets `pair` applies it on
-that profile's own mode, so the same lineup is not listed twice. Each pair applies its worker and reviewers to every
-phase, and each phase keeps its review cadence from `implement.risk`. A change with no pair rating and no saved or
-suggested pair keeps the base lineup. Each row's title ends with its rating tags (`c:<badge> r:<badge>`), with `high` in
-the warning tone; the right detail pane shows the selected phase's `Complexity:` and `Risk:` reasons above the task
-list. The change's maximum complexity sets `max_rounds` (unless `--max-rounds` is passed) and its maximum risk overlays
-`final.*` onto `implement.final`. `--worker` and `--reviewer` still fill every phase and replace the pair. `--no-pick`
-and `--print` resolve the same roster the screen shows.
+`--profile` names one. Pairs resolve in this order: flag or profile, `implement.rating_pairs`, up to three used lineups,
+then ranked suggestions. A used lineup comes from the newest 50 runs: each run's saved pair, roster, final gate, or
+roles gives its lineup; equal lineups group and rank by use, with a matching saved rating then the newest run breaking
+ties. A mixed roster or a run with no worker is skipped. A used lineup reads `Pair · <name> · used` with
+`ran in N of the last 50 runs`, and only two suggestions follow it; with none, all three show. A profile's own `pair`
+rides on its mode. Each pair applies its worker and reviewers to every phase, and each phase keeps its review cadence
+from `implement.risk`. A change with no pair rating and no used or suggested pair keeps the base lineup. Each row's
+title ends with its rating tags (`c:<badge> r:<badge>`), with `high` in the warning tone; the right detail pane shows
+the selected phase's `Complexity:` and `Risk:` reasons above the task list. The change's maximum complexity sets
+`max_rounds` (unless `--max-rounds` is passed) and its maximum risk overlays `final.*` onto `implement.final`.
+`--worker` and `--reviewer` still fill every phase and replace the pair. `--no-pick` and `--print` resolve the same
+roster the screen shows.
 
 The roster is saved with the run. Phase boundaries follow it silently, so a run can be left alone from the first task to
 the last. `--pick-phases` keeps the older flow: the boundary picker opens, prefilled with that phase's roster entry, and

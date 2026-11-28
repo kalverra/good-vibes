@@ -373,11 +373,15 @@ changed roles. A resume without a saved roster keeps the old boundary picker. `-
 lineup, final verify commands, and ship recipe.
 
 When `implement.rating_pairs` maps the change's pair rating and `--profile` is not set, the screen starts on that pair.
-It lists every pair it can resolve in order: flag or profile, `rating_pairs`, the last pair a run of the same rating
-saved, then up to three suggestions from installed models. A choice reads `Pair · <name> · <source>`, with `last used`
-for history and `suggested` for a suggestion. Each choice applies the pair to every phase and keeps each phase's cadence
-from `implement.risk`. A change with no ratings cannot match `rating_pairs` and keeps the base lineup. `--worker`,
-`--reviewer`, and `--no-reviewers` still fill every phase. `--no-pick` and `--print` resolve the same roster; see
+It lists every pair it can resolve in order: flag or profile, `rating_pairs`, up to three used lineups, then up to three
+suggestions from installed models. A used lineup comes from the newest 50 runs: the binary reads the lineup each run
+saved, groups equal lineups, and ranks them by use, then by a saved pair matching the change's rating, then by the
+newest run. A mixed roster or a run with no worker is skipped. A used lineup reads `Pair · <name> · used` and says
+`ran in N of the last 50 runs`; when one exists, only the first two suggestions follow it, and with none all three show.
+A choice reads `Pair · <name> · <source>`, with `used` for history and `suggested` for a suggestion. Each choice applies
+the pair to every phase and keeps each phase's cadence from `implement.risk`. A change with no ratings cannot match
+`rating_pairs`; with no used or suggested pair it keeps the base lineup. `--worker`, `--reviewer`, and `--no-reviewers`
+still fill every phase. `--no-pick` and `--print` resolve the same roster; see
 [orchestrated runs](../concepts/orchestrated-runs.md#picking-agents).
 
 `review_cadence = "change"` (the default) runs verify after every task but sends reviewers the whole change diff once,

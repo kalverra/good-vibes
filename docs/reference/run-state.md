@@ -49,7 +49,7 @@ A new run can start from a **pair**: one worker and its reviewers for the whole 
 | `worker` | The worker role. |
 | `reviewers` | The reviewer roles. |
 | `rating` | The change's pair rating, the higher of its effective complexity and risk. Empty when the change has no ratings. |
-| `source` | Where the pair came from: `flag` (`--pair`), `profile` (the selected profile's `pair`), `config` (`implement.rating_pairs`), `history` (the last pair a run of the same rating saved), `suggested` (ranked from installed models), or `edited` (a run-wide edit on the start screen). |
+| `source` | Where the pair came from: `flag` (`--pair`), `profile` (the selected profile's `pair`), `config` (`implement.rating_pairs`), `history` (one of up to three used lineups from the newest 50 runs; the screen labels it `used`), `suggested` (ranked from installed models), or `edited` (a run-wide edit on the start screen). |
 
 A run with no `pair` record used the plain `implement.worker` and `implement.reviewers`. Runs saved before pairs existed
 have no record; a resume keeps their saved roster and final lineup. A run-wide edit on the start screen replaces the

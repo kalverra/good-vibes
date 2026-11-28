@@ -189,7 +189,7 @@ anything)
       change `last used` to `used`, amending the glossary as the proposal declares.
 - [x] Add only the first two suggestions after used lineups, and all three when none exist. Test that the plan opens on
       the most used lineup when no flag, profile, or config pair applies.
-- [ ] Docs: update `docs/concepts/orchestrated-runs.md`, `docs/reference/config.md`, and the `source` row in
+- [x] Docs: update `docs/concepts/orchestrated-runs.md`, `docs/reference/config.md`, and the `source` row in
       `docs/reference/run-state.md` to describe used lineups, the window, and the label.
 
 ### Phase 2: Keep the offer true to this machine
