@@ -4,4 +4,4 @@
 
 ## Areas
 
-- [Docs](areas/docs.txt): Living docs, the ADR shape, and the docs commands and checks. 1 live.
+- [Runs](areas/runs.txt): Run state, resume, shipping, landing, and the worktree a run uses. 1 live.
