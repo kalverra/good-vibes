@@ -204,5 +204,5 @@ by hand)
       missing from a non-empty list.
 - [x] Add `PairInput.Resolve`, wired from `Catalog.ModelFor`, so tier and exact-model spellings of one model count as
       one lineup, and the availability check reads the resolved model.
-- [ ] Docs: note in `docs/concepts/orchestrated-runs.md` that a used lineup is offered only while its harness and model
+- [x] Docs: note in `docs/concepts/orchestrated-runs.md` that a used lineup is offered only while its harness and model
       are available.
