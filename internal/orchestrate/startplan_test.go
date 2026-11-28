@@ -663,7 +663,7 @@ func TestPlanStartListsResolvedPairs(t *testing.T) {
 		Config:     cfg,
 		Brief:      brief,
 		Store:      store,
-		Installed:  map[string]bool{"claude": true, "codex": true},
+		Harnesses:  map[string]PairHarness{"claude": {Installed: true}, "codex": {Installed: true}},
 		Candidates: []PairCandidate{worker, reviewer},
 	})
 	require.NoError(t, err)
@@ -733,10 +733,14 @@ func TestPlanStartOpensOnMostUsedLineup(t *testing.T) {
 	}
 
 	plan, err := PlanStart(StartInput{
-		Config:     cfg,
-		Brief:      brief,
-		Store:      store,
-		Installed:  map[string]bool{"claude": true, "opencode": true, "test": true},
+		Config: cfg,
+		Brief:  brief,
+		Store:  store,
+		Harnesses: map[string]PairHarness{
+			"claude":   {Installed: true},
+			"opencode": {Installed: true},
+			"test":     {Installed: true},
+		},
 		Candidates: cands,
 	})
 	require.NoError(t, err)

@@ -389,15 +389,15 @@ func (c Catalog) PairWarnings(pair orchestrate.Pair, risk string) []orchestrate.
 	return orchestrate.PairWarnings(orchestrate.PairWarningInput{
 		Pair:       pair,
 		Candidates: c.PairCandidates(),
-		Harnesses:  c.harnessChecks(),
+		Harnesses:  c.PairHarnesses(),
 		Risk:       risk,
 	})
 }
 
-// harnessChecks reports what discovery found for every harness it probed. A
-// harness that was never probed is absent, so a warning never claims an
-// unchecked harness is missing.
-func (c Catalog) harnessChecks() map[string]orchestrate.PairHarness {
+// PairHarnesses reports what discovery found for every harness it probed. A
+// harness that was never probed is absent, so neither a warning nor a used
+// lineup claims an unchecked harness is missing.
+func (c Catalog) PairHarnesses() map[string]orchestrate.PairHarness {
 	out := make(map[string]orchestrate.PairHarness, len(c.Harnesses))
 	for _, choice := range c.Harnesses {
 		if !choice.Checked {
@@ -412,19 +412,6 @@ func (c Catalog) harnessChecks() map[string]orchestrate.PairHarness {
 		out[choice.Name] = orchestrate.PairHarness{
 			Installed: choice.Installed,
 			Models:    models,
-		}
-	}
-	return out
-}
-
-// InstalledHarnesses returns the harnesses discovery can run, keyed by name. A
-// catalog that never probed discovery reports its configured harnesses as
-// available, so a missing cache does not strike down every saved pair.
-func (c Catalog) InstalledHarnesses() map[string]bool {
-	out := make(map[string]bool, len(c.Harnesses))
-	for _, choice := range c.Harnesses {
-		if !choice.Checked || choice.Installed {
-			out[choice.Name] = true
 		}
 	}
 	return out

@@ -199,7 +199,7 @@ Complexity: medium (touches `orchestrate`, `tui`, and `cli` seams and replaces a
 Risk: low (compiler and unit tests catch the type change, and a wrong drop only hides a lineup the person can still edit
 by hand)
 
-- [ ] Replace `PairInput.Installed` with `Harnesses map[string]PairHarness` end to end (`StartInput`, `cli`, and an
+- [x] Replace `PairInput.Installed` with `Harnesses map[string]PairHarness` end to end (`StartInput`, `cli`, and an
       exported `Catalog.PairHarnesses`), and drop a used lineup whose harness is not installed or whose exact model is
       missing from a non-empty list.
 - [ ] Add `PairInput.Resolve`, wired from `Catalog.ModelFor`, so tier and exact-model spellings of one model count as

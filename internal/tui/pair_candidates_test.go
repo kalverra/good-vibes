@@ -111,7 +111,7 @@ func TestPairCandidatesKeepFavoritesAndScoredModels(t *testing.T) {
 	_, ok = byRole[orchestrate.Role{Harness: "opencode", Model: "gpt-5"}]
 	assert.False(t, ok, "a missing harness contributes no favorite")
 
-	installed := catalog.InstalledHarnesses()
-	assert.True(t, installed["claude"])
-	assert.False(t, installed["opencode"])
+	harnesses := catalog.PairHarnesses()
+	assert.True(t, harnesses["claude"].Installed)
+	assert.False(t, harnesses["opencode"].Installed)
 }

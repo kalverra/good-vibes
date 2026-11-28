@@ -373,7 +373,7 @@ func (c *command) chooseStart(
 		ExplicitMaxRounds: flags.maxRoundsSet,
 		PairFlag:          flags.pair,
 		Store:             orchestrate.NewStore(dir),
-		Installed:         catalog.InstalledHarnesses(),
+		Harnesses:         catalog.PairHarnesses(),
 		Candidates:        catalog.PairCandidates(),
 	})
 	if err != nil {
@@ -961,7 +961,7 @@ func (c *command) printRunPlan(
 		ExplicitMaxRounds: flags.maxRoundsSet,
 		PairFlag:          flags.pair,
 		Store:             orchestrate.NewStore(dir),
-		Installed:         catalog.InstalledHarnesses(),
+		Harnesses:         catalog.PairHarnesses(),
 		Candidates:        catalog.PairCandidates(),
 	})
 	if err != nil {

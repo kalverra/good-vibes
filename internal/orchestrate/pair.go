@@ -78,9 +78,11 @@ type PairInput struct {
 	Brief *implement.Brief
 	// Store reads past runs for the lineups a person used. Nil skips history.
 	Store *Store
-	// Installed names the harnesses discovery found. Nil trusts a saved lineup,
-	// which keeps --print useful without a catalog.
-	Installed map[string]bool
+	// Harnesses is what discovery found for each harness a used lineup may
+	// name. Nil trusts a saved lineup, which keeps --print useful without a
+	// catalog. A harness absent from a non-nil map was never probed, so its
+	// lineup stays.
+	Harnesses map[string]PairHarness
 	// Candidates are the installed models suggestions rank. Nil skips
 	// suggestions.
 	Candidates []PairCandidate
@@ -249,7 +251,7 @@ func usedPairs(in PairInput, rating string) ([]*PairRecord, error) {
 		if len(out) == usedLimit {
 			break
 		}
-		if !pairInstalled(group.record, in.Installed) {
+		if !pairAvailable(group.record, in.Harnesses) {
 			continue
 		}
 		record := group.record.Clone()
@@ -317,15 +319,28 @@ func firstRosterLineup(roster []PhaseLineup) PhaseLineup {
 	return first
 }
 
-// pairInstalled reports whether every harness a lineup names is installed. A
-// nil installed set has no discovery data, so the saved lineup is trusted.
-func pairInstalled(pair PairRecord, installed map[string]bool) bool {
-	if installed == nil {
+// pairAvailable reports whether a lineup can run on this machine. A nil
+// harness map has no discovery data, so the saved lineup is trusted. A harness
+// absent from the map was never probed, so it stays. Otherwise every role's
+// harness must be installed, and an exact model must appear in a non-empty
+// model list. An empty list cannot tell a typo from an unlisted model.
+func pairAvailable(pair PairRecord, harnesses map[string]PairHarness) bool {
+	if harnesses == nil {
 		return true
 	}
 	roles := append([]Role{pair.Worker}, pair.Reviewers...)
 	for _, role := range roles {
-		if role.Harness == "" || !installed[role.Harness] {
+		if role.Harness == "" {
+			return false
+		}
+		check, ok := harnesses[role.Harness]
+		if !ok {
+			continue
+		}
+		if !check.Installed {
+			return false
+		}
+		if role.Model != "" && len(check.Models) > 0 && !slices.Contains(check.Models, role.Model) {
 			return false
 		}
 	}

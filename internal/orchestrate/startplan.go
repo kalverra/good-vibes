@@ -32,9 +32,10 @@ type StartInput struct {
 	PairFlag          string                   // --pair
 	// Store supplies the lineups a person used. Nil skips history.
 	Store *Store
-	// Installed names the harnesses discovery found, so history never offers
-	// a lineup whose harness is gone. Nil trusts a saved lineup.
-	Installed map[string]bool
+	// Harnesses is what discovery found, so history never offers a lineup
+	// whose harness or exact model is gone. Nil trusts a saved lineup, and a
+	// harness absent from a non-nil map was never probed, so its roles stay.
+	Harnesses map[string]PairHarness
 	// Candidates are the installed models suggestions rank.
 	Candidates []PairCandidate
 }
@@ -188,7 +189,7 @@ func PlanStart(in StartInput) (StartPlan, error) {
 		Config:     cfg,
 		Brief:      in.Brief,
 		Store:      in.Store,
-		Installed:  in.Installed,
+		Harnesses:  in.Harnesses,
 		Candidates: in.Candidates,
 	})
 	if err != nil {
