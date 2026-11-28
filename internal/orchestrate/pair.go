@@ -151,7 +151,11 @@ func ResolvePairs(in PairInput) ([]*PairRecord, error) {
 		for _, record := range used {
 			add(record)
 		}
-		for _, suggestion := range SuggestPairs(in.Candidates, rating) {
+		suggestions := SuggestPairs(in.Candidates, rating)
+		if len(used) > 0 && len(suggestions) > suggestTail {
+			suggestions = suggestions[:suggestTail]
+		}
+		for _, suggestion := range suggestions {
 			add(&PairRecord{
 				Worker:    suggestion.Worker,
 				Reviewers: suggestion.Reviewers,
@@ -171,6 +175,9 @@ const (
 	historyWindow = 50
 	// usedLimit caps the used lineups one start screen offers.
 	usedLimit = 3
+	// suggestTail caps the suggestions that follow used lineups, so a habit
+	// keeps most of the short list. With no used lineup the full list shows.
+	suggestTail = 2
 )
 
 // usedLineup is one distinct lineup and how the person has used it.

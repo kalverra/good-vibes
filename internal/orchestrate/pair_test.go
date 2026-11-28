@@ -263,6 +263,59 @@ func TestResolvePairsOrdersHistoryBeforeSuggestions(t *testing.T) {
 	assert.Equal(t, PairSourceHistory, pairs[0].Source)
 }
 
+func TestResolvePairsTrimsSuggestionsAfterUsedLineups(t *testing.T) {
+	t.Parallel()
+
+	cfg := pairTestConfig()
+	cfg.Implement.Pair = ""
+	cfg.Implement.RatingPairs = map[string]string{}
+	low := &implement.Brief{Ratings: change.Ratings{Complexity: change.LevelLow}}
+	cands := []PairCandidate{
+		{Role: Role{Harness: "test", Model: "cheap"}, Family: "alpha", IQ: 50, Price: 1},
+		{Role: Role{Harness: "test", Model: "strong"}, Family: "beta", IQ: 100, Price: 10},
+		{Role: Role{Harness: "test", Model: "best"}, Family: "gamma", IQ: 90, Price: 5},
+		{Role: Role{Harness: "test", Model: "cheapest"}, Family: "delta", IQ: 60, Price: 2},
+		{Role: Role{Harness: "test", Model: "near"}, Family: "epsilon", IQ: 98, Price: 7},
+	}
+	installed := map[string]bool{"test": true}
+
+	empty := NewStore(t.TempDir())
+	pairs, err := ResolvePairs(PairInput{
+		Config:     cfg,
+		Brief:      low,
+		Store:      empty,
+		Installed:  installed,
+		Candidates: cands,
+	})
+	require.NoError(t, err)
+	require.Len(t, pairs, suggestLimit, "no used lineup leaves all three suggestions")
+	for _, pair := range pairs {
+		assert.Equal(t, PairSourceSuggested, pair.Source)
+	}
+
+	store := NewStore(t.TempDir())
+	addRunState(t, store, "used", time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), Run{
+		Roster: []PhaseLineup{{
+			Phase:     1,
+			Worker:    Role{Harness: "test", Model: "used-worker"},
+			Reviewers: []Role{{Harness: "test", Model: "used-reviewer"}},
+		}},
+	})
+	pairs, err = ResolvePairs(PairInput{
+		Config:     cfg,
+		Brief:      low,
+		Store:      store,
+		Installed:  installed,
+		Candidates: cands,
+	})
+	require.NoError(t, err)
+	require.Len(t, pairs, 1+suggestTail, "a used lineup leaves only the suggestion tail")
+	assert.Equal(t, PairSourceHistory, pairs[0].Source)
+	for _, pair := range pairs[1:] {
+		assert.Equal(t, PairSourceSuggested, pair.Source)
+	}
+}
+
 func TestResolvePairsSkipsSuggestionsWithNoBrief(t *testing.T) {
 	t.Parallel()
 

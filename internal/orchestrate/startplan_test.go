@@ -1,6 +1,7 @@
 package orchestrate
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -680,6 +681,74 @@ func TestPlanStartListsResolvedPairs(t *testing.T) {
 	}, labels)
 	assert.Equal(t, 1, plan.Initial)
 	assert.Equal(t, PairSourceConfig, plan.Default().Pair.Source)
+}
+
+func TestPlanStartOpensOnMostUsedLineup(t *testing.T) {
+	t.Parallel()
+
+	cfg := config.Config{
+		DefaultHarness: "claude",
+		Implement: config.ImplementConfig{
+			Style:         config.StyleOrchestrated,
+			Worker:        "claude:mid",
+			Reviewers:     []string{"claude:top"},
+			ReviewCadence: config.CadenceChange,
+			MaxRounds:     2,
+		},
+	}
+	brief := &implement.Brief{
+		Ratings: change.Ratings{Complexity: change.LevelHigh},
+		Phases:  []change.Phase{{Number: 1, Name: "Phase 1"}},
+	}
+	store := NewStore(t.TempDir())
+	started := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	deepseek := Role{Harness: "opencode", Model: "deepseek"}
+	sonnet := Role{Harness: "claude", Model: "sonnet"}
+	opus := Role{Harness: "claude", Model: "opus"}
+	for i := range 23 {
+		addRunState(t, store, fmt.Sprintf("sonnet-%d", i), started.Add(time.Duration(i)*time.Minute), Run{
+			Roster: []PhaseLineup{{Phase: 1, Worker: deepseek, Reviewers: []Role{sonnet}}},
+		})
+	}
+	for i := range 6 {
+		addRunState(t, store, fmt.Sprintf("opus-%d", i), started.Add(time.Duration(100+i)*time.Minute), Run{
+			Roster: []PhaseLineup{{Phase: 1, Worker: deepseek, Reviewers: []Role{opus}}},
+		})
+	}
+	addRunState(t, store, "newest", started.Add(200*time.Minute), Run{
+		Roster: []PhaseLineup{{
+			Phase:     1,
+			Worker:    Role{Harness: "claude", Model: "terra"},
+			Reviewers: []Role{opus},
+		}},
+	})
+	// The catalog ranks unused models cheapest, so only history can put the
+	// person's most used lineup first.
+	cands := []PairCandidate{
+		{Role: Role{Harness: "test", Model: "cheap"}, Family: "alpha", IQ: 50, Price: 1},
+		{Role: Role{Harness: "test", Model: "strong"}, Family: "beta", IQ: 100, Price: 10},
+		{Role: Role{Harness: "test", Model: "best"}, Family: "gamma", IQ: 90, Price: 5},
+		{Role: Role{Harness: "test", Model: "cheapest"}, Family: "delta", IQ: 60, Price: 2},
+		{Role: Role{Harness: "test", Model: "near"}, Family: "epsilon", IQ: 98, Price: 7},
+	}
+
+	plan, err := PlanStart(StartInput{
+		Config:     cfg,
+		Brief:      brief,
+		Store:      store,
+		Installed:  map[string]bool{"claude": true, "opencode": true, "test": true},
+		Candidates: cands,
+	})
+	require.NoError(t, err)
+	require.Equal(t, 1, plan.Initial, "the first pair choice opens")
+
+	choice := plan.Default()
+	require.NotNil(t, choice.Pair)
+	assert.Equal(t, "Pair · used", choice.Label)
+	assert.Equal(t, PairSourceHistory, choice.Pair.Source)
+	assert.Equal(t, deepseek, choice.Pair.Worker)
+	assert.Equal(t, []Role{sonnet}, choice.Pair.Reviewers)
+	assert.Equal(t, "ran in 23 of the last 50 runs", choice.Pair.Reason)
 }
 
 func TestPlanStartResolvedPair(t *testing.T) {
