@@ -4,6 +4,7 @@
 
 ## Live
 
+- [Move the Ship recipe and landing out of cli](../landing-module.md) (2026-11-30): Move the Ship recipe, landing recovery, and the ship outcome out of cli into one ship module with one entry per caller.
 - [Offer the lineups a person actually uses](../pair-history.md) (2026-11-28): Read the lineup out of every run, not only out of runs that saved a pair.
 - [Start a run from a suggested worker and reviewer pair](../run-pairs.md) (2026-11-25): Make the suggested worker and reviewer pair the unit a person picks at run start.
 - [Ship a finished run in one step, synced with its base](../ship-runs.md) (2026-11-25): Move base sync inside the run and run it through the machinery the run already trusts.
