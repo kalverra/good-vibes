@@ -376,10 +376,10 @@ When `implement.rating_pairs` maps the change's pair rating and `--profile` is n
 It lists every pair it can resolve in order: flag or profile, `rating_pairs`, up to three used lineups, then suggestions
 from installed models. [Orchestrated runs](../concepts/orchestrated-runs.md#picking-agents) explains how used lineups
 are ranked, dropped when this machine cannot run them, and followed by a suggestion tail. A choice reads
-`Pair · <name> · <source>`, with `used` for history and `suggested` for a suggestion. Each choice applies
-the pair to every phase and keeps each phase's cadence from `implement.risk`. A change with no ratings cannot match
-`rating_pairs`; with no used or suggested pair it keeps the base lineup. `--worker`, `--reviewer`, and `--no-reviewers`
-still fill every phase. `--no-pick` and `--print` resolve the same roster; see
+`Pair · <name> · <source>`, with `used` for history and `suggested` for a suggestion. Each choice applies the pair to
+every phase and keeps each phase's cadence from `implement.risk`. A change with no ratings cannot match `rating_pairs`;
+with no used or suggested pair it keeps the base lineup. `--worker`, `--reviewer`, and `--no-reviewers` still fill every
+phase. `--no-pick` and `--print` resolve the same roster; see
 [orchestrated runs](../concepts/orchestrated-runs.md#picking-agents).
 
 `review_cadence = "change"` (the default) runs verify after every task but sends reviewers the whole change diff once,

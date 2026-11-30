@@ -4,6 +4,7 @@ title: Offer the lineups a person actually uses
 type: decision
 summary: Read the lineup out of every run, not only out of runs that saved a pair.
 area: runs
+closed: "2026-11-28"
 touched:
     - GLOSSARY.md
     - internal/cli
@@ -149,8 +150,8 @@ flowchart LR
   reason line (`ran in N of the last M runs`) shows why a lineup is offered.
 - **Easier:** Used lineups are now checked against the installed harness and discovered model list, so a lineup whose
   model disappeared is not offered as history.
-- **Harder:** History depends on run shapes. A new saved shape that `lineupFromRun` does not understand yields no
-  lineup and is skipped silently, so a run-shape change needs a check there.
+- **Harder:** History depends on run shapes. A new saved shape that `lineupFromRun` does not understand yields no lineup
+  and is skipped silently, so a run-shape change needs a check there.
 - **Harder:** A lineup used heavily early in the 50-run window keeps winning until it ages out. There is no pin or
   clear, so a stale habit is visible but not removable.
 - **Revisit:** Whether age should weigh as well as count inside the window. Age-weighted counts were rejected for
@@ -159,8 +160,8 @@ flowchart LR
 
 ## Alternatives considered
 
-- **Store history in a new file.** Rejected because run state already records every lineup. A second copy can drift
-  from it, and a fresh file would start empty on an existing machine.
+- **Store history in a new file.** Rejected because run state already records every lineup. A second copy can drift from
+  it, and a fresh file would start empty on an existing machine.
 - **Keep reading only the saved pair record.** Rejected because pair records exist on 2 of 83 local runs, so history
   stays mostly empty and suggestions decide the default.
 - **Tune the price and IQ ranking instead.** Rejected because the ranking has no signal about a person's habits. More
@@ -195,13 +196,18 @@ flowchart LR
 
 - **Pin or clear a lineup.** Add a config key or start-screen action to pin a lineup to the top or remove one from
   history, so a person can fix a stale habit inside the window.
-- **Rank by outcome, not only use.** Track which lineups pass the review gate and let that break ties among equally
-  used lineups, instead of counting starts alone.
+- **Rank by outcome, not only use.** Track which lineups pass the review gate and let that break ties among equally used
+  lineups, instead of counting starts alone.
 - **Show why a run contributed no lineup.** Surface the skipped-run count, or the reason a run was skipped, so a
   maintainer can spot an unknown run shape without reading the store by hand.
 
 ## Docs checked
 
-- docs/concepts/implement-sessions.md — still true: it names `catalog.go` only as a covered file and describes discovery and picking, and nothing it says touches `PairHarnesses` or the removed `InstalledHarnesses`. (claude@claude-sonnet-5-5)
-- docs/guides/herdr.md — still true: its pair line says the screen opens with its header focused when the change resolves a pair, which holds now that a used lineup is the first pair, and nothing in it mentions `last used`. (claude@claude-sonnet-5-5)
-- docs/reference/commands.md — still true: the `implement` flag text covers `--pair`, profiles, and `rating_pairs`, and makes no claim about history or the label. (claude@claude-sonnet-5-5)
+- docs/concepts/implement-sessions.md — still true: it names `catalog.go` only as a covered file and describes discovery
+  and picking, and nothing it says touches `PairHarnesses` or the removed `InstalledHarnesses`.
+  (claude@claude-sonnet-5-5)
+- docs/guides/herdr.md — still true: its pair line says the screen opens with its header focused when the change
+  resolves a pair, which holds now that a used lineup is the first pair, and nothing in it mentions `last used`.
+  (claude@claude-sonnet-5-5)
+- docs/reference/commands.md — still true: the `implement` flag text covers `--pair`, profiles, and `rating_pairs`, and
+  makes no claim about history or the label. (claude@claude-sonnet-5-5)

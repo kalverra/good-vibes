@@ -829,57 +829,30 @@ func (l *lane) approve(
 		return err
 	}
 
-	name := taskCheckpointName(global)
-	ref := l.checkpointRef(name)
-	snapshot, err := l.worktree.Snapshot(ref, task.Text)
-	if err != nil {
-		return fmt.Errorf("checkpoint task %d: %w", global, err)
-	}
-	usage := l.closeWindow()
-	l.setStep("")
-	commitSubject, commitBody := change.ParseCommitNote(l.readNote(l.taskNotePath(global)))
-	l.cur().Checkpoints = append(l.cur().Checkpoints, Checkpoint{
-		Name:          name,
-		Ref:           snapshot.Ref,
-		Commit:        snapshot.Commit,
-		Tree:          snapshot.Tree,
-		Phase:         phase.Number,
-		PhaseName:     phase.Name,
-		Task:          global,
-		Message:       task.Text,
-		CommitSubject: commitSubject,
-		CommitBody:    commitBody,
-		Usage:         usage,
-		At:            l.r.opts.Now().UTC().Format(time.RFC3339),
+	checkpoint, err := l.checkpoint(checkpointWrite{
+		Kind:  kindTask,
+		Phase: phase,
+		Task:  global,
+		Text:  task.Text,
 	})
-	l.r.refreshForecast(snapshot.Tree)
+	if err != nil {
+		return err
+	}
 	l.clearTaskReviewerSessions()
 	// Worker sessions are task-scoped: fix rounds share one, and the next task
 	// starts fresh so earlier tool output does not pile up in its context.
 	delete(l.cur().Sessions, "worker")
 	l.cur().NoteAsked = false
 
-	if err := l.store.commit(); err != nil {
-		return err
-	}
 	if err := l.save(); err != nil {
 		return err
 	}
-	l.r.report("approved task %d: %s (%s)", global, task.Text, snapshot.Ref)
+	l.r.report("approved task %d: %s (%s)", global, task.Text, checkpoint.Ref)
 	l.observe(EventApproved, func(event *Event) {
-		event.Detail = snapshot.Ref
+		event.Detail = checkpoint.Ref
 		event.Issues = 0
 	})
 	return nil
-}
-
-// checkpointRef names a lane checkpoint. A group lane puts its refs under its
-// phase tag so teams never share a ref.
-func (l *lane) checkpointRef(name string) string {
-	if l.scope.tag == "" {
-		return fmt.Sprintf("refs/good-vibes/%s/%s", l.r.opts.Slug, name)
-	}
-	return fmt.Sprintf("refs/good-vibes/%s/%s/%s", l.r.opts.Slug, l.scope.tag, name)
 }
 
 // reviewPhase reviews the whole phase under phase cadence and runs fix rounds
@@ -1012,31 +985,8 @@ func (l *lane) phaseFixTurn(ctx context.Context, phase change.Phase) error {
 // checkpointPhaseFix records a phase review fix as its own checkpoint on top of
 // the phase's last task.
 func (l *lane) checkpointPhaseFix(phase change.Phase) error {
-	name := fmt.Sprintf("phase-%d-review-%d", phase.Number, l.cur().Round)
-	ref := l.checkpointRef(name)
-	message := fmt.Sprintf("Fix phase %d review findings: %s", phase.Number, phase.Name)
-	snapshot, err := l.worktree.Snapshot(ref, message)
-	if err != nil {
-		return fmt.Errorf("checkpoint %s: %w", name, err)
-	}
-	usage := l.closeWindow()
-	l.setStep("")
-	commitSubject, commitBody := change.ParseCommitNote(l.readNote(l.phaseFixNotePath(phase.Number)))
-	l.cur().Checkpoints = append(l.cur().Checkpoints, Checkpoint{
-		Name:          name,
-		Ref:           snapshot.Ref,
-		Commit:        snapshot.Commit,
-		Tree:          snapshot.Tree,
-		Phase:         phase.Number,
-		PhaseName:     phase.Name,
-		Message:       message,
-		CommitSubject: commitSubject,
-		CommitBody:    commitBody,
-		Usage:         usage,
-		At:            l.r.opts.Now().UTC().Format(time.RFC3339),
-	})
-	l.r.refreshForecast(snapshot.Tree)
-	return l.store.commit()
+	_, err := l.checkpoint(checkpointWrite{Kind: kindPhaseFix, Phase: phase})
+	return err
 }
 
 // shouldReviewHandoff reports whether a phase boundary spends reviewer turns.

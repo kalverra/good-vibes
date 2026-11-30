@@ -1,0 +1,230 @@
+package orchestrate
+
+import (
+	"fmt"
+	"time"
+
+	"github.com/kalverra/good-vibes/internal/change"
+)
+
+// checkpointKind names why a checkpoint is written.
+type checkpointKind string
+
+const (
+	kindTask        checkpointKind = "task"
+	kindPhaseFix    checkpointKind = "phase-fix"
+	kindHandoff     checkpointKind = "handoff"
+	kindLanding     checkpointKind = "landing"
+	kindIntegration checkpointKind = "integration"
+	kindSync        checkpointKind = "sync"
+	kindFinal       checkpointKind = "final"
+	kindClose       checkpointKind = "close"
+	kindSummary     checkpointKind = "summary"
+)
+
+// usageSource says where a checkpoint's usage comes from. A lane task owns an
+// open window, a runner round sums the turns it already measured, and a
+// replace or close records its spend elsewhere.
+type usageSource int
+
+const (
+	usageWindow usageSource = iota
+	usageGiven
+	usageNone
+)
+
+// kindRule holds every difference between checkpoint kinds. The module reads
+// the rule, so no caller chooses a step, usage source, forecast, or commit.
+type kindRule struct {
+	// replace re-snapshots the last checkpoint instead of appending. A fold
+	// keeps the history it already has and only moves the tree forward.
+	replace bool
+	// usage names where the saved spend comes from. Choosing the wrong source
+	// double counts a round in the rollup.
+	usage usageSource
+	// forecast refreshes the conflict forecast after the write. A re-snapshot
+	// makes a new newest tree, so a kind that skips it saves a stale answer.
+	forecast bool
+	// commit materializes the checkpoint now. A kind that leaves it to a later
+	// phase, such as landing or sync, is false.
+	commit bool
+	// rollback drops the appended record when commit fails. Only close needs
+	// it: Plan.Apply resets the worktree, so the record would point nowhere.
+	rollback bool
+	// final marks the final gate's checkpoint.
+	final bool
+	// close marks the auto-close checkpoint.
+	close bool
+}
+
+// kindRules lists the kinds and their differences.
+var kindRules = map[checkpointKind]kindRule{
+	// A task approval closes the lane's usage window, refreshes the forecast
+	// against the new newest tree, and commits at once. It is the one kind a
+	// person expects to see on the branch as soon as the design box ticks.
+	kindTask: {
+		usage:    usageWindow,
+		forecast: true,
+		commit:   true,
+	},
+	// A phase review fix is a lane append like a task: the same window, the
+	// same forecast, and the same immediate commit.
+	kindPhaseFix: {
+		usage:    usageWindow,
+		forecast: true,
+		commit:   true,
+	},
+}
+
+// checkpointWrite is what the caller knows. The module derives the rest.
+type checkpointWrite struct {
+	Kind    checkpointKind
+	Phase   change.Phase // task, phase fix, handoff, landing, integration
+	Todo    *change.Todo // landing and integration last task; sync, final, close phase
+	Task    int          // task: the global task number
+	Text    string       // task: the task text; close: the subject
+	Subject string       // landing and close: commit text the caller already has
+	Body    string
+	Usage   Usage  // landing, integration, sync, final: the round's usage
+	Group   string // integration
+	Target  string // sync: the new base commit
+}
+
+// checkpoint writes one checkpoint and returns the record it saved. A replace
+// kind with nothing to replace returns the zero Checkpoint and no error.
+func (l *lane) checkpoint(w checkpointWrite) (Checkpoint, error) {
+	rule, ok := kindRules[w.Kind]
+	if !ok {
+		return Checkpoint{}, fmt.Errorf("checkpoint: unknown kind %q", w.Kind)
+	}
+	name := l.checkpointName(w)
+	message := l.checkpointMessage(w)
+	subject, body := l.checkpointText(w)
+
+	checkpoints := l.cur().Checkpoints
+	replacing := false
+	var ref string
+	if rule.replace {
+		if len(checkpoints) == 0 {
+			return Checkpoint{}, nil
+		}
+		last := &checkpoints[len(checkpoints)-1]
+		if w.Phase.Number != 0 && last.Phase != w.Phase.Number {
+			return Checkpoint{}, nil
+		}
+		// A fold reuses the last checkpoint's ref and message, so the history
+		// keeps its name and only the tree moves.
+		ref = last.Ref
+		message = last.Message
+		replacing = true
+	} else {
+		ref = l.checkpointRef(name)
+	}
+
+	snapshot, err := l.worktree.Snapshot(ref, message)
+	if err != nil {
+		return Checkpoint{}, fmt.Errorf("checkpoint %s: %w", name, err)
+	}
+	// Every kind clears the step the same way, under the run lock the recorder
+	// already holds. A runner kind used to write the field directly.
+	l.setStep("")
+
+	prev := len(l.cur().Checkpoints)
+	var record Checkpoint
+	if replacing {
+		last := &l.cur().Checkpoints[len(l.cur().Checkpoints)-1]
+		last.Commit = snapshot.Commit
+		last.Tree = snapshot.Tree
+		record = *last
+	} else {
+		record = Checkpoint{
+			Name:          name,
+			Ref:           snapshot.Ref,
+			Commit:        snapshot.Commit,
+			Tree:          snapshot.Tree,
+			Phase:         w.Phase.Number,
+			PhaseName:     w.Phase.Name,
+			Task:          w.Task,
+			Final:         rule.final,
+			Close:         rule.close,
+			Message:       message,
+			CommitSubject: subject,
+			CommitBody:    body,
+			Usage:         l.checkpointUsage(rule.usage, w.Usage),
+			At:            l.r.opts.Now().UTC().Format(time.RFC3339),
+		}
+		l.cur().Checkpoints = append(l.cur().Checkpoints, record)
+	}
+	if rule.forecast {
+		l.r.refreshForecast(snapshot.Tree)
+	}
+	if rule.commit {
+		if err := l.store.commit(); err != nil {
+			if rule.rollback {
+				l.cur().Checkpoints = l.cur().Checkpoints[:prev]
+			}
+			return Checkpoint{}, err
+		}
+	}
+	return record, nil
+}
+
+// checkpointName is the ref suffix each kind writes.
+func (l *lane) checkpointName(w checkpointWrite) string {
+	switch w.Kind {
+	case kindTask:
+		return taskCheckpointName(w.Task)
+	case kindPhaseFix:
+		return fmt.Sprintf("phase-%d-review-%d", w.Phase.Number, l.cur().Round)
+	default:
+		return ""
+	}
+}
+
+// checkpointMessage is the commit message each kind writes.
+func (l *lane) checkpointMessage(w checkpointWrite) string {
+	switch w.Kind {
+	case kindTask:
+		return w.Text
+	case kindPhaseFix:
+		return fmt.Sprintf("Fix phase %d review findings: %s", w.Phase.Number, w.Phase.Name)
+	default:
+		return ""
+	}
+}
+
+// checkpointText is the commit subject and body each kind writes. A task or
+// phase fix reads its note; a landing or close hands the text in.
+func (l *lane) checkpointText(w checkpointWrite) (subject, body string) {
+	switch w.Kind {
+	case kindTask:
+		return change.ParseCommitNote(l.readNote(l.taskNotePath(w.Task)))
+	case kindPhaseFix:
+		return change.ParseCommitNote(l.readNote(l.phaseFixNotePath(w.Phase.Number)))
+	default:
+		return w.Subject, w.Body
+	}
+}
+
+// checkpointUsage closes the lane's window or takes the usage the caller
+// already summed. A replace keeps the last record's usage, and a close writes
+// zero because its spend lives in Closeout.Usage.
+func (l *lane) checkpointUsage(source usageSource, given Usage) Usage {
+	switch source {
+	case usageWindow:
+		return l.closeWindow()
+	case usageGiven:
+		return given
+	default:
+		return Usage{}
+	}
+}
+
+// checkpointRef names a lane checkpoint. A group lane puts its refs under its
+// phase tag so teams never share a ref.
+func (l *lane) checkpointRef(name string) string {
+	if l.scope.tag == "" {
+		return fmt.Sprintf("refs/good-vibes/%s/%s", l.r.opts.Slug, name)
+	}
+	return fmt.Sprintf("refs/good-vibes/%s/%s/%s", l.r.opts.Slug, l.scope.tag, name)
+}
