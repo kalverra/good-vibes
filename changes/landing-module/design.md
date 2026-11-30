@@ -302,7 +302,7 @@ Risk: high (stashes and moves a person's files in the main checkout; only the un
 - [x] Add `ship.Ship` and `ship.Replay` with the `Resync` port and `result.shipState`; `implement` and `pr` call them,
       and `ship`, `shipRecipe`, `askShip`, `recordShip`, `resyncForShip`, and `replayForLanding` leave cli. Delete the
       `askLand` line prompt, `AskLandForTest`, and `ShipRecipeForTest`; `ship_resync_test` and the land tests pass.
-- [ ] Amend `ARCHITECTURE.md` "Entry and flow": add `ship` (Ship recipe, landing recovery, ship state) below `cli`, show
+- [x] Amend `ARCHITECTURE.md` "Entry and flow": add `ship` (Ship recipe, landing recovery, ship state) below `cli`, show
       `tui` rendering ship's screen model, and say in the prose that `cli` holds no landing state.
 
 ### Phase 3: Test the recipe on fakes

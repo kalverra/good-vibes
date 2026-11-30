@@ -35,6 +35,9 @@ orchestration calls harness adapters. A package never imports upward.
 ```mermaid
 flowchart TD
   CMD[cmd/good-vibes] --> CLI[cli: parse flags, call, print]
+  CLI --> SHIP[ship: Ship recipe, landing recovery, ship state]
+  SHIP --> ORCH
+  TUI[tui: drafts, dashboard, and ship's landing screen] --> SHIP
   CLI --> FLOW[change: lifecycle and TODO grammar]
   CLI --> CHECK[check: flow rules and doc guards]
   CLI --> IMPL[implement: session prompt and pre-checks]
@@ -52,10 +55,14 @@ flowchart TD
 
 `cli` parses arguments, calls one package, and prints; `check` and `implement` hold shared judgments; `orchestrate` owns
 start and resume plans; `publish` pushes branches and opens pull requests, and answers forge link questions (repo URL,
-permalinks). `implement` runs the merged readiness pre-checks before it marks a change implementing or resolves a
-harness, and `orchestrate` repeats the pre-checks opted into `each_turn` before each worker turn. `closing` owns a
-change's close: the check table, the ADR, the docs index refresh, and the close state. `cli` and `orchestrate` both call
-it, so `good-vibes done` and auto-close follow one recipe.
+permalinks). `ship` owns the Ship recipe and the landing: it resyncs a done run with its base, replays the branch, runs
+the policy recipe, lands a branch by hand for `commit --merge` and `--checkout`, recovers from a stale change, a dirty
+tree, or a merge conflict, and saves the run's ship state. `tui` renders the landing screen over the model `ship`
+defines, and `cli` holds no landing state: it builds the screen and forge adapters and renders the outcome. `implement`
+runs the merged readiness pre-checks before it marks a change implementing or resolves a harness, and `orchestrate`
+repeats the pre-checks opted into `each_turn` before each worker turn. `closing` owns a change's close: the check table,
+the ADR, the docs index refresh, and the close state. `cli` and `orchestrate` both call it, so `good-vibes done` and
+auto-close follow one recipe.
 
 ### Orchestration and adapters
 
