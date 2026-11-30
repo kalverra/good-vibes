@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -221,6 +222,55 @@ func TestShipMergesThenPushesAndSavesState(t *testing.T) {
 	stored, err := orchestrate.NewStore(dir).Latest("rate-limit-api")
 	require.NoError(t, err)
 	assert.Equal(t, outcome.State, stored.Ship, "the outcome is what ship saved")
+}
+
+func TestShipRefusesAMergeThatCannotFastForward(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		current string
+		ff      bool
+		summary string
+		ffCalls bool
+	}{
+		{
+			name:    "a diverged base needs a person",
+			current: "main",
+			ff:      false,
+			summary: "cannot fast-forward into main",
+			ffCalls: true,
+		},
+		{
+			name:    "the main checkout is on another branch",
+			current: "release",
+			ff:      true,
+			summary: "The main checkout is on release, not main",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			run, dir := doneRun(t)
+			repo := newFakeRepo()
+			repo.ff = tt.ff
+			repo.current = tt.current
+			screen := &fakeScreen{}
+			o := shipOptions(dir, recipeConfig(config.ShipMerge), repo)
+			o.Screen = screen
+
+			outcome, err := ship.Ship(context.Background(), run, o)
+			require.NoError(t, err)
+
+			assert.Equal(t, 1, screen.opened)
+			require.NotNil(t, screen.opts.Problem)
+			assert.Equal(t, ship.Merge, screen.opts.Preselect)
+			assert.Contains(t, screen.opts.Problem.Summary, tt.summary)
+			assert.NotContains(t, repo.calls, "merge", "the recipe never writes a merge commit")
+			assert.Equal(t, tt.ffCalls, slices.Contains(repo.calls, "fast-forward"))
+			assert.True(t, outcome.Kept)
+			assert.Equal(t, []string{config.ShipMerge}, outcome.Next)
+		})
+	}
 }
 
 func TestShipRecoversFromDirtyConflictOnTheScreen(t *testing.T) {
@@ -464,6 +514,35 @@ func TestReplaySkipsRealCommitsAndMissingWorktrees(t *testing.T) {
 			assert.Empty(t, repo.calls)
 		})
 	}
+}
+
+func TestLandWithAScreenOffersOverwriteThenLands(t *testing.T) {
+	t.Parallel()
+	run, dir := doneRun(t)
+	repo := newFakeRepo()
+	repo.merge = gitx.LandPreflight{
+		StaleChange: []gitx.LandBlocker{{Path: "changes/rate-limit-api/design.md"}},
+	}
+	screen := &fakeScreen{run: func(opts ship.ScreenOptions) (*ship.ScreenResult, error) {
+		require.NotNil(t, opts.Problem)
+		assert.True(t, opts.Problem.CanOverwrite)
+		problem, applyErr := opts.Apply(ship.Overwrite)
+		require.NoError(t, applyErr)
+		require.Nil(t, problem)
+		return &ship.ScreenResult{Action: ship.Merge}, nil
+	}}
+	o := shipOptions(dir, recipeConfig(), repo)
+	o.Screen = screen
+
+	outcome, err := ship.Land(context.Background(), run, config.LandMerge, false, o)
+	require.NoError(t, err)
+
+	assert.Equal(t, 1, screen.opened)
+	assert.True(t, outcome.Landed)
+	assert.True(t, outcome.Merged)
+	assert.Contains(t, repo.calls, "backup")
+	assert.Contains(t, repo.calls, "merge")
+	assert.NotContains(t, repo.calls, "stash", "a stale change file is backed up, not stashed")
 }
 
 func TestLandWithoutAScreenRefusesADirtyTree(t *testing.T) {
