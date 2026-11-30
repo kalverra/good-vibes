@@ -38,6 +38,10 @@ type Repo interface {
 	Replay(opts orchestrate.MaterializeOptions) (orchestrate.Materialized, error)
 }
 
+// Resync syncs a done run with its base branch. It reports the run to use and
+// whether the base moved.
+type Resync func(ctx context.Context, run *orchestrate.Run) (*orchestrate.Run, bool, error)
+
 // Screen shows the landing screen and returns the action that finished it.
 type Screen interface {
 	Open(ctx context.Context, opts ScreenOptions) (*ScreenResult, error)

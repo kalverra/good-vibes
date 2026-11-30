@@ -825,7 +825,7 @@ func (c *command) runOrchestrated(
 		dashboard.Close()
 	}
 	// Ship first, so the one report names the sync and what the recipe did.
-	shipErr := c.ship(dir, cfg, run, interactive)
+	shipErr := c.shipRun(dir, cfg, run, interactive)
 	c.printRunReport(cfg, dir, run)
 	if err != nil {
 		return err
@@ -1169,13 +1169,4 @@ func isTerminalReader(r io.Reader) bool {
 	}
 	info, err := file.Stat()
 	return err == nil && info.Mode()&os.ModeCharDevice != 0
-}
-
-// isDir reports whether path exists and is a directory.
-func isDir(path string) bool {
-	if path == "" {
-		return false
-	}
-	info, err := os.Stat(path)
-	return err == nil && info.IsDir()
 }

@@ -466,28 +466,6 @@ func TestCommitMergeConflictStaysWhenDeclined(t *testing.T) {
 	assert.NoDirExists(t, run.Worktree)
 }
 
-func TestAskLandReadsChoice(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		input string
-		want  string
-	}{
-		{input: "m\n", want: "m"},
-		{input: "checkout\n", want: "c"},
-		{input: "l\n", want: "l"},
-		{input: "\n", want: "l"},
-		{input: "", want: "l"},
-	}
-	for _, tt := range tests {
-		var out bytes.Buffer
-		got, err := cli.AskLandForTest(
-			"gv/rate-limit-api", strings.NewReader(tt.input), &out, &out,
-		)
-		require.NoError(t, err)
-		assert.Equal(t, tt.want, got, tt.input)
-	}
-}
-
 func TestApplyLandScreenChoosesMerge(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -1524,19 +1502,24 @@ func TestShipMergeRefusesMergeCommitWhenBaseMoved(t *testing.T) {
 	movedTip := gitIn(t, h.dir, "rev-parse", "HEAD")
 
 	var out, errOut bytes.Buffer
-	err = cli.ShipRecipeForTest(
-		h.dir,
-		shipTestConfig(config.ShipMerge),
-		run,
-		false,
-		&out,
-		&errOut,
-	)
+	outcome, err := ship.Ship(context.Background(), run, ship.Options{
+		Dir:    h.dir,
+		Config: shipTestConfig(config.ShipMerge),
+		Repo:   ship.NewGitRepo(h.dir, run),
+		Out:    &out,
+		Err:    &errOut,
+	})
 	require.NoError(t, err)
 
 	assert.Equal(t, movedTip, gitIn(t, h.dir, "rev-parse", "HEAD"), "main does not move")
 	assert.Contains(t, errOut.String(), "cannot fast-forward")
-	assert.Contains(t, out.String(), "good-vibes commit rate-limit-api --merge")
+	assert.Equal(t, []string{config.ShipMerge}, outcome.Next)
+	assert.True(t, outcome.Kept)
+	stored, err := orchestrate.NewStore(h.dir).Latest("rate-limit-api")
+	require.NoError(t, err)
+	require.NotNil(t, stored.Ship)
+	assert.True(t, stored.Ship.Kept)
+	assert.Equal(t, []string{config.ShipMerge}, stored.Ship.Steps)
 }
 
 func TestShipMergeRefusesAnotherBaseBranch(t *testing.T) {

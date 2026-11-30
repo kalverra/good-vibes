@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -22,6 +23,8 @@ type Options struct {
 	Repo   Repo
 	Screen Screen
 	Forge  Forge
+	// Resync syncs a done run with its base branch. Nil skips the resync.
+	Resync Resync
 	Now    func() time.Time
 	// Out and Err receive progress lines and warnings.
 	Out io.Writer
@@ -30,29 +33,20 @@ type Options struct {
 
 // Outcome reports what a landing or recipe did. cli renders it.
 type Outcome struct {
+	// State is what Ship saved on the run; Land leaves it nil.
+	State *orchestrate.ShipState
 	// Landed is true when the branch reached the main checkout.
 	Landed bool
-	// Merged is true when the landing was a merge; MergedHead and MergedBranch
-	// record where it landed.
-	Merged       bool
-	MergedHead   string
-	MergedBranch string
-	// CheckedOut is true when the checkout switched to the run branch.
-	CheckedOut bool
-	// Signed is true when the branch's commits are signed.
-	Signed bool
+	// Merged is true when the landing was a merge.
+	Merged bool
 	// PROpened is true when the screen opened or updated a pull request.
 	PROpened bool
-	// Pushed is true when the recipe pushed the base branch.
-	Pushed bool
 	// PRHint asks the caller to print the "pr --current" follow-up.
 	PRHint bool
 	// Kept is true when the branch stayed where it was.
 	Kept bool
 	// Next lists recipe steps still to run. Empty with Kept means "land later".
 	Next []string
-	// RanSteps lists the recipe steps that finished, in order.
-	RanSteps []string
 }
 
 // Land lands a run by hand, through the screen when o.Screen is set. A landing
@@ -85,31 +79,98 @@ func Land(
 	return s.open(ctx)
 }
 
-// RunRecipe runs an explicit recipe for a done run. It skips the base resync
-// and the landing replay, which the caller still owns until Ship moves here.
-func RunRecipe(
-	ctx context.Context,
-	run *orchestrate.Run,
-	steps []string,
-	signed bool,
-	o Options,
-) (Outcome, error) {
-	if run == nil {
-		return Outcome{}, errors.New("ship: no run")
+// Ship finishes a done run with the recipe its policy asks for. It syncs the
+// base, replays the branch, runs the recipe, and saves what it did as run.Ship.
+// It never ships a stopped run.
+func Ship(ctx context.Context, run *orchestrate.Run, o Options) (Outcome, error) {
+	if run == nil || run.Status != orchestrate.Done {
+		return Outcome{}, nil
 	}
 	if o.Repo == nil {
 		return Outcome{}, errors.New("ship: no repo")
 	}
-	s := newSession(run, "", signed, o)
-	s.recipe = slices.Clone(steps)
-	// The recipe's merge step promises a fast-forward. The landing screen a
-	// step blocks into keeps that promise too; the manual landing does not.
-	s.ffOnly = true
-	if len(s.recipe) == 0 {
-		s.result.kept = true
-		return s.outcome(nil), nil
+	// The base may have moved after the final gate. Sync once before the
+	// recipe, and retry once if it moved again while the sync ran. A second
+	// move falls back to the landing screen so a person decides.
+	stillMoving, err := resyncForShip(ctx, run, o)
+	if err != nil {
+		return Outcome{}, err
 	}
-	return s.runRecipe(ctx)
+	signed := o.Config.Implement.Commit == config.CommitSign
+	s := newSession(run, "", signed, o)
+	var outcome Outcome
+	if stillMoving {
+		outcome, err = s.open(ctx)
+	} else if replayErr := Replay(run, o); replayErr != nil {
+		return Outcome{}, replayErr
+	} else {
+		outcome, err = s.shipRecipe(ctx)
+	}
+	state := s.result.shipState(orchestrate.PolicyFor(run, o.Config).Ship, s.commits(), s.now())
+	run.Ship = state
+	if saveErr := orchestrate.NewStore(o.Dir).Save(run); saveErr != nil {
+		writef(o.Err, "warning: save ship outcome: %v\n", saveErr)
+	}
+	if refreshErr := orchestrate.RefreshRunSummary(o.Dir, run); refreshErr != nil {
+		writef(o.Err, "warning: update run summary: %v\n", refreshErr)
+	}
+	outcome.State = state
+	return outcome, err
+}
+
+// Replay writes a done checkpoint run's branch before it lands or publishes. A
+// run that already wrote real commits, or whose worktree is gone, has nothing
+// to replay.
+func Replay(run *orchestrate.Run, o Options) error {
+	if run == nil || run.Status != orchestrate.Done {
+		return nil
+	}
+	commitMode := o.Config.Implement.Commit
+	if commitMode == config.CommitUnsigned || commitMode == config.CommitSign {
+		return nil
+	}
+	if !isDir(run.Worktree) {
+		return nil
+	}
+	if o.Repo == nil {
+		return errors.New("replay: no repo")
+	}
+	result, err := o.Repo.Replay(orchestrate.MaterializeOptions{RemoveWorktree: true})
+	if err != nil {
+		return err
+	}
+	writef(
+		o.Out,
+		"committed %s at %s (%d %s commit(s), unsigned)\n",
+		run.Branch,
+		shortHash(result.Head),
+		result.Commits,
+		result.Per,
+	)
+	return nil
+}
+
+// resyncForShip syncs a finished run with its base branch when the base moved.
+// It retries once, so a sync that lets the base move again still ships from the
+// latest tip. A second move reports that the caller should fall back to the
+// landing screen.
+func resyncForShip(ctx context.Context, run *orchestrate.Run, o Options) (bool, error) {
+	if o.Resync == nil {
+		return false, nil
+	}
+	for range 2 {
+		next, moved, err := o.Resync(ctx, run)
+		if next != nil {
+			*run = *next
+		}
+		if err != nil {
+			return false, err
+		}
+		if !moved {
+			return false, nil
+		}
+	}
+	return true, nil
 }
 
 // decisions are the landing choices a person has made so far. They record the
@@ -174,19 +235,59 @@ func newSession(run *orchestrate.Run, mode string, signed bool, o Options) *sess
 // outcome builds the landing report. next lists the recipe steps still to run.
 func (s *session) outcome(next []string) Outcome {
 	return Outcome{
-		Landed:       s.result.landed,
-		Merged:       s.result.mergedHead != "",
-		MergedHead:   s.result.mergedHead,
-		MergedBranch: s.result.mergedBranch,
-		CheckedOut:   s.result.checkedOut,
-		Signed:       s.result.signed,
-		PROpened:     s.result.prOpened,
-		Pushed:       s.result.pushed,
-		PRHint:       s.prHint(),
-		Kept:         s.result.kept,
-		Next:         slices.Clone(next),
-		RanSteps:     slices.Clone(s.result.ranSteps),
+		Landed:   s.result.landed,
+		Merged:   s.result.mergedHead != "",
+		PROpened: s.result.prOpened,
+		PRHint:   s.prHint(),
+		Kept:     s.result.kept,
+		Next:     slices.Clone(next),
 	}
+}
+
+// shipState builds the saved ship record from what the session did. An empty
+// ranSteps means the recipe never started, so the policy's recipe is saved.
+func (r result) shipState(policy []string, commits int, now time.Time) *orchestrate.ShipState {
+	steps := slices.Clone(r.ranSteps)
+	if len(steps) == 0 {
+		steps = slices.Clone(policy)
+	}
+	return &orchestrate.ShipState{
+		Steps:        steps,
+		Commits:      commits,
+		Signed:       r.signed,
+		Merged:       r.mergedHead,
+		MergedBranch: r.mergedBranch,
+		CheckedOut:   r.checkedOut,
+		Pushed:       r.pushed,
+		Kept:         r.kept || (!r.landed && !r.prOpened),
+		At:           now.UTC().Format(time.RFC3339),
+	}
+}
+
+// now is the session clock: the injected one, else time.Now.
+func (s *session) now() time.Time {
+	if s.o.Now != nil {
+		return s.o.Now()
+	}
+	return time.Now()
+}
+
+// shipRecipe runs the ordered recipe a run's policy asks for. An empty recipe
+// keeps the branch; ask opens the landing screen.
+func (s *session) shipRecipe(ctx context.Context) (Outcome, error) {
+	recipe := orchestrate.PolicyFor(s.run, s.o.Config).Ship
+	if len(recipe) == 1 && recipe[0] == config.ShipAsk {
+		return s.open(ctx)
+	}
+	s.recipe = slices.Clone(recipe)
+	// The recipe's merge step promises a fast-forward. The landing screen a
+	// step blocks into keeps that promise too; the manual landing does not.
+	s.ffOnly = true
+	if len(s.recipe) == 0 {
+		s.result.kept = true
+		return s.outcome(nil), nil
+	}
+	return s.runRecipe(ctx)
 }
 
 // prHint reports whether the caller should print the "pr --current" follow-up.
@@ -329,8 +430,13 @@ func actionForStep(step string) Action {
 }
 
 // open lands a configured mode directly when nothing blocks it, then falls
-// back to the screen for the ready view or the recovery view.
+// back to the screen for the ready view or the recovery view. With no screen
+// and no mode there is nobody to ask, so the branch stays.
 func (s *session) open(ctx context.Context) (Outcome, error) {
+	if s.screen == nil && s.mode == "" {
+		s.result.kept = true
+		return s.outcome(nil), nil
+	}
 	preflight, err := s.preflight()
 	if err != nil {
 		return s.outcome(nil), err
@@ -812,6 +918,15 @@ func shortHash(hash string) string {
 		return hash
 	}
 	return hash[:7]
+}
+
+// isDir reports whether path is an existing directory.
+func isDir(path string) bool {
+	if strings.TrimSpace(path) == "" {
+		return false
+	}
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
 }
 
 // writef writes one progress line when a writer is set.

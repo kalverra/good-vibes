@@ -1,14 +1,9 @@
 package cli
 
 import (
-	"bufio"
 	"context"
-	"errors"
 	"fmt"
-	"io"
-	"slices"
 	"strings"
-	"time"
 
 	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/closing"
@@ -40,6 +35,7 @@ func (c *command) shipOptions(
 		Dir:    dir,
 		Config: cfg,
 		Repo:   ship.NewGitRepo(dir, run),
+		Resync: c.resyncPort(dir, cfg),
 		Now:    c.app.Now,
 		Out:    c.app.Stdout,
 		Err:    c.app.Stderr,
@@ -51,6 +47,43 @@ func (c *command) shipOptions(
 		o.Forge = newCLIForge(c, dir, cfg, run)
 	}
 	return o
+}
+
+// resyncPort binds orchestrate.Resync to this command's harness registry and
+// streams. A run with no worktree to sync still answers without moving.
+func (c *command) resyncPort(
+	dir string,
+	cfg config.Config,
+) ship.Resync {
+	return func(ctx context.Context, current *orchestrate.Run) (*orchestrate.Run, bool, error) {
+		return orchestrate.Resync(ctx, orchestrate.ResyncOptions{
+			ProjectDir: dir,
+			Config:     cfg,
+			Run:        current,
+			Harness:    c.app.Harnesses,
+			Now:        c.app.Now,
+			Stdout:     c.app.Stdout,
+			Stderr:     c.app.Stderr,
+			Environ:    c.app.Environ,
+		})
+	}
+}
+
+// shipRun finishes a done run through ship and renders what it did. implement
+// uses it after the dashboard closes.
+func (c *command) shipRun(
+	dir string,
+	cfg config.Config,
+	run *orchestrate.Run,
+	interactive bool,
+) error {
+	outcome, err := ship.Ship(
+		context.Background(), run, c.shipOptions(dir, cfg, run, interactive),
+	)
+	if err == nil {
+		c.renderShipOutcome(dir, cfg, run, outcome)
+	}
+	return err
 }
 
 // landRun lands a run through ship and renders what it did. commit --merge and
@@ -207,178 +240,6 @@ func (c *command) printBranchPRHint(run *orchestrate.Run) {
 	})
 }
 
-// ship finishes a done run with the recipe its policy asks for. It never ships
-// a stopped run: a person resumes or commits that one. Each step runs in order
-// through ship. The first step that needs a person opens the landing screen
-// there; without a terminal the run stops, keeps its branch, and prints the
-// commands that finish the recipe.
-func (c *command) ship(dir string, cfg config.Config, run *orchestrate.Run, interactive bool) error {
-	if run == nil || run.Status != orchestrate.Done {
-		return nil
-	}
-	// The base may have moved after the final gate. Sync once before the
-	// recipe, and retry once if it moved again while the sync ran. A second
-	// move falls back to the landing screen so a person decides.
-	stillMoving, err := c.resyncForShip(dir, cfg, run)
-	if err != nil {
-		return err
-	}
-	var outcome ship.Outcome
-	var shipErr error
-	if stillMoving {
-		outcome, shipErr = c.askShip(dir, cfg, run, interactive)
-	} else if replayErr := c.replayForLanding(dir, cfg, run); replayErr != nil {
-		return replayErr
-	} else {
-		outcome, shipErr = c.shipRecipe(dir, cfg, run, interactive)
-	}
-	if shipErr == nil {
-		c.renderShipOutcome(dir, cfg, run, outcome)
-	}
-	c.recordShip(dir, cfg, run, outcome)
-	return shipErr
-}
-
-// shipRecipe runs the ordered recipe a run's policy asks for. An empty recipe
-// keeps the branch; ask opens the landing screen. The outcome records what
-// happened so the report can name it.
-func (c *command) shipRecipe(
-	dir string,
-	cfg config.Config,
-	run *orchestrate.Run,
-	interactive bool,
-) (ship.Outcome, error) {
-	recipe := orchestrate.PolicyFor(run, cfg).Ship
-	if len(recipe) == 1 && recipe[0] == config.ShipAsk {
-		return c.askShip(dir, cfg, run, interactive)
-	}
-	signed := cfg.Implement.Commit == config.CommitSign
-	return ship.RunRecipe(
-		context.Background(), run, recipe, signed, c.shipOptions(dir, cfg, run, interactive),
-	)
-}
-
-// recordShip saves what the recipe did and refreshes the run summary with it.
-// The report reads the saved outcome after ship returns.
-func (c *command) recordShip(
-	dir string,
-	cfg config.Config,
-	run *orchestrate.Run,
-	outcome ship.Outcome,
-) {
-	if run == nil || run.Status != orchestrate.Done {
-		return
-	}
-	now := time.Now
-	if c.app.Now != nil {
-		now = c.app.Now
-	}
-	state := &orchestrate.ShipState{
-		Steps:        slices.Clone(orchestrate.PolicyFor(run, cfg).Ship),
-		At:           now().UTC().Format(time.RFC3339),
-		Signed:       outcome.Signed,
-		Merged:       outcome.MergedHead,
-		MergedBranch: outcome.MergedBranch,
-		CheckedOut:   outcome.CheckedOut,
-		Pushed:       outcome.Pushed,
-		Kept:         outcome.Kept || (!outcome.Landed && !outcome.PROpened),
-	}
-	if len(outcome.RanSteps) > 0 {
-		state.Steps = slices.Clone(outcome.RanSteps)
-	}
-	per := run.CommitPer
-	if per == "" {
-		per = orchestrate.PerTask
-	}
-	if plans, err := orchestrate.CommitPlans(run, per); err == nil {
-		state.Commits = len(plans)
-	}
-	run.Ship = state
-	if err := orchestrate.NewStore(dir).Save(run); err != nil {
-		writef(c.app.Stderr, "warning: save ship outcome: %v\n", err)
-	}
-	if err := orchestrate.RefreshRunSummary(dir, run); err != nil {
-		writef(c.app.Stderr, "warning: update run summary: %v\n", err)
-	}
-}
-
-// resyncForShip syncs a finished run with its base branch when the base moved.
-// It retries once, so a sync that lets the base move again still ships from the
-// latest tip. A second move reports that the caller should fall back to the
-// landing screen.
-func (c *command) resyncForShip(
-	dir string,
-	cfg config.Config,
-	run *orchestrate.Run,
-) (bool, error) {
-	if run == nil || run.Status != orchestrate.Done {
-		return false, nil
-	}
-	for range 2 {
-		next, synced, err := orchestrate.Resync(context.Background(), orchestrate.ResyncOptions{
-			ProjectDir: dir,
-			Config:     cfg,
-			Run:        run,
-			Harness:    c.app.Harnesses,
-			Now:        c.app.Now,
-			Stdout:     c.app.Stdout,
-			Stderr:     c.app.Stderr,
-			Environ:    c.app.Environ,
-		})
-		if next != nil {
-			*run = *next
-		}
-		if err != nil {
-			return false, err
-		}
-		if !synced {
-			return false, nil
-		}
-	}
-	return true, nil
-}
-
-// askShip opens the landing screen, or asks on a terminal without a screen.
-// Without a terminal it prints the commands that land the branch later.
-func (c *command) askShip(
-	dir string,
-	cfg config.Config,
-	run *orchestrate.Run,
-	interactive bool,
-) (ship.Outcome, error) {
-	signed := cfg.Implement.Commit == config.CommitSign
-	if c.canLandScreen(interactive) {
-		return ship.Land(
-			context.Background(), run, "", signed, c.shipOptions(dir, cfg, run, interactive),
-		)
-	}
-	if !interactive {
-		return ship.RunRecipe(
-			context.Background(), run, nil, signed, c.shipOptions(dir, cfg, run, interactive),
-		)
-	}
-	choice, err := c.askLand(run.Branch)
-	if err != nil {
-		return ship.Outcome{}, err
-	}
-	switch choice {
-	case "m":
-		return ship.Land(
-			context.Background(), run, landMerge, signed,
-			c.shipOptions(dir, cfg, run, interactive),
-		)
-	case "c":
-		return ship.Land(
-			context.Background(), run, landCheckout, signed,
-			c.shipOptions(dir, cfg, run, interactive),
-		)
-	default:
-		return ship.RunRecipe(
-			context.Background(), run, nil, signed, c.shipOptions(dir, cfg, run, interactive),
-		)
-	}
-}
-
 // canLandScreen reports whether the interactive landing screen has somewhere
 // to go. Tests inject Land; otherwise both streams must be terminals.
 func (c *command) canLandScreen(interactive bool) bool {
@@ -418,7 +279,11 @@ func (c *command) renderShipOutcome(
 		return
 	}
 	if len(outcome.Next) > 0 {
-		c.printRecipeCommands(run, cfg, outcome.Signed, outcome.Next)
+		signed := cfg.Implement.Commit == config.CommitSign
+		if outcome.State != nil {
+			signed = outcome.State.Signed
+		}
+		c.printRecipeCommands(run, cfg, signed, outcome.Next)
 		return
 	}
 	if !outcome.Landed {
@@ -518,42 +383,6 @@ func (c *command) finishAutoClosedLanding(dir string, cfg config.Config, run *or
 	))
 }
 
-// replayForLanding writes the run branch from its checkpoints. A run that
-// already wrote real commits, or whose worktree is gone, has nothing to replay.
-func (c *command) replayForLanding(dir string, cfg config.Config, run *orchestrate.Run) error {
-	if run == nil || run.Status != orchestrate.Done {
-		return nil
-	}
-	commitMode := cfg.Implement.Commit
-	if commitMode == config.CommitUnsigned || commitMode == config.CommitSign {
-		return nil
-	}
-	if !isDir(run.Worktree) {
-		return nil
-	}
-	repo := gitx.New(dir)
-	if !repo.IsRepo() {
-		return fmt.Errorf("not a git repository: %s", dir)
-	}
-	result, err := orchestrate.NewStore(dir).Materialize(
-		repo,
-		run,
-		orchestrate.MaterializeOptions{RemoveWorktree: true},
-	)
-	if err != nil {
-		return err
-	}
-	writef(
-		c.app.Stdout,
-		"committed %s at %s (%d %s commit(s), unsigned)\n",
-		run.Branch,
-		shortHash(result.Head),
-		result.Commits,
-		result.Per,
-	)
-	return nil
-}
-
 // printLandCommand tells a person how to land the run later, or publish it as
 // a pull request. The pr command opens the pull request, or pushes new commits
 // and refreshes the description of the one already open.
@@ -574,29 +403,4 @@ func (c *command) printLandCommand(run *orchestrate.Run) {
 			Note:    prNote,
 		},
 	)
-}
-
-// askLand prompts for a merge, checkout, or later on a terminal. EOF and an
-// empty answer both mean later.
-func (c *command) askLand(branch string) (string, error) {
-	reader := bufio.NewReader(c.app.Stdin)
-	for {
-		writef(c.app.Stdout, "Land %s? [m]erge / [c]heckout / [l]ater ", branch)
-		line, err := reader.ReadString('\n')
-		if err != nil && !errors.Is(err, io.EOF) {
-			return "", fmt.Errorf("read landing choice: %w", err)
-		}
-		switch strings.ToLower(strings.TrimSpace(line)) {
-		case "m", "merge":
-			return "m", nil
-		case "c", "checkout":
-			return "c", nil
-		case "l", "later", "":
-			return "l", nil
-		}
-		writef(c.app.Stdout, "enter m, c, or l\n")
-		if errors.Is(err, io.EOF) {
-			return "l", nil
-		}
-	}
 }

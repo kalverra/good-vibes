@@ -13,6 +13,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/gitx"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
 	"github.com/kalverra/good-vibes/internal/publish"
+	"github.com/kalverra/good-vibes/internal/ship"
 )
 
 type prFlags struct {
@@ -97,7 +98,7 @@ func (c *command) runPR(ctx context.Context, args []string, flags prFlags) error
 	if !flags.dryRun {
 		for _, run := range runs {
 			if len(run.Checkpoints) > 0 {
-				if err := c.replayForLanding(dir, loaded.Config, run); err != nil {
+				if err := ship.Replay(run, c.shipOptions(dir, loaded.Config, run, false)); err != nil {
 					return err
 				}
 			}

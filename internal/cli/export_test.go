@@ -20,26 +20,7 @@ func ShipForTest(
 	stdout, stderr io.Writer,
 ) error {
 	c := &command{app: App{Stdin: stdin, Stdout: stdout, Stderr: stderr}}
-	return c.ship(dir, cfg, run, interactive)
-}
-
-// ShipRecipeForTest runs the ship recipe without the resync or landing replay,
-// so a test can start from the state a base that moved after the last sync
-// leaves behind.
-func ShipRecipeForTest(
-	dir string,
-	cfg config.Config,
-	run *orchestrate.Run,
-	interactive bool,
-	stdout, stderr io.Writer,
-) error {
-	c := &command{app: App{Stdout: stdout, Stderr: stderr}}
-	outcome, err := c.shipRecipe(dir, cfg, run, interactive)
-	if err == nil {
-		c.renderShipOutcome(dir, cfg, run, outcome)
-	}
-	c.recordShip(dir, cfg, run, outcome)
-	return err
+	return c.shipRun(dir, cfg, run, interactive)
 }
 
 // ShipScreenForTest exposes ship with an injected landing screen.
@@ -53,7 +34,7 @@ func ShipScreenForTest(
 	land func(context.Context, ship.ScreenOptions) (*ship.ScreenResult, error),
 ) error {
 	c := &command{app: App{Stdin: stdin, Stdout: stdout, Stderr: stderr, Land: land}}
-	return c.ship(dir, cfg, run, interactive)
+	return c.shipRun(dir, cfg, run, interactive)
 }
 
 // ShipWithPublishForTest exposes ship with an injected publish provider and
@@ -75,15 +56,5 @@ func ShipWithPublishForTest(
 		PublishProvider: provider,
 		Land:            land,
 	}}
-	return c.ship(dir, cfg, run, interactive)
-}
-
-// AskLandForTest exposes askLand to the external test package.
-func AskLandForTest(
-	branch string,
-	stdin io.Reader,
-	stdout, stderr io.Writer,
-) (string, error) {
-	c := &command{app: App{Stdin: stdin, Stdout: stdout, Stderr: stderr}}
-	return c.askLand(branch)
+	return c.shipRun(dir, cfg, run, interactive)
 }
