@@ -19,6 +19,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/gitx"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
 	"github.com/kalverra/good-vibes/internal/publish"
+	"github.com/kalverra/good-vibes/internal/ship"
 	"github.com/kalverra/good-vibes/internal/tui"
 )
 
@@ -484,7 +485,7 @@ func (c *command) canLandScreen(interactive bool) bool {
 }
 
 // openLand shows the landing screen through the injected hook or Bubble Tea.
-func (c *command) openLand(ctx context.Context, opts tui.LandOptions) (*tui.LandResult, error) {
+func (c *command) openLand(ctx context.Context, opts ship.ScreenOptions) (*ship.ScreenResult, error) {
 	if c.app.Land != nil {
 		return c.app.Land(ctx, opts)
 	}
@@ -532,7 +533,7 @@ type landSession struct {
 	// screen and do not need it.
 	interactive bool
 	// preselect puts the screen's cursor on the step that blocked.
-	preselect tui.LandAction
+	preselect ship.Action
 
 	pending        string
 	overwriteStale bool
@@ -572,7 +573,7 @@ func (s *landSession) runRecipe() error {
 
 // performStep runs one ship step. A non-nil problem means the step needs a
 // person in the recovery view.
-func (s *landSession) performStep(step string) (*tui.LandProblem, error) {
+func (s *landSession) performStep(step string) (*ship.Problem, error) {
 	switch step {
 	case config.ShipSign:
 		if s.signed {
@@ -596,7 +597,7 @@ func (s *landSession) performStep(step string) (*tui.LandProblem, error) {
 // blockAt opens the landing screen at the step that blocked. Without a
 // terminal, or for a step the screen cannot run, it prints the commands that
 // finish the recipe instead.
-func (s *landSession) blockAt(index int, problem *tui.LandProblem, stepErr error) error {
+func (s *landSession) blockAt(index int, problem *ship.Problem, stepErr error) error {
 	step := s.recipe[index]
 	if stepErr != nil {
 		writef(s.c.app.Stderr, "warning: ship %s: %v\n", step, stepErr)
@@ -618,7 +619,7 @@ func (s *landSession) blockAt(index int, problem *tui.LandProblem, stepErr error
 	if err != nil {
 		return err
 	}
-	if result == nil || result.Action == tui.LandKeep || !stepDone(step, result.Action) {
+	if result == nil || result.Action == ship.Keep || !stepDone(step, result.Action) {
 		s.kept = !s.landed && !s.prOpened
 		s.printRecipeCommand(s.recipe[index:])
 		return nil
@@ -629,16 +630,16 @@ func (s *landSession) blockAt(index int, problem *tui.LandProblem, stepErr error
 }
 
 // stepDone reports whether a screen action finished the blocking ship step.
-func stepDone(step string, action tui.LandAction) bool {
+func stepDone(step string, action ship.Action) bool {
 	switch step {
 	case config.ShipSign:
-		return action == tui.LandSign
+		return action == ship.Sign
 	case config.ShipMerge:
-		return action == tui.LandMerge
+		return action == ship.Merge
 	case config.ShipCheckout:
-		return action == tui.LandSwitch
+		return action == ship.Switch
 	case config.ShipPR:
-		return action == tui.LandOpenPR
+		return action == ship.OpenPR
 	default:
 		return false
 	}
@@ -724,16 +725,16 @@ func (s *landSession) printRecipeCommand(steps []string) {
 }
 
 // actionForStep maps a ship step to the screen action that finishes it.
-func actionForStep(step string) tui.LandAction {
+func actionForStep(step string) ship.Action {
 	switch step {
 	case config.ShipSign:
-		return tui.LandSign
+		return ship.Sign
 	case config.ShipCheckout:
-		return tui.LandSwitch
+		return ship.Switch
 	case config.ShipPR:
-		return tui.LandOpenPR
+		return ship.OpenPR
 	default:
-		return tui.LandMerge
+		return ship.Merge
 	}
 }
 
@@ -744,7 +745,7 @@ func (s *landSession) open() error {
 	if err != nil {
 		return err
 	}
-	var problem *tui.LandProblem
+	var problem *ship.Problem
 	if s.mode != "" {
 		s.pending = s.mode
 		problem, err = s.landPending()
@@ -760,7 +761,7 @@ func (s *landSession) open() error {
 	if err != nil {
 		return err
 	}
-	if result == nil || result.Action == tui.LandKeep {
+	if result == nil || result.Action == ship.Keep {
 		s.kept = !s.landed && !s.prOpened
 		s.c.printLandCommand(s.run)
 		return nil
@@ -771,12 +772,12 @@ func (s *landSession) open() error {
 }
 
 // options builds the screen from the current session and preflight.
-func (s *landSession) options(preflight gitx.LandPreflight, problem *tui.LandProblem) tui.LandOptions {
+func (s *landSession) options(preflight gitx.LandPreflight, problem *ship.Problem) ship.ScreenOptions {
 	view := s.preflightView(preflight)
 	if problem == nil && s.pending == "" && s.mode == "" {
 		view.SwitchBlockers = s.switchBlockers(preflight)
 	}
-	opts := tui.LandOptions{
+	opts := ship.ScreenOptions{
 		Change:    s.run.Slug,
 		RunID:     s.run.ID,
 		Branch:    s.run.Branch,
@@ -808,15 +809,15 @@ func (s *landSession) options(preflight gitx.LandPreflight, problem *tui.LandPro
 }
 
 // apply records a decision from the recovery view and retries the landing.
-func (s *landSession) apply(action tui.LandAction) (*tui.LandProblem, error) {
+func (s *landSession) apply(action ship.Action) (*ship.Problem, error) {
 	switch action {
-	case tui.LandMerge:
+	case ship.Merge:
 		s.pending = landMerge
-	case tui.LandSwitch:
+	case ship.Switch:
 		s.pending = landCheckout
-	case tui.LandOverwrite:
+	case ship.Overwrite:
 		s.overwriteStale = true
-	case tui.LandStash:
+	case ship.Stash:
 		s.stashConflicts = true
 	default:
 		return nil, fmt.Errorf("unknown landing action %q", action)
@@ -826,7 +827,7 @@ func (s *landSession) apply(action tui.LandAction) (*tui.LandProblem, error) {
 
 // landPending runs the pending action with the decisions made so far. A dirty
 // tree or a 3-way conflict comes back as a problem the screen can recover from.
-func (s *landSession) landPending() (*tui.LandProblem, error) {
+func (s *landSession) landPending() (*ship.Problem, error) {
 	if s.pending == "" {
 		return nil, errors.New("land: no landing action")
 	}
@@ -865,7 +866,7 @@ func (s *landSession) landPending() (*tui.LandProblem, error) {
 		if conflict, ok := errors.AsType[*mergeConflictError](landErr); ok {
 			s.restoreStash(false)
 			view := s.preflightView(preflight)
-			return &tui.LandProblem{
+			return &ship.Problem{
 				Action: actionForMode(s.pending),
 				Summary: fmt.Sprintf(
 					"Merging %s into %s had conflicts; the merge was aborted.",
@@ -900,11 +901,11 @@ func (s *landSession) landPending() (*tui.LandProblem, error) {
 // recipe's merge step. A diverged base or a checkout on another branch comes
 // back as a problem for a person, because an unattended recipe must not write a
 // merge commit or land the run on a branch it did not name.
-func (s *landSession) landFastForward(preflight gitx.LandPreflight) (*tui.LandProblem, error) {
+func (s *landSession) landFastForward(preflight gitx.LandPreflight) (*ship.Problem, error) {
 	if want := strings.TrimSpace(s.run.BaseBranch); want != "" && preflight.CurrentBranch != want {
 		view := s.preflightView(preflight)
-		return &tui.LandProblem{
-			Action: tui.LandMerge,
+		return &ship.Problem{
+			Action: ship.Merge,
 			Summary: fmt.Sprintf(
 				"The main checkout is on %s, not %s; check out %s before merging.",
 				preflight.CurrentBranch,
@@ -921,8 +922,8 @@ func (s *landSession) landFastForward(preflight gitx.LandPreflight) (*tui.LandPr
 	}
 	if !moved {
 		view := s.preflightView(preflight)
-		return &tui.LandProblem{
-			Action: tui.LandMerge,
+		return &ship.Problem{
+			Action: ship.Merge,
 			Summary: fmt.Sprintf(
 				"%s cannot fast-forward into %s; merge it by hand to create a merge commit.",
 				s.run.Branch,
@@ -953,14 +954,14 @@ func (s *landSession) restoreStash(landed bool) {
 }
 
 // blocked reports the recovery actions a dirty tree needs.
-func (s *landSession) blocked(preflight gitx.LandPreflight) *tui.LandProblem {
+func (s *landSession) blocked(preflight gitx.LandPreflight) *ship.Problem {
 	needOverwrite := len(preflight.StaleChange) > 0 && !s.overwriteStale
 	needStash := len(preflight.DirtyConflicts) > 0 && !s.stashConflicts
 	if !needOverwrite && !needStash {
 		return nil
 	}
 	view := s.preflightView(preflight)
-	problem := &tui.LandProblem{
+	problem := &ship.Problem{
 		Action:       actionForMode(s.pending),
 		Summary:      "These files in the main checkout would be overwritten by the landing.",
 		CanOverwrite: needOverwrite,
@@ -969,7 +970,7 @@ func (s *landSession) blocked(preflight gitx.LandPreflight) *tui.LandProblem {
 	}
 	if needOverwrite {
 		for _, blocker := range preflight.StaleChange {
-			problem.Files = append(problem.Files, tui.LandFile{
+			problem.Files = append(problem.Files, ship.File{
 				Path:   blocker.Path,
 				Reason: "edited in the main checkout after the run started",
 			})
@@ -977,7 +978,7 @@ func (s *landSession) blocked(preflight gitx.LandPreflight) *tui.LandProblem {
 	}
 	if needStash {
 		for _, blocker := range preflight.DirtyConflicts {
-			problem.Files = append(problem.Files, tui.LandFile{
+			problem.Files = append(problem.Files, ship.File{
 				Path:   blocker.Path,
 				Reason: "local edits overlap with the branch",
 			})
@@ -988,12 +989,12 @@ func (s *landSession) blocked(preflight gitx.LandPreflight) *tui.LandProblem {
 
 // recheck refreshes the preflight after a person fixes files elsewhere. It
 // clears pending decisions so the screen reports the tree as it is now.
-func (s *landSession) recheck() (tui.LandPreflight, error) {
+func (s *landSession) recheck() (ship.Preflight, error) {
 	s.overwriteStale = false
 	s.stashConflicts = false
 	preflight, err := s.preflight()
 	if err != nil {
-		return tui.LandPreflight{}, err
+		return ship.Preflight{}, err
 	}
 	return s.preflightView(preflight), nil
 }
@@ -1054,8 +1055,8 @@ func (s *landSession) switchBlockers(merge gitx.LandPreflight) []string {
 }
 
 // preflightView copies a git preflight into the screen's view model.
-func (s *landSession) preflightView(preflight gitx.LandPreflight) tui.LandPreflight {
-	return tui.LandPreflight{
+func (s *landSession) preflightView(preflight gitx.LandPreflight) ship.Preflight {
+	return ship.Preflight{
 		CurrentBranch:  preflight.CurrentBranch,
 		Branch:         preflight.Branch,
 		FastForward:    preflight.FastForward,
@@ -1153,21 +1154,21 @@ func (s *landSession) prBaseLabel(preflight gitx.LandPreflight) string {
 }
 
 // openPR pushes the run branch and opens or updates its pull request.
-func (s *landSession) openPR() (tui.LandPRResult, error) {
+func (s *landSession) openPR() (ship.PRResult, error) {
 	res, err := s.c.publishSingleRun(context.Background(), s.dir, s.cfg, s.run)
 	if err != nil {
-		return tui.LandPRResult{}, err
+		return ship.PRResult{}, err
 	}
 	s.prOpened = true
 	if res != nil && len(res.Items) > 0 && res.Items[0].PR != nil {
 		pr := res.Items[0].PR
-		return tui.LandPRResult{
+		return ship.PRResult{
 			Number: pr.Number,
 			URL:    pr.URL,
 			Base:   pr.Base,
 		}, nil
 	}
-	return tui.LandPRResult{}, nil
+	return ship.PRResult{}, nil
 }
 
 // branchPRLabel formats the post-merge Open PR row: the branch the merge
@@ -1202,23 +1203,23 @@ func (s *landSession) branchPRLabel(preflight gitx.LandPreflight) string {
 
 // openBranchPR pushes the branch the merge landed on and opens or updates its
 // pull request.
-func (s *landSession) openBranchPR() (tui.LandPRResult, error) {
+func (s *landSession) openBranchPR() (ship.PRResult, error) {
 	branch, err := s.repo.CurrentBranch()
 	if err != nil {
-		return tui.LandPRResult{}, err
+		return ship.PRResult{}, err
 	}
 	res, err := s.c.publishCurrentBranch(
 		context.Background(), s.dir, s.cfg, s.run, branch, currentBranchOptions{},
 	)
 	if err != nil {
-		return tui.LandPRResult{}, err
+		return ship.PRResult{}, err
 	}
 	s.prOpened = true
 	if res != nil && len(res.Items) > 0 && res.Items[0].PR != nil {
 		pr := res.Items[0].PR
-		return tui.LandPRResult{Number: pr.Number, URL: pr.URL, Base: pr.Base}, nil
+		return ship.PRResult{Number: pr.Number, URL: pr.URL, Base: pr.Base}, nil
 	}
-	return tui.LandPRResult{}, nil
+	return ship.PRResult{}, nil
 }
 
 // sign replays the branch with signed commits and reports its commit count.
@@ -1322,18 +1323,18 @@ func pruneEmptyDirs(dir string) {
 }
 
 // actionForMode maps a landing mode to its screen action.
-func actionForMode(mode string) tui.LandAction {
+func actionForMode(mode string) ship.Action {
 	if mode == landCheckout {
-		return tui.LandSwitch
+		return ship.Switch
 	}
-	return tui.LandMerge
+	return ship.Merge
 }
 
 // conflictFiles describes the paths a merge could not combine.
-func conflictFiles(paths []string) []tui.LandFile {
-	files := make([]tui.LandFile, 0, len(paths))
+func conflictFiles(paths []string) []ship.File {
+	files := make([]ship.File, 0, len(paths))
 	for _, path := range paths {
-		files = append(files, tui.LandFile{Path: path, Reason: "conflicts with the current branch"})
+		files = append(files, ship.File{Path: path, Reason: "conflicts with the current branch"})
 	}
 	return files
 }

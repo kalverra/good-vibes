@@ -14,6 +14,7 @@ covers:
   - internal/gitx
   - internal/herdr
   - internal/publish
+  - internal/ship
   - internal/tui/dashboard.go
   - internal/tui/dashboard_events.go
   - internal/tui/dashboard_render.go

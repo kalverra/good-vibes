@@ -7,11 +7,13 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/kalverra/good-vibes/internal/ship"
 )
 
 // landView builds a ready-to-fast-forward preflight for the landing screen.
-func landView() LandPreflight {
-	return LandPreflight{
+func landView() ship.Preflight {
+	return ship.Preflight{
 		CurrentBranch: "main",
 		Branch:        "gv/rate-limit-api",
 		FastForward:   true,
@@ -21,8 +23,8 @@ func landView() LandPreflight {
 }
 
 // landOptions builds a ready landing screen that records applied actions.
-func landOptions(applied *[]LandAction) LandOptions {
-	return LandOptions{
+func landOptions(applied *[]ship.Action) ship.ScreenOptions {
+	return ship.ScreenOptions{
 		Change:    "rate-limit-api",
 		RunID:     "run-1",
 		Branch:    "gv/rate-limit-api",
@@ -30,7 +32,7 @@ func landOptions(applied *[]LandAction) LandOptions {
 		Grouping:  "task",
 		Commits:   3,
 		Preflight: landView(),
-		Apply: func(action LandAction) (*LandProblem, error) {
+		Apply: func(action ship.Action) (*ship.Problem, error) {
 			if applied != nil {
 				*applied = append(*applied, action)
 			}
@@ -41,7 +43,7 @@ func landOptions(applied *[]LandAction) LandOptions {
 
 func TestLandScreenShowsPreflightAndActions(t *testing.T) {
 	t.Parallel()
-	var applied []LandAction
+	var applied []ship.Action
 	model := newLandModel(landOptions(&applied))
 
 	view := plain(model.View().Content)
@@ -57,10 +59,10 @@ func TestLandScreenShowsPreflightAndActions(t *testing.T) {
 	assert.Contains(t, view, "Keep on branch gv/rate-limit-api without switching")
 
 	model.Update(press('m', "m"))
-	assert.Equal(t, []LandAction{LandMerge}, applied)
+	assert.Equal(t, []ship.Action{ship.Merge}, applied)
 	require.True(t, model.finished)
 	require.NotNil(t, model.result)
-	assert.Equal(t, LandMerge, model.result.Action)
+	assert.Equal(t, ship.Merge, model.result.Action)
 }
 
 func TestLandScreenCyclesCommitGrouping(t *testing.T) {
@@ -93,22 +95,22 @@ func TestLandScreenCyclesCommitGrouping(t *testing.T) {
 
 func TestLandScreenRecoveryOverwritesStaleFiles(t *testing.T) {
 	t.Parallel()
-	problem := &LandProblem{
-		Action:       LandMerge,
+	problem := &ship.Problem{
+		Action:       ship.Merge,
 		Summary:      "These files would be overwritten.",
-		Files:        []LandFile{{Path: "changes/rate-limit-api/design.md", Reason: "edited in the main checkout"}},
+		Files:        []ship.File{{Path: "changes/rate-limit-api/design.md", Reason: "edited in the main checkout"}},
 		CanOverwrite: true,
 	}
-	var applied []LandAction
+	var applied []ship.Action
 	opts := landOptions(&applied)
-	opts.Preflight = LandPreflight{
+	opts.Preflight = ship.Preflight{
 		CurrentBranch: "main",
 		Branch:        "gv/rate-limit-api",
 		StaleChange:   []string{"changes/rate-limit-api/design.md"},
 	}
-	opts.Apply = func(action LandAction) (*LandProblem, error) {
+	opts.Apply = func(action ship.Action) (*ship.Problem, error) {
 		applied = append(applied, action)
-		if action == LandOverwrite {
+		if action == ship.Overwrite {
 			return nil, nil
 		}
 		return problem, nil
@@ -125,29 +127,29 @@ func TestLandScreenRecoveryOverwritesStaleFiles(t *testing.T) {
 	assert.Contains(t, view, "Keep on branch gv/rate-limit-api and exit")
 
 	model.Update(press('o', "o"))
-	assert.Equal(t, []LandAction{LandMerge, LandOverwrite}, applied)
+	assert.Equal(t, []ship.Action{ship.Merge, ship.Overwrite}, applied)
 	require.True(t, model.finished)
 	require.NotNil(t, model.result)
-	assert.Equal(t, LandOverwrite, model.result.Action)
+	assert.Equal(t, ship.Overwrite, model.result.Action)
 }
 
 func TestLandScreenRecoveryStashesConflicts(t *testing.T) {
 	t.Parallel()
-	problem := &LandProblem{
-		Action:   LandSwitch,
-		Files:    []LandFile{{Path: "code.txt", Reason: "local edits overlap with the branch"}},
+	problem := &ship.Problem{
+		Action:   ship.Switch,
+		Files:    []ship.File{{Path: "code.txt", Reason: "local edits overlap with the branch"}},
 		CanStash: true,
 	}
-	var applied []LandAction
+	var applied []ship.Action
 	opts := landOptions(&applied)
-	opts.Preflight = LandPreflight{
+	opts.Preflight = ship.Preflight{
 		CurrentBranch:  "main",
 		Branch:         "gv/rate-limit-api",
 		DirtyConflicts: []string{"code.txt"},
 	}
-	opts.Apply = func(action LandAction) (*LandProblem, error) {
+	opts.Apply = func(action ship.Action) (*ship.Problem, error) {
 		applied = append(applied, action)
-		if action == LandStash {
+		if action == ship.Stash {
 			return nil, nil
 		}
 		return problem, nil
@@ -161,34 +163,34 @@ func TestLandScreenRecoveryStashesConflicts(t *testing.T) {
 	assert.Contains(t, view, "Re-check working tree")
 
 	model.Update(press('s', "s"))
-	assert.Equal(t, []LandAction{LandSwitch, LandStash}, applied)
+	assert.Equal(t, []ship.Action{ship.Switch, ship.Stash}, applied)
 	require.True(t, model.finished)
-	assert.Equal(t, LandStash, model.result.Action)
+	assert.Equal(t, ship.Stash, model.result.Action)
 }
 
 func TestLandScreenRecoveryUsesFreshPreflightCounts(t *testing.T) {
 	t.Parallel()
-	problem := &LandProblem{
-		Action:   LandSwitch,
-		Files:    []LandFile{{Path: "base.txt", Reason: "local edits overlap with the branch"}},
+	problem := &ship.Problem{
+		Action:   ship.Switch,
+		Files:    []ship.File{{Path: "base.txt", Reason: "local edits overlap with the branch"}},
 		CanStash: true,
-		Preflight: &LandPreflight{
+		Preflight: &ship.Preflight{
 			CurrentBranch:  "main",
 			Branch:         "gv/rate-limit-api",
 			DirtyConflicts: []string{"base.txt"},
 		},
 	}
-	var applied []LandAction
+	var applied []ship.Action
 	opts := landOptions(&applied)
-	opts.Preflight = LandPreflight{
+	opts.Preflight = ship.Preflight{
 		CurrentBranch:  "main",
 		Branch:         "gv/rate-limit-api",
 		SwitchBlockers: []string{"base.txt"},
 		UnrelatedDirty: 1,
 	}
-	opts.Apply = func(action LandAction) (*LandProblem, error) {
+	opts.Apply = func(action ship.Action) (*ship.Problem, error) {
 		applied = append(applied, action)
-		if action == LandStash {
+		if action == ship.Stash {
 			return nil, nil
 		}
 		return problem, nil
@@ -210,22 +212,22 @@ func TestLandScreenRecoveryUsesFreshPreflightCounts(t *testing.T) {
 	assert.NotContains(t, view, "Stash 0 conflicting local file(s)")
 
 	model.Update(press('s', "s"))
-	assert.Equal(t, []LandAction{LandSwitch, LandStash}, applied)
+	assert.Equal(t, []ship.Action{ship.Switch, ship.Stash}, applied)
 }
 
 func TestLandScreenConflictOffersSwitch(t *testing.T) {
 	t.Parallel()
-	problem := &LandProblem{
-		Action:    LandMerge,
+	problem := &ship.Problem{
+		Action:    ship.Merge,
 		Summary:   "Merging had conflicts; the merge was aborted.",
-		Files:     []LandFile{{Path: "code.txt", Reason: "conflicts with the current branch"}},
+		Files:     []ship.File{{Path: "code.txt", Reason: "conflicts with the current branch"}},
 		CanSwitch: true,
 	}
-	var applied []LandAction
+	var applied []ship.Action
 	opts := landOptions(&applied)
-	opts.Apply = func(action LandAction) (*LandProblem, error) {
+	opts.Apply = func(action ship.Action) (*ship.Problem, error) {
 		applied = append(applied, action)
-		if action == LandSwitch {
+		if action == ship.Switch {
 			return nil, nil
 		}
 		return problem, nil
@@ -239,33 +241,33 @@ func TestLandScreenConflictOffersSwitch(t *testing.T) {
 	assert.NotContains(t, view, "Re-check working tree")
 
 	model.Update(press('c', "c"))
-	assert.Equal(t, []LandAction{LandMerge, LandSwitch}, applied)
+	assert.Equal(t, []ship.Action{ship.Merge, ship.Switch}, applied)
 	require.True(t, model.finished)
-	assert.Equal(t, LandSwitch, model.result.Action)
+	assert.Equal(t, ship.Switch, model.result.Action)
 }
 
 func TestLandScreenRecheckReturnsToReady(t *testing.T) {
 	t.Parallel()
-	problem := &LandProblem{
-		Action:       LandMerge,
-		Files:        []LandFile{{Path: "changes/rate-limit-api/design.md", Reason: "edited"}},
+	problem := &ship.Problem{
+		Action:       ship.Merge,
+		Files:        []ship.File{{Path: "changes/rate-limit-api/design.md", Reason: "edited"}},
 		CanOverwrite: true,
 	}
 	rechecked := 0
 	var merged bool
 	opts := landOptions(nil)
 	opts.Problem = problem
-	opts.Preflight = LandPreflight{
+	opts.Preflight = ship.Preflight{
 		CurrentBranch: "main",
 		Branch:        "gv/rate-limit-api",
 		StaleChange:   []string{"changes/rate-limit-api/design.md"},
 	}
-	opts.Recheck = func() (LandPreflight, error) {
+	opts.Recheck = func() (ship.Preflight, error) {
 		rechecked++
 		return landView(), nil
 	}
-	opts.Apply = func(action LandAction) (*LandProblem, error) {
-		if action == LandMerge {
+	opts.Apply = func(action ship.Action) (*ship.Problem, error) {
+		if action == ship.Merge {
 			merged = true
 		}
 		return nil, nil
@@ -290,17 +292,17 @@ func TestLandScreenKeepLeavesTheBranch(t *testing.T) {
 	model.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
 	require.True(t, model.finished)
 	require.NotNil(t, model.result)
-	assert.Equal(t, LandKeep, model.result.Action)
+	assert.Equal(t, ship.Keep, model.result.Action)
 }
 
 func TestLandScreenEnterChoosesHighlightedOption(t *testing.T) {
 	t.Parallel()
-	var applied []LandAction
+	var applied []ship.Action
 	model := newLandModel(landOptions(&applied))
 
 	model.Update(press('j', "j"))
 	model.Update(enter())
-	assert.Equal(t, []LandAction{LandSwitch}, applied)
+	assert.Equal(t, []ship.Action{ship.Switch}, applied)
 	require.True(t, model.finished)
 }
 
@@ -458,15 +460,15 @@ func TestLandScreenSigningErrorKeepsScreen(t *testing.T) {
 
 func TestLandScreenRecoveryKeepsSForStash(t *testing.T) {
 	t.Parallel()
-	var applied []LandAction
-	problem := &LandProblem{
-		Action:   LandMerge,
+	var applied []ship.Action
+	problem := &ship.Problem{
+		Action:   ship.Merge,
 		Summary:  "These files would be overwritten.",
-		Files:    []LandFile{{Path: "code.txt", Reason: "local edits overlap with the branch"}},
+		Files:    []ship.File{{Path: "code.txt", Reason: "local edits overlap with the branch"}},
 		CanStash: true,
 	}
 	opts := landOptions(&applied)
-	opts.Preflight = LandPreflight{
+	opts.Preflight = ship.Preflight{
 		CurrentBranch:  "main",
 		Branch:         "gv/rate-limit-api",
 		DirtyConflicts: []string{"code.txt"},
@@ -475,9 +477,9 @@ func TestLandScreenRecoveryKeepsSForStash(t *testing.T) {
 		t.Error("the recovery view must not sign")
 		return 0, nil
 	}
-	opts.Apply = func(action LandAction) (*LandProblem, error) {
+	opts.Apply = func(action ship.Action) (*ship.Problem, error) {
 		applied = append(applied, action)
-		if action == LandStash {
+		if action == ship.Stash {
 			return nil, nil
 		}
 		return problem, nil
@@ -492,7 +494,7 @@ func TestLandScreenRecoveryKeepsSForStash(t *testing.T) {
 
 	model.Update(press('s', "s"))
 	assert.False(t, model.signing)
-	assert.Equal(t, []LandAction{LandMerge, LandStash}, applied)
+	assert.Equal(t, []ship.Action{ship.Merge, ship.Stash}, applied)
 }
 
 func TestLandScreenOpenPR(t *testing.T) {
@@ -500,9 +502,9 @@ func TestLandScreenOpenPR(t *testing.T) {
 	called := 0
 	opts := landOptions(nil)
 	opts.PRLabel = "Open draft PR against main"
-	opts.OpenPR = func() (LandPRResult, error) {
+	opts.OpenPR = func() (ship.PRResult, error) {
 		called++
-		return LandPRResult{
+		return ship.PRResult{
 			Number: 42,
 			URL:    "https://github.com/acme/widget/pull/42",
 			Base:   "main",
@@ -528,7 +530,7 @@ func TestLandScreenOpenPR(t *testing.T) {
 	assert.False(t, model.busy)
 	assert.True(t, model.finished)
 	require.NotNil(t, model.result)
-	assert.Equal(t, LandOpenPR, model.result.Action)
+	assert.Equal(t, ship.OpenPR, model.result.Action)
 	require.NotNil(t, model.result.PR)
 	assert.Equal(t, "https://github.com/acme/widget/pull/42", model.result.PR.URL)
 }
@@ -537,8 +539,8 @@ func TestLandScreenOpenPRErrorKeepsScreen(t *testing.T) {
 	t.Parallel()
 	opts := landOptions(nil)
 	opts.PRLabel = "Open PR against main"
-	opts.OpenPR = func() (LandPRResult, error) {
-		return LandPRResult{}, errors.New("push failed: remote rejected")
+	opts.OpenPR = func() (ship.PRResult, error) {
+		return ship.PRResult{}, errors.New("push failed: remote rejected")
 	}
 	model := newLandModel(opts)
 
@@ -564,31 +566,31 @@ func TestLandScreenOpenPRErrorKeepsScreen(t *testing.T) {
 	require.NotNil(t, cmd)
 	assert.True(t, model.finished)
 	require.NotNil(t, model.result)
-	assert.Equal(t, LandKeep, model.result.Action)
+	assert.Equal(t, ship.Keep, model.result.Action)
 }
 
 func TestLandScreenRecoveryKeepsOForOverwrite(t *testing.T) {
 	t.Parallel()
-	var applied []LandAction
-	problem := &LandProblem{
-		Action:       LandMerge,
+	var applied []ship.Action
+	problem := &ship.Problem{
+		Action:       ship.Merge,
 		Summary:      "These files would be overwritten.",
-		Files:        []LandFile{{Path: "changes/rate-limit-api/design.md", Reason: "edited in the main checkout"}},
+		Files:        []ship.File{{Path: "changes/rate-limit-api/design.md", Reason: "edited in the main checkout"}},
 		CanOverwrite: true,
 	}
 	opts := landOptions(&applied)
-	opts.Preflight = LandPreflight{
+	opts.Preflight = ship.Preflight{
 		CurrentBranch: "main",
 		Branch:        "gv/rate-limit-api",
 		StaleChange:   []string{"changes/rate-limit-api/design.md"},
 	}
-	opts.OpenPR = func() (LandPRResult, error) {
+	opts.OpenPR = func() (ship.PRResult, error) {
 		t.Error("recovery view must not call OpenPR")
-		return LandPRResult{}, nil
+		return ship.PRResult{}, nil
 	}
-	opts.Apply = func(action LandAction) (*LandProblem, error) {
+	opts.Apply = func(action ship.Action) (*ship.Problem, error) {
 		applied = append(applied, action)
-		if action == LandOverwrite {
+		if action == ship.Overwrite {
 			return nil, nil
 		}
 		return problem, nil
@@ -602,18 +604,18 @@ func TestLandScreenRecoveryKeepsOForOverwrite(t *testing.T) {
 	assert.Contains(t, view, "Overwrite 1 stale file(s)")
 
 	model.Update(press('o', "o"))
-	assert.Equal(t, []LandAction{LandMerge, LandOverwrite}, applied)
+	assert.Equal(t, []ship.Action{ship.Merge, ship.Overwrite}, applied)
 	assert.True(t, model.finished)
 }
 
 func TestLandScreenOffersPRAfterMerge(t *testing.T) {
 	t.Parallel()
-	opts := landOptions(new([]LandAction))
+	opts := landOptions(new([]ship.Action))
 	opts.BranchPRLabel = "Open PR for feature/x against main"
 	opened := 0
-	opts.OpenBranchPR = func() (LandPRResult, error) {
+	opts.OpenBranchPR = func() (ship.PRResult, error) {
 		opened++
-		return LandPRResult{Number: 7, URL: "https://github.com/acme/widget/pull/7", Base: "main"}, nil
+		return ship.PRResult{Number: 7, URL: "https://github.com/acme/widget/pull/7", Base: "main"}, nil
 	}
 	model := newLandModel(opts)
 
@@ -634,17 +636,17 @@ func TestLandScreenOffersPRAfterMerge(t *testing.T) {
 	_, cmd = model.Update(publishDoneMsg{pr: req.pr})
 	require.NotNil(t, cmd, "opening the PR ends the screen")
 	require.NotNil(t, model.result)
-	assert.Equal(t, LandMerge, model.result.Action, "the merge stays the landing's action")
+	assert.Equal(t, ship.Merge, model.result.Action, "the merge stays the landing's action")
 	require.NotNil(t, model.result.PR)
 	assert.Equal(t, 7, model.result.PR.Number)
 }
 
 func TestLandScreenDoneAfterMergeKeepsMergeResult(t *testing.T) {
 	t.Parallel()
-	opts := landOptions(new([]LandAction))
-	opts.OpenBranchPR = func() (LandPRResult, error) {
+	opts := landOptions(new([]ship.Action))
+	opts.OpenBranchPR = func() (ship.PRResult, error) {
 		t.Error("done must not open a PR")
-		return LandPRResult{}, nil
+		return ship.PRResult{}, nil
 	}
 	model := newLandModel(opts)
 	_, _ = model.Update(press('m', "m"))
@@ -653,13 +655,13 @@ func TestLandScreenDoneAfterMergeKeepsMergeResult(t *testing.T) {
 
 	require.NotNil(t, cmd)
 	require.NotNil(t, model.result)
-	assert.Equal(t, LandMerge, model.result.Action)
+	assert.Equal(t, ship.Merge, model.result.Action)
 	assert.Nil(t, model.result.PR)
 }
 
 func TestLandScreenMergeEndsWithoutBranchPR(t *testing.T) {
 	t.Parallel()
-	opts := landOptions(new([]LandAction))
+	opts := landOptions(new([]ship.Action))
 	model := newLandModel(opts)
 
 	_, cmd := model.Update(press('m', "m"))
@@ -672,17 +674,17 @@ func TestLandScreenListsSignBeforeMerge(t *testing.T) {
 	t.Parallel()
 	opts := landOptions(nil)
 	opts.Sign = func(string) (int, error) { return 1, nil }
-	opts.OpenPR = func() (LandPRResult, error) { return LandPRResult{}, nil }
+	opts.OpenPR = func() (ship.PRResult, error) { return ship.PRResult{}, nil }
 	model := newLandModel(opts)
 
-	var actions []LandAction
+	var actions []ship.Action
 	for _, option := range model.options() {
 		actions = append(actions, option.action)
 	}
 
 	assert.Equal(
 		t,
-		[]LandAction{LandSign, LandMerge, LandSwitch, LandOpenPR, LandKeep},
+		[]ship.Action{ship.Sign, ship.Merge, ship.Switch, ship.OpenPR, ship.Keep},
 		actions,
 		"the menu follows the flow: sign, merge, open the PR",
 	)

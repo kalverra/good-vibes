@@ -21,8 +21,8 @@ import (
 	"github.com/kalverra/good-vibes/internal/gitx"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
 	"github.com/kalverra/good-vibes/internal/publish"
+	"github.com/kalverra/good-vibes/internal/ship"
 	"github.com/kalverra/good-vibes/internal/templates"
-	"github.com/kalverra/good-vibes/internal/tui"
 )
 
 // codeChangeRun creates a done run whose branch changes the first line of
@@ -250,13 +250,13 @@ func TestCommitMergeOverwritesStaleChangeFiles(t *testing.T) {
 		h.path("changes", "rate-limit-api", "design.md"),
 		[]byte(edited),
 	))
-	h.land = func(_ context.Context, opts tui.LandOptions) (*tui.LandResult, error) {
+	h.land = func(_ context.Context, opts ship.ScreenOptions) (*ship.ScreenResult, error) {
 		require.NotNil(t, opts.Problem)
 		assert.True(t, opts.Problem.CanOverwrite)
-		problem, err := opts.Apply(tui.LandOverwrite)
+		problem, err := opts.Apply(ship.Overwrite)
 		require.NoError(t, err)
 		require.Nil(t, problem)
-		return &tui.LandResult{Action: tui.LandOverwrite}, nil
+		return &ship.ScreenResult{Action: ship.Overwrite}, nil
 	}
 
 	out := h.mustRun("commit", "rate-limit-api", "--merge")
@@ -284,13 +284,13 @@ func TestCommitCheckoutOverwritesStaleChangeFiles(t *testing.T) {
 		h.path("changes", "rate-limit-api", "design.md"),
 		[]byte(edited),
 	))
-	h.land = func(_ context.Context, opts tui.LandOptions) (*tui.LandResult, error) {
+	h.land = func(_ context.Context, opts ship.ScreenOptions) (*ship.ScreenResult, error) {
 		require.NotNil(t, opts.Problem)
 		assert.True(t, opts.Problem.CanOverwrite)
-		problem, err := opts.Apply(tui.LandOverwrite)
+		problem, err := opts.Apply(ship.Overwrite)
 		require.NoError(t, err)
 		require.Nil(t, problem)
-		return &tui.LandResult{Action: tui.LandOverwrite}, nil
+		return &ship.ScreenResult{Action: ship.Overwrite}, nil
 	}
 
 	out := h.mustRun("commit", "rate-limit-api", "--checkout")
@@ -312,10 +312,10 @@ func TestCommitMergeDeclinedStaleOverwriteKeepsFiles(t *testing.T) {
 		h.path("changes", "rate-limit-api", "design.md"),
 		[]byte(edited),
 	))
-	h.land = func(_ context.Context, opts tui.LandOptions) (*tui.LandResult, error) {
+	h.land = func(_ context.Context, opts ship.ScreenOptions) (*ship.ScreenResult, error) {
 		require.NotNil(t, opts.Problem)
 		assert.True(t, opts.Problem.CanOverwrite)
-		return &tui.LandResult{Action: tui.LandKeep}, nil
+		return &ship.ScreenResult{Action: ship.Keep}, nil
 	}
 
 	out := h.mustRun("commit", "rate-limit-api", "--merge")
@@ -370,13 +370,13 @@ func TestCommitMergeStashesOverlappingCodeEdits(t *testing.T) {
 	h := newHarness(t)
 	run := codeChangeRun(t, h)
 	require.NoError(t, fsx.WriteFile(h.path("code.txt"), []byte("one\ntwo\nthree\nfour\nlocal-five\n")))
-	h.land = func(_ context.Context, opts tui.LandOptions) (*tui.LandResult, error) {
+	h.land = func(_ context.Context, opts ship.ScreenOptions) (*ship.ScreenResult, error) {
 		require.NotNil(t, opts.Problem)
 		assert.True(t, opts.Problem.CanStash)
-		problem, err := opts.Apply(tui.LandStash)
+		problem, err := opts.Apply(ship.Stash)
 		require.NoError(t, err)
 		require.Nil(t, problem)
-		return &tui.LandResult{Action: tui.LandStash}, nil
+		return &ship.ScreenResult{Action: ship.Stash}, nil
 	}
 
 	out := h.mustRun("commit", "rate-limit-api", "--merge")
@@ -398,13 +398,13 @@ func TestCommitMergeKeepsStashWhenPopConflicts(t *testing.T) {
 	h := newHarness(t)
 	run := codeChangeRun(t, h)
 	require.NoError(t, fsx.WriteFile(h.path("code.txt"), []byte("local-one\ntwo\nthree\nfour\nfive\n")))
-	h.land = func(_ context.Context, opts tui.LandOptions) (*tui.LandResult, error) {
+	h.land = func(_ context.Context, opts ship.ScreenOptions) (*ship.ScreenResult, error) {
 		require.NotNil(t, opts.Problem)
 		assert.True(t, opts.Problem.CanStash)
-		problem, err := opts.Apply(tui.LandStash)
+		problem, err := opts.Apply(ship.Stash)
 		require.NoError(t, err)
 		require.Nil(t, problem)
-		return &tui.LandResult{Action: tui.LandStash}, nil
+		return &ship.ScreenResult{Action: ship.Stash}, nil
 	}
 
 	out := h.mustRun("commit", "rate-limit-api", "--merge")
@@ -428,13 +428,13 @@ func TestCommitMergeConflictSwitchesToBranchWhenAsked(t *testing.T) {
 	require.NoError(t, fsx.WriteFile(h.path("code.txt"), []byte("main-one\ntwo\nthree\nfour\nfive\n")))
 	h.git("add", "-A")
 	h.git("commit", "-q", "-m", "main moves on")
-	h.land = func(_ context.Context, opts tui.LandOptions) (*tui.LandResult, error) {
+	h.land = func(_ context.Context, opts ship.ScreenOptions) (*ship.ScreenResult, error) {
 		require.NotNil(t, opts.Problem)
 		assert.True(t, opts.Problem.CanSwitch)
-		problem, err := opts.Apply(tui.LandSwitch)
+		problem, err := opts.Apply(ship.Switch)
 		require.NoError(t, err)
 		require.Nil(t, problem)
-		return &tui.LandResult{Action: tui.LandSwitch}, nil
+		return &ship.ScreenResult{Action: ship.Switch}, nil
 	}
 
 	out := h.mustRun("commit", "rate-limit-api", "--merge")
@@ -452,10 +452,10 @@ func TestCommitMergeConflictStaysWhenDeclined(t *testing.T) {
 	h.git("add", "-A")
 	h.git("commit", "-q", "-m", "main moves on")
 	mainHead := gitIn(t, h.dir, "rev-parse", "HEAD")
-	h.land = func(_ context.Context, opts tui.LandOptions) (*tui.LandResult, error) {
+	h.land = func(_ context.Context, opts ship.ScreenOptions) (*ship.ScreenResult, error) {
 		require.NotNil(t, opts.Problem)
 		assert.True(t, opts.Problem.CanSwitch)
-		return &tui.LandResult{Action: tui.LandKeep}, nil
+		return &ship.ScreenResult{Action: ship.Keep}, nil
 	}
 
 	out := h.mustRun("commit", "rate-limit-api", "--merge")
@@ -495,7 +495,7 @@ func TestApplyLandScreenChoosesMerge(t *testing.T) {
 	run.Status = orchestrate.Done
 	require.NoError(t, orchestrate.NewStore(h.dir).Save(run))
 	var out bytes.Buffer
-	var opts tui.LandOptions
+	var opts ship.ScreenOptions
 
 	err := cli.ShipScreenForTest(
 		h.dir,
@@ -505,12 +505,12 @@ func TestApplyLandScreenChoosesMerge(t *testing.T) {
 		strings.NewReader(""),
 		&out,
 		&out,
-		func(_ context.Context, got tui.LandOptions) (*tui.LandResult, error) {
+		func(_ context.Context, got ship.ScreenOptions) (*ship.ScreenResult, error) {
 			opts = got
-			problem, applyErr := got.Apply(tui.LandMerge)
+			problem, applyErr := got.Apply(ship.Merge)
 			require.NoError(t, applyErr)
 			require.Nil(t, problem)
-			return &tui.LandResult{Action: tui.LandMerge}, nil
+			return &ship.ScreenResult{Action: ship.Merge}, nil
 		},
 	)
 	require.NoError(t, err)
@@ -554,7 +554,7 @@ func TestApplyLandScreenConfiguredModeLandsWithoutScreen(t *testing.T) {
 		strings.NewReader(""),
 		&out,
 		&out,
-		func(context.Context, tui.LandOptions) (*tui.LandResult, error) {
+		func(context.Context, ship.ScreenOptions) (*ship.ScreenResult, error) {
 			called = true
 			return nil, nil
 		},
@@ -585,18 +585,18 @@ func TestApplyLandScreenRecoversFromStaleChangeFiles(t *testing.T) {
 		strings.NewReader(""),
 		&out,
 		&out,
-		func(_ context.Context, opts tui.LandOptions) (*tui.LandResult, error) {
-			problem, applyErr := opts.Apply(tui.LandMerge)
+		func(_ context.Context, opts ship.ScreenOptions) (*ship.ScreenResult, error) {
+			problem, applyErr := opts.Apply(ship.Merge)
 			require.NoError(t, applyErr)
 			require.NotNil(t, problem)
 			assert.True(t, problem.CanOverwrite)
 			require.Len(t, problem.Files, 1)
 			assert.Equal(t, "changes/rate-limit-api/design.md", problem.Files[0].Path)
 
-			problem, applyErr = opts.Apply(tui.LandOverwrite)
+			problem, applyErr = opts.Apply(ship.Overwrite)
 			require.NoError(t, applyErr)
 			assert.Nil(t, problem)
-			return &tui.LandResult{Action: tui.LandOverwrite}, nil
+			return &ship.ScreenResult{Action: ship.Overwrite}, nil
 		},
 	)
 	require.NoError(t, err)
@@ -633,17 +633,17 @@ func TestApplyLandScreenSwitchWarnsAboutFileOnlyMainChanged(t *testing.T) {
 		strings.NewReader(""),
 		&out,
 		&out,
-		func(_ context.Context, opts tui.LandOptions) (*tui.LandResult, error) {
+		func(_ context.Context, opts ship.ScreenOptions) (*ship.ScreenResult, error) {
 			assert.Empty(t, opts.Preflight.DirtyConflicts, "a merge leaves the file alone")
 			assert.Equal(t, []string{"base.txt"}, opts.Preflight.SwitchBlockers)
 
-			problem, applyErr := opts.Apply(tui.LandSwitch)
+			problem, applyErr := opts.Apply(ship.Switch)
 			require.NoError(t, applyErr)
 			require.NotNil(t, problem)
 			assert.True(t, problem.CanStash)
 			require.NotNil(t, problem.Preflight)
 			assert.Equal(t, []string{"base.txt"}, problem.Preflight.DirtyConflicts)
-			return &tui.LandResult{Action: tui.LandKeep}, nil
+			return &ship.ScreenResult{Action: ship.Keep}, nil
 		},
 	)
 	require.NoError(t, err)
@@ -669,18 +669,18 @@ func TestApplyLandScreenRecoversFromMergeConflict(t *testing.T) {
 		strings.NewReader(""),
 		&out,
 		&out,
-		func(_ context.Context, opts tui.LandOptions) (*tui.LandResult, error) {
-			problem, applyErr := opts.Apply(tui.LandMerge)
+		func(_ context.Context, opts ship.ScreenOptions) (*ship.ScreenResult, error) {
+			problem, applyErr := opts.Apply(ship.Merge)
 			require.NoError(t, applyErr)
 			require.NotNil(t, problem)
 			assert.True(t, problem.CanSwitch)
 			require.Len(t, problem.Files, 1)
 			assert.Equal(t, "code.txt", problem.Files[0].Path)
 
-			problem, applyErr = opts.Apply(tui.LandSwitch)
+			problem, applyErr = opts.Apply(ship.Switch)
 			require.NoError(t, applyErr)
 			assert.Nil(t, problem)
-			return &tui.LandResult{Action: tui.LandSwitch}, nil
+			return &ship.ScreenResult{Action: ship.Switch}, nil
 		},
 	)
 	require.NoError(t, err)
@@ -706,12 +706,12 @@ func TestApplyLandScreenCyclesCommitGrouping(t *testing.T) {
 		strings.NewReader(""),
 		&out,
 		&out,
-		func(_ context.Context, opts tui.LandOptions) (*tui.LandResult, error) {
+		func(_ context.Context, opts ship.ScreenOptions) (*ship.ScreenResult, error) {
 			require.NotNil(t, opts.Cycle)
 			commits, cycleErr := opts.Cycle(orchestrate.PerSquash)
 			require.NoError(t, cycleErr)
 			assert.Equal(t, 1, commits)
-			return &tui.LandResult{Action: tui.LandKeep}, nil
+			return &ship.ScreenResult{Action: ship.Keep}, nil
 		},
 	)
 	require.NoError(t, err)
@@ -787,7 +787,7 @@ func TestApplyLandScreenSignsAndLandsDeferredCommits(t *testing.T) {
 		strings.NewReader(""),
 		&out,
 		&out,
-		func(_ context.Context, opts tui.LandOptions) (*tui.LandResult, error) {
+		func(_ context.Context, opts ship.ScreenOptions) (*ship.ScreenResult, error) {
 			assert.False(t, opts.Signed, "deferred commits start unsigned")
 			require.NotNil(t, opts.Sign, "a checkpointed run offers signing")
 			commits, signErr := opts.Sign(orchestrate.PerTask)
@@ -800,10 +800,10 @@ func TestApplyLandScreenSignsAndLandsDeferredCommits(t *testing.T) {
 			require.NoError(t, cycleErr)
 			assert.Equal(t, 1, commits)
 
-			problem, applyErr := opts.Apply(tui.LandMerge)
+			problem, applyErr := opts.Apply(ship.Merge)
 			require.NoError(t, applyErr)
 			require.Nil(t, problem)
-			return &tui.LandResult{Action: tui.LandMerge}, nil
+			return &ship.ScreenResult{Action: ship.Merge}, nil
 		},
 	)
 	require.NoError(t, err)
@@ -843,7 +843,7 @@ func TestApplyLandScreenSignsUnsignedRun(t *testing.T) {
 		strings.NewReader(""),
 		&out,
 		&out,
-		func(_ context.Context, opts tui.LandOptions) (*tui.LandResult, error) {
+		func(_ context.Context, opts ship.ScreenOptions) (*ship.ScreenResult, error) {
 			assert.False(t, opts.Signed)
 			assert.Nil(t, opts.Cycle, "unsigned runs are not replayed for grouping")
 			require.NotNil(t, opts.Sign, "unsigned runs can still sign")
@@ -852,7 +852,7 @@ func TestApplyLandScreenSignsUnsignedRun(t *testing.T) {
 			commits, signErr := opts.Sign(orchestrate.PerTask)
 			require.NoError(t, signErr)
 			assert.Equal(t, 2, commits)
-			return &tui.LandResult{Action: tui.LandKeep}, nil
+			return &ship.ScreenResult{Action: ship.Keep}, nil
 		},
 	)
 	require.NoError(t, err)
@@ -896,10 +896,10 @@ func TestApplyLandScreenOmitsSignForSignedRun(t *testing.T) {
 		strings.NewReader(""),
 		&out,
 		&out,
-		func(_ context.Context, opts tui.LandOptions) (*tui.LandResult, error) {
+		func(_ context.Context, opts ship.ScreenOptions) (*ship.ScreenResult, error) {
 			assert.True(t, opts.Signed, "sign-mode runs arrive signed")
 			assert.Nil(t, opts.Sign, "a signed run has nothing left to sign")
-			return &tui.LandResult{Action: tui.LandKeep}, nil
+			return &ship.ScreenResult{Action: ship.Keep}, nil
 		},
 	)
 	require.NoError(t, err)
@@ -915,7 +915,7 @@ func TestCommitSignMergeBlockerReportsSigned(t *testing.T) {
 	require.NoError(t, fsx.WriteFile(h.path("one.txt"), []byte("dirty local change\n")))
 
 	var sawScreen bool
-	h.land = func(_ context.Context, opts tui.LandOptions) (*tui.LandResult, error) {
+	h.land = func(_ context.Context, opts ship.ScreenOptions) (*ship.ScreenResult, error) {
 		sawScreen = true
 		require.NotNil(t, opts.Problem)
 		assert.True(t, opts.Signed, "commit --sign --merge must report signed on a blocker")
@@ -925,10 +925,10 @@ func TestCommitSignMergeBlockerReportsSigned(t *testing.T) {
 		require.NoError(t, err)
 		assert.Empty(t, preflight.DirtyConflicts)
 
-		problem, err := opts.Apply(tui.LandMerge)
+		problem, err := opts.Apply(ship.Merge)
 		require.NoError(t, err)
 		require.Nil(t, problem)
-		return &tui.LandResult{Action: tui.LandMerge}, nil
+		return &ship.ScreenResult{Action: ship.Merge}, nil
 	}
 
 	out := h.mustRun("commit", "rate-limit-api", "--sign", "--merge")
@@ -1088,10 +1088,10 @@ func TestApplyLandScreenAutoClosedStaleChangeAndKeep(t *testing.T) {
 		strings.NewReader(""),
 		&keepOut,
 		&keepOut,
-		func(_ context.Context, opts tui.LandOptions) (*tui.LandResult, error) {
+		func(_ context.Context, opts ship.ScreenOptions) (*ship.ScreenResult, error) {
 			assert.Equal(t, []string{"changes/rate-limit-api/design.md"}, opts.Preflight.SafeBackups)
 			assert.Equal(t, []string{"changes/rate-limit-api/proposal.md"}, opts.Preflight.StaleChange)
-			return &tui.LandResult{Action: tui.LandKeep}, nil
+			return &ship.ScreenResult{Action: ship.Keep}, nil
 		},
 	)
 	require.NoError(t, err)
@@ -1110,18 +1110,18 @@ func TestApplyLandScreenAutoClosedStaleChangeAndKeep(t *testing.T) {
 		strings.NewReader(""),
 		&landOut,
 		&landOut,
-		func(_ context.Context, opts tui.LandOptions) (*tui.LandResult, error) {
-			problem, applyErr := opts.Apply(tui.LandMerge)
+		func(_ context.Context, opts ship.ScreenOptions) (*ship.ScreenResult, error) {
+			problem, applyErr := opts.Apply(ship.Merge)
 			require.NoError(t, applyErr)
 			require.NotNil(t, problem)
 			assert.True(t, problem.CanOverwrite)
 			require.Len(t, problem.Files, 1)
 			assert.Equal(t, "changes/rate-limit-api/proposal.md", problem.Files[0].Path)
 
-			problem, applyErr = opts.Apply(tui.LandOverwrite)
+			problem, applyErr = opts.Apply(ship.Overwrite)
 			require.NoError(t, applyErr)
 			assert.Nil(t, problem)
-			return &tui.LandResult{Action: tui.LandOverwrite}, nil
+			return &ship.ScreenResult{Action: ship.Overwrite}, nil
 		},
 	)
 	require.NoError(t, err)
@@ -1168,12 +1168,12 @@ func TestApplyLandScreenOpenPRAutoClosedKeepsMainOnMain(t *testing.T) {
 		&out,
 		&out,
 		func(config.PublishConfig) (publish.Provider, error) { return prov, nil },
-		func(_ context.Context, opts tui.LandOptions) (*tui.LandResult, error) {
+		func(_ context.Context, opts ship.ScreenOptions) (*ship.ScreenResult, error) {
 			require.NotNil(t, opts.OpenPR)
 			assert.Equal(t, "Open draft PR against main", opts.PRLabel)
 			prRes, openErr := opts.OpenPR()
 			require.NoError(t, openErr)
-			return &tui.LandResult{Action: tui.LandOpenPR, PR: &prRes}, nil
+			return &ship.ScreenResult{Action: ship.OpenPR, PR: &prRes}, nil
 		},
 	)
 	require.NoError(t, err)
@@ -1310,15 +1310,15 @@ func TestApplyLandScreenOpensPRForFeatureBranchAfterMerge(t *testing.T) {
 		&out,
 		&out,
 		func(config.PublishConfig) (publish.Provider, error) { return prov, nil },
-		func(_ context.Context, opts tui.LandOptions) (*tui.LandResult, error) {
+		func(_ context.Context, opts ship.ScreenOptions) (*ship.ScreenResult, error) {
 			require.NotNil(t, opts.OpenBranchPR)
 			assert.Equal(t, "Open PR for feature/limits against main", opts.BranchPRLabel)
-			problem, applyErr := opts.Apply(tui.LandMerge)
+			problem, applyErr := opts.Apply(ship.Merge)
 			require.NoError(t, applyErr)
 			require.Nil(t, problem)
 			prRes, openErr := opts.OpenBranchPR()
 			require.NoError(t, openErr)
-			return &tui.LandResult{Action: tui.LandMerge, PR: &prRes}, nil
+			return &ship.ScreenResult{Action: ship.Merge, PR: &prRes}, nil
 		},
 	)
 	require.NoError(t, err)
@@ -1348,11 +1348,11 @@ func TestPublishCurrentBranchRefusesTheBaseBranch(t *testing.T) {
 	err = cli.ShipWithPublishForTest(
 		h.dir, cfg, run, true, strings.NewReader(""), &out, &out,
 		func(config.PublishConfig) (publish.Provider, error) { return prov, nil },
-		func(_ context.Context, opts tui.LandOptions) (*tui.LandResult, error) {
+		func(_ context.Context, opts ship.ScreenOptions) (*ship.ScreenResult, error) {
 			_, openErr := opts.OpenBranchPR()
 			require.Error(t, openErr)
 			assert.Contains(t, openErr.Error(), "is the base branch")
-			return &tui.LandResult{Action: tui.LandKeep}, nil
+			return &ship.ScreenResult{Action: ship.Keep}, nil
 		},
 	)
 	require.NoError(t, err)
@@ -1460,14 +1460,14 @@ func TestShipRecipeOpensScreenAtBlockingStep(t *testing.T) {
 		strings.NewReader(""),
 		&out,
 		&out,
-		func(_ context.Context, opts tui.LandOptions) (*tui.LandResult, error) {
+		func(_ context.Context, opts ship.ScreenOptions) (*ship.ScreenResult, error) {
 			require.NotNil(t, opts.Problem, "the screen opens at the merge that blocked")
 			assert.True(t, opts.Problem.CanOverwrite)
-			assert.Equal(t, tui.LandMerge, opts.Preselect)
-			problem, applyErr := opts.Apply(tui.LandOverwrite)
+			assert.Equal(t, ship.Merge, opts.Preselect)
+			problem, applyErr := opts.Apply(ship.Overwrite)
 			require.NoError(t, applyErr)
 			require.Nil(t, problem)
-			return &tui.LandResult{Action: tui.LandMerge}, nil
+			return &ship.ScreenResult{Action: ship.Merge}, nil
 		},
 	)
 	require.NoError(t, err)

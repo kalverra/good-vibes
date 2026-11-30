@@ -94,12 +94,12 @@ func turnSpecFor(adapter harness.Adapter, logName string) turnSpec {
 }
 
 // writeBlockRequest writes the request file callHarness reads after the turn.
-func writeBlockRequest(t *testing.T, path, question string) {
+func writeBlockRequest(t *testing.T, path string) {
 	t.Helper()
 	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o750))
 	require.NoError(t, os.WriteFile(
 		path,
-		[]byte(`{"question":`+quoteJSON(question)+`}`),
+		[]byte(`{"question":`+quoteJSON("Which way?")+`}`),
 		0o600,
 	))
 }
@@ -131,7 +131,7 @@ func TestTakeTurnBlockedResumedAndCleared(t *testing.T) {
 	logName := "worker-p1-t1-a1.log"
 	requestPath := l.blockRequestPath(logName)
 	blocked := turnAdapterFunc(func(context.Context, harness.Request) (harness.Result, error) {
-		writeBlockRequest(t, requestPath, "Which way?")
+		writeBlockRequest(t, requestPath)
 		return harness.Result{Session: "sess-1", Prompted: true}, nil
 	})
 
@@ -188,7 +188,7 @@ func TestTakeTurnBlockedGuardStopKeepsBlocker(t *testing.T) {
 	requestPath := l.blockRequestPath(logName)
 	broken := turnAdapterFunc(func(context.Context, harness.Request) (harness.Result, error) {
 		require.NoError(t, os.WriteFile(designPath, []byte("# Design\n\nNo TODO here.\n"), 0o600))
-		writeBlockRequest(t, requestPath, "Which way?")
+		writeBlockRequest(t, requestPath)
 		return harness.Result{Session: "sess-1", Prompted: true}, nil
 	})
 
@@ -441,7 +441,7 @@ func TestTakeTurnsReviewerEditAndBlockStopsBlocked(t *testing.T) {
 	requestPath := l.blockRequestPath(logName)
 	adapter := turnAdapterFunc(func(context.Context, harness.Request) (harness.Result, error) {
 		require.NoError(t, os.WriteFile(filepath.Join(dir, "stray.txt"), []byte("stray\n"), 0o600))
-		writeBlockRequest(t, requestPath, "Which way?")
+		writeBlockRequest(t, requestPath)
 		return harness.Result{Session: "sess-1", Prompted: true}, nil
 	})
 
@@ -477,7 +477,7 @@ func TestRunReviewersBatchOneBlocked(t *testing.T) {
 		index := i
 		adapter := turnAdapterFunc(func(context.Context, harness.Request) (harness.Result, error) {
 			if index == 2 {
-				writeBlockRequest(t, requestPath, "Which way?")
+				writeBlockRequest(t, requestPath)
 				return harness.Result{Session: fmt.Sprintf("sess-%d", index), Prompted: true}, nil
 			}
 			writeTurnVerdict(t, path)

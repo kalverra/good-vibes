@@ -118,10 +118,7 @@ func (l *lane) takeTurn(ctx context.Context, spec turnSpec) (turnResult, error) 
 		}
 		stopErr := l.stopBlocked(spec.role, result.Agent, result.Prompted, result.BlockRequest)
 		if guardErr != nil {
-			if stopErr != nil {
-				return out, fmt.Errorf("%w (and saving the blocker failed: %w)", guardErr, stopErr)
-			}
-			return out, guardErr
+			return out, fmt.Errorf("%w (and saving the blocker failed: %w)", guardErr, stopErr)
 		}
 		return out, stopErr
 	}

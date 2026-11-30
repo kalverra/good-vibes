@@ -7,7 +7,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
 	"github.com/kalverra/good-vibes/internal/publish"
-	"github.com/kalverra/good-vibes/internal/tui"
+	"github.com/kalverra/good-vibes/internal/ship"
 )
 
 // ShipForTest exposes ship to the external test package.
@@ -47,7 +47,7 @@ func ShipScreenForTest(
 	interactive bool,
 	stdin io.Reader,
 	stdout, stderr io.Writer,
-	land func(context.Context, tui.LandOptions) (*tui.LandResult, error),
+	land func(context.Context, ship.ScreenOptions) (*ship.ScreenResult, error),
 ) error {
 	c := &command{app: App{Stdin: stdin, Stdout: stdout, Stderr: stderr, Land: land}}
 	return c.ship(dir, cfg, run, interactive)
@@ -63,7 +63,7 @@ func ShipWithPublishForTest(
 	stdin io.Reader,
 	stdout, stderr io.Writer,
 	provider func(config.PublishConfig) (publish.Provider, error),
-	land func(context.Context, tui.LandOptions) (*tui.LandResult, error),
+	land func(context.Context, ship.ScreenOptions) (*ship.ScreenResult, error),
 ) error {
 	c := &command{app: App{
 		Stdin:           stdin,

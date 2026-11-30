@@ -29,6 +29,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/pricing"
 	"github.com/kalverra/good-vibes/internal/publish"
 	"github.com/kalverra/good-vibes/internal/quality"
+	"github.com/kalverra/good-vibes/internal/ship"
 	"github.com/kalverra/good-vibes/internal/templates"
 	"github.com/kalverra/good-vibes/internal/tui"
 )
@@ -49,7 +50,7 @@ type harness struct {
 	// preview, when set, replaces the start screen and runs even without a TTY.
 	preview func(context.Context, tui.PickOptions) (*tui.Selection, error)
 	// land, when set, replaces the landing screen and runs even without a TTY.
-	land func(context.Context, tui.LandOptions) (*tui.LandResult, error)
+	land func(context.Context, ship.ScreenOptions) (*ship.ScreenResult, error)
 	// ask, when set, answers implement's yes/no questions.
 	ask func(string) (bool, error)
 	// env is the environment commands detect a host from.

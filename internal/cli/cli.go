@@ -24,6 +24,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/pricing"
 	"github.com/kalverra/good-vibes/internal/publish"
 	"github.com/kalverra/good-vibes/internal/quality"
+	"github.com/kalverra/good-vibes/internal/ship"
 	"github.com/kalverra/good-vibes/internal/tui"
 )
 
@@ -65,7 +66,7 @@ type App struct {
 	Preview func(context.Context, tui.PickOptions) (*tui.Selection, error)
 	// Land shows the landing screen. Nil opens Bubble Tea when the streams are
 	// terminals. Tests inject a fake screen.
-	Land func(context.Context, tui.LandOptions) (*tui.LandResult, error)
+	Land func(context.Context, ship.ScreenOptions) (*ship.ScreenResult, error)
 	// Ask asks a yes/no question and reports the answer. Nil prompts on the
 	// terminal when the streams are terminals. Tests inject an answer.
 	Ask func(question string) (bool, error)

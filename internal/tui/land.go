@@ -8,151 +8,25 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/kalverra/good-vibes/internal/ship"
 )
 
-// LandAction is a choice on the landing screen.
-type LandAction string
-
-const (
-	// LandMerge merges the run branch into the current checkout.
-	LandMerge LandAction = "merge"
-	// LandSwitch checks the run branch out in the main workspace.
-	LandSwitch LandAction = "switch"
-	// LandKeep leaves the work on the run branch without switching.
-	LandKeep LandAction = "keep"
-	// LandOverwrite backs up stale change files and retries the landing.
-	LandOverwrite LandAction = "overwrite"
-	// LandStash stashes conflicting local edits, lands, and restores them.
-	LandStash LandAction = "stash"
-	// LandRecheck re-runs the preflight after a manual fix.
-	LandRecheck LandAction = "recheck"
-	// LandSign replays the branch with signed commits.
-	LandSign LandAction = "sign"
-	// LandOpenPR pushes the branch and opens or updates a pull request.
-	LandOpenPR LandAction = "open-pr"
-	// landBack returns from the signing screen without signing.
-	landBack LandAction = "back"
-)
-
-// LandFile is one file in a landing problem.
-type LandFile struct {
-	// Path is repo-relative.
-	Path string
-	// Reason says why the file blocks the landing.
-	Reason string
-}
-
-// LandProblem describes why an action stopped and which recovery actions apply.
-type LandProblem struct {
-	// Action is the action that stopped.
-	Action LandAction
-	// Summary is one line about what blocked the landing.
-	Summary string
-	// Files lists the blocking files.
-	Files []LandFile
-	// CanOverwrite offers to back up stale change files and retry.
-	CanOverwrite bool
-	// CanStash offers to stash conflicting local edits and retry.
-	CanStash bool
-	// CanSwitch offers to switch to the run branch after a merge conflict.
-	CanSwitch bool
-	// Preflight is the fresh view of the tree this problem was built from, so
-	// the recovery options count the files they actually act on.
-	Preflight *LandPreflight
-}
-
-// LandPreflight is the landing status the screen shows. It mirrors the git
-// preflight without importing gitx into the TUI.
-type LandPreflight struct {
-	CurrentBranch  string
-	Branch         string
-	FastForward    bool
-	SafeBackups    []string
-	StaleChange    []string
-	DirtyConflicts []string
-	// SwitchBlockers lists dirty files a switch would overwrite even though a
-	// merge leaves them alone, because the main checkout changed them after the
-	// branch point.
-	SwitchBlockers []string
-	UnrelatedDirty int
-	BackupDir      string
-}
-
-// LandOptions configures the landing screen.
-type LandOptions struct {
-	// Change is the change slug.
-	Change string
-	// RunID is the run identifier.
-	RunID string
-	// Branch is the run branch.
-	Branch string
-	// Current is the checkout branch before landing.
-	Current string
-	// Grouping is task, phase, or squash.
-	Grouping string
-	// Commits is the number of commits the branch holds.
-	Commits int
-	// Preflight is the status to show.
-	Preflight LandPreflight
-	// Problem opens the screen directly in the recovery view.
-	Problem *LandProblem
-	// Cycle replays the branch with a new grouping and returns its commit count.
-	// Nil disables the grouping toggle.
-	Cycle func(grouping string) (int, error)
-	// Signed reports whether the branch's commits are signed.
-	Signed bool
-	// Sign replays the branch with signed commits and returns its commit count.
-	// Nil disables signing.
-	Sign func(grouping string) (int, error)
-	// OpenPR pushes the branch and opens or updates its pull request.
-	// Nil disables the Open PR option.
-	OpenPR func() (LandPRResult, error)
-	// PRLabel overrides the default Open PR option label in the ready view.
-	PRLabel string
-	// OpenBranchPR pushes the branch the merge landed on and opens or updates
-	// its pull request. The screen stays open after a merge to offer it, so a
-	// person can sign, merge, and open the PR in one sitting. Nil ends the
-	// screen right after the merge.
-	OpenBranchPR func() (LandPRResult, error)
-	// BranchPRLabel overrides the default label of the post-merge PR option.
-	BranchPRLabel string
-	// Apply performs an action. A nil problem means the action finished; a
-	// non-nil problem switches the screen to the recovery view.
-	Apply func(LandAction) (*LandProblem, error)
-	// Preselect puts the cursor on this action when the view offers it. A ship
-	// recipe uses it to open at the step that blocked.
-	Preselect LandAction
-	// Recheck re-runs the preflight after a manual fix.
-	Recheck func() (LandPreflight, error)
-	Stdin   io.Reader
-	Stdout  io.Writer
-}
-
-// LandPRResult reports the pull request opened or updated from the landing screen.
-type LandPRResult struct {
-	Number int
-	URL    string
-	Base   string
-}
-
-// LandResult is the action that finished the landing screen.
-type LandResult struct {
-	Action LandAction
-	PR     *LandPRResult
-}
+// landBack returns from the signing screen without signing.
+const landBack ship.Action = "back"
 
 // landOption is one row on the landing screen.
 type landOption struct {
-	action LandAction
+	action ship.Action
 	label  string
 	keys   string
 }
 
 // landModel is the landing and recovery screen.
 type landModel struct {
-	opts      LandOptions
-	preflight LandPreflight
-	problem   *LandProblem
+	opts      ship.ScreenOptions
+	preflight ship.Preflight
+	problem   *ship.Problem
 	grouping  string
 	commits   int
 	cursor    int
@@ -163,7 +37,7 @@ type landModel struct {
 	landed   bool
 	busy     bool
 	finished bool
-	result   *LandResult
+	result   *ship.ScreenResult
 	err      error
 }
 
@@ -175,15 +49,15 @@ type signDoneMsg struct {
 
 // publishDoneMsg reports the result of opening or updating a pull request.
 type publishDoneMsg struct {
-	pr  LandPRResult
+	pr  ship.PRResult
 	err error
 }
 
 // publishCommand runs the OpenPR callback while tea.Exec holds the terminal,
 // so git push or gh prompts can read the keyboard.
 type publishCommand struct {
-	open func() (LandPRResult, error)
-	pr   LandPRResult
+	open func() (ship.PRResult, error)
+	pr   ship.PRResult
 	err  error
 }
 
@@ -226,7 +100,7 @@ func (c *signCommand) SetStdout(io.Writer) {}
 func (c *signCommand) SetStderr(io.Writer) {}
 
 // Land opens the landing screen. It returns the action that finished it.
-func Land(ctx context.Context, opts LandOptions) (*LandResult, error) {
+func Land(ctx context.Context, opts ship.ScreenOptions) (*ship.ScreenResult, error) {
 	model := newLandModel(opts)
 	program := tea.NewProgram(
 		model,
@@ -237,7 +111,7 @@ func Land(ctx context.Context, opts LandOptions) (*LandResult, error) {
 	final, err := program.Run()
 	if err != nil {
 		if errors.Is(err, tea.ErrInterrupted) || errors.Is(err, context.Canceled) {
-			return &LandResult{Action: LandKeep}, nil
+			return &ship.ScreenResult{Action: ship.Keep}, nil
 		}
 		return nil, err
 	}
@@ -249,13 +123,13 @@ func Land(ctx context.Context, opts LandOptions) (*LandResult, error) {
 		return nil, result.err
 	}
 	if result.result == nil {
-		return &LandResult{Action: LandKeep}, nil
+		return &ship.ScreenResult{Action: ship.Keep}, nil
 	}
 	return result.result, nil
 }
 
 // newLandModel builds the screen from its options.
-func newLandModel(opts LandOptions) *landModel {
+func newLandModel(opts ship.ScreenOptions) *landModel {
 	grouping := opts.Grouping
 	if grouping == "" {
 		grouping = "task"
@@ -409,8 +283,8 @@ func (m *landModel) landedOptions() []landOption {
 		label = "Open PR for " + m.currentBranch()
 	}
 	return []landOption{
-		{action: LandOpenPR, label: label, keys: "o"},
-		{action: LandKeep, label: "Done", keys: "d/esc"},
+		{action: ship.OpenPR, label: label, keys: "o"},
+		{action: ship.Keep, label: "Done", keys: "d/esc"},
 	}
 }
 
@@ -427,7 +301,7 @@ func (m *landModel) handleLandedKey(key tea.KeyPressMsg) tea.Cmd {
 	case "down", "j":
 		m.cursor = (m.cursor + 1) % len(options)
 	case "enter":
-		if options[m.cursor].action == LandOpenPR {
+		if options[m.cursor].action == ship.OpenPR {
 			return m.startPublish()
 		}
 		return m.finishLanded()
@@ -577,7 +451,7 @@ func (m *landModel) hintsView() string {
 	if m.opts.Cycle != nil && m.problem == nil {
 		hints += " · p commit grouping"
 	}
-	if m.offers(LandSign) {
+	if m.offers(ship.Sign) {
 		hints += " · s sign commits"
 	}
 	if m.problem != nil {
@@ -592,7 +466,7 @@ func (m *landModel) options() []landOption {
 		options := make([]landOption, 0, 5)
 		if m.problem.CanOverwrite {
 			options = append(options, landOption{
-				action: LandOverwrite,
+				action: ship.Overwrite,
 				label: fmt.Sprintf(
 					"Overwrite %d stale file(s) in %s/ (backed up to main-backup) and retry",
 					len(m.preflight.StaleChange),
@@ -603,7 +477,7 @@ func (m *landModel) options() []landOption {
 		}
 		if m.problem.CanStash {
 			options = append(options, landOption{
-				action: LandStash,
+				action: ship.Stash,
 				label: fmt.Sprintf(
 					"Stash %d conflicting local file(s), land %s, and pop the stash",
 					len(m.preflight.DirtyConflicts),
@@ -614,20 +488,20 @@ func (m *landModel) options() []landOption {
 		}
 		if m.problem.CanSwitch {
 			options = append(options, landOption{
-				action: LandSwitch,
+				action: ship.Switch,
 				label:  "Switch to branch " + m.opts.Branch + " instead",
 				keys:   "c",
 			})
 		}
 		if m.problem.CanOverwrite || m.problem.CanStash {
 			options = append(options, landOption{
-				action: LandRecheck,
+				action: ship.Recheck,
 				label:  "Re-check working tree",
 				keys:   "r",
 			})
 		}
 		options = append(options, landOption{
-			action: LandKeep,
+			action: ship.Keep,
 			label:  "Keep on branch " + m.opts.Branch + " and exit",
 			keys:   "b/esc",
 		})
@@ -637,14 +511,14 @@ func (m *landModel) options() []landOption {
 	options := make([]landOption, 0, 5)
 	if m.canSign() {
 		options = append(options, landOption{
-			action: LandSign,
+			action: ship.Sign,
 			label:  "Sign every commit",
 			keys:   "s",
 		})
 	}
 	options = append(options,
-		landOption{action: LandMerge, label: "Merge into " + m.preflight.CurrentBranch, keys: "m"},
-		landOption{action: LandSwitch, label: "Switch to branch " + m.opts.Branch, keys: "c"},
+		landOption{action: ship.Merge, label: "Merge into " + m.preflight.CurrentBranch, keys: "m"},
+		landOption{action: ship.Switch, label: "Switch to branch " + m.opts.Branch, keys: "c"},
 	)
 	if m.canOpenPR() {
 		label := m.opts.PRLabel
@@ -652,13 +526,13 @@ func (m *landModel) options() []landOption {
 			label = "Open PR"
 		}
 		options = append(options, landOption{
-			action: LandOpenPR,
+			action: ship.OpenPR,
 			label:  label,
 			keys:   "o",
 		})
 	}
 	return append(options, landOption{
-		action: LandKeep,
+		action: ship.Keep,
 		label:  "Keep on branch " + m.opts.Branch + " without switching",
 		keys:   "b/esc",
 	})
@@ -667,7 +541,7 @@ func (m *landModel) options() []landOption {
 // signOptions lists the choices on the signing screen.
 func (m *landModel) signOptions() []landOption {
 	return []landOption{
-		{action: LandSign, label: "Sign every commit", keys: "enter/s"},
+		{action: ship.Sign, label: "Sign every commit", keys: "enter/s"},
 		{action: landBack, label: "Back to the landing screen", keys: "b/esc"},
 	}
 }
@@ -705,21 +579,21 @@ func (m *landModel) handleKey(key tea.KeyPressMsg) tea.Cmd {
 	case "enter":
 		return m.chooseCurrent()
 	case "m":
-		return m.choose(LandMerge)
+		return m.choose(ship.Merge)
 	case "c":
-		return m.choose(LandSwitch)
+		return m.choose(ship.Switch)
 	case "o":
-		if m.offers(LandOpenPR) {
-			return m.choose(LandOpenPR)
+		if m.offers(ship.OpenPR) {
+			return m.choose(ship.OpenPR)
 		}
-		return m.choose(LandOverwrite)
+		return m.choose(ship.Overwrite)
 	case "s":
-		if m.offers(LandSign) {
-			return m.choose(LandSign)
+		if m.offers(ship.Sign) {
+			return m.choose(ship.Sign)
 		}
-		return m.choose(LandStash)
+		return m.choose(ship.Stash)
 	case "r":
-		if m.offers(LandRecheck) {
+		if m.offers(ship.Recheck) {
 			m.recheck()
 		}
 	case "p":
@@ -792,18 +666,18 @@ func (m *landModel) chooseCurrent() tea.Cmd {
 }
 
 // choose runs an action when the current view offers it.
-func (m *landModel) choose(action LandAction) tea.Cmd {
-	if action == LandKeep {
+func (m *landModel) choose(action ship.Action) tea.Cmd {
+	if action == ship.Keep {
 		return m.keep()
 	}
-	if action == LandRecheck {
+	if action == ship.Recheck {
 		m.recheck()
 		return nil
 	}
-	if action == LandSign {
+	if action == ship.Sign {
 		return m.startSigning()
 	}
-	if action == LandOpenPR {
+	if action == ship.OpenPR {
 		return m.startPublish()
 	}
 	if !m.offers(action) {
@@ -826,8 +700,8 @@ func (m *landModel) choose(action LandAction) tea.Cmd {
 		m.cursor = 0
 		return nil
 	}
-	m.result = &LandResult{Action: action}
-	if action == LandMerge && m.opts.OpenBranchPR != nil {
+	m.result = &ship.ScreenResult{Action: action}
+	if action == ship.Merge && m.opts.OpenBranchPR != nil {
 		// The merge is done. Stay open for the follow-up pull request.
 		m.landed = true
 		m.cursor = 0
@@ -840,13 +714,13 @@ func (m *landModel) choose(action LandAction) tea.Cmd {
 
 // keep finishes the screen without touching the main checkout.
 func (m *landModel) keep() tea.Cmd {
-	m.result = &LandResult{Action: LandKeep}
+	m.result = &ship.ScreenResult{Action: ship.Keep}
 	m.finished = true
 	return tea.Quit
 }
 
 // offers reports whether the current view lists an action.
-func (m *landModel) offers(action LandAction) bool {
+func (m *landModel) offers(action ship.Action) bool {
 	for _, option := range m.options() {
 		if option.action == action {
 			return true
@@ -936,9 +810,9 @@ func (m *landModel) finishPublish(msg publishDoneMsg) tea.Cmd {
 	pr := msg.pr
 	if m.landed {
 		// The merge stays the landing's action; the PR rides along.
-		m.result = &LandResult{Action: LandMerge, PR: &pr}
+		m.result = &ship.ScreenResult{Action: ship.Merge, PR: &pr}
 	} else {
-		m.result = &LandResult{Action: LandOpenPR, PR: &pr}
+		m.result = &ship.ScreenResult{Action: ship.OpenPR, PR: &pr}
 	}
 	m.finished = true
 	return tea.Quit
@@ -983,8 +857,8 @@ func (m *landModel) recheck() {
 }
 
 // problemFromPreflight rebuilds recovery details after a recheck.
-func problemFromPreflight(action LandAction, preflight LandPreflight) *LandProblem {
-	problem := &LandProblem{
+func problemFromPreflight(action ship.Action, preflight ship.Preflight) *ship.Problem {
+	problem := &ship.Problem{
 		Action:       action,
 		Summary:      "These files in the main checkout would be overwritten by the landing.",
 		CanOverwrite: len(preflight.StaleChange) > 0,
@@ -992,13 +866,13 @@ func problemFromPreflight(action LandAction, preflight LandPreflight) *LandProbl
 		Preflight:    &preflight,
 	}
 	for _, path := range preflight.StaleChange {
-		problem.Files = append(problem.Files, LandFile{
+		problem.Files = append(problem.Files, ship.File{
 			Path:   path,
 			Reason: "edited in the main checkout after the run started",
 		})
 	}
 	for _, path := range preflight.DirtyConflicts {
-		problem.Files = append(problem.Files, LandFile{
+		problem.Files = append(problem.Files, ship.File{
 			Path:   path,
 			Reason: "local edits overlap with the branch",
 		})
