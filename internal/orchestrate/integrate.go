@@ -78,39 +78,18 @@ func (r *runner) saveIntegrationCheckpoint(
 	todo *change.Todo,
 	totals Usage,
 ) error {
-	name := integrationCheckpointName(r.run.Checkpoints, group.Name)
-	message := fmt.Sprintf("Integrate group %q", group.Name)
-	l := r.lane()
-	commitSubject, commitBody := change.ParseCommitNote(l.readNote(l.integrateNotePath(group.Name)))
-	if err := r.saveCheckpoint(name, message, commitSubject, commitBody, phase, todo, totals); err != nil {
+	checkpoint, err := r.lane().checkpoint(checkpointWrite{
+		Kind:  kindIntegration,
+		Phase: phase,
+		Todo:  todo,
+		Group: group.Name,
+		Usage: totals,
+	})
+	if err != nil {
 		return err
 	}
-	r.report("integrated group %q (%s)", group.Name, name)
+	r.report("integrated group %q (%s)", group.Name, checkpoint.Name)
 	return nil
-}
-
-// integrationCheckpointName returns integrate-<group>, with a numeric suffix
-// when the group already has one from an earlier approved round.
-func integrationCheckpointName(checkpoints []Checkpoint, group string) string {
-	base := "integrate-" + refToken(group)
-	if base == "integrate-" {
-		base = "integrate-group"
-	}
-	name := base
-	for suffix := 2; checkpointNamed(checkpoints, name); suffix++ {
-		name = fmt.Sprintf("%s-%d", base, suffix)
-	}
-	return name
-}
-
-// checkpointNamed reports whether a checkpoint already uses a name.
-func checkpointNamed(checkpoints []Checkpoint, name string) bool {
-	for _, checkpoint := range checkpoints {
-		if checkpoint.Name == name {
-			return true
-		}
-	}
-	return false
 }
 
 // setConflictProblem saves a merge conflict for the next integration turn and

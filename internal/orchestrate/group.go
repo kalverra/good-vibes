@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/fsx"
@@ -547,17 +546,15 @@ func (r *runner) landLane(
 	if err := r.tickPhase(phase, laneBody); err != nil {
 		return nil, nil, err
 	}
-	message := fmt.Sprintf("Phase %d: %s", phase.Number, displayPhaseName(phase))
 	commitSubject, commitBody := laneCommitSummary(phase, saved.Checkpoints)
-	if err := r.saveCheckpoint(
-		fmt.Sprintf("phase-%d", phase.Number),
-		message,
-		commitSubject,
-		commitBody,
-		phase,
-		todo,
-		saved.Usage(),
-	); err != nil {
+	if _, err := r.lane().checkpoint(checkpointWrite{
+		Kind:    kindLanding,
+		Phase:   phase,
+		Todo:    todo,
+		Subject: commitSubject,
+		Body:    commitBody,
+		Usage:   saved.Usage(),
+	}); err != nil {
 		return nil, nil, err
 	}
 	r.report("landed phase %d (%s)", phase.Number, displayPhaseName(phase))
@@ -605,42 +602,6 @@ func laneCommitSummary(phase change.Phase, checkpoints []Checkpoint) (subject, b
 		bullets = append(bullets, taskBullet(cp))
 	}
 	return subject, strings.Join(bullets, "\n")
-}
-
-// saveCheckpoint snapshots the run worktree under a named checkpoint and
-// appends it to the replay list.
-func (r *runner) saveCheckpoint(
-	name, message, commitSubject, commitBody string,
-	phase change.Phase,
-	todo *change.Todo,
-	totals Usage,
-) error {
-	lastTask := 0
-	if len(phase.Tasks) > 0 {
-		lastTask = globalTask(todo, phase, len(phase.Tasks))
-	}
-	ref := fmt.Sprintf("refs/good-vibes/%s/%s", r.opts.Slug, name)
-	snapshot, err := r.worktree.Snapshot(ref, message)
-	if err != nil {
-		return fmt.Errorf("checkpoint %s: %w", name, err)
-	}
-	r.run.Step = ""
-	r.run.Checkpoints = append(r.run.Checkpoints, Checkpoint{
-		Name:          name,
-		Ref:           snapshot.Ref,
-		Commit:        snapshot.Commit,
-		Tree:          snapshot.Tree,
-		Phase:         phase.Number,
-		PhaseName:     phase.Name,
-		Task:          lastTask,
-		Message:       message,
-		CommitSubject: commitSubject,
-		CommitBody:    commitBody,
-		Usage:         totals,
-		At:            r.opts.Now().UTC().Format(time.RFC3339),
-	})
-	r.refreshForecast(snapshot.Tree)
-	return nil
 }
 
 // refToken makes a group name safe for a git ref.

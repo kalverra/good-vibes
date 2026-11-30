@@ -259,7 +259,7 @@ usage sources a wrong choice would double count)
 Risk: medium (sync, final, and close checkpoints shape the shipped branch, but sync, auto-close, materialize, and rollup
 tests cover each end to end)
 
-- [ ] Move landing, integration, sync, and final onto the module and delete `saveCheckpoint`, `saveSyncCheckpoint`, and
+- [x] Move landing, integration, sync, and final onto the module and delete `saveCheckpoint`, `saveSyncCheckpoint`, and
       `saveFinalCheckpoint`; integration naming and the sync ref suffix move into the module. Add the table rows for
       these kinds, including the sync row that refreshes nothing and commits nothing.
 - [ ] Move `recordClose` and `foldSummary` onto the module as the close and summary kinds. First add a failing test that

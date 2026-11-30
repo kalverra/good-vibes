@@ -326,9 +326,15 @@ func (r *runner) finishSync(
 		return err
 	}
 	r.run.Checkpoints = rebased
-	if err := r.saveSyncCheckpoint(todo, target, totals); err != nil {
+	if _, err := r.lane().checkpoint(checkpointWrite{
+		Kind:   kindSync,
+		Todo:   todo,
+		Target: target,
+		Usage:  totals,
+	}); err != nil {
 		return err
 	}
+	r.report("resolved the base sync (%s)", syncCheckpointName)
 	r.run.Base = target
 	// The sync resolved the last warning by moving the base and merging.
 	r.run.Forecast = nil
@@ -355,46 +361,6 @@ func (r *runner) finishSync(
 		shortCommit(old),
 		shortCommit(target),
 	)
-	return nil
-}
-
-// saveSyncCheckpoint records the resolved tree as the `sync` checkpoint, filed
-// under the last phase that carries work.
-func (r *runner) saveSyncCheckpoint(todo *change.Todo, target string, totals Usage) error {
-	last, ok := lastPhaseWithTasks(todo)
-	if !ok {
-		return errors.New("base sync: the design has no phase to file the checkpoint under")
-	}
-	l := r.lane()
-	commitSubject, commitBody := change.ParseCommitNote(l.readNote(l.integrateNotePath(syncNoteKey)))
-	message := fmt.Sprintf("Sync with %s at %s", r.run.BaseBranch, shortCommit(target))
-	// A later sync must not overwrite an earlier resolution. The target's short
-	// commit keeps each sync checkpoint's ref distinct and inspectable.
-	ref := fmt.Sprintf(
-		"refs/good-vibes/%s/%s-%s",
-		r.opts.Slug,
-		syncCheckpointName,
-		shortCommit(target),
-	)
-	snapshot, err := r.worktree.Snapshot(ref, message)
-	if err != nil {
-		return fmt.Errorf("checkpoint %s: %w", syncCheckpointName, err)
-	}
-	r.run.Step = ""
-	r.run.Checkpoints = append(r.run.Checkpoints, Checkpoint{
-		Name:          syncCheckpointName,
-		Ref:           snapshot.Ref,
-		Commit:        snapshot.Commit,
-		Tree:          snapshot.Tree,
-		Phase:         last.Number,
-		PhaseName:     last.Name,
-		Message:       message,
-		CommitSubject: commitSubject,
-		CommitBody:    commitBody,
-		Usage:         totals,
-		At:            r.opts.Now().UTC().Format(time.RFC3339),
-	})
-	r.report("resolved the base sync (%s)", syncCheckpointName)
 	return nil
 }
 

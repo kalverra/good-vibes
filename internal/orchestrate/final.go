@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/config"
@@ -347,9 +346,15 @@ func (r *runner) approveFinalGate(todo *change.Todo, totals Usage) error {
 	gate.Checked = checked
 	if (gate.Verify != "" || gate.Attempt > 1) &&
 		!checkpointNamed(r.run.Checkpoints, "final") {
-		if err := r.saveFinalCheckpoint(todo, totals); err != nil {
+		checkpoint, err := r.lane().checkpoint(checkpointWrite{
+			Kind:  kindFinal,
+			Todo:  todo,
+			Usage: totals,
+		})
+		if err != nil {
 			return err
 		}
+		r.report("final gate approved (%s)", checkpoint.Name)
 	} else if err := r.foldSummary(); err != nil {
 		return err
 	}
@@ -691,43 +696,4 @@ func (l *lane) allHandoffs(todo *change.Todo) string {
 		))
 	}
 	return strings.Join(parts, "\n\n")
-}
-
-// saveFinalCheckpoint records the final gate fix as its own checkpoint under
-// the last phase. Its task is zero because no task produced it.
-func (r *runner) saveFinalCheckpoint(todo *change.Todo, totals Usage) error {
-	last, ok := lastPhaseWithTasks(todo)
-	if !ok {
-		return errors.New("final gate: the design has no phase to file the checkpoint under")
-	}
-	name := "final"
-	message := "Final gate fixes"
-	ref := fmt.Sprintf("refs/good-vibes/%s/%s", r.opts.Slug, name)
-	snapshot, err := r.worktree.Snapshot(ref, message)
-	if err != nil {
-		return fmt.Errorf("checkpoint final: %w", err)
-	}
-	l := r.lane()
-	commitSubject, commitBody := change.ParseCommitNote(l.readNote(l.finalFixNotePath()))
-	r.run.Step = ""
-	r.run.Checkpoints = append(r.run.Checkpoints, Checkpoint{
-		Name:          name,
-		Ref:           snapshot.Ref,
-		Commit:        snapshot.Commit,
-		Tree:          snapshot.Tree,
-		Phase:         last.Number,
-		PhaseName:     last.Name,
-		Final:         true,
-		Message:       message,
-		CommitSubject: commitSubject,
-		CommitBody:    commitBody,
-		Usage:         totals,
-		At:            r.opts.Now().UTC().Format(time.RFC3339),
-	})
-	r.refreshForecast(snapshot.Tree)
-	if err := r.materialize(); err != nil {
-		return err
-	}
-	r.report("final gate approved (%s)", name)
-	return nil
 }

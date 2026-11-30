@@ -1,6 +1,7 @@
 package orchestrate
 
 import (
+	"errors"
 	"fmt"
 	"time"
 
@@ -83,6 +84,34 @@ var kindRules = map[checkpointKind]kindRule{
 		forecast: true,
 		commit:   true,
 	},
+	// A landing folds one parallel lane into the run worktree and appends its
+	// own phase ref. group.go materializes every landing at once after the
+	// combined verify, so the module leaves the commit to that phase.
+	kindLanding: {
+		usage:    usageGiven,
+		forecast: true,
+	},
+	// An integration resolves one group's merge or verify problem and appends
+	// integrate-<group>. Like a landing, it leaves the commit to group end.
+	kindIntegration: {
+		usage:    usageGiven,
+		forecast: true,
+	},
+	// A base sync records the replayed tree as `sync` under a `sync-<target>`
+	// ref. It runs before the base moves, so a forecast here would compare
+	// against the old base; finishSync clears the forecast after the move. The
+	// replay commits, so the module must not.
+	kindSync: {
+		usage: usageGiven,
+	},
+	// Final gate fixes are the last tree before close, so they carry the final
+	// marker and commit at once so the branch has them before close-out runs.
+	kindFinal: {
+		usage:    usageGiven,
+		forecast: true,
+		commit:   true,
+		final:    true,
+	},
 }
 
 // checkpointWrite is what the caller knows. The module derives the rest.
@@ -109,6 +138,10 @@ func (l *lane) checkpoint(w checkpointWrite) (Checkpoint, error) {
 	name := l.checkpointName(w)
 	message := l.checkpointMessage(w)
 	subject, body := l.checkpointText(w)
+	phase, task, err := l.checkpointPhase(w)
+	if err != nil {
+		return Checkpoint{}, err
+	}
 
 	checkpoints := l.cur().Checkpoints
 	replacing := false
@@ -127,7 +160,7 @@ func (l *lane) checkpoint(w checkpointWrite) (Checkpoint, error) {
 		message = last.Message
 		replacing = true
 	} else {
-		ref = l.checkpointRef(name)
+		ref = l.checkpointRef(l.checkpointRefName(w, name))
 	}
 
 	snapshot, err := l.worktree.Snapshot(ref, message)
@@ -151,9 +184,9 @@ func (l *lane) checkpoint(w checkpointWrite) (Checkpoint, error) {
 			Ref:           snapshot.Ref,
 			Commit:        snapshot.Commit,
 			Tree:          snapshot.Tree,
-			Phase:         w.Phase.Number,
-			PhaseName:     w.Phase.Name,
-			Task:          w.Task,
+			Phase:         phase.Number,
+			PhaseName:     phase.Name,
+			Task:          task,
 			Final:         rule.final,
 			Close:         rule.close,
 			Message:       message,
@@ -178,7 +211,7 @@ func (l *lane) checkpoint(w checkpointWrite) (Checkpoint, error) {
 	return record, nil
 }
 
-// checkpointName is the ref suffix each kind writes.
+// checkpointName is the record name each kind writes.
 func (l *lane) checkpointName(w checkpointWrite) string {
 	switch w.Kind {
 	case kindTask:
@@ -189,9 +222,27 @@ func (l *lane) checkpointName(w checkpointWrite) string {
 		// The ref comes from the record being replaced, but the error a failed
 		// snapshot returns should still name what it was writing.
 		return fmt.Sprintf("phase-%d-handoff", w.Phase.Number)
+	case kindLanding:
+		return fmt.Sprintf("phase-%d", w.Phase.Number)
+	case kindIntegration:
+		return integrationCheckpointName(l.cur().Checkpoints, w.Group)
+	case kindSync:
+		return syncCheckpointName
+	case kindFinal:
+		return "final"
 	default:
 		return ""
 	}
+}
+
+// checkpointRefName is the ref suffix a kind writes. A sync records its name as
+// `sync` but adds the target to the ref, so a later sync never overwrites an
+// earlier resolution.
+func (l *lane) checkpointRefName(w checkpointWrite, name string) string {
+	if w.Kind == kindSync {
+		return fmt.Sprintf("%s-%s", syncCheckpointName, shortCommit(w.Target))
+	}
+	return name
 }
 
 // checkpointMessage is the commit message each kind writes.
@@ -201,21 +252,66 @@ func (l *lane) checkpointMessage(w checkpointWrite) string {
 		return w.Text
 	case kindPhaseFix:
 		return fmt.Sprintf("Fix phase %d review findings: %s", w.Phase.Number, w.Phase.Name)
+	case kindLanding:
+		return fmt.Sprintf("Phase %d: %s", w.Phase.Number, displayPhaseName(w.Phase))
+	case kindIntegration:
+		return fmt.Sprintf("Integrate group %q", w.Group)
+	case kindSync:
+		return fmt.Sprintf("Sync with %s at %s", l.r.run.BaseBranch, shortCommit(w.Target))
+	case kindFinal:
+		return "Final gate fixes"
 	default:
 		return ""
 	}
 }
 
-// checkpointText is the commit subject and body each kind writes. A task or
-// phase fix reads its note; a landing or close hands the text in.
+// checkpointText is the commit subject and body each kind writes. A task,
+// phase fix, integration, sync, or final reads its note; a landing or close
+// hands the text in.
 func (l *lane) checkpointText(w checkpointWrite) (subject, body string) {
 	switch w.Kind {
 	case kindTask:
 		return change.ParseCommitNote(l.readNote(l.taskNotePath(w.Task)))
 	case kindPhaseFix:
 		return change.ParseCommitNote(l.readNote(l.phaseFixNotePath(w.Phase.Number)))
+	case kindIntegration:
+		return change.ParseCommitNote(l.readNote(l.integrateNotePath(w.Group)))
+	case kindSync:
+		return change.ParseCommitNote(l.readNote(l.integrateNotePath(syncNoteKey)))
+	case kindFinal:
+		return change.ParseCommitNote(l.readNote(l.finalFixNotePath()))
 	default:
 		return w.Subject, w.Body
+	}
+}
+
+// checkpointPhase is the phase and global task a kind files under. Sync and
+// final belong to the last phase that carries work. Landing and integration
+// name their phase and file under its last task, so a rollup counts the task.
+func (l *lane) checkpointPhase(w checkpointWrite) (change.Phase, int, error) {
+	switch w.Kind {
+	case kindSync:
+		last, ok := lastPhaseWithTasks(w.Todo)
+		if !ok {
+			return change.Phase{}, 0,
+				errors.New("base sync: the design has no phase to file the checkpoint under")
+		}
+		return last, 0, nil
+	case kindFinal:
+		last, ok := lastPhaseWithTasks(w.Todo)
+		if !ok {
+			return change.Phase{}, 0,
+				errors.New("final gate: the design has no phase to file the checkpoint under")
+		}
+		return last, 0, nil
+	case kindLanding, kindIntegration:
+		task := 0
+		if len(w.Phase.Tasks) > 0 {
+			task = globalTask(w.Todo, w.Phase, len(w.Phase.Tasks))
+		}
+		return w.Phase, task, nil
+	default:
+		return w.Phase, w.Task, nil
 	}
 }
 
@@ -240,4 +336,28 @@ func (l *lane) checkpointRef(name string) string {
 		return fmt.Sprintf("refs/good-vibes/%s/%s", l.r.opts.Slug, name)
 	}
 	return fmt.Sprintf("refs/good-vibes/%s/%s/%s", l.r.opts.Slug, l.scope.tag, name)
+}
+
+// integrationCheckpointName returns integrate-<group>, with a numeric suffix
+// when the group already has one from an earlier approved round.
+func integrationCheckpointName(checkpoints []Checkpoint, group string) string {
+	base := "integrate-" + refToken(group)
+	if base == "integrate-" {
+		base = "integrate-group"
+	}
+	name := base
+	for suffix := 2; checkpointNamed(checkpoints, name); suffix++ {
+		name = fmt.Sprintf("%s-%d", base, suffix)
+	}
+	return name
+}
+
+// checkpointNamed reports whether a checkpoint already uses a name.
+func checkpointNamed(checkpoints []Checkpoint, name string) bool {
+	for _, checkpoint := range checkpoints {
+		if checkpoint.Name == name {
+			return true
+		}
+	}
+	return false
 }

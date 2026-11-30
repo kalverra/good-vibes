@@ -253,3 +253,175 @@ func TestLaneCheckpointLaneWriters(t *testing.T) {
 		})
 	}
 }
+
+// TestLaneCheckpointRunnerKinds pins the ref, message, note, usage, forecast,
+// and commit behavior of the kinds the runner writes.
+func TestLaneCheckpointRunnerKinds(t *testing.T) {
+	t.Parallel()
+
+	phases := []change.Phase{
+		{Number: 1, Name: "Plan", Tasks: []change.Task{{Text: "Plan it"}}},
+		{Number: 2, Name: "Build", Tasks: []change.Task{{Text: "Build it"}, {Text: "Test it"}}},
+	}
+	todo := &change.Todo{Phases: phases}
+	phase := phases[1]
+
+	cases := []struct {
+		name         string
+		write        checkpointWrite
+		notePath     func(l *lane) string
+		wantName     string
+		wantRef      string
+		wantPhase    int
+		wantPhaseNm  string
+		wantTask     int
+		wantMessage  string
+		wantSubject  string
+		wantBody     string
+		wantUsage    Usage
+		wantForecast bool
+		wantCommits  int
+		wantFinal    bool
+	}{
+		{
+			name: "landing",
+			write: checkpointWrite{
+				Kind:    kindLanding,
+				Phase:   phase,
+				Todo:    todo,
+				Subject: "Phase 2: Build",
+				Body:    "- Build it",
+				Usage:   Usage{InputTokens: 11},
+			},
+			wantName:     "phase-2",
+			wantRef:      "refs/good-vibes/test-slug/phase-2",
+			wantPhase:    2,
+			wantPhaseNm:  "Build",
+			wantTask:     3,
+			wantMessage:  "Phase 2: Build",
+			wantSubject:  "Phase 2: Build",
+			wantBody:     "- Build it",
+			wantUsage:    Usage{InputTokens: 11},
+			wantForecast: true,
+			wantCommits:  0,
+		},
+		{
+			name: "integration",
+			write: checkpointWrite{
+				Kind:  kindIntegration,
+				Phase: phase,
+				Todo:  todo,
+				Group: "team",
+				Usage: Usage{InputTokens: 12},
+			},
+			notePath:     func(l *lane) string { return l.integrateNotePath("team") },
+			wantName:     "integrate-team",
+			wantRef:      "refs/good-vibes/test-slug/integrate-team",
+			wantPhase:    2,
+			wantPhaseNm:  "Build",
+			wantTask:     3,
+			wantMessage:  `Integrate group "team"`,
+			wantSubject:  "Do the thing",
+			wantBody:     "The body.",
+			wantUsage:    Usage{InputTokens: 12},
+			wantForecast: true,
+			wantCommits:  0,
+		},
+		{
+			name: "sync",
+			write: checkpointWrite{
+				Kind:   kindSync,
+				Todo:   todo,
+				Target: "0123456789abcdef",
+				Usage:  Usage{InputTokens: 13},
+			},
+			notePath:     func(l *lane) string { return l.integrateNotePath(syncNoteKey) },
+			wantName:     "sync",
+			wantRef:      "refs/good-vibes/test-slug/sync-0123456",
+			wantPhase:    2,
+			wantPhaseNm:  "Build",
+			wantTask:     0,
+			wantSubject:  "Do the thing",
+			wantBody:     "The body.",
+			wantUsage:    Usage{InputTokens: 13},
+			wantForecast: false,
+			wantCommits:  0,
+		},
+		{
+			name: "final",
+			write: checkpointWrite{
+				Kind:  kindFinal,
+				Todo:  todo,
+				Usage: Usage{InputTokens: 14},
+			},
+			notePath:     func(l *lane) string { return l.finalFixNotePath() },
+			wantName:     "final",
+			wantRef:      "refs/good-vibes/test-slug/final",
+			wantPhase:    2,
+			wantPhaseNm:  "Build",
+			wantTask:     0,
+			wantMessage:  "Final gate fixes",
+			wantSubject:  "Do the thing",
+			wantBody:     "The body.",
+			wantUsage:    Usage{InputTokens: 14},
+			wantForecast: true,
+			wantCommits:  1,
+			wantFinal:    true,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newCheckpointFixture(t, false, phase)
+			l := f.l
+			l.setStep(StepTask)
+			l.r.run.Forecast = &Forecast{BaseTip: "stale"}
+			if tc.notePath != nil {
+				writeCheckpointNote(t, tc.notePath(l))
+			}
+
+			checkpoint, err := l.checkpoint(tc.write)
+			require.NoError(t, err)
+
+			assert.Equal(t, tc.wantName, checkpoint.Name)
+			assert.Equal(t, tc.wantRef, checkpoint.Ref)
+			assert.NotEmpty(t, checkpoint.Commit)
+			assert.NotEmpty(t, checkpoint.Tree)
+			assert.Equal(t, tc.wantPhase, checkpoint.Phase)
+			assert.Equal(t, tc.wantPhaseNm, checkpoint.PhaseName)
+			assert.Equal(t, tc.wantTask, checkpoint.Task)
+			assert.Equal(t, tc.wantFinal, checkpoint.Final)
+			assert.False(t, checkpoint.Close)
+			wantMessage := tc.wantMessage
+			if tc.write.Kind == kindSync {
+				wantMessage = fmt.Sprintf("Sync with %s at 0123456", l.r.run.BaseBranch)
+			}
+			assert.Equal(t, wantMessage, checkpoint.Message)
+			assert.Equal(t, tc.wantSubject, checkpoint.CommitSubject)
+			assert.Equal(t, tc.wantBody, checkpoint.CommitBody)
+			assert.Equal(t, tc.wantUsage, checkpoint.Usage)
+			assert.Equal(t, "2023-11-14T22:13:20Z", checkpoint.At)
+			assert.Empty(t, l.cur().Step, "every kind clears the step")
+			assert.Equal(t, tc.wantCommits, f.store.commits)
+
+			if tc.wantForecast {
+				require.NotNil(t, l.r.run.Forecast, "the write refreshes the forecast")
+				assert.Equal(t, f.head, l.r.run.Forecast.BaseTip)
+			} else {
+				require.NotNil(t, l.r.run.Forecast)
+				assert.Equal(t, "stale", l.r.run.Forecast.BaseTip,
+					"a sync leaves the forecast alone")
+			}
+
+			hash, ok, refErr := l.r.repo.RefHash(checkpoint.Ref)
+			require.NoError(t, refErr)
+			require.True(t, ok, "the checkpoint ref exists")
+			assert.Equal(t, checkpoint.Commit, hash, "the ref points at the returned commit")
+
+			checkpoints := l.cur().Checkpoints
+			require.Len(t, checkpoints, 1)
+			assert.Equal(t, checkpoint, checkpoints[0])
+		})
+	}
+}
