@@ -356,7 +356,6 @@ func (r *runner) integrateTree(ctx context.Context, scope integrationScope) (Usa
 				rendered,
 				fmt.Sprintf("integration-%s-a%d.log", scope.logName, attempt),
 				fmt.Sprintf("integration attempt %d", attempt),
-				design.Body,
 				scope.step,
 			); err != nil {
 				l.clearTask()

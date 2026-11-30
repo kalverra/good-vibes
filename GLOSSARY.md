@@ -220,6 +220,18 @@ _Avoid:_ merge warning, conflict predictor
 One harness agent invocation: a prompt in, a transcript and a result out. A task's worker conversation spans several
 turns when fix rounds continue it.
 
+## Turn guard
+
+The check that runs after every role turn, on success, block, or failure. It reads the lane worktree before the call and
+then undoes whatever the turn's may-touch policy forbids: reverted TODO ticks, a rewound branch, a reviewer's edit, or a
+close-out's stray files. A guard stop ends the run, while a repaired turn continues with a warning.
+
+## May-touch policy
+
+What one turn may leave changed in its lane worktree. A worker may change anything but TODO ticks and the branch; a
+reviewer may change nothing; the close-out may write its own file and nothing else. The Turn guard enforces the policy
+on every outcome.
+
 ## Blocker
 
 The saved reason a turn waits for a person: the role, the Herdr agent when one exists, the question, and an optional

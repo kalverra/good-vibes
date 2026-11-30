@@ -647,8 +647,8 @@ lane lands, the gate runs once more on the combined tree, checking paths changed
 ## What the binary owns
 
 Only the binary ticks `## TODO` and `## Reviews` checkboxes, writes commits, runs verify, and manages the worktree. An
-agent that edits checkboxes or commits has its change reset and the run prints a warning. This is why the design re-read
-happens before each task: the binary, not the worker, decides what is next.
+agent that edits checkboxes or commits has its change reset and the run prints a warning. The binary undoes ticked boxes
+and branch moves after every worker turn, blocked or not. The binary, not the worker, decides what is next.
 
 Reviewers are told not to change the project. The binary enforces it: after every review it compares the worktree tree
 with the tree before review, resets any difference, and stops. Their only write is the verdict file, which they put

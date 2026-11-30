@@ -416,7 +416,6 @@ func (l *lane) finalWorkerTurn(
 		prompt,
 		fmt.Sprintf("worker-final-a%d.log", attempt),
 		fmt.Sprintf("final gate fix, attempt %d", attempt),
-		design.Body,
 		harness.Step{Kind: StepFinalFix},
 	)
 }

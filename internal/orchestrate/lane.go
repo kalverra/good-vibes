@@ -364,68 +364,6 @@ func (l *lane) progress() {
 	l.recorder().Progress()
 }
 
-// resumePending reports whether a role's last turn was still in flight when
-// the lane stopped.
-func (l *lane) resumePending(role string) bool {
-	return l.r.opts.Plan != nil && l.cur().Pending == role
-}
-
-// clearBlocked drops a completed turn's pending and blocker markers. A
-// successful unblocked turn no longer waits on a person.
-func (l *lane) clearBlocked(role string) error {
-	cur := l.cur()
-	hasPending := cur.Pending == role
-	hasBlocker := cur.Blocker != nil && cur.Blocker.Role == role
-	if !hasPending && !hasBlocker {
-		return nil
-	}
-	return l.recorder().SaveWith(func(cur *Cursor) {
-		if cur.Pending == role {
-			cur.Pending = ""
-		}
-		if cur.Blocker != nil && cur.Blocker.Role == role {
-			cur.Blocker = nil
-		}
-	})
-}
-
-// clearBlocker drops only the blocker marker. An unblocked turn that later
-// fails still no longer waits on that answer, but its pending marker stays so
-// a settle error never replays an in-flight prompt.
-func (l *lane) clearBlocker(role string) error {
-	cur := l.cur()
-	if cur.Blocker == nil || cur.Blocker.Role != role {
-		return nil
-	}
-	return l.recorder().SaveWith(func(cur *Cursor) {
-		if cur.Blocker != nil && cur.Blocker.Role == role {
-			cur.Blocker = nil
-		}
-	})
-}
-
-// stopBlocked saves whether the role's prompt was in flight and who needs a
-// person, then stops with a short reason.
-func (l *lane) stopBlocked(
-	role, agent string,
-	prompted bool,
-	request *harness.BlockRequest,
-) error {
-	var saved *Blocker
-	if err := l.recorder().SaveWith(func(cur *Cursor) {
-		if prompted {
-			cur.Pending = role
-		} else if cur.Pending == role {
-			cur.Pending = ""
-		}
-		saved = nextBlocker(cur.Blocker, role, agent, request)
-		cur.Blocker = saved
-	}); err != nil {
-		return err
-	}
-	return l.recorder().Stop(blockedReason(saved))
-}
-
 // lastCheckpointBase is the commit a task review diff starts from, or the run
 // base before the first checkpoint.
 func (l *lane) lastCheckpointBase() string {
@@ -586,17 +524,12 @@ func (l *lane) ensureTaskNote(ctx context.Context, phase change.Phase, task chan
 			return err
 		}
 		l.r.report("task %d wrote no notes; asking once", global)
-		design, _, err := l.readDesign()
-		if err != nil {
-			return err
-		}
 		prompt := renderNoteFix(noteFixPrompt{Global: global, Task: task, NotePath: path})
 		if err := l.workerAttempt(
 			ctx,
 			prompt,
 			fmt.Sprintf("worker-note-p%d-t%d.log", phase.Number, global),
 			fmt.Sprintf("task %d note", global),
-			design.Body,
 			harness.Step{Kind: StepTask, Phase: phase.Number, Task: global},
 		); err != nil {
 			return err
@@ -977,7 +910,6 @@ func (l *lane) phaseFixTurn(ctx context.Context, phase change.Phase) error {
 		prompt,
 		fmt.Sprintf("worker-p%d-review-a%d.log", phase.Number, l.cur().Attempt),
 		fmt.Sprintf("phase %d review fix, attempt %d", phase.Number, l.cur().Attempt),
-		design.Body,
 		harness.Step{Kind: StepPhaseFix, Phase: phase.Number},
 	)
 }
@@ -1353,7 +1285,6 @@ func (l *lane) workerTurn(
 		prompt,
 		fmt.Sprintf("worker-p%d-t%d-a%d.log", phase.Number, global, l.cur().Attempt),
 		fmt.Sprintf("attempt %d", l.cur().Attempt),
-		designBody,
 		harness.Step{Kind: StepTask, Phase: phase.Number, Task: global},
 	)
 }
@@ -1404,27 +1335,32 @@ func hasEachTurnPreCheck(checks map[string]config.PreCheckConfig) bool {
 // first, so a lapsed host gate stops the run before the worker spends a turn.
 func (l *lane) workerAttempt(
 	ctx context.Context,
-	prompt, logName, detail, designBefore string,
+	prompt, logName, detail string,
 	step harness.Step,
 ) error {
 	if err := l.checkEnvironment(ctx); err != nil {
 		return err
 	}
-	l.observe(EventWorkerStarted, func(event *Event) {
-		event.Agent = 0
-		event.AgentRole = l.lineup().Worker
-		event.State = AgentWorking
-		event.Detail = detail
+	_, err := l.takeTurn(ctx, turnSpec{
+		role:       "worker",
+		spec:       l.lineup().Worker,
+		agent:      0,
+		adapter:    l.workerAdapter(),
+		prompt:     prompt,
+		step:       step,
+		sessionKey: "worker",
+		logName:    logName,
+		detail:     detail,
+		stream:     true,
+		touch:      mayTouchWork(),
 	})
-	if err := l.runWorker(ctx, prompt, logName, step); err != nil {
-		return err
+	if err == nil {
+		return nil
 	}
-	l.observe(EventWorkerDone, func(event *Event) {
-		event.Agent = 0
-		event.AgentRole = l.lineup().Worker
-		event.State = AgentPassed
-	})
-	return l.afterTurn(designBefore)
+	if failure, ok := errors.AsType[*turnFailure](err); ok {
+		return l.recorder().Stop(failure.Error())
+	}
+	return err
 }
 
 // verifyAttempt runs verify with its events and keeps the result for the
@@ -1610,53 +1546,6 @@ func (l *lane) wrapAdapter(adapter harness.Adapter, role, signature string) (har
 	return l.turns.WrapWith(adapter, role, signature)
 }
 
-// runWorker runs the worker adapter and keeps its session for the phase.
-func (l *lane) runWorker(ctx context.Context, prompt, logName string, step harness.Step) error {
-	role := l.lineup().Worker
-	req := harness.Request{
-		Dir:           l.worktree.Dir,
-		Prompt:        prompt,
-		Mode:          harness.Batch,
-		Model:         modelFor(l.r.opts.Config, role),
-		Session:       l.cur().Sessions["worker"],
-		Permissions:   l.workerPermissions(),
-		Role:          "worker",
-		Step:          step,
-		ResumePending: l.resumePending("worker"),
-	}
-	l.observeSession(0, role, l.cur().Sessions["worker"])
-	result, err := l.callHarness(ctx, turn{
-		adapter: l.workerAdapter(),
-		req:     req,
-		role:    "worker",
-		spec:    role,
-		agent:   0,
-		logName: logName,
-		stream:  true,
-	})
-	if err != nil {
-		if clearErr := l.clearBlocker("worker"); clearErr != nil {
-			return fmt.Errorf("%w (and clearing the blocker failed: %w)", err, clearErr)
-		}
-		return l.recorder().Stop(err.Error())
-	}
-	if result.Blocked {
-		if result.Session != "" {
-			l.cur().Sessions["worker"] = result.Session
-			l.observeSession(0, role, result.Session)
-		}
-		return l.stopBlocked("worker", result.Agent, result.Prompted, result.BlockRequest)
-	}
-	if err := l.clearBlocked("worker"); err != nil {
-		return err
-	}
-	if result.Session != "" {
-		l.cur().Sessions["worker"] = result.Session
-		l.observeSession(0, role, result.Session)
-	}
-	return nil
-}
-
 // workerPermissions is Edit unless the project opted into yolo.
 func (l *lane) workerPermissions() harness.Permissions {
 	if l.r.opts.Config.Implement.Permissions == "yolo" {
@@ -1673,27 +1562,6 @@ func (l *lane) afterTurn(designBefore string) error {
 		return err
 	}
 	return l.restoreBranch()
-}
-
-// revertAgentTicks un-ticks boxes the worker ticked.
-func (l *lane) revertAgentTicks(designBefore, designPath string) error {
-	after, err := os.ReadFile(designPath) //nolint:gosec // worktree file
-	if err != nil {
-		return l.recorder().Stop(fmt.Sprintf("read design after the turn: %v", err))
-	}
-	body, reverted, err := change.RevertTicks(designBefore, string(after))
-	if err != nil {
-		return l.recorder().Stop(fmt.Sprintf("design TODO no longer parses: %v", err))
-	}
-	if len(reverted) == 0 {
-		return nil
-	}
-	if err := fsx.WriteFile(designPath, []byte(body)); err != nil {
-		return err
-	}
-	l.r.report("warning: reset %d checkbox(es) the worker ticked: %s",
-		len(reverted), strings.Join(reverted, ", "))
-	return nil
 }
 
 // syncReviewScope updates `## Reviews` for scope to match roles, preserving
@@ -1758,25 +1626,6 @@ func (l *lane) tickApprovedReviews(scope string, roles []Role, verdicts []Verdic
 		return nil
 	}
 	return fsx.WriteFile(design.Path, []byte(body))
-}
-
-// restoreBranch rewinds a branch the worker moved. The working tree keeps its
-// changes, so no work is lost.
-func (l *lane) restoreBranch() error {
-	expected := l.store.head()
-	head, err := l.worktree.Head()
-	if err != nil {
-		return err
-	}
-	if head == expected {
-		return nil
-	}
-	if err := l.worktree.ResetMixed(expected); err != nil {
-		return l.recorder().Stop(fmt.Sprintf("reset branch after the worker moved it: %v", err))
-	}
-	l.r.report("warning: the worker moved branch %s; reset to %s and kept the working tree",
-		l.branchName(), shortCommit(expected))
-	return nil
 }
 
 // feedback reads the current feedback file, if any.
