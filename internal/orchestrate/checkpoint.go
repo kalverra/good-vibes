@@ -112,6 +112,26 @@ var kindRules = map[checkpointKind]kindRule{
 		commit:   true,
 		final:    true,
 	},
+	// The close appends the close-out tree and commits it at once, so the
+	// branch holds the ADR before finish. Its spend lives in Closeout.Usage,
+	// and it rolls its record back when the commit fails because Plan.Apply
+	// resets the worktree to a tree the record would no longer describe.
+	kindClose: {
+		usage:    usageNone,
+		forecast: true,
+		commit:   true,
+		rollback: true,
+		close:    true,
+	},
+	// The summary re-snapshots the last checkpoint so the summary reaches the
+	// branch. A re-snapshot makes a new newest tree, so it refreshes the
+	// forecast, and it keeps the record's name, message, and usage.
+	kindSummary: {
+		replace:  true,
+		usage:    usageNone,
+		forecast: true,
+		commit:   true,
+	},
 }
 
 // checkpointWrite is what the caller knows. The module derives the rest.
@@ -230,6 +250,12 @@ func (l *lane) checkpointName(w checkpointWrite) string {
 		return syncCheckpointName
 	case kindFinal:
 		return "final"
+	case kindClose:
+		return "close"
+	case kindSummary:
+		// A summary replaces the last checkpoint, so this name only labels a
+		// failed snapshot.
+		return "summary"
 	default:
 		return ""
 	}
@@ -260,6 +286,8 @@ func (l *lane) checkpointMessage(w checkpointWrite) string {
 		return fmt.Sprintf("Sync with %s at %s", l.r.run.BaseBranch, shortCommit(w.Target))
 	case kindFinal:
 		return "Final gate fixes"
+	case kindClose:
+		return w.Text
 	default:
 		return ""
 	}
@@ -310,6 +338,9 @@ func (l *lane) checkpointPhase(w checkpointWrite) (change.Phase, int, error) {
 			task = globalTask(w.Todo, w.Phase, len(w.Phase.Tasks))
 		}
 		return w.Phase, task, nil
+	case kindClose:
+		phase, name := closeCheckpointPhase(l.r.run, w.Todo)
+		return change.Phase{Number: phase, Name: name}, 0, nil
 	default:
 		return w.Phase, w.Task, nil
 	}

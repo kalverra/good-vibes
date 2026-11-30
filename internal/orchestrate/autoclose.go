@@ -1,9 +1,6 @@
 package orchestrate
 
 import (
-	"fmt"
-	"time"
-
 	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/closing"
 )
@@ -67,36 +64,17 @@ func (r *runner) autoClose() error {
 	return nil
 }
 
-// recordClose snapshots the close checkpoint and materializes real commits. It
-// runs inside Plan.Apply, which resets the worktree when it returns an error.
+// recordClose writes the close checkpoint through the module. It runs inside
+// Plan.Apply, which resets the worktree when the checkpoint fails.
 func (r *runner) recordClose(result closing.Result, todo *change.Todo) error {
-	ref := fmt.Sprintf("refs/good-vibes/%s/close", r.opts.Slug)
-	snapshot, err := r.worktree.Snapshot(ref, result.CommitSubject)
-	if err != nil {
-		return fmt.Errorf("checkpoint close: %w", err)
-	}
-
-	phase, phaseName := closeCheckpointPhase(r.run, todo)
-	prevCheckpoints := len(r.run.Checkpoints)
-	r.run.Checkpoints = append(r.run.Checkpoints, Checkpoint{
-		Name:          "close",
-		Ref:           snapshot.Ref,
-		Commit:        snapshot.Commit,
-		Tree:          snapshot.Tree,
-		Phase:         phase,
-		PhaseName:     phaseName,
-		Close:         true,
-		Message:       result.CommitSubject,
-		CommitSubject: result.CommitSubject,
-		CommitBody:    result.CommitBody,
-		At:            r.opts.Now().UTC().Format(time.RFC3339),
+	_, err := r.lane().checkpoint(checkpointWrite{
+		Kind:    kindClose,
+		Todo:    todo,
+		Text:    result.CommitSubject,
+		Subject: result.CommitSubject,
+		Body:    result.CommitBody,
 	})
-	r.refreshForecast(snapshot.Tree)
-	if err := r.materialize(); err != nil {
-		r.run.Checkpoints = r.run.Checkpoints[:prevCheckpoints]
-		return err
-	}
-	return nil
+	return err
 }
 
 // skipAutoClose records a skipped close outcome and updates the run-folder

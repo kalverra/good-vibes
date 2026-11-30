@@ -461,23 +461,11 @@ func (r *runner) writeStoppedSummary() {
 	}
 }
 
-// foldSummary re-snapshots the last checkpoint so the summary reaches the
-// branch, the same way checkpointHandoff folds in a handoff.
+// foldSummary re-snapshots the last checkpoint through the module so the
+// summary reaches the branch, the same way a handoff folds in.
 func (r *runner) foldSummary() error {
-	l := r.lane()
-	checkpoints := l.cur().Checkpoints
-	if len(checkpoints) == 0 {
-		return nil
-	}
-	last := &checkpoints[len(checkpoints)-1]
-	snapshot, err := l.worktree.Snapshot(last.Ref, last.Message)
-	if err != nil {
-		return fmt.Errorf("checkpoint summary: %w", err)
-	}
-	last.Commit = snapshot.Commit
-	last.Tree = snapshot.Tree
-	l.cur().Checkpoints = checkpoints
-	return r.materialize()
+	_, err := r.lane().checkpoint(checkpointWrite{Kind: kindSummary})
+	return err
 }
 
 // handoffBodies reads every phase handoff the run wrote, keyed by phase

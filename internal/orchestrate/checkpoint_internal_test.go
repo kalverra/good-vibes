@@ -1,6 +1,7 @@
 package orchestrate
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -13,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/kalverra/good-vibes/internal/change"
+	"github.com/kalverra/good-vibes/internal/closing"
 	"github.com/kalverra/good-vibes/internal/gitx"
 )
 
@@ -91,6 +93,37 @@ func writeCheckpointNote(t *testing.T, path string) {
 	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o750))
 	body := "## Commit\n\nDo the thing\n\nThe body.\n"
 	require.NoError(t, os.WriteFile(path, []byte(body), 0o600))
+}
+
+// TestRecordCloseClearsStep pins that the record autoClose saves after the
+// close checkpoint carries no step. The close-out turn leaves the step at
+// closeout, and finish clears it later, so a record saved in between kept a
+// stale step that the feed showed.
+func TestRecordCloseClearsStep(t *testing.T) {
+	t.Parallel()
+
+	phase := change.Phase{Number: 1, Name: "Build", Tasks: []change.Task{{Text: "Build it"}}}
+	todo := &change.Todo{Phases: []change.Phase{phase}}
+	f := newCheckpointFixture(t, false, phase)
+	l := f.l
+	l.r.seq = l
+	l.r.worktree = l.worktree
+	writeCheckpointNote(t, l.taskNotePath(1))
+	_, err := l.checkpoint(checkpointWrite{Kind: kindTask, Phase: phase, Task: 1, Text: "Build it"})
+	require.NoError(t, err)
+
+	l.setStep(StepCloseout)
+	require.NoError(t, l.r.recordClose(closing.Result{
+		CommitSubject: "Close rate-limit-api into ADR",
+		CommitBody:    "The body.",
+	}, todo))
+	require.NoError(t, l.r.save())
+
+	saved, err := l.r.runs.Load(l.r.run.ID)
+	require.NoError(t, err)
+	assert.Empty(t, saved.Step, "the record saved after auto-close has no step")
+	require.NotEmpty(t, saved.Checkpoints)
+	assert.True(t, saved.Checkpoints[len(saved.Checkpoints)-1].Close)
 }
 
 // TestLaneCheckpointHandoffRefreshesForecast pins that a handoff re-snapshot
@@ -282,6 +315,7 @@ func TestLaneCheckpointRunnerKinds(t *testing.T) {
 		wantForecast bool
 		wantCommits  int
 		wantFinal    bool
+		wantClose    bool
 	}{
 		{
 			name: "landing",
@@ -368,6 +402,27 @@ func TestLaneCheckpointRunnerKinds(t *testing.T) {
 			wantCommits:  1,
 			wantFinal:    true,
 		},
+		{
+			name: "close",
+			write: checkpointWrite{
+				Kind:    kindClose,
+				Todo:    todo,
+				Text:    "Close rate-limit-api into ADR",
+				Subject: "Close rate-limit-api into ADR",
+				Body:    "The body.",
+			},
+			wantName:     "close",
+			wantRef:      "refs/good-vibes/test-slug/close",
+			wantPhase:    2,
+			wantPhaseNm:  "Build",
+			wantTask:     0,
+			wantMessage:  "Close rate-limit-api into ADR",
+			wantSubject:  "Close rate-limit-api into ADR",
+			wantBody:     "The body.",
+			wantForecast: true,
+			wantCommits:  1,
+			wantClose:    true,
+		},
 	}
 
 	for _, tc := range cases {
@@ -392,7 +447,7 @@ func TestLaneCheckpointRunnerKinds(t *testing.T) {
 			assert.Equal(t, tc.wantPhaseNm, checkpoint.PhaseName)
 			assert.Equal(t, tc.wantTask, checkpoint.Task)
 			assert.Equal(t, tc.wantFinal, checkpoint.Final)
-			assert.False(t, checkpoint.Close)
+			assert.Equal(t, tc.wantClose, checkpoint.Close)
 			wantMessage := tc.wantMessage
 			if tc.write.Kind == kindSync {
 				wantMessage = fmt.Sprintf("Sync with %s at 0123456", l.r.run.BaseBranch)
@@ -424,4 +479,126 @@ func TestLaneCheckpointRunnerKinds(t *testing.T) {
 			assert.Equal(t, checkpoint, checkpoints[0])
 		})
 	}
+}
+
+// TestLaneCheckpointCommitFailureRows pins which kinds keep their record when
+// the commit fails. Close drops it because Plan.Apply resets the worktree; a
+// task keeps it because its tree stays.
+func TestLaneCheckpointCommitFailureRows(t *testing.T) {
+	t.Parallel()
+
+	phase := change.Phase{Number: 1, Name: "Build", Tasks: []change.Task{{Text: "Build it"}}}
+	todo := &change.Todo{Phases: []change.Phase{phase}}
+	cases := []struct {
+		name        string
+		write       checkpointWrite
+		notePath    func(l *lane) string
+		wantRecords int
+	}{
+		{
+			name: "close drops its record",
+			write: checkpointWrite{
+				Kind:    kindClose,
+				Todo:    todo,
+				Text:    "Close rate-limit-api into ADR",
+				Subject: "Close rate-limit-api into ADR",
+				Body:    "The body.",
+			},
+			wantRecords: 0,
+		},
+		{
+			name: "task keeps its record",
+			write: checkpointWrite{
+				Kind:  kindTask,
+				Phase: phase,
+				Task:  1,
+				Text:  "Build it",
+			},
+			notePath:    func(l *lane) string { return l.taskNotePath(1) },
+			wantRecords: 1,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newCheckpointFixture(t, false, phase)
+			l := f.l
+			l.setStep(StepTask)
+			if tc.notePath != nil {
+				writeCheckpointNote(t, tc.notePath(l))
+			}
+			f.store.commitErr = errors.New("commit failed")
+
+			_, err := l.checkpoint(tc.write)
+			require.Error(t, err)
+			assert.Equal(t, 1, f.store.commits)
+			assert.Empty(t, l.cur().Step, "the snapshot succeeded before the commit failed")
+			require.Len(t, l.cur().Checkpoints, tc.wantRecords)
+			if tc.wantRecords > 0 {
+				assert.Equal(t, "task-1", l.cur().Checkpoints[0].Name)
+			}
+		})
+	}
+}
+
+// TestLaneCheckpointEmptySummaryWritesNothing pins that a summary with no
+// checkpoint to replace returns the zero record and leaves everything alone.
+func TestLaneCheckpointEmptySummaryWritesNothing(t *testing.T) {
+	t.Parallel()
+
+	f := newCheckpointFixture(t, false, change.Phase{Number: 1, Name: "Build"})
+	l := f.l
+	l.r.run.Forecast = &Forecast{BaseTip: "stale"}
+	l.setStep(StepCloseout)
+
+	checkpoint, err := l.checkpoint(checkpointWrite{Kind: kindSummary})
+	require.NoError(t, err)
+	assert.Zero(t, checkpoint)
+	assert.Empty(t, l.cur().Checkpoints)
+	assert.Equal(t, StepCloseout, l.cur().Step, "an empty summary writes nothing")
+	assert.Zero(t, f.store.commits)
+	require.NotNil(t, l.r.run.Forecast)
+	assert.Equal(t, "stale", l.r.run.Forecast.BaseTip, "an empty summary leaves the forecast alone")
+}
+
+// TestLaneCheckpointSummaryRefreshesForecast pins that a summary re-snapshot
+// moves the last checkpoint's tree and refreshes the forecast, keeping the
+// record's ref and usage.
+func TestLaneCheckpointSummaryRefreshesForecast(t *testing.T) {
+	t.Parallel()
+
+	phase := change.Phase{Number: 1, Name: "Build"}
+	f := newCheckpointFixture(t, false, phase)
+	l := f.l
+	writeCheckpointNote(t, l.taskNotePath(1))
+	l.beginTask()
+	l.cur().InFlight.InputTokens = 9
+	task, err := l.checkpoint(checkpointWrite{
+		Kind:  kindTask,
+		Phase: phase,
+		Task:  1,
+		Text:  "Build it",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, 9, task.Usage.InputTokens)
+
+	l.r.run.Forecast = &Forecast{BaseTip: "stale"}
+	l.setStep(StepCloseout)
+	// The real flow writes summary.md before the re-snapshot.
+	require.NoError(t, os.WriteFile(filepath.Join(f.dir, "summary.md"), []byte("summary\n"), 0o600))
+
+	summary, err := l.checkpoint(checkpointWrite{Kind: kindSummary})
+	require.NoError(t, err)
+
+	assert.Equal(t, task.Ref, summary.Ref, "a summary keeps the last checkpoint's ref")
+	assert.NotEqual(t, task.Commit, summary.Commit, "the ref moves to the summary tree")
+	assert.Equal(t, task.Usage, summary.Usage, "a summary keeps the last checkpoint's usage")
+	assert.Empty(t, l.cur().Step, "a summary clears the step")
+	require.Len(t, l.cur().Checkpoints, 1)
+	assert.Equal(t, summary, l.cur().Checkpoints[0])
+
+	require.NotNil(t, l.r.run.Forecast, "a summary re-snapshot refreshes the forecast")
+	assert.Equal(t, f.head, l.r.run.Forecast.BaseTip)
+	assert.Equal(t, 2, f.store.commits, "the task and the summary each commit")
 }

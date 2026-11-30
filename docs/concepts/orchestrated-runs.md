@@ -25,10 +25,10 @@ covers:
   - internal/tui/styles.go
   - internal/watch
 budget:
-  max_lines: 1290
+  max_lines: 1295
   max_spans_per_100_lines: 70
   extra_fences: [toml, sh, markdown]
-  reason: The run loop has many knobs and no reference doc yet; the diff-packet layout, saved prompt, per-turn pre-check stop, recipe readiness checks, and pair warnings need describing here until a run-loop reference exists.
+  reason: The run loop has many knobs and no reference doc yet; the diff-packet layout, saved prompt, per-turn pre-check stop, recipe readiness checks, pair warnings, and the checkpoint kinds need describing here until a run-loop reference exists.
 ---
 
 # Orchestrated runs
@@ -873,6 +873,12 @@ worker's notes and the run log. With `implement.reviewer_session = "phase"`, rev
 phase and check the handoff too. Each reviewer's `Intent`, `Good` bullets, and issues are appended under
 `## Reviewer check`. A handoff that skips the review keeps the run log and the phase checkpoint, just without a reviewer
 section.
+
+Checkpoint kinds name why a checkpoint is written: a task approval, a phase review fix, a handoff, a parallel landing,
+an integration fix, a base sync, the final gate, the close, and the run summary. Task, phase fix, handoff, final, close,
+and summary commit at once; landing and integration leave their commits to the end of the group, and sync leaves its
+commit to the replay in `finishSync`. A handoff and a summary re-snapshot the last checkpoint instead of appending one,
+and only a close drops its record when its commit fails, because auto-close resets the worktree.
 
 Each checkpoint records its task's phase and number, hidden ref, and write time. It also records active time, spend, and
 tokens in a nested `usage` block: `duration_ms`, `cost_usd`, `has_cost`, `input_tokens`, `output_tokens`,

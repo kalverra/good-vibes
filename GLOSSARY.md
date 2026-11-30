@@ -269,6 +269,12 @@ that runs a fix round and passes writes the `final` checkpoint.
 
 A saved record of one finished task or handoff, with its commit and usage. The binary writes it.
 
+## Checkpoint kind
+
+The reason a checkpoint is written: `task`, `phase-fix`, `handoff`, `landing`, `integration`, `sync`, `final`, `close`,
+or `summary`. The kind decides the record's name, ref, message, usage source, forecast refresh, and whether it commits
+at once.
+
 ## Materialize
 
 The one operation that writes a run's checkpoints to its branch: it groups the checkpoints, replays them, and saves the
