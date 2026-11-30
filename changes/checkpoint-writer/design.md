@@ -247,7 +247,7 @@ history)
       `kindRules` table with a reason per rule, and `lane.checkpoint`, with `checkpointRef` moved in. Move `approve` and
       `checkpointPhaseFix` onto it, and add the table test rows for task (run lane and group lane) and phase fix,
       including the snapshot failure row.
-- [ ] Move `checkpointHandoff` onto the module as the handoff kind. First add a failing test that a handoff re-snapshot
+- [x] Move `checkpointHandoff` onto the module as the handoff kind. First add a failing test that a handoff re-snapshot
       refreshes the forecast, then make it pass. Update the "Conflict forecast" section of `docs/reference/run-state.md`
       to say a re-snapshot also refreshes the forecast.
 

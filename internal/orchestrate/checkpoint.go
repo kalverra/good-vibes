@@ -74,6 +74,15 @@ var kindRules = map[checkpointKind]kindRule{
 		forecast: true,
 		commit:   true,
 	},
+	// A handoff re-snapshots the phase's last checkpoint, so the handoff tree
+	// reaches the branch on replay. It keeps that record's name, message, and
+	// usage. The new tree is the newest one, so the forecast must be recomputed.
+	kindHandoff: {
+		replace:  true,
+		usage:    usageNone,
+		forecast: true,
+		commit:   true,
+	},
 }
 
 // checkpointWrite is what the caller knows. The module derives the rest.
@@ -176,6 +185,10 @@ func (l *lane) checkpointName(w checkpointWrite) string {
 		return taskCheckpointName(w.Task)
 	case kindPhaseFix:
 		return fmt.Sprintf("phase-%d-review-%d", w.Phase.Number, l.cur().Round)
+	case kindHandoff:
+		// The ref comes from the record being replaced, but the error a failed
+		// snapshot returns should still name what it was writing.
+		return fmt.Sprintf("phase-%d-handoff", w.Phase.Number)
 	default:
 		return ""
 	}

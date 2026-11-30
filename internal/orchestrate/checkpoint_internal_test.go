@@ -93,6 +93,40 @@ func writeCheckpointNote(t *testing.T, path string) {
 	require.NoError(t, os.WriteFile(path, []byte(body), 0o600))
 }
 
+// TestLaneCheckpointHandoffRefreshesForecast pins that a handoff re-snapshot
+// recomputes the forecast. The re-snapshot makes a new newest tree, so a saved
+// forecast that still pointed at the old tree would describe a tree that is gone.
+func TestLaneCheckpointHandoffRefreshesForecast(t *testing.T) {
+	t.Parallel()
+
+	phase := change.Phase{Number: 1, Name: "Build"}
+	f := newCheckpointFixture(t, false, phase)
+	l := f.l
+	writeCheckpointNote(t, l.taskNotePath(1))
+	task, err := l.checkpoint(checkpointWrite{
+		Kind:  kindTask,
+		Phase: phase,
+		Task:  1,
+		Text:  "Write the checkpoint",
+	})
+	require.NoError(t, err)
+
+	l.r.run.Forecast = &Forecast{BaseTip: "stale"}
+	l.setStep(StepHandoff)
+	// The real flow assembles the phase handoff file before the re-snapshot.
+	require.NoError(t, os.WriteFile(filepath.Join(f.dir, "handoff.txt"), []byte("handoff\n"), 0o600))
+
+	handoff, err := l.checkpoint(checkpointWrite{Kind: kindHandoff, Phase: phase})
+	require.NoError(t, err)
+
+	require.NotNil(t, l.r.run.Forecast, "a handoff re-snapshot refreshes the forecast")
+	assert.Equal(t, f.head, l.r.run.Forecast.BaseTip)
+	assert.Equal(t, "2023-11-14T22:13:20Z", l.r.run.Forecast.At)
+	assert.Equal(t, task.Ref, handoff.Ref, "a handoff keeps the last checkpoint's ref")
+	assert.NotEqual(t, task.Commit, handoff.Commit, "the ref moves to the handoff tree")
+	assert.Empty(t, l.cur().Step, "a handoff clears the step")
+}
+
 func TestLaneCheckpointLaneWriters(t *testing.T) {
 	t.Parallel()
 

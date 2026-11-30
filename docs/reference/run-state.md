@@ -96,7 +96,8 @@ if the base moves again while it syncs, then falls back to the landing screen.
 ## Conflict forecast
 
 After each checkpoint, the runner compares the checkpoint's tree with the base branch's local tip using `git merge-tree`
-in name-only mode. The result is saved as `forecast`:
+in name-only mode. A re-snapshot, such as a phase handoff folding into the phase's last checkpoint, makes a new newest
+tree, so it refreshes the forecast too. The result is saved as `forecast`:
 
 | Field | Meaning |
 |---|---|

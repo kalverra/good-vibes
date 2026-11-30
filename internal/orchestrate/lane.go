@@ -1068,7 +1068,7 @@ func (l *lane) endPhase(ctx context.Context, phase change.Phase) error {
 			}
 		}
 	}
-	if err := l.checkpointHandoff(phase); err != nil {
+	if _, err := l.checkpoint(checkpointWrite{Kind: kindHandoff, Phase: phase}); err != nil {
 		return err
 	}
 	if err := l.save(); err != nil {
@@ -1199,29 +1199,6 @@ func (l *lane) phaseFiles(phase change.Phase) ([]string, error) {
 		}
 	}
 	return files, nil
-}
-
-// checkpointHandoff folds the handoff into the phase's last checkpoint, so a
-// replay carries it onto the branch. Without it the final phase's handoff stays
-// only in the worktree.
-func (l *lane) checkpointHandoff(phase change.Phase) error {
-	checkpoints := l.cur().Checkpoints
-	if len(checkpoints) == 0 {
-		return nil
-	}
-	last := &checkpoints[len(checkpoints)-1]
-	if last.Phase != phase.Number {
-		return nil
-	}
-	l.setStep("")
-	snapshot, err := l.worktree.Snapshot(last.Ref, last.Message)
-	if err != nil {
-		return fmt.Errorf("checkpoint phase %d handoff: %w", phase.Number, err)
-	}
-	last.Commit = snapshot.Commit
-	last.Tree = snapshot.Tree
-	l.cur().Checkpoints = checkpoints
-	return l.store.commit()
 }
 
 // runLog is the binary's record appended to every phase handoff.
