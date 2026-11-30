@@ -97,8 +97,8 @@ func (c *command) popLandingStash(repo *gitx.Repo, run *orchestrate.Run, landed 
 }
 
 // applyLandMode merges or checks out the branch and reports the result. A
-// 3-way conflict comes back as a mergeConflictError so the caller can offer
-// the checkout fallback.
+// 3-way conflict comes back as a ship.MergeConflictError so the caller can
+// offer the checkout fallback.
 func (c *command) applyLandMode(repo *gitx.Repo, run *orchestrate.Run, mode string) error {
 	switch mode {
 	case landMerge:
@@ -108,11 +108,11 @@ func (c *command) applyLandMode(repo *gitx.Repo, run *orchestrate.Run, mode stri
 			if currentErr != nil {
 				current = "the current branch"
 			}
-			return &mergeConflictError{
-				branch:  run.Branch,
-				slug:    run.Slug,
-				current: current,
-				paths:   conflicts,
+			return &ship.MergeConflictError{
+				Branch:  run.Branch,
+				Slug:    run.Slug,
+				Current: current,
+				Paths:   conflicts,
 			}
 		}
 		if err != nil {
@@ -138,41 +138,6 @@ func (c *command) checkoutRunBranch(repo *gitx.Repo, run *orchestrate.Run) error
 	return nil
 }
 
-// mergeConflictError reports a 3-way merge conflict that was aborted. It keeps
-// the details needed to offer the checkout fallback.
-type mergeConflictError struct {
-	branch  string
-	slug    string
-	current string
-	paths   []string
-}
-
-func (e *mergeConflictError) Error() string {
-	return fmt.Sprintf(
-		"merge %s: conflicts in %s; the merge was aborted. "+
-			"Land the branch with `good-vibes commit %s --checkout` instead",
-		e.branch,
-		strings.Join(e.paths, ", "),
-		e.slug,
-	)
-}
-
-// dirtyTreeError names the files that block landing and says why the landing
-// stopped before touching them.
-func dirtyTreeError(branch string, preflight gitx.LandPreflight) error {
-	blockers := make([]gitx.LandBlocker, 0, len(preflight.StaleChange)+len(preflight.DirtyConflicts))
-	blockers = append(blockers, preflight.StaleChange...)
-	blockers = append(blockers, preflight.DirtyConflicts...)
-	return fmt.Errorf(
-		"cannot land %s: these files in the main checkout would be overwritten "+
-			"and do not match the change copy or the branch:\n  %s\n"+
-			"move or commit them first, or land on a terminal to back up or stash them; "+
-			"your edits would be lost",
-		branch,
-		strings.Join(blockerPaths(blockers), "\n  "),
-	)
-}
-
 // backupMainTreeCopy moves main-tree files the landing would overwrite into the
 // run folder. A file that matches the start copy or the branch is the run's
 // own copy, so moving it is safe. When overwriteStale is set, a person's edit
@@ -196,10 +161,10 @@ func (c *command) backupMainTreeCopy(
 		return err
 	}
 	if len(preflight.DirtyConflicts) > 0 {
-		return dirtyTreeError(run.Branch, preflight)
+		return ship.DirtyTreeError(run.Branch, preflight)
 	}
 	if len(preflight.StaleChange) > 0 && !overwriteStale {
-		return dirtyTreeError(run.Branch, preflight)
+		return ship.DirtyTreeError(run.Branch, preflight)
 	}
 	moved := make([]gitx.LandBlocker, 0, len(preflight.SafeBackups)+len(preflight.StaleChange))
 	moved = append(moved, preflight.SafeBackups...)
@@ -773,9 +738,11 @@ func (s *landSession) open() error {
 
 // options builds the screen from the current session and preflight.
 func (s *landSession) options(preflight gitx.LandPreflight, problem *ship.Problem) ship.ScreenOptions {
-	view := s.preflightView(preflight)
+	view := ship.PreflightView(preflight, s.run.ID)
 	if problem == nil && s.pending == "" && s.mode == "" {
-		view.SwitchBlockers = s.switchBlockers(preflight)
+		if checkout, err := s.preflightFor(gitx.LandCheckout); err == nil {
+			view.SwitchBlockers = ship.SwitchBlockers(preflight, checkout)
+		}
 	}
 	opts := ship.ScreenOptions{
 		Change:    s.run.Slug,
@@ -835,7 +802,11 @@ func (s *landSession) landPending() (*ship.Problem, error) {
 	if err != nil {
 		return nil, err
 	}
-	if problem := s.blocked(preflight); problem != nil {
+	if problem := ship.Blocked(preflight, ship.Decisions{
+		Action:         actionForMode(s.pending),
+		OverwriteStale: s.overwriteStale,
+		StashConflicts: s.stashConflicts,
+	}, s.run.ID); problem != nil {
 		return problem, nil
 	}
 	if s.stashConflicts {
@@ -863,20 +834,9 @@ func (s *landSession) landPending() (*ship.Problem, error) {
 		}
 	} else {
 		landErr = s.c.applyLandMode(s.repo, s.run, s.pending)
-		if conflict, ok := errors.AsType[*mergeConflictError](landErr); ok {
+		if conflict, ok := errors.AsType[*ship.MergeConflictError](landErr); ok {
 			s.restoreStash(false)
-			view := s.preflightView(preflight)
-			return &ship.Problem{
-				Action: actionForMode(s.pending),
-				Summary: fmt.Sprintf(
-					"Merging %s into %s had conflicts; the merge was aborted.",
-					s.run.Branch,
-					conflict.current,
-				),
-				Files:     conflictFiles(conflict.paths),
-				CanSwitch: true,
-				Preflight: &view,
-			}, nil
+			return ship.ConflictProblem(conflict, preflight, s.run.ID), nil
 		}
 	}
 	if s.stashed {
@@ -903,7 +863,7 @@ func (s *landSession) landPending() (*ship.Problem, error) {
 // merge commit or land the run on a branch it did not name.
 func (s *landSession) landFastForward(preflight gitx.LandPreflight) (*ship.Problem, error) {
 	if want := strings.TrimSpace(s.run.BaseBranch); want != "" && preflight.CurrentBranch != want {
-		view := s.preflightView(preflight)
+		view := ship.PreflightView(preflight, s.run.ID)
 		return &ship.Problem{
 			Action: ship.Merge,
 			Summary: fmt.Sprintf(
@@ -921,7 +881,7 @@ func (s *landSession) landFastForward(preflight gitx.LandPreflight) (*ship.Probl
 		return nil, err
 	}
 	if !moved {
-		view := s.preflightView(preflight)
+		view := ship.PreflightView(preflight, s.run.ID)
 		return &ship.Problem{
 			Action: ship.Merge,
 			Summary: fmt.Sprintf(
@@ -953,40 +913,6 @@ func (s *landSession) restoreStash(landed bool) {
 	s.stashed = false
 }
 
-// blocked reports the recovery actions a dirty tree needs.
-func (s *landSession) blocked(preflight gitx.LandPreflight) *ship.Problem {
-	needOverwrite := len(preflight.StaleChange) > 0 && !s.overwriteStale
-	needStash := len(preflight.DirtyConflicts) > 0 && !s.stashConflicts
-	if !needOverwrite && !needStash {
-		return nil
-	}
-	view := s.preflightView(preflight)
-	problem := &ship.Problem{
-		Action:       actionForMode(s.pending),
-		Summary:      "These files in the main checkout would be overwritten by the landing.",
-		CanOverwrite: needOverwrite,
-		CanStash:     needStash,
-		Preflight:    &view,
-	}
-	if needOverwrite {
-		for _, blocker := range preflight.StaleChange {
-			problem.Files = append(problem.Files, ship.File{
-				Path:   blocker.Path,
-				Reason: "edited in the main checkout after the run started",
-			})
-		}
-	}
-	if needStash {
-		for _, blocker := range preflight.DirtyConflicts {
-			problem.Files = append(problem.Files, ship.File{
-				Path:   blocker.Path,
-				Reason: "local edits overlap with the branch",
-			})
-		}
-	}
-	return problem
-}
-
 // recheck refreshes the preflight after a person fixes files elsewhere. It
 // clears pending decisions so the screen reports the tree as it is now.
 func (s *landSession) recheck() (ship.Preflight, error) {
@@ -996,7 +922,7 @@ func (s *landSession) recheck() (ship.Preflight, error) {
 	if err != nil {
 		return ship.Preflight{}, err
 	}
-	return s.preflightView(preflight), nil
+	return ship.PreflightView(preflight, s.run.ID), nil
 }
 
 // landingMode is the action the session is trying now, or the configured mode
@@ -1023,51 +949,6 @@ func (s *landSession) preflightFor(mode gitx.LandMode) (gitx.LandPreflight, erro
 		mode,
 		s.run.Close.Closed(),
 	)
-}
-
-// switchBlockers names the files a switch would overwrite but a merge would
-// leave alone, so the ready view does not promise a switch is safe. It compares
-// the checkout preflight with the merge one.
-func (s *landSession) switchBlockers(merge gitx.LandPreflight) []string {
-	checkout, err := s.preflightFor(gitx.LandCheckout)
-	if err != nil {
-		return nil
-	}
-	merged := map[string]bool{}
-	for _, blocker := range merge.StaleChange {
-		merged[blocker.Path] = true
-	}
-	for _, blocker := range merge.DirtyConflicts {
-		merged[blocker.Path] = true
-	}
-	var paths []string
-	for _, blocker := range checkout.StaleChange {
-		if !merged[blocker.Path] {
-			paths = append(paths, blocker.Path)
-		}
-	}
-	for _, blocker := range checkout.DirtyConflicts {
-		if !merged[blocker.Path] {
-			paths = append(paths, blocker.Path)
-		}
-	}
-	return paths
-}
-
-// preflightView copies a git preflight into the screen's view model.
-func (s *landSession) preflightView(preflight gitx.LandPreflight) ship.Preflight {
-	return ship.Preflight{
-		CurrentBranch:  preflight.CurrentBranch,
-		Branch:         preflight.Branch,
-		FastForward:    preflight.FastForward,
-		SafeBackups:    blockerPaths(preflight.SafeBackups),
-		StaleChange:    blockerPaths(preflight.StaleChange),
-		DirtyConflicts: blockerPaths(preflight.DirtyConflicts),
-		UnrelatedDirty: preflight.UnrelatedDirty,
-		BackupDir: filepath.ToSlash(filepath.Join(
-			".good-vibes", "runs", s.run.ID, "main-backup",
-		)),
-	}
 }
 
 // grouping is the commit grouping the branch currently holds.
@@ -1328,15 +1209,6 @@ func actionForMode(mode string) ship.Action {
 		return ship.Switch
 	}
 	return ship.Merge
-}
-
-// conflictFiles describes the paths a merge could not combine.
-func conflictFiles(paths []string) []ship.File {
-	files := make([]ship.File, 0, len(paths))
-	for _, path := range paths {
-		files = append(files, ship.File{Path: path, Reason: "conflicts with the current branch"})
-	}
-	return files
 }
 
 // replayForLanding writes the run branch from its checkpoints. A run that

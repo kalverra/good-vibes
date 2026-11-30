@@ -285,7 +285,7 @@ Risk: low (pure functions and type moves; the compiler and existing cli and tui 
 - [x] Add `internal/ship` with the screen model moved from `internal/tui/land.go` (`Action`, `File`, `Problem`,
       `Preflight`, `ScreenOptions`, `PRResult`, `ScreenResult`); `tui.Land` takes and returns them, and `App.Land`,
       `land.go`, and the tui and cli tests use them. Add `internal/ship` to `orchestrated-runs` `covers`.
-- [ ] Move `blocked`, `switchBlockers`, `preflightView`, the conflict problem, `dirtyTreeError`, and
+- [x] Move `blocked`, `switchBlockers`, `preflightView`, the conflict problem, `dirtyTreeError`, and
       `mergeConflictError` into ship as pure functions with table tests over literal `gitx.LandPreflight` values; the
       cli session calls them.
 
