@@ -43,7 +43,7 @@ func TestRunWritesCloseout(t *testing.T) {
 	run, output, err := startRun(t, dir, cfg, fake, false)
 	require.NoError(t, err, output)
 	assert.Equal(t, orchestrate.Done, run.Status)
-	assert.NotContains(t, output, "the close-out turn changed other files",
+	assert.NotContains(t, output, "kept only closeout.md",
 		"writing the close-out alone is not a guarded edit")
 	require.NotNil(t, run.Closeout)
 	assert.Equal(t, closing.CloseoutWritten, run.Closeout.Status)

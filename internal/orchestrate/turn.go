@@ -108,15 +108,25 @@ func (l *lane) takeTurn(ctx context.Context, spec turnSpec) (turnResult, error) 
 		}
 		return out, &turnFailure{err: runErr}
 	}
-	if err := l.enforceTurn(guard, false); err != nil {
-		return out, err
-	}
+	guardErr := l.enforceTurn(guard, false)
 	if result.Blocked {
+		// Save the blocker even when the guard stopped. The turn still waits on
+		// a person, and a resume must not replay its prompt.
 		if result.Session != "" {
 			l.cur().Sessions[spec.sessionKey] = result.Session
 			l.observeSession(spec.agent, spec.spec, result.Session)
 		}
-		return out, l.stopBlocked(spec.role, result.Agent, result.Prompted, result.BlockRequest)
+		stopErr := l.stopBlocked(spec.role, result.Agent, result.Prompted, result.BlockRequest)
+		if guardErr != nil {
+			if stopErr != nil {
+				return out, fmt.Errorf("%w (and saving the blocker failed: %w)", guardErr, stopErr)
+			}
+			return out, guardErr
+		}
+		return out, stopErr
+	}
+	if guardErr != nil {
+		return out, guardErr
 	}
 	if err := l.clearBlocked(spec.role); err != nil {
 		return out, err
@@ -356,6 +366,18 @@ func (l *lane) guardPath(guard turnGuard, failed bool) error {
 	if post == guard.before {
 		return nil
 	}
+	if !failed {
+		// The file the turn may write is itself a change, so a tree comparison
+		// cannot tell a good turn from a stray edit. Name the changed paths
+		// first: a turn that wrote only its file needs no repair.
+		only, err := l.changedOnlyPath(guard, post)
+		if err != nil {
+			return err
+		}
+		if only {
+			return nil
+		}
+	}
 	var kept []byte
 	if !failed {
 		kept, err = os.ReadFile(guard.touch.path)
@@ -379,6 +401,30 @@ func (l *lane) guardPath(guard turnGuard, failed bool) error {
 	}
 	l.r.report("warning: the turn changed other files; kept only %s", filepath.Base(guard.touch.path))
 	return nil
+}
+
+// changedOnlyPath reports whether a turn changed its configured file and nothing
+// else. ChangedBetweenTrees reads worktree-relative paths, so the guard's path is
+// compared in that form.
+func (l *lane) changedOnlyPath(guard turnGuard, post string) (bool, error) {
+	rel, err := filepath.Rel(l.worktree.Dir, guard.touch.path)
+	if err != nil {
+		return false, fmt.Errorf("locate %s in the worktree: %w", filepath.Base(guard.touch.path), err)
+	}
+	rel = filepath.ToSlash(filepath.Clean(rel))
+	changed, err := l.worktree.ChangedBetweenTrees(guard.before, post)
+	if err != nil {
+		return false, fmt.Errorf("read the turn's changes: %w", err)
+	}
+	if len(changed) == 0 {
+		return false, nil
+	}
+	for _, path := range changed {
+		if filepath.ToSlash(filepath.Clean(path)) != rel {
+			return false, nil
+		}
+	}
+	return true, nil
 }
 
 // resumePending reports whether a role's last turn was still in flight when

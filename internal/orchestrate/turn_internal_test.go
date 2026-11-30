@@ -177,6 +177,30 @@ func TestTakeTurnBlockedBeforePromptDropsStalePending(t *testing.T) {
 	assert.Equal(t, "Earlier question", l.cur().Blocker.Question)
 }
 
+// TestTakeTurnBlockedGuardStopKeepsBlocker pins that a blocked turn saves its
+// blocker and pending marker even when the worker guard stops first, so a resume
+// continues the blocked turn instead of replaying a prompt no one can answer.
+func TestTakeTurnBlockedGuardStopKeepsBlocker(t *testing.T) {
+	t.Parallel()
+
+	l, _, designPath := newTurnLane(t)
+	logName := "worker-p1-t1-a1.log"
+	requestPath := l.blockRequestPath(logName)
+	broken := turnAdapterFunc(func(context.Context, harness.Request) (harness.Result, error) {
+		require.NoError(t, os.WriteFile(designPath, []byte("# Design\n\nNo TODO here.\n"), 0o600))
+		writeBlockRequest(t, requestPath, "Which way?")
+		return harness.Result{Session: "sess-1", Prompted: true}, nil
+	})
+
+	_, err := l.takeTurn(context.Background(), turnSpecFor(broken, logName))
+	require.ErrorIs(t, err, ErrStopped)
+	assert.Equal(t, "worker", l.cur().Pending, "the delivered prompt stays pending for the resume")
+	require.NotNil(t, l.cur().Blocker)
+	assert.Equal(t, "worker", l.cur().Blocker.Role)
+	assert.Equal(t, "Which way?", l.cur().Blocker.Question)
+	assert.Equal(t, "sess-1", l.cur().Sessions["worker"], "the session is saved even when the guard stops")
+}
+
 // TestTakeTurnFailureKeepsPending pins that a failed turn clears only the
 // blocker. The pending marker stays, so a resume never replays the prompt.
 func TestTakeTurnFailureKeepsPending(t *testing.T) {

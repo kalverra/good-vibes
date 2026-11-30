@@ -329,3 +329,7 @@ Risk: high (a wrong batch snapshot resets the worker's tree, and a marker slip r
       `runner.beginPhase` calls the marker reset. Test the legacy handoff resume and the close-out exception, and check
       the "Pending and blocker" section of `docs/reference/run-state.md` still matches the rules, rewriting any sentence
       that no longer does.
+
+## Reviews
+
+- [x] Final review: claude@claude-opus-5-5
