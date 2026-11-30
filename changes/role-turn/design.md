@@ -175,7 +175,7 @@ and nothing policies.
 
 The path policy also covers ticks and a moved branch, because resetting to the tree undoes both and a branch move shows
 up as a head change the guard rewinds the same way the work policy does. Close-out keeps one whole-flow rule:
-`closeoutAttempt` resets to the first turn's `before` tree when the close-out finally fails, since that spans two turns.
+`writeCloseout` resets to the first turn's `before` tree when the close-out finally fails, since that spans two turns.
 
 ```mermaid
 stateDiagram-v2
@@ -299,7 +299,7 @@ Risk: high (a wrong reset drops worker edits and a wrong marker replays a prompt
       Docs: in `docs/concepts/orchestrated-runs.md`, say under "What the binary owns" that the binary undoes ticks and
       branch moves after every worker turn, blocked or not. Add **Turn guard** and **May-touch policy** to `GLOSSARY.md`
       after **Turn**.
-- [ ] Make the close-out turn one `takeTurn` call with `mayTouchPath(closeout.md)`: remove `runCloseout`,
+- [x] Make the close-out turn one `takeTurn` call with `mayTouchPath(closeout.md)`: remove `runCloseout`,
       `closeoutTurn`, and `guardCloseoutTree`, keep the stop-on-cancel rule in `closeoutAttempt`, and reset to the first
       turn's `before` tree when the close-out fails. Test a stray file kept out and a failed close-out leaving the tree
       clean, and keep `closeout_test.go` passing. Docs: the close-out paragraph in `docs/concepts/orchestrated-runs.md`

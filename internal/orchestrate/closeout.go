@@ -12,7 +12,6 @@ import (
 	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/closing"
 	"github.com/kalverra/good-vibes/internal/config"
-	"github.com/kalverra/good-vibes/internal/fsx"
 	"github.com/kalverra/good-vibes/internal/harness"
 )
 
@@ -116,25 +115,22 @@ func (r *runner) writeCloseout(ctx context.Context) error {
 	if err := r.useCloseoutLineup(state.Worker); err != nil {
 		return err
 	}
-	preTree, err := l.worktree.Tree()
-	if err != nil {
-		return err
-	}
 	r.report("close-out: writing %s", change.CloseoutFile)
 	l.progress()
 
-	result, err := r.closeoutAttempt(ctx, preTree, design.Body, path, prompt, "worker-closeout-a1.log")
+	result, err := r.closeoutAttempt(ctx, path, prompt, "worker-closeout-a1.log")
 	if err != nil {
 		return err
 	}
+	// The first turn's tree is where the whole close-out flow started. A
+	// failure after two turns resets all the way back to it.
+	firstBefore := result.before
 	if result.problems != nil {
 		// One repair turn in the same session. A missing or empty section is a
 		// prompt problem, which one more turn usually fixes.
 		r.report("close-out: %v; asking for one repair", result.problems)
 		result, err = r.closeoutAttempt(
 			ctx,
-			preTree,
-			design.Body,
 			path,
 			closeoutRepairPrompt(path, result.problems),
 			"worker-closeout-a2.log",
@@ -146,7 +142,7 @@ func (r *runner) writeCloseout(ctx context.Context) error {
 	if reason := result.reason(); reason != nil {
 		// Drop whatever the close-out turns wrote, so "not written" is literally
 		// true and nothing half-written reaches the branch.
-		if err := r.resetCloseoutTree(preTree); err != nil {
+		if err := r.resetCloseoutTree(firstBefore); err != nil {
 			return err
 		}
 		state.Status = closing.CloseoutFailed
@@ -167,6 +163,10 @@ func (r *runner) writeCloseout(ctx context.Context) error {
 type closeoutResult struct {
 	problems error
 	failure  error
+	// before is the worktree tree the turn started from. The flow resets to the
+	// first turn's before when a later turn fails, since the two turns share
+	// one close-out.
+	before string
 }
 
 // reason is what keeps the close-out from landing, or nil when the file is
@@ -182,12 +182,25 @@ func (c closeoutResult) reason() error {
 // file it wrote. err is a stop or a broken worktree that must end the run.
 func (r *runner) closeoutAttempt(
 	ctx context.Context,
-	preTree, designBody, path, prompt, logName string,
+	path, prompt, logName string,
 ) (closeoutResult, error) {
 	l := r.lane()
 	state := r.run.Closeout
 	l.beginTask()
-	turnErr := l.closeoutTurn(ctx, prompt, logName, designBody)
+	turn, turnErr := l.takeTurn(ctx, turnSpec{
+		role:       "worker",
+		spec:       l.lineup().Worker,
+		agent:      0,
+		adapter:    l.workerAdapter(),
+		prompt:     prompt,
+		step:       harness.Step{Kind: StepCloseout},
+		sessionKey: "worker",
+		logName:    logName,
+		detail:     "close-out",
+		stream:     true,
+		touch:      mayTouchPath(path),
+	})
+	out := closeoutResult{before: turn.before}
 	// Close the window before anything else, so a stop path still keeps the
 	// turn's spend in the run's rollup.
 	state.Usage = state.Usage.Add(l.closeWindow())
@@ -196,26 +209,31 @@ func (r *runner) closeoutAttempt(
 			if saveErr := r.save(); saveErr != nil {
 				r.report("warning: save the close-out turn's spend: %v", saveErr)
 			}
-			return closeoutResult{}, turnErr
+			return out, turnErr
 		}
-		return closeoutResult{failure: fmt.Errorf("the close-out turn failed: %w", turnErr)}, nil
+		// A canceled run is a person's call, not a close-out problem.
+		if ctx.Err() != nil {
+			if saveErr := r.save(); saveErr != nil {
+				r.report("warning: save the close-out turn's spend: %v", saveErr)
+			}
+			return out, l.recorder().Stop(stopReason(ctx))
+		}
+		out.failure = fmt.Errorf("the close-out turn failed: %w", turnErr)
+		return out, nil
 	}
 
 	content, readErr := os.ReadFile(path) //nolint:gosec // path is inside the run worktree's change folder
 	if readErr != nil {
-		return closeoutResult{
-			failure: fmt.Errorf("the close-out turn wrote no %s: %w", change.CloseoutFile, readErr),
-		}, nil
-	}
-	if err := r.guardCloseoutTree(preTree, path, content); err != nil {
-		return closeoutResult{}, err
+		out.failure = fmt.Errorf("the close-out turn wrote no %s: %w", change.CloseoutFile, readErr)
+		return out, nil
 	}
 	closeout := &change.Closeout{Path: path, Body: string(content)}
 	if _, problems := closeout.Sections(); problems != nil {
+		out.problems = problems
 		//nolint:nilerr // a close-out problem is a result, not a run error
-		return closeoutResult{problems: problems}, nil
+		return out, nil
 	}
-	return closeoutResult{}, nil
+	return out, nil
 }
 
 // closeoutRepairPrompt asks for the close-out again in the same session, naming
@@ -285,49 +303,9 @@ func (r *runner) useCloseoutLineup(worker Role) error {
 	return nil
 }
 
-// guardCloseoutTree undoes anything the close-out turn wrote outside its own
-// file. The turn may write anything, so the binary keeps the close-out and
-// resets every other path to the tree it snapshotted before the turn.
-func (r *runner) guardCloseoutTree(preTree, path string, content []byte) error {
-	l := r.lane()
-	postTree, err := l.worktree.Tree()
-	if err != nil {
-		return err
-	}
-	if postTree == preTree {
-		return nil
-	}
-	closeoutRel, err := filepath.Rel(l.worktree.Dir, path)
-	if err != nil {
-		return fmt.Errorf("locate the close-out in the worktree: %w", err)
-	}
-	changed, err := l.worktree.ChangedBetweenTrees(preTree, postTree)
-	if err != nil {
-		return fmt.Errorf("read the close-out's changes: %w", err)
-	}
-	// The close-out itself is the only write a good turn makes.
-	onlyCloseout := len(changed) > 0
-	for _, rel := range changed {
-		if filepath.ToSlash(filepath.Clean(rel)) != filepath.ToSlash(closeoutRel) {
-			onlyCloseout = false
-			break
-		}
-	}
-	if onlyCloseout {
-		return nil
-	}
-	if err := l.worktree.ResetToTree(preTree); err != nil {
-		return fmt.Errorf("reset the worktree after the close-out: %w", err)
-	}
-	if err := fsx.WriteFile(path, content); err != nil {
-		return fmt.Errorf("restore the close-out: %w", err)
-	}
-	r.report("warning: the close-out turn changed other files; kept only %s", change.CloseoutFile)
-	return nil
-}
-
-// resetCloseoutTree drops every edit a failed close-out turn made, including a
-// partial close-out, so nothing half-written reaches the branch.
+// resetCloseoutTree drops every edit the close-out turns made, including a
+// partial close-out from an earlier turn, so nothing half-written reaches the
+// branch.
 func (r *runner) resetCloseoutTree(preTree string) error {
 	l := r.lane()
 	postTree, err := l.worktree.Tree()
@@ -341,80 +319,5 @@ func (r *runner) resetCloseoutTree(preTree string) error {
 		return fmt.Errorf("reset the worktree after the close-out: %w", err)
 	}
 	r.report("warning: the failed close-out turn changed the worktree; reset it")
-	return nil
-}
-
-// closeoutTurn runs one close-out turn. Unlike a worker turn, a harness error
-// comes back to the caller instead of stopping the run: the code is approved by
-// this point, so a bad close-out has a manual fallback and must not cost the
-// run its done status. A blocked turn still stops, because it waits on a person.
-func (l *lane) closeoutTurn(ctx context.Context, prompt, logName, designBefore string) error {
-	l.observe(EventWorkerStarted, func(event *Event) {
-		event.Agent = 0
-		event.AgentRole = l.lineup().Worker
-		event.State = AgentWorking
-		event.Detail = "close-out"
-	})
-	if err := l.runCloseout(ctx, prompt, logName); err != nil {
-		return err
-	}
-	l.observe(EventWorkerDone, func(event *Event) {
-		event.Agent = 0
-		event.AgentRole = l.lineup().Worker
-		event.State = AgentPassed
-	})
-	return l.afterTurn(designBefore)
-}
-
-// runCloseout is runWorker without its stop on a harness error. It keeps the
-// session under the worker key, so the repair turn continues the same
-// conversation.
-func (l *lane) runCloseout(ctx context.Context, prompt, logName string) error {
-	role := l.lineup().Worker
-	req := harness.Request{
-		Dir:           l.worktree.Dir,
-		Prompt:        prompt,
-		Mode:          harness.Batch,
-		Model:         modelFor(l.r.opts.Config, role),
-		Session:       l.cur().Sessions["worker"],
-		Permissions:   l.workerPermissions(),
-		Role:          "worker",
-		Step:          harness.Step{Kind: StepCloseout},
-		ResumePending: l.resumePending("worker"),
-	}
-	l.observeSession(0, role, l.cur().Sessions["worker"])
-	result, err := l.callHarness(ctx, turn{
-		adapter: l.workerAdapter(),
-		req:     req,
-		role:    "worker",
-		spec:    role,
-		agent:   0,
-		logName: logName,
-		stream:  true,
-	})
-	if err != nil {
-		if clearErr := l.clearBlocker("worker"); clearErr != nil {
-			return fmt.Errorf("%w (and clearing the blocker failed: %w)", err, clearErr)
-		}
-		// A canceled run is a person's call, not a close-out problem.
-		if ctx.Err() != nil {
-			return l.recorder().Stop(stopReason(ctx))
-		}
-		return err
-	}
-	if result.Blocked {
-		if result.Session != "" {
-			l.cur().Sessions["worker"] = result.Session
-			l.observeSession(0, role, result.Session)
-		}
-		return l.stopBlocked("worker", result.Agent, result.Prompted, result.BlockRequest)
-	}
-	if err := l.clearBlocked("worker"); err != nil {
-		return err
-	}
-	if result.Session != "" {
-		l.cur().Sessions["worker"] = result.Session
-		l.observeSession(0, role, result.Session)
-	}
 	return nil
 }

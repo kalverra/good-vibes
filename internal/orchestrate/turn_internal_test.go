@@ -264,6 +264,23 @@ func TestTakeTurnPathPolicy(t *testing.T) {
 		assert.NoFileExists(t, filepath.Join(dir, "stray.txt"))
 	})
 
+	t.Run("blocked keeps the path", func(t *testing.T) {
+		t.Parallel()
+		l, dir, _ := newTurnLane(t)
+		path := filepath.Join(l.changes.Dir(l.r.opts.Slug), change.CloseoutFile)
+		adapter := turnAdapterFunc(func(context.Context, harness.Request) (harness.Result, error) {
+			require.NoError(t, os.WriteFile(path, []byte("# Close-out\n"), 0o600))
+			require.NoError(t, os.WriteFile(filepath.Join(dir, "stray.txt"), []byte("stray\n"), 0o600))
+			return harness.Result{Blocked: true, Prompted: true, Session: "sess-1"}, nil
+		})
+		spec := turnSpecFor(adapter, "worker-closeout-a1.log")
+		spec.touch = mayTouchPath(path)
+		_, err := l.takeTurn(context.Background(), spec)
+		require.ErrorIs(t, err, ErrStopped)
+		assert.Equal(t, "# Close-out\n", readTurnFile(t, path), "a blocked turn keeps its file")
+		assert.NoFileExists(t, filepath.Join(dir, "stray.txt"), "a blocked turn drops a stray file")
+	})
+
 	t.Run("failure keeps nothing", func(t *testing.T) {
 		t.Parallel()
 		l, dir, _ := newTurnLane(t)

@@ -317,12 +317,6 @@ func (l *lane) revertAgentTicks(designBefore, designPath string) error {
 	return nil
 }
 
-// restoreBranch rewinds a branch the worker moved. The working tree keeps its
-// changes, so no work is lost.
-func (l *lane) restoreBranch() error {
-	return l.restoreHead(l.store.head())
-}
-
 // restoreHead rewinds the branch to expected and keeps the working tree.
 func (l *lane) restoreHead(expected string) error {
 	head, err := l.worktree.Head()

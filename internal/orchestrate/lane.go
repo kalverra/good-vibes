@@ -1554,16 +1554,6 @@ func (l *lane) workerPermissions() harness.Permissions {
 	return harness.Edit
 }
 
-// afterTurn resets anything the worker did that only the binary may do.
-func (l *lane) afterTurn(designBefore string) error {
-	if err := l.revertAgentTicks(designBefore, filepath.Join(
-		l.changes.Dir(l.r.opts.Slug), change.DesignFile,
-	)); err != nil {
-		return err
-	}
-	return l.restoreBranch()
-}
-
 // syncReviewScope updates `## Reviews` for scope to match roles, preserving
 // existing `[x]` marks for unchanged reviewers.
 func (l *lane) syncReviewScope(scope string, roles []Role) error {

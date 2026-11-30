@@ -120,7 +120,7 @@ func TestRunCloseoutGuardKeepsOnlyTheCloseout(t *testing.T) {
 	run, output, err := startRun(t, dir, cfg, fake, false)
 	require.NoError(t, err, output)
 	assert.Equal(t, orchestrate.Done, run.Status)
-	assert.Contains(t, output, "the close-out turn changed other files")
+	assert.Contains(t, output, "the turn changed other files; kept only closeout.md")
 	require.NotNil(t, run.Closeout)
 	assert.Equal(t, closing.CloseoutWritten, run.Closeout.Status)
 	_, err = os.Stat(filepath.Join(runWorktree(t, dir), "sneaky.txt"))
@@ -330,6 +330,45 @@ func TestRunCloseoutInvalidTwiceFailsSoft(t *testing.T) {
 	assert.Len(t, closeoutRequests(fake), 2, "one repair turn and no more")
 	_, statErr := os.Stat(filepath.Join(runWorktree(t, dir), "changes", runSlug, change.CloseoutFile))
 	require.ErrorIs(t, statErr, os.ErrNotExist, "a failed close-out is dropped, not left behind")
+}
+
+// TestRunCloseoutFailedRepairLeavesTheTreeClean checks that a repair turn that
+// fails drops the first turn's partial close-out and any stray file, so a
+// failed close-out leaves the tree as it started.
+func TestRunCloseoutFailedRepairLeavesTheTreeClean(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProjectWithDesign(t, runOnePhaseDesign)
+	cfg.Implement.Closeout.Enabled = true
+	cfg.Implement.Closeout.AutoClose = false
+	fake := &fakeHarness{
+		skipCloseoutWrite: true,
+		onWorker: func(f *fakeHarness, req harness.Request) error {
+			if req.Step.Kind != orchestrate.StepCloseout {
+				return nil
+			}
+			if len(closeoutRequests(f)) == 1 {
+				body := "# Close-out\n\n## Consequences\n\nHalf written.\n"
+				require.NoError(t, fsx.WriteFile(
+					filepath.Join(req.Dir, "changes", runSlug, change.CloseoutFile),
+					[]byte(body),
+				))
+				return fsx.WriteFile(filepath.Join(req.Dir, "stray.txt"), []byte("stray\n"))
+			}
+			return errors.New("the model gave up")
+		},
+	}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+	require.NotNil(t, run.Closeout)
+	assert.Equal(t, closing.CloseoutFailed, run.Closeout.Status)
+	assert.Contains(t, run.Closeout.Reason, "the model gave up")
+	assert.Len(t, closeoutRequests(fake), 2, "one repair turn ran")
+	_, statErr := os.Stat(filepath.Join(runWorktree(t, dir), "changes", runSlug, change.CloseoutFile))
+	require.ErrorIs(t, statErr, os.ErrNotExist, "the first turn's partial close-out is dropped")
+	_, statErr = os.Stat(filepath.Join(runWorktree(t, dir), "stray.txt"))
+	require.ErrorIs(t, statErr, os.ErrNotExist, "a stray file is kept out")
 }
 
 // TestRunCloseoutBlockedTurnResumesTheSameTurn checks that a hosted turn that

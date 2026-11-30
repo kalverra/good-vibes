@@ -1197,9 +1197,9 @@ resume keeps them.
 An existing `closeout.md` is kept without starting a turn, so a file written by a person or an earlier step is left
 alone.
 
-The turn may write only `closeout.md`. The binary snapshots the worktree first, resets any other edit, and logs a
-warning, so a ticked box or a moved branch is undone. The file folds into the last checkpoint, so it lands with the
-branch like `summary.md`; a run with no checkpoint has nothing to fold into.
+The turn's **May-touch policy** is `mayTouchPath(closeout.md)`: it may write only `closeout.md`. Its **Turn guard**
+resets any other edit and warns, including on a blocked turn, so a resume keeps only the file. The file folds into the
+last checkpoint, so it lands with the branch like `summary.md`; a run with no checkpoint has nothing to fold into.
 
 A bad close-out never fails the run. A turn error, a timeout, a missing file, or a file still invalid after one repair
 turn marks the step `failed` with a saved reason and lets the run finish `done`; an invalid file gets one repair turn in
