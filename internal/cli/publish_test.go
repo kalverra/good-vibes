@@ -365,6 +365,23 @@ func TestPRCurrentUsesInjectedProviderLinks(t *testing.T) {
 	)
 }
 
+func TestPRCurrentRefusesTheBaseBranch(t *testing.T) {
+	t.Parallel()
+
+	h, _ := setupPublishRepo(t)
+	prov := newFakePublishProvider()
+	h.publishProvider = func(config.PublishConfig) (publish.Provider, error) {
+		return prov, nil
+	}
+	createRunBranchWithADR(t, h, "rate-limit-api", "Rate limit API", "main", nil)
+	gitIn(t, h.dir, "checkout", "main")
+
+	err := h.run("pr", "rate-limit-api", "--current")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "is the base branch")
+	assert.Empty(t, prov.created)
+}
+
 func TestPRIdempotentAndReadyAndBaseFlags(t *testing.T) {
 	t.Parallel()
 

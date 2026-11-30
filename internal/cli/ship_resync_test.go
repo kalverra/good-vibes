@@ -14,6 +14,14 @@ import (
 	"github.com/kalverra/good-vibes/internal/orchestrate"
 )
 
+// shipTestConfig is the config a done checkpoint run ships with.
+func shipTestConfig(mode string) config.Config {
+	return config.Config{Implement: config.ImplementConfig{
+		Commit: config.CommitCheckpoint,
+		Final:  config.FinalConfig{Ship: config.LegacyShip(mode)},
+	}}
+}
+
 // TestShipResyncsMovedBaseBeforeMerge covers a run that finished, then saw its
 // base branch move before the person shipped it. Ship syncs the run onto the
 // new tip, verifies, and only then fast-forwards the base branch.

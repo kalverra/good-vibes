@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -11,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/gitx"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
@@ -22,15 +25,16 @@ var fixedAt = time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
 
 // fakeRepo scripts the checkout a recipe lands into.
 type fakeRepo struct {
-	merge     gitx.LandPreflight
-	checkout  gitx.LandPreflight
-	conflicts []string
-	ff        bool
-	pushErr   error
-	calls     []string
-	heads     int
-	current   string
-	stashed   bool
+	merge      gitx.LandPreflight
+	checkout   gitx.LandPreflight
+	conflicts  []string
+	ff         bool
+	pushErr    error
+	unstashErr error
+	calls      []string
+	heads      int
+	current    string
+	stashed    bool
 }
 
 func newFakeRepo() *fakeRepo {
@@ -67,7 +71,7 @@ func (f *fakeRepo) Stash(string, []string) error {
 // Unstash records that the stashed edits came back.
 func (f *fakeRepo) Unstash() error {
 	f.calls = append(f.calls, "unstash")
-	return nil
+	return f.unstashErr
 }
 
 // BackUp records the files moved out of the way.
@@ -126,7 +130,15 @@ func (f *fakeRepo) Replay(opts orchestrate.MaterializeOptions) (orchestrate.Mate
 	if opts.Sign {
 		f.calls = append(f.calls, "replay sign")
 	}
-	return orchestrate.Materialized{Head: "abcdef1234567", Per: orchestrate.PerTask, Commits: 2}, nil
+	per := opts.Per
+	if per == "" {
+		per = orchestrate.PerTask
+	}
+	commits := 2
+	if per == orchestrate.PerSquash {
+		commits = 1
+	}
+	return orchestrate.Materialized{Head: "abcdef1234567", Per: per, Commits: commits}, nil
 }
 
 // fakeScreen records the options it was opened with and runs its script.
@@ -147,7 +159,8 @@ func (f *fakeScreen) Open(_ context.Context, opts ship.ScreenOptions) (*ship.Scr
 
 // fakeForge records the PR actions.
 type fakeForge struct {
-	runPRs int
+	runPRs   int
+	runPRErr error
 }
 
 func (f *fakeForge) RunPRLabel(string) string    { return "Open PR against main" }
@@ -155,6 +168,9 @@ func (f *fakeForge) BranchPRLabel(string) string { return "Open PR for main agai
 
 func (f *fakeForge) OpenRunPR(context.Context) (*ship.PRResult, error) {
 	f.runPRs++
+	if f.runPRErr != nil {
+		return nil, f.runPRErr
+	}
 	return &ship.PRResult{Number: 11, URL: "https://example.test/pr/11"}, nil
 }
 
@@ -198,8 +214,18 @@ func shipOptions(dir string, cfg config.Config, repo ship.Repo) ship.Options {
 func TestShipMergesThenPushesAndSavesState(t *testing.T) {
 	t.Parallel()
 	run, dir := doneRun(t)
+	run.Checkpoints = []orchestrate.Checkpoint{
+		{Name: "task-1", Tree: "tree-1", Phase: 1, PhaseName: "Storage", Task: 1, Message: "Add one"},
+		{Name: "task-2", Tree: "tree-2", Phase: 2, PhaseName: "API", Task: 2, Message: "Add two"},
+	}
+	summaryPath := filepath.Join(orchestrate.NewStore(dir).Dir(run.ID), change.SummaryFile)
+	seed := "---\nslug: rate-limit-api\n---\n\n# Run summary\n\n" +
+		"## Docs checked\n\n- docs/a.md — updated\n"
+	require.NoError(t, os.WriteFile(summaryPath, []byte(seed), 0o600))
 	repo := newFakeRepo()
+	screen := &fakeScreen{}
 	o := shipOptions(dir, recipeConfig(config.ShipMerge, config.ShipPush), repo)
+	o.Screen = screen
 
 	outcome, err := ship.Ship(context.Background(), run, o)
 	require.NoError(t, err)
@@ -207,6 +233,7 @@ func TestShipMergesThenPushesAndSavesState(t *testing.T) {
 	require.NotNil(t, outcome.State)
 	assert.Equal(t, &orchestrate.ShipState{
 		Steps:        []string{config.ShipMerge, config.ShipPush},
+		Commits:      2,
 		Merged:       "merged-head",
 		MergedBranch: "main",
 		Pushed:       true,
@@ -218,10 +245,18 @@ func TestShipMergesThenPushesAndSavesState(t *testing.T) {
 	assert.Empty(t, outcome.Next)
 	assert.Contains(t, repo.calls, "fast-forward")
 	assert.Contains(t, repo.calls, "push")
+	assert.Equal(t, 0, screen.opened, "a configured mode with a clean tree skips the screen")
 
 	stored, err := orchestrate.NewStore(dir).Latest("rate-limit-api")
 	require.NoError(t, err)
 	assert.Equal(t, outcome.State, stored.Ship, "the outcome is what ship saved")
+
+	summary, err := os.ReadFile(summaryPath) //nolint:gosec // test temp path
+	require.NoError(t, err)
+	assert.Contains(t, string(summary), "- Commits: 2 commits, unsigned")
+	assert.Contains(t, string(summary), "- Result: merged into main at ")
+	assert.Contains(t, string(summary), "## Docs checked\n\n- docs/a.md — updated\n",
+		"the refresh keeps the rest of the summary")
 }
 
 func TestShipRefusesAMergeThatCannotFastForward(t *testing.T) {
@@ -374,6 +409,59 @@ func TestShipDoesNotOpenTheScreenForPushErrors(t *testing.T) {
 	assert.False(t, outcome.State.Pushed)
 }
 
+func TestShipStopsAtAForgeError(t *testing.T) {
+	t.Parallel()
+	run, dir := doneRun(t)
+	repo := newFakeRepo()
+	forge := &fakeForge{runPRErr: errors.New("remote refused")}
+	o := shipOptions(dir, recipeConfig(config.ShipPR), repo)
+	o.Forge = forge
+	var errOut bytes.Buffer
+	o.Err = &errOut
+
+	outcome, err := ship.Ship(context.Background(), run, o)
+	require.NoError(t, err, "a forge error stops the recipe instead of failing ship")
+
+	assert.Equal(t, 1, forge.runPRs)
+	assert.Equal(t, []string{config.ShipPR}, outcome.Next)
+	assert.Contains(t, errOut.String(), "remote refused")
+	assert.True(t, outcome.Kept)
+	require.NotNil(t, outcome.State)
+	assert.True(t, outcome.State.Kept)
+}
+
+func TestShipKeepsTheStashWhenThePopFails(t *testing.T) {
+	t.Parallel()
+	run, dir := doneRun(t)
+	repo := newFakeRepo()
+	repo.merge = gitx.LandPreflight{
+		DirtyConflicts: []gitx.LandBlocker{{Path: "code.txt"}},
+	}
+	repo.unstashErr = errors.New("local changes would be overwritten")
+	screen := &fakeScreen{run: func(opts ship.ScreenOptions) (*ship.ScreenResult, error) {
+		require.NotNil(t, opts.Problem)
+		assert.True(t, opts.Problem.CanStash)
+		problem, applyErr := opts.Apply(ship.Stash)
+		require.NoError(t, applyErr)
+		require.Nil(t, problem)
+		return &ship.ScreenResult{Action: ship.Merge}, nil
+	}}
+	o := shipOptions(dir, recipeConfig(config.ShipMerge), repo)
+	o.Screen = screen
+	var errOut bytes.Buffer
+	o.Err = &errOut
+
+	outcome, err := ship.Ship(context.Background(), run, o)
+	require.NoError(t, err)
+
+	assert.True(t, outcome.Landed)
+	assert.Contains(t, repo.calls, "stash")
+	assert.Contains(t, repo.calls, "unstash")
+	assert.Contains(t, errOut.String(), "did not apply cleanly",
+		"a failed pop leaves the stashed edits in place and warns")
+	assert.Contains(t, errOut.String(), "git stash pop")
+}
+
 func TestShipKeepsAnEmptyRecipe(t *testing.T) {
 	t.Parallel()
 	run, dir := doneRun(t)
@@ -388,6 +476,22 @@ func TestShipKeepsAnEmptyRecipe(t *testing.T) {
 	require.NotNil(t, outcome.State)
 	assert.True(t, outcome.State.Kept)
 	assert.Empty(t, outcome.State.Steps)
+}
+
+func TestShipKeepsTheBranchWithoutAScreenForAsk(t *testing.T) {
+	t.Parallel()
+	run, dir := doneRun(t)
+	repo := newFakeRepo()
+
+	outcome, err := ship.Ship(context.Background(), run, shipOptions(dir, recipeConfig(config.ShipAsk), repo))
+	require.NoError(t, err)
+
+	assert.True(t, outcome.Kept, "with nobody to ask, the branch stays")
+	assert.Empty(t, outcome.Next)
+	assert.Empty(t, repo.calls, "an unanswered ask inspects and lands nothing")
+	require.NotNil(t, outcome.State)
+	assert.True(t, outcome.State.Kept)
+	assert.Equal(t, []string{config.ShipAsk}, outcome.State.Steps)
 }
 
 func TestShipAskOpensTheReadyView(t *testing.T) {
@@ -570,4 +674,156 @@ func TestLandWithoutAScreenReportsMergeConflicts(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "code.txt")
 	assert.Contains(t, err.Error(), "commit rate-limit-api --checkout")
+}
+
+func TestLandWithoutAScreenMergesTheGivenMode(t *testing.T) {
+	t.Parallel()
+	run, dir := doneRun(t)
+	repo := newFakeRepo()
+	var out bytes.Buffer
+	o := shipOptions(dir, recipeConfig(), repo)
+	o.Out = &out
+
+	outcome, err := ship.Land(context.Background(), run, config.LandMerge, false, o)
+	require.NoError(t, err)
+
+	assert.True(t, outcome.Landed)
+	assert.True(t, outcome.Merged)
+	assert.False(t, outcome.Kept)
+	assert.Contains(t, repo.calls, "merge")
+	assert.Contains(t, out.String(), "merged gv/rate-limit-api into main")
+}
+
+func TestLandConflictKeepLeavesTheCheckoutAlone(t *testing.T) {
+	t.Parallel()
+	run, dir := doneRun(t)
+	repo := newFakeRepo()
+	repo.conflicts = []string{"code.txt"}
+	screen := &fakeScreen{run: func(opts ship.ScreenOptions) (*ship.ScreenResult, error) {
+		require.NotNil(t, opts.Problem)
+		assert.True(t, opts.Problem.CanSwitch)
+		return &ship.ScreenResult{Action: ship.Keep}, nil
+	}}
+	o := shipOptions(dir, recipeConfig(), repo)
+	o.Screen = screen
+	var out bytes.Buffer
+	o.Out = &out
+
+	outcome, err := ship.Land(context.Background(), run, config.LandMerge, false, o)
+	require.NoError(t, err)
+
+	assert.Equal(t, 1, screen.opened)
+	assert.True(t, outcome.Kept)
+	assert.False(t, outcome.Landed)
+	assert.NotContains(t, repo.calls, "switch", "declining does not check anything out")
+	assert.Empty(t, out.String())
+}
+
+func TestLandConflictOffersSwitchAndChecksOut(t *testing.T) {
+	t.Parallel()
+	run, dir := doneRun(t)
+	repo := newFakeRepo()
+	repo.conflicts = []string{"code.txt"}
+	screen := &fakeScreen{run: func(opts ship.ScreenOptions) (*ship.ScreenResult, error) {
+		problem, applyErr := opts.Apply(ship.Merge)
+		require.NoError(t, applyErr)
+		require.NotNil(t, problem)
+		assert.True(t, problem.CanSwitch)
+		require.Len(t, problem.Files, 1)
+		assert.Equal(t, "code.txt", problem.Files[0].Path)
+
+		problem, applyErr = opts.Apply(ship.Switch)
+		require.NoError(t, applyErr)
+		require.Nil(t, problem)
+		return &ship.ScreenResult{Action: ship.Switch}, nil
+	}}
+	o := shipOptions(dir, recipeConfig(), repo)
+	o.Screen = screen
+	var out bytes.Buffer
+	o.Out = &out
+
+	outcome, err := ship.Land(context.Background(), run, config.LandMerge, false, o)
+	require.NoError(t, err)
+
+	assert.Equal(t, 1, screen.opened)
+	assert.True(t, outcome.Landed)
+	assert.False(t, outcome.Merged, "the fallback checked the branch out instead")
+	assert.Contains(t, repo.calls, "merge")
+	assert.Contains(t, repo.calls, "switch")
+	assert.Contains(t, out.String(), "checked out gv/rate-limit-api")
+}
+
+func TestLandScreenOffersSignAndGrouping(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name      string
+		commit    string
+		wantSign  bool
+		wantCycle bool
+	}{
+		{
+			name:      "checkpoint commits can sign and regroup",
+			commit:    config.CommitCheckpoint,
+			wantSign:  true,
+			wantCycle: true,
+		},
+		{name: "unsigned commits can sign but not regroup", commit: config.CommitUnsigned, wantSign: true},
+		{name: "signed commits have nothing left to offer", commit: config.CommitSign},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			run, dir := doneRun(t)
+			run.Checkpoints = []orchestrate.Checkpoint{
+				{Name: "task-1", Tree: "tree-1", Phase: 1, PhaseName: "Storage", Task: 1, Message: "Add one"},
+				{Name: "task-2", Tree: "tree-2", Phase: 2, PhaseName: "API", Task: 2, Message: "Add two"},
+			}
+			cfg := recipeConfig()
+			cfg.Implement.Commit = tt.commit
+			repo := newFakeRepo()
+			// A dirty conflict opens the screen instead of landing first.
+			repo.merge = gitx.LandPreflight{
+				DirtyConflicts: []gitx.LandBlocker{{Path: "code.txt"}},
+			}
+			var out bytes.Buffer
+			screen := &fakeScreen{run: func(opts ship.ScreenOptions) (*ship.ScreenResult, error) {
+				assert.Equal(t, "rate-limit-api", opts.Change)
+				assert.Equal(t, run.ID, opts.RunID)
+				assert.Equal(t, "gv/rate-limit-api", opts.Branch)
+				assert.Equal(t, "main", opts.Current)
+				assert.Equal(t, orchestrate.PerTask, opts.Grouping)
+				assert.Equal(t, 2, opts.Commits)
+				assert.Equal(t, tt.wantSign, opts.Sign != nil)
+				assert.Equal(t, tt.wantCycle, opts.Cycle != nil)
+				assert.NotNil(t, opts.Recheck)
+
+				if opts.Sign != nil {
+					commits, signErr := opts.Sign(orchestrate.PerTask)
+					require.NoError(t, signErr)
+					assert.Equal(t, 2, commits)
+				}
+				if opts.Cycle != nil {
+					commits, cycleErr := opts.Cycle(orchestrate.PerSquash)
+					require.NoError(t, cycleErr)
+					assert.Equal(t, 1, commits)
+				}
+				return &ship.ScreenResult{Action: ship.Keep}, nil
+			}}
+			o := shipOptions(dir, cfg, repo)
+			o.Screen = screen
+			o.Out = &out
+
+			outcome, err := ship.Land(context.Background(), run, config.LandMerge, false, o)
+			require.NoError(t, err)
+
+			assert.True(t, outcome.Kept)
+			if tt.wantSign {
+				assert.Contains(t, out.String(), "signed gv/rate-limit-api at abcdef1")
+				assert.Contains(t, repo.calls, "replay sign")
+			}
+			if tt.wantCycle {
+				assert.Contains(t, out.String(), "replayed gv/rate-limit-api at abcdef1 (1 squash commit(s))")
+			}
+		})
+	}
 }

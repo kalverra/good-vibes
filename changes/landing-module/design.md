@@ -313,6 +313,6 @@ Risk: medium (test-only, but deleting cli tests can drop a case the fakes miss)
 
 - [x] Add `fakeRepo`, `fakeScreen`, and `fakeForge` in ship tests and the recipe, outcome, and `Land` scenarios from
       Verification; add the `GitRepo` real-git tests for backup, stash, fast-forward refusal, conflict abort, and prune.
-- [ ] Cut `land_test.go` to cli wiring (implement with the `App.Land` hook, `commit --merge` with and without a screen,
+- [x] Cut `land_test.go` to cli wiring (implement with the `App.Land` hook, `commit --merge` with and without a screen,
       `pr` replay, auto-closed landing output); delete `ShipScreenForTest` and `ShipWithPublishForTest`; list in the
       handoff which test replaces each deleted one.
