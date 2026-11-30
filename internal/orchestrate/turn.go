@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/fsx"
@@ -22,12 +23,14 @@ const (
 	touchWork touchKind = iota
 	// touchPath lets a turn write one file and nothing else.
 	touchPath
+	// touchNothing lets a reviewer change nothing.
+	touchNothing
 )
 
 // mayTouch is a turn's may-touch policy: what it may leave changed in the lane
 // worktree. The Turn guard enforces it on every outcome.
 type mayTouch struct {
-	kind touchKind // touchWork, touchPath
+	kind touchKind // touchWork, touchPath, touchNothing
 	path string    // touchPath: the one file the turn may write
 }
 
@@ -39,6 +42,11 @@ func mayTouchWork() mayTouch {
 // mayTouchPath lets a turn write one file and nothing else.
 func mayTouchPath(path string) mayTouch {
 	return mayTouch{kind: touchPath, path: path}
+}
+
+// mayTouchNothing lets a reviewer change nothing.
+func mayTouchNothing() mayTouch {
+	return mayTouch{kind: touchNothing}
 }
 
 // turnSpec is one role turn.
@@ -54,12 +62,18 @@ type turnSpec struct {
 	detail     string // event detail
 	stream     bool
 	touch      mayTouch
+	// batch marks a turn that runs beside others on one lane. The batch saves
+	// the shared step once, before its goroutines start.
+	batch bool
 }
 
-// turnResult is what the turn left: the harness result and the tree before it.
+// turnResult is what the turn left: the harness result, the tree before it, and
+// the turn's failure when it ran and failed. takeTurns reports a failed turn here
+// for its caller to word, because one batch can have several failures.
 type turnResult struct {
 	harness.Result
 	before string
+	err    error
 }
 
 // turnFailure is a turn that ran and failed. The caller decides whether that
@@ -80,36 +94,9 @@ func (l *lane) takeTurn(ctx context.Context, spec turnSpec) (turnResult, error) 
 	if err != nil {
 		return turnResult{}, err
 	}
-	if spec.agent == 0 {
-		l.observe(EventWorkerStarted, func(event *Event) {
-			event.Agent = 0
-			event.AgentRole = spec.spec
-			event.State = AgentWorking
-			event.Detail = spec.detail
-		})
-	}
-	session := l.cur().Sessions[spec.sessionKey]
-	req := harness.Request{
-		Dir:           l.worktree.Dir,
-		Prompt:        spec.prompt,
-		Mode:          harness.Batch,
-		Model:         modelFor(l.r.opts.Config, spec.spec),
-		Session:       session,
-		Permissions:   l.workerPermissions(),
-		Role:          spec.role,
-		Step:          spec.step,
-		ResumePending: l.resumePending(spec.role),
-	}
-	l.observeSession(spec.agent, spec.spec, session)
-	result, runErr := l.callHarness(ctx, turn{
-		adapter: spec.adapter,
-		req:     req,
-		role:    spec.role,
-		spec:    spec.spec,
-		agent:   spec.agent,
-		logName: spec.logName,
-		stream:  spec.stream,
-	})
+	l.observeTurnStart(spec)
+	l.observeSession(spec.agent, spec.spec, l.cur().Sessions[spec.sessionKey])
+	result, runErr := l.runTurn(ctx, spec)
 	out := turnResult{Result: result, before: guard.before}
 	if runErr != nil {
 		guardErr := l.enforceTurn(guard, true)
@@ -149,6 +136,141 @@ func (l *lane) takeTurn(ctx context.Context, spec turnSpec) (turnResult, error) 
 		})
 	}
 	return out, nil
+}
+
+// takeTurns runs a batch of reviewer turns in parallel. It snapshots the
+// worktree and guards it once, because parallel reviewers share one tree, and
+// it saves their shared step once before any goroutine starts. Marks and
+// sessions settle in index order after every turn finishes.
+//
+// A failed turn is left in its result for the caller to word, since one batch
+// can have several failures. err is the first blocked role's stop, after every
+// finished turn is settled, or a guard or recorder stop.
+func (l *lane) takeTurns(ctx context.Context, specs []turnSpec) ([]turnResult, error) {
+	if len(specs) == 0 {
+		return nil, nil
+	}
+	guard, err := l.snapshotTurn(mayTouchNothing())
+	if err != nil {
+		return nil, err
+	}
+	for _, spec := range specs {
+		l.observe(EventReviewStarted, func(event *Event) {
+			event.Agent = spec.agent
+			event.AgentRole = spec.spec
+			event.State = AgentWorking
+			event.Detail = spec.detail
+		})
+		l.observeSession(spec.agent, spec.spec, l.cur().Sessions[spec.sessionKey])
+	}
+	if step := specs[0].step.Kind; step != "" {
+		// Every reviewer in a batch runs the same kind of step, so save it once
+		// here. Saving from each goroutine would race with the others' usage
+		// writes.
+		if err := l.saveStep(step); err != nil {
+			return nil, err
+		}
+	}
+
+	results := make([]turnResult, len(specs))
+	errs := make([]error, len(specs))
+	var wg sync.WaitGroup
+	for i := range specs {
+		wg.Go(func() {
+			spec := specs[i]
+			spec.batch = true
+			result, err := l.runTurn(ctx, spec)
+			results[i] = turnResult{Result: result}
+			errs[i] = err
+		})
+	}
+	wg.Wait()
+
+	var settleErr error
+	blocked := -1
+	for i, spec := range specs {
+		results[i].before = guard.before
+		results[i].err = errs[i]
+		if errs[i] != nil {
+			if clearErr := l.clearBlocker(spec.role); clearErr != nil {
+				errs[i] = fmt.Errorf("%w (and clearing the blocker failed: %w)", errs[i], clearErr)
+				results[i].err = errs[i]
+			}
+			continue
+		}
+		if result := results[i]; result.Session != "" {
+			l.cur().Sessions[spec.sessionKey] = result.Session
+		}
+		if results[i].Blocked {
+			if blocked < 0 {
+				blocked = i
+			}
+			continue
+		}
+		if err := l.clearBlocked(spec.role); err != nil && settleErr == nil {
+			settleErr = err
+		}
+	}
+
+	changed, guardErr := l.resetNothing(guard)
+	if guardErr != nil {
+		return results, guardErr
+	}
+	firstFailure := false
+	for _, result := range results {
+		if result.err != nil {
+			firstFailure = true
+			break
+		}
+	}
+	if changed {
+		switch {
+		case blocked >= 0 || firstFailure:
+			l.r.report("warning: a reviewer changed the worktree; its changes were reset")
+		default:
+			return results, l.recorder().Stop("a reviewer changed the worktree; its changes were reset")
+		}
+	}
+	if settleErr != nil {
+		return results, settleErr
+	}
+	if blocked >= 0 && !firstFailure {
+		spec := specs[blocked]
+		result := results[blocked]
+		return results, l.stopBlocked(spec.role, result.Agent, result.Prompted, result.BlockRequest)
+	}
+	return results, nil
+}
+
+// observeTurnStart sends the event a turn opens with. Only the worker's turns
+// have a started event; reviewers share a batch event.
+func (l *lane) observeTurnStart(spec turnSpec) {
+	if spec.agent != 0 {
+		return
+	}
+	l.observe(EventWorkerStarted, func(event *Event) {
+		event.Agent = 0
+		event.AgentRole = spec.spec
+		event.State = AgentWorking
+		event.Detail = spec.detail
+	})
+}
+
+// runTurn reads the role's session, builds its request, and runs the harness.
+func (l *lane) runTurn(ctx context.Context, spec turnSpec) (harness.Result, error) {
+	session := l.cur().Sessions[spec.sessionKey]
+	req := harness.Request{
+		Dir:           l.worktree.Dir,
+		Prompt:        spec.prompt,
+		Mode:          harness.Batch,
+		Model:         modelFor(l.r.opts.Config, spec.spec),
+		Session:       session,
+		Permissions:   l.workerPermissions(),
+		Role:          spec.role,
+		Step:          spec.step,
+		ResumePending: l.resumePending(spec.role),
+	}
+	return l.callHarness(ctx, spec, req)
 }
 
 // turnGuard is the state a turn may not change, read before the call and
@@ -192,8 +314,33 @@ func (l *lane) enforceTurn(guard turnGuard, failed bool) error {
 		return l.restoreHead(guard.head)
 	case touchPath:
 		return l.guardPath(guard, failed)
+	case touchNothing:
+		changed, err := l.resetNothing(guard)
+		if err != nil {
+			return err
+		}
+		if changed {
+			return l.recorder().Stop("a reviewer changed the worktree; its changes were reset")
+		}
 	}
 	return nil
+}
+
+// resetNothing resets the worktree to the tree the batch started from and
+// reports whether a reviewer changed anything. A batch result decides whether a
+// change stops the run or only warns beside a block.
+func (l *lane) resetNothing(guard turnGuard) (bool, error) {
+	post, err := l.worktree.Tree()
+	if err != nil {
+		return false, err
+	}
+	if post == guard.before {
+		return false, nil
+	}
+	if err := l.worktree.ResetToTree(guard.before); err != nil {
+		return true, l.recorder().Stop(fmt.Sprintf("a reviewer changed the worktree and the reset failed: %v", err))
+	}
+	return true, nil
 }
 
 // guardPath keeps a path-policy turn's one file and resets every other change.

@@ -64,26 +64,19 @@ func withinDir(path, dir string) bool {
 	return path == dir || strings.HasPrefix(path, dir+"/")
 }
 
-// reviewerTurn is one reviewer request.
+// reviewerTurn is one reviewer request: a turn spec plus the files it writes.
 type reviewerTurn struct {
-	adapter     harness.Adapter
-	reviewer    string
-	role        Role
-	roleKey     string
-	path        string
+	turnSpec
+	// reviewer names the role for events, for example "claude:top".
+	reviewer string
+	path     string
+	// archivePath keeps the verdict in the run folder after the worktree is
+	// gone.
 	archivePath string
 	// promptPath is the saved copy of the rendered prompt beside the verdict.
 	// promptArchivePath keeps it in the run folder after the worktree is gone.
 	promptPath        string
 	promptArchivePath string
-	sessionKey        string
-	logName           string
-	prompt            string
-	model             string
-	step              harness.Step
-	// agent numbers the turn in events and logs. Zero means the turn's position
-	// in the batch. A doc re-ask keeps its reviewer's number.
-	agent int
 	// docsOnly marks a doc re-ask turn. Its file holds only `## Docs checked`,
 	// so the batch reads doc verdicts from it and ignores everything else.
 	docsOnly bool
@@ -95,38 +88,6 @@ func (t reviewerTurn) agentNumber(index int) int {
 		return t.agent
 	}
 	return index + 1
-}
-
-// reviewerOutcome is one reviewer's result.
-type reviewerOutcome struct {
-	verdict  Verdict
-	session  string
-	blocked  bool
-	prompted bool
-	agent    string
-	request  *harness.BlockRequest
-	err      error
-}
-
-// turn is one harness turn plus the display metadata around it.
-type turn struct {
-	adapter harness.Adapter
-	req     harness.Request
-	// role names the turn in logs and errors, for example reviewer-1.
-	role string
-	// spec is the role's harness and model, for a display.
-	spec Role
-	// agent is 0 for the worker and 1..N for reviewers.
-	agent int
-	// logName is the transcript file inside the run folder.
-	logName string
-	// stream copies the worker's output to the terminal when no observer is
-	// present. Reviewer streams go to transcripts only.
-	stream bool
-	// reviewer marks a turn that runs in a parallel reviewer batch. The batch
-	// saves the shared step once, before its goroutines start, because saving
-	// from several reviewers at once races with their usage writes.
-	reviewer bool
 }
 
 // narratorFor asks an adapter for a per-turn stream decoder.

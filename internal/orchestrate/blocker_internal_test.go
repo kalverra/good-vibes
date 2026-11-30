@@ -61,13 +61,12 @@ func TestCallHarnessAppendsBlockGuidance(t *testing.T) {
 	l := usageLane(t, &eventCollector{})
 	adapter := &requestAdapter{}
 
-	result, err := l.callHarness(context.Background(), turn{
+	result, err := l.callHarness(context.Background(), turnSpec{
 		adapter: adapter,
-		req:     harness.Request{Dir: l.worktree.Dir, Prompt: "custom role prompt"},
 		role:    "worker",
 		spec:    Role{Harness: "fake"},
 		logName: "custom-turn.log",
-	})
+	}, harness.Request{Dir: l.worktree.Dir, Prompt: "custom role prompt"})
 	require.NoError(t, err)
 	require.False(t, result.Blocked)
 	require.NotNil(t, adapter.seen)
@@ -89,13 +88,12 @@ func TestCallHarnessReadsAndConsumesBlockRequest(t *testing.T) {
 	l := usageLane(t, &eventCollector{})
 	adapter := &requestAdapter{body: `{"question":"Which environment?","remedy":"Pick staging"}`}
 
-	result, err := l.callHarness(context.Background(), turn{
+	result, err := l.callHarness(context.Background(), turnSpec{
 		adapter: adapter,
-		req:     harness.Request{Dir: l.worktree.Dir, Prompt: "task"},
 		role:    "worker",
 		spec:    Role{Harness: "fake"},
 		logName: "worker-p1-t1-a1.log",
-	})
+	}, harness.Request{Dir: l.worktree.Dir, Prompt: "task"})
 	require.NoError(t, err)
 	assert.True(t, result.Blocked, "an explicit request blocks even when the adapter exits cleanly")
 	assert.False(t, result.Prompted, "a headless turn did not submit a prompt to a pane")
@@ -110,13 +108,12 @@ func TestCallHarnessIgnoresMissingBlockRequest(t *testing.T) {
 	l := usageLane(t, &eventCollector{})
 	adapter := &requestAdapter{}
 
-	result, err := l.callHarness(context.Background(), turn{
+	result, err := l.callHarness(context.Background(), turnSpec{
 		adapter: adapter,
-		req:     harness.Request{Dir: l.worktree.Dir, Prompt: "task"},
 		role:    "worker",
 		spec:    Role{Harness: "fake"},
 		logName: "worker-p1-t1-a1.log",
-	})
+	}, harness.Request{Dir: l.worktree.Dir, Prompt: "task"})
 	require.NoError(t, err)
 	assert.False(t, result.Blocked)
 	assert.Nil(t, result.BlockRequest)
@@ -127,13 +124,12 @@ func TestCallHarnessRejectsMalformedBlockRequest(t *testing.T) {
 	l := usageLane(t, &eventCollector{})
 	adapter := &requestAdapter{body: `{"question":`}
 
-	_, err := l.callHarness(context.Background(), turn{
+	_, err := l.callHarness(context.Background(), turnSpec{
 		adapter: adapter,
-		req:     harness.Request{Dir: l.worktree.Dir, Prompt: "task"},
 		role:    "worker",
 		spec:    Role{Harness: "fake"},
 		logName: "worker-p1-t1-a1.log",
-	})
+	}, harness.Request{Dir: l.worktree.Dir, Prompt: "task"})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), adapter.path, "the error names the request file")
 	assert.Contains(t, err.Error(), "parse block request")
@@ -148,13 +144,12 @@ func TestCallHarnessExitCodeWinsOverBlockRequest(t *testing.T) {
 		result: harness.Result{ExitCode: 2},
 	}
 
-	result, err := l.callHarness(context.Background(), turn{
+	result, err := l.callHarness(context.Background(), turnSpec{
 		adapter: adapter,
-		req:     harness.Request{Dir: l.worktree.Dir, Prompt: "task"},
 		role:    "worker",
 		spec:    Role{Harness: "fake"},
 		logName: "worker-p1-t1-a1.log",
-	})
+	}, harness.Request{Dir: l.worktree.Dir, Prompt: "task"})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "exited with code 2")
 	assert.False(t, result.Blocked)
@@ -346,13 +341,12 @@ func TestCallHarnessWrapsHarnessError(t *testing.T) {
 	l := usageLane(t, &eventCollector{})
 	adapter := &requestAdapter{err: errors.New("boom")}
 
-	_, err := l.callHarness(context.Background(), turn{
+	_, err := l.callHarness(context.Background(), turnSpec{
 		adapter: adapter,
-		req:     harness.Request{Dir: l.worktree.Dir, Prompt: "task"},
 		role:    "worker",
 		spec:    Role{Harness: "fake"},
 		logName: "worker-p1-t1-a1.log",
-	})
+	}, harness.Request{Dir: l.worktree.Dir, Prompt: "task"})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "boom")
 }

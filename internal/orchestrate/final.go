@@ -443,10 +443,6 @@ func (l *lane) finalReview(
 	}
 	view := diffViewFor(packet, layout)
 
-	preTree, err := l.worktree.Tree()
-	if err != nil {
-		return nil, nil, err
-	}
 	design, _, err := l.readDesign()
 	if err != nil {
 		return nil, nil, err
@@ -502,19 +498,19 @@ func (l *lane) finalReview(
 			return nil, nil, fmt.Errorf("write final reviewer prompt: %w", err)
 		}
 		turns = append(turns, reviewerTurn{
+			role:              fmt.Sprintf("reviewer-%d", i+1),
+			spec:              role,
 			adapter:           adapter,
+			prompt:            prompt,
+			step:              harness.Step{Kind: StepFinalReview, Output: path},
+			sessionKey:        sessionKey,
+			logName:           fmt.Sprintf("final-review-%d.log", i+1),
+			touch:             mayTouchNothing(),
 			reviewer:          role.String(),
-			role:              role,
-			roleKey:           fmt.Sprintf("reviewer-%d", i+1),
 			path:              path,
 			archivePath:       filepath.Join(l.r.runs.Dir(l.runID()), name),
 			promptPath:        promptPath,
 			promptArchivePath: promptArchivePath,
-			sessionKey:        sessionKey,
-			logName:           fmt.Sprintf("final-review-%d.log", i+1),
-			prompt:            prompt,
-			model:             modelFor(l.r.opts.Config, role),
-			step:              harness.Step{Kind: StepFinalReview, Output: path},
 		})
 	}
 	verdicts, err := l.runReviewers(ctx, turns)
@@ -530,9 +526,6 @@ func (l *lane) finalReview(
 	applyDocVerdicts(verdicts, impactDocs, l.r.prompts.finalDocsAsked)
 	if l.r.prompts.finalDocsAsked {
 		missingDocIssues(verdicts, impactDocs)
-	}
-	if err := l.checkReviewTree(preTree); err != nil {
-		return nil, nil, err
 	}
 	return verdicts, impactDocs, nil
 }
@@ -585,20 +578,20 @@ func (l *lane) reaskDocVerdicts(
 			return nil, fmt.Errorf("write final reviewer docs prompt: %w", err)
 		}
 		turns = append(turns, reviewerTurn{
+			role:              fmt.Sprintf("reviewer-%d", i+1),
+			spec:              role,
+			agent:             i + 1,
 			adapter:           l.reviewerAdapters()[i],
+			prompt:            prompt,
+			step:              harness.Step{Kind: StepFinalReview, Output: path},
+			sessionKey:        fmt.Sprintf("reviewer-%d-final", i+1),
+			logName:           fmt.Sprintf("final-review-%d-docs.log", i+1),
+			touch:             mayTouchNothing(),
 			reviewer:          role.String(),
-			role:              role,
-			roleKey:           fmt.Sprintf("reviewer-%d", i+1),
 			path:              path,
 			archivePath:       filepath.Join(l.r.runs.Dir(l.runID()), name),
 			promptPath:        promptPath,
 			promptArchivePath: promptArchivePath,
-			sessionKey:        fmt.Sprintf("reviewer-%d-final", i+1),
-			logName:           fmt.Sprintf("final-review-%d-docs.log", i+1),
-			prompt:            prompt,
-			model:             modelFor(l.r.opts.Config, role),
-			step:              harness.Step{Kind: StepFinalReview, Output: path},
-			agent:             i + 1,
 			docsOnly:          true,
 		})
 	}

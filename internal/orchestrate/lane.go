@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/kalverra/good-vibes/internal/change"
@@ -1870,10 +1869,6 @@ func (l *lane) review(
 	}
 	view := diffViewFor(packet, layout)
 
-	preTree, err := l.worktree.Tree()
-	if err != nil {
-		return nil, err
-	}
 	design, _, err := l.readDesign()
 	if err != nil {
 		return nil, err
@@ -1915,27 +1910,24 @@ func (l *lane) review(
 		turnStep := step
 		turnStep.Output = path
 		turns = append(turns, reviewerTurn{
+			role:              fmt.Sprintf("reviewer-%d", i+1),
+			spec:              role,
 			adapter:           adapter,
+			prompt:            prompt,
+			step:              turnStep,
+			sessionKey:        sessionKey,
+			logName:           fmt.Sprintf("%s-%d.log", logStem, i+1),
+			touch:             mayTouchNothing(),
 			reviewer:          role.String(),
-			role:              role,
-			roleKey:           fmt.Sprintf("reviewer-%d", i+1),
 			path:              path,
 			archivePath:       filepath.Join(l.r.runs.Dir(l.runID()), name),
 			promptPath:        promptPath,
 			promptArchivePath: promptArchivePath,
-			sessionKey:        sessionKey,
-			logName:           fmt.Sprintf("%s-%d.log", logStem, i+1),
-			prompt:            prompt,
-			model:             modelFor(l.r.opts.Config, role),
-			step:              turnStep,
 		})
 	}
 	verdicts, err := l.runReviewers(ctx, turns)
 	if err != nil {
 		return nil, l.recorder().Stop(err.Error())
-	}
-	if err := l.checkReviewTree(preTree); err != nil {
-		return nil, err
 	}
 	return verdicts, nil
 }
@@ -1948,10 +1940,6 @@ func (l *lane) reviewHandoff(
 ) ([]Verdict, error) {
 	if len(l.reviewerAdapters()) == 0 {
 		return nil, nil
-	}
-	preTree, err := l.worktree.Tree()
-	if err != nil {
-		return nil, err
 	}
 	design, _, err := l.readDesign()
 	if err != nil {
@@ -1985,176 +1973,109 @@ func (l *lane) reviewHandoff(
 			return nil, l.recorder().Stop(err.Error())
 		}
 		turns = append(turns, reviewerTurn{
-			adapter:     adapter,
-			reviewer:    role.String(),
-			role:        role,
-			roleKey:     fmt.Sprintf("reviewer-%d", i+1),
-			path:        path,
-			archivePath: filepath.Join(l.r.runs.Dir(l.runID()), name),
-			sessionKey:  sessionKey,
-			logName:     fmt.Sprintf("handoff-review-p%d-%d.log", phase.Number, i+1),
-			prompt:      prompt,
-			model:       modelFor(l.r.opts.Config, role),
+			role:    fmt.Sprintf("reviewer-%d", i+1),
+			spec:    role,
+			adapter: adapter,
+			prompt:  prompt,
 			step: harness.Step{
 				Kind:   StepHandoffReview,
 				Phase:  phase.Number,
 				Output: path,
 			},
+			sessionKey:  sessionKey,
+			logName:     fmt.Sprintf("handoff-review-p%d-%d.log", phase.Number, i+1),
+			touch:       mayTouchNothing(),
+			reviewer:    role.String(),
+			path:        path,
+			archivePath: filepath.Join(l.r.runs.Dir(l.runID()), name),
 		})
 	}
 	verdicts, err := l.runReviewers(ctx, turns)
 	if err != nil {
 		return nil, l.recorder().Stop(err.Error())
 	}
-	if err := l.checkReviewTree(preTree); err != nil {
-		return nil, err
-	}
 	return verdicts, nil
 }
 
 // runReviewers runs reviewers in parallel and collects their verdicts. Their
 // streams go to transcripts only, so a shared terminal writer is not raced.
+// takeTurns owns the requests, the shared step save, the markers, and the
+// worktree guard; this function only archives what the reviewers wrote, parses
+// their verdicts, and sends the done events.
 func (l *lane) runReviewers(ctx context.Context, turns []reviewerTurn) ([]Verdict, error) {
-	outcomes := make([]reviewerOutcome, len(turns))
+	specs := make([]turnSpec, len(turns))
 	for i, turn := range turns {
-		index := i
-		reviewer := turn
-		agent := reviewer.agentNumber(index)
-		l.observe(EventReviewStarted, func(event *Event) {
-			event.Agent = agent
-			event.AgentRole = reviewer.role
-			event.State = AgentWorking
-			event.Detail = reviewer.reviewer
-		})
-		l.observeSession(agent, reviewer.role, l.cur().Sessions[reviewer.sessionKey])
+		spec := turn.turnSpec
+		spec.agent = turn.agentNumber(i)
+		spec.detail = turn.reviewer
+		spec.batch = true
+		specs[i] = spec
 	}
-	if len(turns) > 0 {
-		if step := turns[0].step.Kind; step != "" {
-			// Every reviewer in a batch runs the same kind of step, so save it
-			// once here. Saving from each goroutine would race with the other
-			// reviewers' usage writes.
-			if err := l.saveStep(step); err != nil {
-				return nil, err
-			}
-		}
+	results, batchErr := l.takeTurns(ctx, specs)
+	if len(results) != len(turns) {
+		return nil, batchErr
 	}
-	var wg sync.WaitGroup
-	for i := range turns {
-		wg.Go(func() {
-			reviewer := turns[i]
-			req := harness.Request{
-				Dir:           l.worktree.Dir,
-				Prompt:        reviewer.prompt,
-				Mode:          harness.Batch,
-				Model:         reviewer.model,
-				Session:       l.cur().Sessions[reviewer.sessionKey],
-				Permissions:   l.workerPermissions(),
-				Role:          reviewer.roleKey,
-				Step:          reviewer.step,
-				ResumePending: l.resumePending(reviewer.roleKey),
-			}
-			result, err := l.callHarness(ctx, turn{
-				adapter:  reviewer.adapter,
-				req:      req,
-				role:     reviewer.roleKey,
-				spec:     reviewer.role,
-				agent:    reviewer.agentNumber(i),
-				logName:  reviewer.logName,
-				reviewer: true,
-			})
-			if err != nil {
-				outcomes[i] = reviewerOutcome{err: err}
-				return
-			}
-			if result.Blocked {
-				outcomes[i] = reviewerOutcome{
-					blocked:  true,
-					prompted: result.Prompted,
-					agent:    result.Agent,
-					request:  result.BlockRequest,
-					session:  result.Session,
-				}
-				return
-			}
-			archiveFile(reviewer.path, reviewer.archivePath)
-			if reviewer.promptPath != "" {
-				archiveFile(reviewer.promptPath, reviewer.promptArchivePath)
-			}
-			var verdict Verdict
-			if reviewer.docsOnly {
-				verdict = parseDocVerdictFile(reviewer.path, reviewer.reviewer)
-			} else {
-				verdict = requireVerdict(reviewer.path, reviewer.reviewer)
-			}
-			outcomes[i] = reviewerOutcome{verdict: verdict, session: result.Session}
-		})
-	}
-	wg.Wait()
 
 	verdicts := make([]Verdict, 0, len(turns))
-	blockedRole, blockedAgent, blockedPrompted := "", "", false
-	var blockedRequest *harness.BlockRequest
-	for i, outcome := range outcomes {
-		agent := turns[i].agentNumber(i)
-		if outcome.err != nil {
+	var firstFailure error
+	for i, turn := range turns {
+		agent := turn.agentNumber(i)
+		result := results[i]
+		switch {
+		case result.err != nil:
 			l.observe(EventReviewDone, func(event *Event) {
 				event.Agent = agent
-				event.AgentRole = turns[i].role
+				event.AgentRole = turn.spec
 				event.State = AgentFailed
-				event.Detail = outcome.err.Error()
+				event.Detail = result.err.Error()
 			})
-			if clearErr := l.clearBlocker(turns[i].roleKey); clearErr != nil {
-				return nil, fmt.Errorf(
-					"reviewer %d: %w (and clearing the blocker failed: %w)",
-					agent,
-					outcome.err,
-					clearErr,
-				)
+			if firstFailure == nil {
+				firstFailure = fmt.Errorf("reviewer %d: %w", agent, result.err)
 			}
-			return nil, fmt.Errorf("reviewer %d: %w", agent, outcome.err)
-		}
-		if outcome.blocked {
+		case result.Blocked:
 			l.observe(EventReviewDone, func(event *Event) {
 				event.Agent = agent
-				event.AgentRole = turns[i].role
+				event.AgentRole = turn.spec
 				event.State = AgentBlocked
 			})
-			if outcome.session != "" {
-				l.cur().Sessions[turns[i].sessionKey] = outcome.session
-				l.observeSession(agent, turns[i].role, outcome.session)
+			if result.Session != "" {
+				l.observeSession(agent, turn.spec, result.Session)
 			}
-			if blockedRole == "" {
-				blockedRole, blockedAgent, blockedPrompted = turns[i].roleKey, outcome.agent, outcome.prompted
-				blockedRequest = outcome.request
+		default:
+			archiveFile(turn.path, turn.archivePath)
+			if turn.promptPath != "" {
+				archiveFile(turn.promptPath, turn.promptArchivePath)
 			}
-			continue
+			var verdict Verdict
+			if turn.docsOnly {
+				verdict = parseDocVerdictFile(turn.path, turn.reviewer)
+			} else {
+				verdict = requireVerdict(turn.path, turn.reviewer)
+			}
+			state := AgentPassed
+			if !turn.docsOnly && !verdict.Approved {
+				state = AgentFailed
+			}
+			l.observe(EventReviewDone, func(event *Event) {
+				event.Agent = agent
+				event.AgentRole = turn.spec
+				event.State = state
+				event.Issues = len(verdict.Issues)
+				event.Intent = verdict.Intent
+				event.Good = verdict.Good
+				event.IssueItems = verdict.Issues
+			})
+			if result.Session != "" {
+				l.observeSession(agent, turn.spec, result.Session)
+			}
+			verdicts = append(verdicts, verdict)
 		}
-		state := AgentPassed
-		if !turns[i].docsOnly && !outcome.verdict.Approved {
-			state = AgentFailed
-		}
-		verdict := outcome.verdict
-		role := turns[i].role
-		l.observe(EventReviewDone, func(event *Event) {
-			event.Agent = agent
-			event.AgentRole = role
-			event.State = state
-			event.Issues = len(verdict.Issues)
-			event.Intent = verdict.Intent
-			event.Good = verdict.Good
-			event.IssueItems = verdict.Issues
-		})
-		if outcome.session != "" {
-			l.cur().Sessions[turns[i].sessionKey] = outcome.session
-			l.observeSession(agent, role, outcome.session)
-		}
-		if err := l.clearBlocked(turns[i].roleKey); err != nil {
-			return nil, err
-		}
-		verdicts = append(verdicts, outcome.verdict)
 	}
-	if blockedRole != "" {
-		return nil, l.stopBlocked(blockedRole, blockedAgent, blockedPrompted, blockedRequest)
+	if firstFailure != nil {
+		return nil, firstFailure
+	}
+	if batchErr != nil {
+		return nil, batchErr
 	}
 	return verdicts, nil
 }
@@ -2189,37 +2110,20 @@ func (l *lane) clearTaskReviewerSessions() {
 	}
 }
 
-// checkReviewTree enforces the reviewer's read-only rule. A reviewer that
-// changed the worktree is undone and the run stops.
-func (l *lane) checkReviewTree(preTree string) error {
-	postTree, err := l.worktree.Tree()
-	if err != nil {
-		return err
-	}
-	if postTree == preTree {
-		return nil
-	}
-	if err := l.worktree.ResetToTree(preTree); err != nil {
-		return l.recorder().Stop(fmt.Sprintf("a reviewer changed the worktree and the reset failed: %v", err))
-	}
-	return l.recorder().Stop("a reviewer changed the worktree; its changes were reset")
-}
-
 // callHarness runs one adapter turn with a timeout and a transcript.
-func (l *lane) callHarness(ctx context.Context, t turn) (harness.Result, error) {
-	logFile, err := l.r.openLog(t.logName)
+func (l *lane) callHarness(ctx context.Context, spec turnSpec, req harness.Request) (harness.Result, error) {
+	logFile, err := l.r.openLog(spec.logName)
 	if err != nil {
 		return harness.Result{}, err
 	}
 	defer func() { _ = logFile.Close() }()
 
-	req := t.req
-	requestPath, err := l.prepareBlockRequest(t.logName)
+	requestPath, err := l.prepareBlockRequest(spec.logName)
 	if err != nil {
 		return harness.Result{}, err
 	}
 	req.Prompt = blockRequestPrompt(req.Prompt, requestPath)
-	narrate := narratorFor(t.adapter, req.Dir)
+	narrate := narratorFor(spec.adapter, req.Dir)
 	// A narrator is useful even without a display: it decodes streamed usage, so
 	// plain mode and Herdr panes still get per-role token and cost totals.
 	var live *logWriter
@@ -2227,9 +2131,9 @@ func (l *lane) callHarness(ctx context.Context, t turn) (harness.Result, error) 
 		live = &logWriter{
 			runner:  l.r,
 			lane:    l,
-			role:    t.role,
-			agent:   t.agent,
-			spec:    t.spec,
+			role:    spec.role,
+			agent:   spec.agent,
+			spec:    spec.spec,
 			narrate: narrate,
 		}
 		defer live.Flush()
@@ -2239,7 +2143,7 @@ func (l *lane) callHarness(ctx context.Context, t turn) (harness.Result, error) 
 		// The observer renders the stream, so it replaces the terminal copy.
 		req.Stdout = io.MultiWriter(logFile, live)
 		req.Stderr = req.Stdout
-	case t.stream:
+	case spec.stream:
 		stdout := []io.Writer{logFile, l.r.opts.Stdout}
 		stderr := []io.Writer{logFile, l.r.opts.Stderr}
 		if live != nil {
@@ -2256,7 +2160,7 @@ func (l *lane) callHarness(ctx context.Context, t turn) (harness.Result, error) 
 		req.Stderr = logFile
 	}
 
-	if step := t.req.Step.Kind; step != "" && !t.reviewer {
+	if step := req.Step.Kind; step != "" && !spec.batch {
 		// Save the step before the turn so a board can show live work from the
 		// state file alone. An empty step is a synthetic turn in a test, and a
 		// reviewer batch already saved its shared step before it started.
@@ -2272,43 +2176,43 @@ func (l *lane) callHarness(ctx context.Context, t turn) (harness.Result, error) 
 		defer cancel()
 	}
 	turnStarted := l.r.opts.Now()
-	result, runErr := t.adapter.Run(callCtx, req)
+	result, runErr := spec.adapter.Run(callCtx, req)
 	// The wall clock covers every turn, including harnesses that report no
 	// token usage, so phase and agent timing stays accurate.
-	l.addRoleDuration(t.role, l.r.opts.Now().Sub(turnStarted))
+	l.addRoleDuration(spec.role, l.r.opts.Now().Sub(turnStarted))
 	// A hosted runner reads its harness's own ledger and returns the turn's
 	// delta, split by model plus the same spend as one sum. A headless adapter
 	// streams its usage through the narrator and leaves both empty, so this fold
 	// never counts a turn twice.
 	if len(result.ByModel) > 0 {
 		for _, entry := range result.ByModel {
-			l.recordUsage(t.role, t.agent, t.spec, entry)
+			l.recordUsage(spec.role, spec.agent, spec.spec, entry)
 		}
 	} else if result.Usage != nil {
-		l.recordUsage(t.role, t.agent, t.spec, *result.Usage)
+		l.recordUsage(spec.role, spec.agent, spec.spec, *result.Usage)
 	}
 	if runErr != nil {
 		if callCtx.Err() != nil && ctx.Err() == nil {
 			return result, fmt.Errorf(
 				"%s timed out after %s; %s",
-				t.role,
+				spec.role,
 				l.r.callTimeout,
-				l.transcriptHint(t.logName),
+				l.transcriptHint(spec.logName),
 			)
 		}
-		return result, fmt.Errorf("%s: %w; %s", t.role, runErr, l.transcriptHint(t.logName))
+		return result, fmt.Errorf("%s: %w; %s", spec.role, runErr, l.transcriptHint(spec.logName))
 	}
 	if result.ExitCode != 0 {
 		return result, fmt.Errorf(
 			"%s exited with code %d; %s",
-			t.role,
+			spec.role,
 			result.ExitCode,
-			l.transcriptHint(t.logName),
+			l.transcriptHint(spec.logName),
 		)
 	}
 	request, err := readBlockRequest(requestPath)
 	if err != nil {
-		return result, fmt.Errorf("%s: %w", t.role, err)
+		return result, fmt.Errorf("%s: %w", spec.role, err)
 	}
 	if request != nil {
 		result.Blocked = true

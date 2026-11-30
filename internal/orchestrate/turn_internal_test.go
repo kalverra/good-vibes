@@ -3,11 +3,14 @@ package orchestrate
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -300,7 +303,203 @@ func TestTakeTurnPathPolicy(t *testing.T) {
 	})
 }
 
-// mustRel returns path relative to dir.
+// turnReviewerSpec builds a reviewer turn spec on logName.
+func turnReviewerSpec(adapter harness.Adapter, role, logName, verdictPath string) turnSpec {
+	return turnSpec{
+		role:       role,
+		spec:       Role{Harness: "fake", Model: "fake-model"},
+		agent:      1,
+		adapter:    adapter,
+		prompt:     "Review it.",
+		step:       harness.Step{Kind: StepFinalReview, Output: verdictPath},
+		sessionKey: role,
+		logName:    logName,
+		detail:     "fake:top",
+		touch:      mayTouchNothing(),
+	}
+}
+
+// writeTurnVerdict writes an approving verdict file for a reviewer.
+func writeTurnVerdict(t *testing.T, path string) {
+	t.Helper()
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o750))
+	require.NoError(t, os.WriteFile(path, []byte(`---
+verdict: approve
+reviewer: fake
+---
+# Review
+
+## Intent
+
+Reviewing the change.
+
+## Good
+
+- Keeps the seam.
+`), 0o600))
+}
+
+// TestTakeTurnsReviewerEditResetsAndStops pins the reviewer policy: an edit is
+// reset and the turn stops with the reviewer message.
+func TestTakeTurnsReviewerEditResetsAndStops(t *testing.T) {
+	t.Parallel()
+
+	l, dir, _ := newTurnLane(t)
+	path := filepath.Join(l.r.runs.Dir(l.runID()), "reviewer-1.md")
+	adapter := turnAdapterFunc(func(context.Context, harness.Request) (harness.Result, error) {
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "stray.txt"), []byte("stray\n"), 0o600))
+		writeTurnVerdict(t, path)
+		return harness.Result{Session: "sess-1"}, nil
+	})
+
+	_, err := l.takeTurns(context.Background(), []turnSpec{
+		turnReviewerSpec(adapter, "reviewer-1", "reviewer-1-p1-t1-a1.log", path),
+	})
+	require.ErrorIs(t, err, ErrStopped)
+	assert.Contains(t, l.r.run.StopReason, "a reviewer changed the worktree; its changes were reset")
+	assert.NoFileExists(t, filepath.Join(dir, "stray.txt"), "the reviewer's edit is reset")
+	assert.Equal(t, "sess-1", l.cur().Sessions["reviewer-1"], "the session still settles")
+}
+
+// TestTakeTurnsReviewerEditAndBlockStopsBlocked pins that a reviewer that edits
+// and blocks is reset too, and the blocker's reason is the stop.
+func TestTakeTurnsReviewerEditAndBlockStopsBlocked(t *testing.T) {
+	t.Parallel()
+
+	l, dir, _ := newTurnLane(t)
+	logName := "reviewer-1-p1-t1-a1.log"
+	requestPath := l.blockRequestPath(logName)
+	adapter := turnAdapterFunc(func(context.Context, harness.Request) (harness.Result, error) {
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "stray.txt"), []byte("stray\n"), 0o600))
+		writeBlockRequest(t, requestPath, "Which way?")
+		return harness.Result{Session: "sess-1", Prompted: true}, nil
+	})
+
+	_, err := l.takeTurns(context.Background(), []turnSpec{
+		turnReviewerSpec(adapter, "reviewer-1", logName, filepath.Join(dir, "reviewer-1.md")),
+	})
+	require.ErrorIs(t, err, ErrStopped)
+	assert.Contains(t, l.r.run.StopReason, "reviewer-1 needs you: Which way?")
+	assert.NotContains(t, l.r.run.StopReason, "changed the worktree")
+	assert.NoFileExists(t, filepath.Join(dir, "stray.txt"), "the reviewer's edit is reset")
+	require.NotNil(t, l.cur().Blocker)
+	assert.Equal(t, "reviewer-1", l.cur().Blocker.Role)
+}
+
+// TestRunReviewersBatchOneBlocked pins the batch order: one blocked reviewer
+// stops the batch, while the others archive their verdicts and clear their
+// markers.
+func TestRunReviewersBatchOneBlocked(t *testing.T) {
+	t.Parallel()
+
+	l, _, _ := newTurnLane(t)
+	l.cur().Pending = "reviewer-1"
+	l.cur().Blocker = &Blocker{Role: "reviewer-1", Question: "Earlier question"}
+
+	turns := make([]reviewerTurn, 0, 3)
+	for i := 1; i <= 3; i++ {
+		role := fmt.Sprintf("reviewer-%d", i)
+		name := fmt.Sprintf("final-review-%d.md", i)
+		path := l.runFile(name)
+		archivePath := filepath.Join(l.r.runs.Dir(l.runID()), name)
+		logName := fmt.Sprintf("final-review-%d.log", i)
+		requestPath := l.blockRequestPath(logName)
+		index := i
+		adapter := turnAdapterFunc(func(context.Context, harness.Request) (harness.Result, error) {
+			if index == 2 {
+				writeBlockRequest(t, requestPath, "Which way?")
+				return harness.Result{Session: fmt.Sprintf("sess-%d", index), Prompted: true}, nil
+			}
+			writeTurnVerdict(t, path)
+			return harness.Result{Session: fmt.Sprintf("sess-%d", index)}, nil
+		})
+		turns = append(turns, reviewerTurn{
+			turnSpec:    turnReviewerSpec(adapter, role, logName, path),
+			reviewer:    role,
+			path:        path,
+			archivePath: archivePath,
+		})
+	}
+
+	_, err := l.runReviewers(context.Background(), turns)
+	require.ErrorIs(t, err, ErrStopped)
+	assert.Contains(t, l.r.run.StopReason, "reviewer-2 needs you: Which way?")
+
+	for _, i := range []int{1, 3} {
+		archived := filepath.Join(l.r.runs.Dir(l.runID()), fmt.Sprintf("final-review-%d.md", i))
+		assert.FileExists(t, archived, "a reviewer beside the blocked one still archives its verdict")
+		assert.Equal(t, fmt.Sprintf("sess-%d", i), l.cur().Sessions[fmt.Sprintf("reviewer-%d", i)])
+	}
+	assert.Equal(t, "reviewer-2", l.cur().Pending)
+	require.NotNil(t, l.cur().Blocker)
+	assert.Equal(t, "reviewer-2", l.cur().Blocker.Role)
+}
+
+// turnTraceStore records the order of step saves and adapter runs.
+type turnTraceStore struct {
+	laneStore
+	mu    sync.Mutex
+	trace []string
+}
+
+// put records the step a save writes, then saves as usual.
+func (s *turnTraceStore) put(run *Run) error {
+	s.mu.Lock()
+	step := s.cursor().Step
+	s.trace = append(s.trace, "save:"+step)
+	s.mu.Unlock()
+	return s.laneStore.put(run)
+}
+
+// add records one adapter run.
+func (s *turnTraceStore) add(entry string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.trace = append(s.trace, entry)
+}
+
+// TestTakeTurnsSavesStepOnceBeforeRuns pins the lane-recorder rule: a batch
+// saves its shared step once, before any reviewer goroutine starts.
+func TestTakeTurnsSavesStepOnceBeforeRuns(t *testing.T) {
+	t.Parallel()
+
+	l, _, _ := newTurnLane(t)
+	store := &turnTraceStore{laneStore: l.store}
+	l.store = store
+	l.rec = nil
+
+	specs := make([]turnSpec, 0, 3)
+	for i := 1; i <= 3; i++ {
+		role := fmt.Sprintf("reviewer-%d", i)
+		adapter := turnAdapterFunc(func(context.Context, harness.Request) (harness.Result, error) {
+			store.add("run:" + role)
+			return harness.Result{}, nil
+		})
+		specs = append(specs, turnReviewerSpec(adapter, role, role+"-p1-a1.log", l.runFile(role+".md")))
+	}
+
+	_, err := l.takeTurns(context.Background(), specs)
+	require.NoError(t, err)
+
+	store.mu.Lock()
+	trace := append([]string(nil), store.trace...)
+	store.mu.Unlock()
+	saves := 0
+	firstRun := -1
+	for i, entry := range trace {
+		if entry == "save:"+string(StepFinalReview) {
+			saves++
+		}
+		if strings.HasPrefix(entry, "run:") && firstRun < 0 {
+			firstRun = i
+		}
+	}
+	assert.Equal(t, 1, saves, "the batch saves its shared step once")
+	require.NotNil(t, firstRun)
+	assert.Less(t, slices.Index(trace, "save:"+string(StepFinalReview)), firstRun,
+		"the step save lands before any reviewer runs")
+}
+
 func mustRel(t *testing.T, dir, path string) string {
 	t.Helper()
 	rel, err := filepath.Rel(dir, path)

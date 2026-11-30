@@ -112,13 +112,12 @@ func TestCallHarnessFoldsResultUsage(t *testing.T) {
 		CostUSD: 0.02, HasCost: true,
 	}
 
-	result, err := l.callHarness(context.Background(), turn{
+	result, err := l.callHarness(context.Background(), turnSpec{
 		adapter: resultUsageAdapter{usage: want},
-		req:     harness.Request{Dir: l.worktree.Dir},
 		role:    "worker",
 		spec:    Role{Harness: "fake", Model: "fake-model"},
 		logName: "result-usage.log",
-	})
+	}, harness.Request{Dir: l.worktree.Dir})
 	require.NoError(t, err)
 	require.NotNil(t, result.Usage)
 	assert.Equal(t, want, *result.Usage)
@@ -152,13 +151,12 @@ func TestCallHarnessCountsStreamedUsageOnce(t *testing.T) {
 		InputTokens: 40, OutputTokens: 8, CacheReadTokens: 2, CostUSD: 0.01, HasCost: true,
 	}
 
-	result, err := l.callHarness(context.Background(), turn{
+	result, err := l.callHarness(context.Background(), turnSpec{
 		adapter: streamUsageAdapter{usage: want},
-		req:     harness.Request{Dir: l.worktree.Dir},
 		role:    "worker",
 		spec:    Role{Harness: "fake", Model: "fake-model"},
 		logName: "stream-usage.log",
-	})
+	}, harness.Request{Dir: l.worktree.Dir})
 	require.NoError(t, err)
 	assert.Nil(t, result.Usage, "a headless adapter streams its usage instead of returning it")
 
@@ -192,13 +190,12 @@ func TestCallHarnessRecordsByModelOnce(t *testing.T) {
 		InputTokens: 100, OutputTokens: 10, CostUSD: 0.07, HasCost: true,
 	}
 
-	result, err := l.callHarness(context.Background(), turn{
+	result, err := l.callHarness(context.Background(), turnSpec{
 		adapter: byModelUsageAdapter{usage: sum, byModel: []harness.Usage{opus, sonnet}},
-		req:     harness.Request{Dir: l.worktree.Dir},
 		role:    "worker",
 		spec:    Role{Harness: "fake", Model: "claude-sonnet"},
 		logName: "by-model-usage.log",
-	})
+	}, harness.Request{Dir: l.worktree.Dir})
 	require.NoError(t, err)
 	require.NotNil(t, result.Usage)
 

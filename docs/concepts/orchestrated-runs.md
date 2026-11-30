@@ -650,10 +650,10 @@ Only the binary ticks `## TODO` and `## Reviews` checkboxes, writes commits, run
 agent that edits checkboxes or commits has its change reset and the run prints a warning. The binary undoes ticked boxes
 and branch moves after every worker turn, blocked or not. The binary, not the worker, decides what is next.
 
-Reviewers are told not to change the project. The binary enforces it: after every review it compares the worktree tree
-with the tree before review, resets any difference, and stops. Their only write is the verdict file, which they put
-inside the worktree's run folder so a harness sandbox allows it; the binary copies it to the project's
-`.good-vibes/runs/<id>/`.
+Reviewers are told not to change the project. The binary enforces it after every reviewer batch, blocked or not: it
+compares the tree with the one before the batch and resets any difference. A successful batch then stops; a blocked one
+keeps its blocker's reason and prints a warning. Their only write is the verdict file, inside the worktree's run folder
+so a harness sandbox allows it; the binary copies it to the project's `.good-vibes/runs/<id>/`.
 
 ## Runners
 
@@ -1162,11 +1162,11 @@ Any `## Bad` issue sends the change to the final worker like a failed verify. Th
 `Good` bullets, and every issue, plus every handoff; verify runs again, and the final reviewers check the new
 whole-change diff. Before each final review round, the binary syncs `Final review: <reviewer>` checkboxes under
 `## Reviews` in `design.md`, resets them to `[ ]` across fix rounds, and ticks each approved reviewer's box `[x]`. A
-reviewer that edits the worktree has its changes reset and the run stops, the same as any other review. A gate that runs
-any fix round and then passes writes a `final` checkpoint under the last phase, with task `0`, and folds the ticked
-`design.md` into the checkpoint; a clean first-pass approval folds `design.md` into the branch checkpoint without adding
-a new checkpoint, so its checkpoints match a run without a gate. Real-commit runs include the final checkpoint in the
-branch.
+reviewer that edits the worktree has its changes reset after every reviewer batch, blocked or not; an unblocked batch
+stops the run. A gate that runs any fix round and then passes writes a `final` checkpoint under the last phase, with
+task `0`, and folds the ticked `design.md` into the checkpoint; a clean first-pass approval folds `design.md` into the
+branch checkpoint without adding a new checkpoint, so its checkpoints match a run without a gate. Real-commit runs
+include the final checkpoint in the branch.
 
 Each final review round writes its own packet under `.good-vibes/runs/<id>/diffs/final-r<round>/`, with the layout in
 [Reviewer prompts](#reviewer-prompts). A reviewer that finds its prompt cut reads the saved copy beside its verdict.

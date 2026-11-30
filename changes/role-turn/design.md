@@ -100,20 +100,26 @@ type turnSpec struct {
 	detail     string // event detail
 	stream     bool
 	touch      mayTouch
+	// batch marks a turn that runs beside others on one lane. The batch saves
+	// the shared step once, before its goroutines start.
+	batch bool
 }
 
-// turnResult is what the turn left: the harness result and the tree before it.
+// turnResult is what the turn left: the harness result, the tree before it, and
+// the turn's failure when it ran and failed.
 type turnResult struct {
 	harness.Result
 	before string
+	err    error
 }
 
 // takeTurn runs one turn. err is ErrStopped (blocked, guard stop, or a recorder
 // stop) or a *turnFailure the caller may stop on or keep.
 func (l *lane) takeTurn(ctx context.Context, spec turnSpec) (turnResult, error)
 
-// takeTurns runs a batch in parallel. It returns every result, and the first
-// blocked role's stop after every finished turn is settled.
+// takeTurns runs a batch in parallel. It returns every result, with a failed
+// turn's error left in its result, and the first blocked role's stop after every
+// finished turn is settled.
 func (l *lane) takeTurns(ctx context.Context, specs []turnSpec) ([]turnResult, error)
 ```
 
@@ -311,7 +317,7 @@ Complexity: high (parallel reviewer goroutines must keep the recorder's save-onc
 
 Risk: high (a wrong batch snapshot resets the worker's tree, and a marker slip replays or drops a reviewer prompt)
 
-- [ ] Add `takeTurns` with one snapshot and one `mayTouchNothing` guard per batch, the step saved once before the
+- [x] Add `takeTurns` with one snapshot and one `mayTouchNothing` guard per batch, the step saved once before the
       goroutines, and markers and sessions settled in index order. Make `runReviewers` build specs, call `takeTurns`,
       and only archive and parse verdicts and send done events. Remove `checkReviewTree` and the hand-taken `preTree` in
       `review`, `reviewHandoff`, `finalReview`, and `reaskDocVerdicts`, and fold `turn` and `reviewerTurn` in
