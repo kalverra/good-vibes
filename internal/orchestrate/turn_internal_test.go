@@ -198,6 +198,52 @@ func TestTakeTurnFailureKeepsPending(t *testing.T) {
 	assert.Nil(t, l.cur().Blocker)
 }
 
+// TestAbandonTurnClearsLegacyHandoff pins endPhase's legacy branch: a handoff
+// worker turn a run saved by an older binary stopped on leaves no marker behind.
+func TestAbandonTurnClearsLegacyHandoff(t *testing.T) {
+	t.Parallel()
+
+	l, _, _ := newTurnLane(t)
+	l.cur().Pending = "worker"
+	l.cur().Blocker = &Blocker{Role: "worker", Agent: "old", Question: "Which way?"}
+	l.cur().Step = StepHandoff
+
+	require.NoError(t, l.abandonTurn("worker"))
+	assert.Empty(t, l.cur().Pending, "the handoff turn no longer exists, so a resume sends nothing")
+	assert.Nil(t, l.cur().Blocker, "the abandoned turn's question is gone too")
+}
+
+// TestAbandonTurnKeepsCloseout pins the exception: a close-out turn still
+// exists, so its markers stay for the resume to settle instead of resending.
+func TestAbandonTurnKeepsCloseout(t *testing.T) {
+	t.Parallel()
+
+	l, _, _ := newTurnLane(t)
+	l.cur().Pending = "worker"
+	l.cur().Blocker = &Blocker{Role: "worker", Question: "Which way?"}
+	l.cur().Step = StepCloseout
+
+	require.NoError(t, l.abandonTurn("worker"))
+	assert.Equal(t, "worker", l.cur().Pending)
+	require.NotNil(t, l.cur().Blocker)
+	assert.Equal(t, "Which way?", l.cur().Blocker.Question)
+}
+
+// TestBeginPhaseResetsMarkers pins that a phase boundary drops the turn markers
+// instead of writing them itself.
+func TestBeginPhaseResetsMarkers(t *testing.T) {
+	t.Parallel()
+
+	l, _, _ := newTurnLane(t)
+	l.r.seq = l
+	l.cur().Pending = "worker"
+	l.cur().Blocker = &Blocker{Role: "worker", Question: "Which way?"}
+
+	l.r.beginPhase(change.Phase{Number: 2})
+	assert.Empty(t, l.cur().Pending)
+	assert.Nil(t, l.cur().Blocker)
+}
+
 // TestTakeTurnWorkerPolicy pins that the work policy undoes ticks and commits
 // on a successful turn and on a blocked one, while keeping the worker's file
 // edits.

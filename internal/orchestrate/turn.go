@@ -387,6 +387,34 @@ func (l *lane) resumePending(role string) bool {
 	return l.r.opts.Plan != nil && l.cur().Pending == role
 }
 
+// abandonTurn drops a role's pending marker and its blocker after a turn that
+// no longer exists. A run saved by an older binary may have stopped during its
+// handoff worker turn, which the binary assembles itself now. A close-out turn
+// the run stopped on still exists, so its markers stay for the resume to settle.
+func (l *lane) abandonTurn(role string) error {
+	cur := l.cur()
+	if cur.Pending != role || cur.Step == StepCloseout {
+		return nil
+	}
+	l.clearTask()
+	return l.recorder().SaveWith(func(cur *Cursor) {
+		if cur.Pending == role {
+			cur.Pending = ""
+		}
+		if cur.Blocker != nil && cur.Blocker.Role == role {
+			cur.Blocker = nil
+		}
+	})
+}
+
+// resetMarkers drops both turn markers. A run that moves to a new phase has no
+// turn in flight, so beginPhase clears what a stopped turn left behind.
+func (l *lane) resetMarkers() {
+	cur := l.cur()
+	cur.Pending = ""
+	cur.Blocker = nil
+}
+
 // clearBlocked drops a completed turn's pending and blocker markers. A
 // successful unblocked turn no longer waits on a person.
 func (l *lane) clearBlocked(role string) error {

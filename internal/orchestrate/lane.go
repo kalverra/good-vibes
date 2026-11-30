@@ -948,15 +948,8 @@ func (l *lane) endPhase(ctx context.Context, phase change.Phase) error {
 	// A close-out turn the run stopped on still exists, so its pending marker
 	// stays and the resume settles that turn instead of sending the prompt
 	// again.
-	if l.cur().Pending == "worker" && l.cur().Step != StepCloseout {
-		l.cur().Pending = ""
-		if l.cur().Blocker != nil && l.cur().Blocker.Role == "worker" {
-			l.cur().Blocker = nil
-		}
-		l.clearTask()
-		if err := l.save(); err != nil {
-			return err
-		}
+	if err := l.abandonTurn("worker"); err != nil {
+		return err
 	}
 	if err := l.saveStep(StepHandoff); err != nil {
 		return err

@@ -325,7 +325,7 @@ Risk: high (a wrong batch snapshot resets the worker's tree, and a marker slip r
       blocked reviewer, and the save-once order under `-race`. Docs: the reviewer paragraph under "What the binary owns"
       and the final-gate reviewer sentence in `docs/concepts/orchestrated-runs.md` say the reset runs after every
       reviewer batch, blocked or not.
-- [ ] Route the last marker writes through `turn.go`: `endPhase`'s legacy worker branch calls `abandonTurn`, and
+- [x] Route the last marker writes through `turn.go`: `endPhase`'s legacy worker branch calls `abandonTurn`, and
       `runner.beginPhase` calls the marker reset. Test the legacy handoff resume and the close-out exception, and check
       the "Pending and blocker" section of `docs/reference/run-state.md` still matches the rules, rewriting any sentence
       that no longer does.

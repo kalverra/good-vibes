@@ -1223,8 +1223,7 @@ func (r *runner) beginPhase(phase change.Phase) {
 	r.run.VerifyTotal = 0
 	r.run.clearGateFailures()
 	r.run.TaskText = ""
-	r.run.Pending = ""
-	r.run.Blocker = nil
+	r.lane().resetMarkers()
 	r.run.PhaseReview = false
 	r.run.Step = ""
 	r.run.clearWorkerReviewerSessions()

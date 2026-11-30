@@ -131,7 +131,9 @@ worktree, such as `.good-vibes/runs/<id>/blockers/worker-p1-t1-a1.json`. A valid
 when a headless harness exited cleanly. The binary reads and consumes the file, so a resume cannot apply the same
 request twice. A repeated hosted block without a new request keeps the saved question and remedy and refreshes the agent
 name. A successful unblocked turn clears both markers; an unblocked turn that later fails a check or exits nonzero
-clears the blocker but leaves `pending` alone.
+clears the blocker but leaves `pending` alone. A phase boundary drops a stale `worker` pending marker and its blocker
+left by a handoff turn an older binary stopped on, because the binary assembles the handoff itself now. A close-out turn
+is the exception: its markers stay so a resume settles it instead of sending the prompt again.
 
 ## The one read model
 
