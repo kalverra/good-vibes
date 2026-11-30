@@ -267,3 +267,7 @@ tests cover each end to end)
       task-keeps-its-record row, and the empty summary row. Add a short "Checkpoint kinds" paragraph to
       `docs/concepts/orchestrated-runs.md` near the checkpoint usage section, naming the kinds and which ones commit at
       once, and add the term **Checkpoint kind** to `GLOSSARY.md`.
+
+## Reviews
+
+- [x] Final review: claude@claude-opus-5-5

@@ -562,6 +562,42 @@ func TestLaneCheckpointEmptySummaryWritesNothing(t *testing.T) {
 	assert.Equal(t, "stale", l.r.run.Forecast.BaseTip, "an empty summary leaves the forecast alone")
 }
 
+// TestLaneCheckpointHandoffOnAnotherPhaseWritesNothing pins that a handoff for
+// a phase other than the last checkpoint's phase is a no-op. A phase's handoff
+// must never fold into another phase's checkpoint.
+func TestLaneCheckpointHandoffOnAnotherPhaseWritesNothing(t *testing.T) {
+	t.Parallel()
+
+	phase := change.Phase{Number: 1, Name: "Build"}
+	f := newCheckpointFixture(t, false, phase)
+	l := f.l
+	writeCheckpointNote(t, l.taskNotePath(1))
+	task, err := l.checkpoint(checkpointWrite{
+		Kind:  kindTask,
+		Phase: phase,
+		Task:  1,
+		Text:  "Build it",
+	})
+	require.NoError(t, err)
+	commits := f.store.commits
+
+	l.r.run.Forecast = &Forecast{BaseTip: "stale"}
+	l.setStep(StepHandoff)
+
+	checkpoint, err := l.checkpoint(checkpointWrite{
+		Kind:  kindHandoff,
+		Phase: change.Phase{Number: 2, Name: "Ship"},
+	})
+	require.NoError(t, err)
+	assert.Zero(t, checkpoint, "a handoff on another phase writes nothing")
+	require.Len(t, l.cur().Checkpoints, 1)
+	assert.Equal(t, task, l.cur().Checkpoints[0], "the last record and its commit stay")
+	assert.Equal(t, StepHandoff, l.cur().Step, "a rejected handoff leaves the step")
+	assert.Equal(t, commits, f.store.commits, "a rejected handoff commits nothing")
+	require.NotNil(t, l.r.run.Forecast)
+	assert.Equal(t, "stale", l.r.run.Forecast.BaseTip, "a rejected handoff leaves the forecast alone")
+}
+
 // TestLaneCheckpointSummaryRefreshesForecast pins that a summary re-snapshot
 // moves the last checkpoint's tree and refreshes the forecast, keeping the
 // record's ref and usage.
