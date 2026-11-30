@@ -296,7 +296,7 @@ outcome)
 
 Risk: high (stashes and moves a person's files in the main checkout; only the unchanged cli tests guard the move)
 
-- [ ] Move `landSession` into ship as `session` with `decisions` and `result`; add the `Repo`, `Screen`, and `Forge`
+- [x] Move `landSession` into ship as `session` with `decisions` and `result`; add the `Repo`, `Screen`, and `Forge`
       ports, `NewGitRepo`, and `ship.Land`; `commit --merge` and `--checkout` call `ship.Land` with a tui screen adapter
       and a cli forge adapter and render its `Outcome`. Existing cli land tests pass unchanged in what they assert.
 - [ ] Add `ship.Ship` and `ship.Replay` with the `Resync` port and `result.shipState`; `implement` and `pr` call them,

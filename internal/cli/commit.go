@@ -140,11 +140,7 @@ func (c *command) replayRun(slug, per string, sign, merge, checkout bool) error 
 			mode = landCheckout
 		}
 		interactive := isTerminalReader(c.app.Stdin) && isTerminal(c.app.Stdout)
-		if c.canLandScreen(interactive) {
-			if err := c.applyLandInteractive(dir, loaded.Config, run, mode, sign); err != nil {
-				return err
-			}
-		} else if err := c.land(dir, loaded.Config, run, mode); err != nil {
+		if err := c.landRun(dir, loaded.Config, run, mode, sign, interactive); err != nil {
 			return err
 		}
 	}

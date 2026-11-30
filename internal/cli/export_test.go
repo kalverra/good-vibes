@@ -34,8 +34,11 @@ func ShipRecipeForTest(
 	stdout, stderr io.Writer,
 ) error {
 	c := &command{app: App{Stdout: stdout, Stderr: stderr}}
-	session, err := c.shipRecipe(dir, cfg, run, interactive)
-	c.recordShip(dir, cfg, run, session)
+	outcome, err := c.shipRecipe(dir, cfg, run, interactive)
+	if err == nil {
+		c.renderShipOutcome(dir, cfg, run, outcome)
+	}
+	c.recordShip(dir, cfg, run, outcome)
 	return err
 }
 

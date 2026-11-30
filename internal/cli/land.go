@@ -6,8 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -15,7 +13,6 @@ import (
 	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/closing"
 	"github.com/kalverra/good-vibes/internal/config"
-	"github.com/kalverra/good-vibes/internal/fsx"
 	"github.com/kalverra/good-vibes/internal/gitx"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
 	"github.com/kalverra/good-vibes/internal/publish"
@@ -30,37 +27,172 @@ const (
 	landCheckout = config.LandCheckout
 )
 
-// land brings a run's branch into the main checkout without a screen. It moves
-// the run's own start copy of the change folder out of the way, then lands.
-// A person's edits block the landing with an error naming them, so a
-// non-interactive caller never moves or stashes work it cannot ask about. The
-// screen owns the recovery choices in landSession.
-func (c *command) land(dir string, cfg config.Config, run *orchestrate.Run, mode string) error {
-	if run == nil {
-		return errors.New("land: no run")
+// shipOptions builds the landing options for one run. The screen is set only
+// when the caller can show one, and the forge only when a provider can open a
+// pull request.
+func (c *command) shipOptions(
+	dir string,
+	cfg config.Config,
+	run *orchestrate.Run,
+	interactive bool,
+) ship.Options {
+	o := ship.Options{
+		Dir:    dir,
+		Config: cfg,
+		Repo:   ship.NewGitRepo(dir, run),
+		Now:    c.app.Now,
+		Out:    c.app.Stdout,
+		Err:    c.app.Stderr,
 	}
-	if strings.TrimSpace(run.Branch) == "" {
-		return fmt.Errorf("run %s has no branch to land", run.ID)
+	if c.canLandScreen(interactive) {
+		o.Screen = cliScreen{c: c}
 	}
-	repo := gitx.New(dir)
-	if !repo.IsRepo() {
-		return fmt.Errorf("not a git repository: %s", dir)
+	if c.canOpenPR(cfg, run) {
+		o.Forge = newCLIForge(c, dir, cfg, run)
 	}
-	switch mode {
-	case landMerge, landCheckout:
-	default:
-		return fmt.Errorf("unknown landing mode %q", mode)
-	}
+	return o
+}
 
-	if err := c.backupMainTreeCopy(dir, repo, run, false, gitx.LandMode(mode)); err != nil {
+// landRun lands a run through ship and renders what it did. commit --merge and
+// --checkout use it.
+func (c *command) landRun(
+	dir string,
+	cfg config.Config,
+	run *orchestrate.Run,
+	mode string,
+	signed, interactive bool,
+) error {
+	outcome, err := ship.Land(
+		context.Background(), run, mode, signed, c.shipOptions(dir, cfg, run, interactive),
+	)
+	if err != nil {
 		return err
 	}
-	if err := c.applyLandMode(repo, run, mode); err != nil {
-		return err
+	c.renderShipOutcome(dir, cfg, run, outcome)
+	return nil
+}
+
+// cliScreen shows the landing screen through the injected hook or Bubble Tea.
+type cliScreen struct {
+	c *command
+}
+
+// Open shows the landing screen.
+func (s cliScreen) Open(ctx context.Context, opts ship.ScreenOptions) (*ship.ScreenResult, error) {
+	return s.c.openLand(ctx, opts)
+}
+
+// cliForge pushes a branch and opens or updates its pull request through the
+// cli publish flow.
+type cliForge struct {
+	c    *command
+	dir  string
+	cfg  config.Config
+	run  *orchestrate.Run
+	repo *gitx.Repo
+}
+
+func newCLIForge(c *command, dir string, cfg config.Config, run *orchestrate.Run) *cliForge {
+	return &cliForge{c: c, dir: dir, cfg: cfg, run: run, repo: gitx.New(dir)}
+}
+
+// RunPRLabel formats the Open PR row label for the ready view.
+func (f *cliForge) RunPRLabel(current string) string {
+	if f.run.PR != nil && f.run.PR.Number > 0 {
+		return fmt.Sprintf("Update PR #%d", f.run.PR.Number)
 	}
-	c.finishAutoClosedLanding(dir, cfg, run)
-	if mode == landMerge {
-		c.printBranchPRHint(run)
+	base := f.prBaseLabel(current)
+	if f.cfg.Publish.Draft {
+		return "Open draft PR against " + base
+	}
+	return "Open PR against " + base
+}
+
+// prBaseLabel resolves the display base branch for the Open PR label without
+// making network calls.
+func (f *cliForge) prBaseLabel(current string) string {
+	candidates, _ := buildPublishCandidates(
+		change.NewStore(f.cfg.ChangesDir(f.dir)),
+		[]*orchestrate.Run{f.run},
+	)
+	base, err := publish.ResolveBaseLocal(
+		f.repo,
+		candidates[0],
+		publish.PlanOptions{
+			ConfigBase:    f.cfg.Publish.Base,
+			Remote:        resolvePublishRemote(f.cfg.Publish, ""),
+			BranchForSlug: branchForSlugLookup(f.dir),
+		},
+		current,
+	)
+	if err != nil {
+		if current != "" {
+			return current
+		}
+		return "main"
+	}
+	return base
+}
+
+// BranchPRLabel formats the post-merge Open PR row: the branch the merge
+// landed on, and the branch its PR targets.
+func (f *cliForge) BranchPRLabel(current string) string {
+	candidates, _ := buildPublishCandidates(
+		change.NewStore(f.cfg.ChangesDir(f.dir)),
+		[]*orchestrate.Run{f.run},
+	)
+	candidates[0].Branch = current
+	candidates[0].BaseBranch = ""
+	base, err := publish.ResolveBaseLocal(
+		f.repo,
+		candidates[0],
+		publish.PlanOptions{
+			ConfigBase:    f.cfg.Publish.Base,
+			Remote:        resolvePublishRemote(f.cfg.Publish, ""),
+			BranchForSlug: branchForSlugLookup(f.dir),
+		},
+		"",
+	)
+	if err != nil || base == "" {
+		base = "main"
+	}
+	verb := "Open PR"
+	if f.cfg.Publish.Draft {
+		verb = "Open draft PR"
+	}
+	return fmt.Sprintf("%s for %s against %s", verb, current, base)
+}
+
+// OpenRunPR pushes the run branch and opens or updates its pull request.
+func (f *cliForge) OpenRunPR(ctx context.Context) (*ship.PRResult, error) {
+	res, err := f.c.publishSingleRun(ctx, f.dir, f.cfg, f.run)
+	if err != nil {
+		return nil, err
+	}
+	return publishedPR(res), nil
+}
+
+// OpenBranchPR pushes the branch the merge landed on and opens or updates its
+// pull request.
+func (f *cliForge) OpenBranchPR(ctx context.Context) (*ship.PRResult, error) {
+	branch, err := f.repo.CurrentBranch()
+	if err != nil {
+		return nil, err
+	}
+	res, err := f.c.publishCurrentBranch(
+		ctx, f.dir, f.cfg, f.run, branch, currentBranchOptions{},
+	)
+	if err != nil {
+		return nil, err
+	}
+	return publishedPR(res), nil
+}
+
+// publishedPR reports the pull request a publish result opened or updated.
+func publishedPR(res *publish.Result) *ship.PRResult {
+	if res != nil && len(res.Items) > 0 && res.Items[0].PR != nil {
+		pr := res.Items[0].PR
+		return &ship.PRResult{Number: pr.Number, URL: pr.URL, Base: pr.Base}
 	}
 	return nil
 }
@@ -75,172 +207,11 @@ func (c *command) printBranchPRHint(run *orchestrate.Run) {
 	})
 }
 
-// popLandingStash restores stashed local edits after a landing attempt. A
-// failed pop leaves the stash entry in place, so the edits are never lost.
-func (c *command) popLandingStash(repo *gitx.Repo, run *orchestrate.Run, landed bool) {
-	if err := repo.StashPop(); err != nil {
-		if landed {
-			writef(
-				c.app.Stderr,
-				"warning: %s landed, but the stashed local edits did not apply cleanly; "+
-					"they remain in `git stash list` for `git stash pop`\n",
-				run.Branch,
-			)
-			return
-		}
-		writef(
-			c.app.Stderr,
-			"warning: could not restore the stashed local edits; "+
-				"they remain in `git stash list` for `git stash pop`\n",
-		)
-	}
-}
-
-// applyLandMode merges or checks out the branch and reports the result. A
-// 3-way conflict comes back as a ship.MergeConflictError so the caller can
-// offer the checkout fallback.
-func (c *command) applyLandMode(repo *gitx.Repo, run *orchestrate.Run, mode string) error {
-	switch mode {
-	case landMerge:
-		conflicts, err := repo.MergeBranch(run.Branch)
-		if len(conflicts) > 0 {
-			current, currentErr := repo.CurrentBranch()
-			if currentErr != nil {
-				current = "the current branch"
-			}
-			return &ship.MergeConflictError{
-				Branch:  run.Branch,
-				Slug:    run.Slug,
-				Current: current,
-				Paths:   conflicts,
-			}
-		}
-		if err != nil {
-			return err
-		}
-		current, err := repo.CurrentBranch()
-		if err != nil {
-			return err
-		}
-		writef(c.app.Stdout, "merged %s into %s\n", run.Branch, current)
-	case landCheckout:
-		return c.checkoutRunBranch(repo, run)
-	}
-	return nil
-}
-
-// checkoutRunBranch switches the main checkout to the run branch.
-func (c *command) checkoutRunBranch(repo *gitx.Repo, run *orchestrate.Run) error {
-	if err := repo.Checkout(run.Branch); err != nil {
-		return err
-	}
-	writef(c.app.Stdout, "checked out %s\n", run.Branch)
-	return nil
-}
-
-// backupMainTreeCopy moves main-tree files the landing would overwrite into the
-// run folder. A file that matches the start copy or the branch is the run's
-// own copy, so moving it is safe. When overwriteStale is set, a person's edit
-// inside changes/<slug>/ moves too, after being backed up the same way. A
-// conflicting code file still stops the landing because it belongs in a stash.
-func (c *command) backupMainTreeCopy(
-	dir string,
-	repo *gitx.Repo,
-	run *orchestrate.Run,
-	overwriteStale bool,
-	mode gitx.LandMode,
-) error {
-	preflight, err := repo.InspectLanding(
-		run.Branch,
-		changePrefix(run.Slug),
-		run.ChangeCopy,
-		mode,
-		run.Close.Closed(),
-	)
-	if err != nil {
-		return err
-	}
-	if len(preflight.DirtyConflicts) > 0 {
-		return ship.DirtyTreeError(run.Branch, preflight)
-	}
-	if len(preflight.StaleChange) > 0 && !overwriteStale {
-		return ship.DirtyTreeError(run.Branch, preflight)
-	}
-	moved := make([]gitx.LandBlocker, 0, len(preflight.SafeBackups)+len(preflight.StaleChange))
-	moved = append(moved, preflight.SafeBackups...)
-	if overwriteStale {
-		moved = append(moved, preflight.StaleChange...)
-	}
-	if err := c.backupBlockers(dir, repo, run, moved); err != nil {
-		return err
-	}
-	if run.Close.Closed() {
-		if root, err := repo.Root(); err == nil {
-			pruneEmptyDirs(filepath.Join(root, filepath.FromSlash(changePrefix(run.Slug))))
-		}
-	}
-	return nil
-}
-
-// backupBlockers moves the given main-tree files into main-backup. Tracked
-// files also go back to HEAD so the landing sees a clean path.
-func (c *command) backupBlockers(
-	dir string,
-	repo *gitx.Repo,
-	run *orchestrate.Run,
-	blockers []gitx.LandBlocker,
-) error {
-	if len(blockers) == 0 {
-		return nil
-	}
-	root, err := repo.Root()
-	if err != nil {
-		return err
-	}
-	backupDir := mainBackupDir(dir, run)
-	for _, blocker := range blockers {
-		src := filepath.Join(root, filepath.FromSlash(blocker.Path))
-		dst := filepath.Join(backupDir, filepath.FromSlash(blocker.Path))
-		if err := moveFile(src, dst); err != nil {
-			return fmt.Errorf("back up %s: %w", blocker.Path, err)
-		}
-		if !blocker.Untracked {
-			// A tracked file must go back to HEAD as well as leave the worktree,
-			// so the landing sees a clean path.
-			if err := repo.RestorePath(blocker.Path); err != nil {
-				return err
-			}
-		}
-	}
-	writef(c.app.Stdout, "moved %d main-tree file(s) to %s\n", len(blockers), backupDir)
-	return nil
-}
-
-// changePrefix is the change folder a landing may overwrite after backing it
-// up.
-func changePrefix(slug string) string {
-	return "changes/" + slug
-}
-
-// mainBackupDir is where landing puts main-tree files it moves aside.
-func mainBackupDir(dir string, run *orchestrate.Run) string {
-	return filepath.Join(dir, ".good-vibes", "runs", run.ID, "main-backup")
-}
-
-// blockerPaths lists blocker paths in order.
-func blockerPaths(blockers []gitx.LandBlocker) []string {
-	paths := make([]string, 0, len(blockers))
-	for _, blocker := range blockers {
-		paths = append(paths, blocker.Path)
-	}
-	return paths
-}
-
 // ship finishes a done run with the recipe its policy asks for. It never ships
 // a stopped run: a person resumes or commits that one. Each step runs in order
-// through a landSession. The first step that needs a person opens the landing
-// screen there; without a terminal the run stops, keeps its branch, and prints
-// the commands that finish the recipe.
+// through ship. The first step that needs a person opens the landing screen
+// there; without a terminal the run stops, keeps its branch, and prints the
+// commands that finish the recipe.
 func (c *command) ship(dir string, cfg config.Config, run *orchestrate.Run, interactive bool) error {
 	if run == nil || run.Status != orchestrate.Done {
 		return nil
@@ -252,65 +223,39 @@ func (c *command) ship(dir string, cfg config.Config, run *orchestrate.Run, inte
 	if err != nil {
 		return err
 	}
-	var session *landSession
+	var outcome ship.Outcome
 	var shipErr error
 	if stillMoving {
-		session, shipErr = c.askShip(dir, cfg, run, interactive)
+		outcome, shipErr = c.askShip(dir, cfg, run, interactive)
 	} else if replayErr := c.replayForLanding(dir, cfg, run); replayErr != nil {
 		return replayErr
 	} else {
-		session, shipErr = c.shipRecipe(dir, cfg, run, interactive)
+		outcome, shipErr = c.shipRecipe(dir, cfg, run, interactive)
 	}
-	c.recordShip(dir, cfg, run, session)
+	if shipErr == nil {
+		c.renderShipOutcome(dir, cfg, run, outcome)
+	}
+	c.recordShip(dir, cfg, run, outcome)
 	return shipErr
 }
 
 // shipRecipe runs the ordered recipe a run's policy asks for. An empty recipe
-// keeps the branch; ask opens the landing screen. The session records what
+// keeps the branch; ask opens the landing screen. The outcome records what
 // happened so the report can name it.
 func (c *command) shipRecipe(
 	dir string,
 	cfg config.Config,
 	run *orchestrate.Run,
 	interactive bool,
-) (*landSession, error) {
+) (ship.Outcome, error) {
 	recipe := orchestrate.PolicyFor(run, cfg).Ship
-	if len(recipe) == 0 {
-		session := c.newLandSession(dir, cfg, run, "", cfg.Implement.Commit == config.CommitSign)
-		session.interactive = interactive
-		session.kept = true
-		c.printLandCommand(run)
-		return session, nil
-	}
 	if len(recipe) == 1 && recipe[0] == config.ShipAsk {
 		return c.askShip(dir, cfg, run, interactive)
 	}
-	session := c.newLandSession(dir, cfg, run, "", cfg.Implement.Commit == config.CommitSign)
-	session.interactive = interactive
-	session.recipe = slices.Clone(recipe)
-	// The recipe's merge step promises a fast-forward. The landing screen a
-	// step blocks into keeps that promise too; the manual landing does not.
-	session.ffOnly = true
-	return session, session.runRecipe()
-}
-
-// newLandSession builds a session for the main checkout.
-func (c *command) newLandSession(
-	dir string,
-	cfg config.Config,
-	run *orchestrate.Run,
-	mode string,
-	signed bool,
-) *landSession {
-	return &landSession{
-		c:      c,
-		dir:    dir,
-		cfg:    cfg,
-		run:    run,
-		repo:   gitx.New(dir),
-		mode:   mode,
-		signed: signed,
-	}
+	signed := cfg.Implement.Commit == config.CommitSign
+	return ship.RunRecipe(
+		context.Background(), run, recipe, signed, c.shipOptions(dir, cfg, run, interactive),
+	)
 }
 
 // recordShip saves what the recipe did and refreshes the run summary with it.
@@ -319,7 +264,7 @@ func (c *command) recordShip(
 	dir string,
 	cfg config.Config,
 	run *orchestrate.Run,
-	session *landSession,
+	outcome ship.Outcome,
 ) {
 	if run == nil || run.Status != orchestrate.Done {
 		return
@@ -329,19 +274,17 @@ func (c *command) recordShip(
 		now = c.app.Now
 	}
 	state := &orchestrate.ShipState{
-		Steps: slices.Clone(orchestrate.PolicyFor(run, cfg).Ship),
-		At:    now().UTC().Format(time.RFC3339),
+		Steps:        slices.Clone(orchestrate.PolicyFor(run, cfg).Ship),
+		At:           now().UTC().Format(time.RFC3339),
+		Signed:       outcome.Signed,
+		Merged:       outcome.MergedHead,
+		MergedBranch: outcome.MergedBranch,
+		CheckedOut:   outcome.CheckedOut,
+		Pushed:       outcome.Pushed,
+		Kept:         outcome.Kept || (!outcome.Landed && !outcome.PROpened),
 	}
-	if session != nil {
-		state.Signed = session.signed
-		state.Merged = session.mergedHead
-		state.MergedBranch = session.mergedBranch
-		state.CheckedOut = session.checkedOut
-		state.Pushed = session.pushed
-		state.Kept = session.kept || (!session.landed && !session.prOpened)
-		if len(session.ranSteps) > 0 {
-			state.Steps = slices.Clone(session.ranSteps)
-		}
+	if len(outcome.RanSteps) > 0 {
+		state.Steps = slices.Clone(outcome.RanSteps)
 	}
 	per := run.CommitPer
 	if per == "" {
@@ -402,41 +345,37 @@ func (c *command) askShip(
 	cfg config.Config,
 	run *orchestrate.Run,
 	interactive bool,
-) (*landSession, error) {
-	session := c.newLandSession(dir, cfg, run, "", cfg.Implement.Commit == config.CommitSign)
-	session.interactive = interactive
+) (ship.Outcome, error) {
+	signed := cfg.Implement.Commit == config.CommitSign
 	if c.canLandScreen(interactive) {
-		return session, session.open()
+		return ship.Land(
+			context.Background(), run, "", signed, c.shipOptions(dir, cfg, run, interactive),
+		)
 	}
 	if !interactive {
-		session.kept = true
-		c.printLandCommand(run)
-		return session, nil
+		return ship.RunRecipe(
+			context.Background(), run, nil, signed, c.shipOptions(dir, cfg, run, interactive),
+		)
 	}
 	choice, err := c.askLand(run.Branch)
 	if err != nil {
-		return session, err
+		return ship.Outcome{}, err
 	}
 	switch choice {
 	case "m":
-		err := c.land(dir, cfg, run, landMerge)
-		if err == nil {
-			session.landed = true
-			session.mergedHead, _ = session.repo.Head()
-			session.mergedBranch, _ = session.repo.CurrentBranch()
-		}
-		return session, err
+		return ship.Land(
+			context.Background(), run, landMerge, signed,
+			c.shipOptions(dir, cfg, run, interactive),
+		)
 	case "c":
-		err := c.land(dir, cfg, run, landCheckout)
-		if err == nil {
-			session.landed = true
-			session.checkedOut = true
-		}
-		return session, err
+		return ship.Land(
+			context.Background(), run, landCheckout, signed,
+			c.shipOptions(dir, cfg, run, interactive),
+		)
 	default:
-		session.kept = true
-		c.printLandCommand(run)
-		return session, nil
+		return ship.RunRecipe(
+			context.Background(), run, nil, signed, c.shipOptions(dir, cfg, run, interactive),
+		)
 	}
 }
 
@@ -449,201 +388,77 @@ func (c *command) canLandScreen(interactive bool) bool {
 	return interactive && isTerminalReader(c.app.Stdin) && isTerminal(c.app.Stdout)
 }
 
+// canOpenPR reports whether a forge can push the run branch and open a PR.
+func (c *command) canOpenPR(cfg config.Config, run *orchestrate.Run) bool {
+	if run == nil || strings.TrimSpace(run.Branch) == "" {
+		return false
+	}
+	return cfg.Publish.Provider != "" || c.app.PublishProvider != nil
+}
+
 // openLand shows the landing screen through the injected hook or Bubble Tea.
 func (c *command) openLand(ctx context.Context, opts ship.ScreenOptions) (*ship.ScreenResult, error) {
+	opts.Stdin = c.app.Stdin
+	opts.Stdout = c.app.Stdout
 	if c.app.Land != nil {
 		return c.app.Land(ctx, opts)
 	}
 	return tui.Land(ctx, opts)
 }
 
-// applyLandInteractive opens the landing screen. A configured mode with no
-// blockers lands directly; otherwise the screen opens with the problem it
-// found, or on the ready view for the ask mode.
-func (c *command) applyLandInteractive(
+// renderShipOutcome prints what ship did: the recipe commands still to run, the
+// land-later pair, the close step after a landing, and the PR hint.
+func (c *command) renderShipOutcome(
 	dir string,
 	cfg config.Config,
 	run *orchestrate.Run,
-	mode string,
+	outcome ship.Outcome,
+) {
+	if run == nil {
+		return
+	}
+	if len(outcome.Next) > 0 {
+		c.printRecipeCommands(run, cfg, outcome.Signed, outcome.Next)
+		return
+	}
+	if !outcome.Landed {
+		if outcome.Kept {
+			c.printLandCommand(run)
+		}
+		return
+	}
+	if run.Close.Closed() {
+		c.finishAutoClosedLanding(dir, cfg, run)
+	} else {
+		writef(c.app.Stdout, "%s\n", closing.NextStep(
+			closing.Tree{Dir: dir, Config: cfg}, run.Slug, run.Close,
+		))
+	}
+	if outcome.PRHint {
+		c.printBranchPRHint(run)
+	}
+}
+
+// printRecipeCommands names the commands that finish a stopped recipe.
+func (c *command) printRecipeCommands(
+	run *orchestrate.Run,
+	cfg config.Config,
 	signed bool,
-) error {
-	session := &landSession{
-		c:      c,
-		dir:    dir,
-		cfg:    cfg,
-		run:    run,
-		repo:   gitx.New(dir),
-		mode:   mode,
-		signed: signed,
-	}
-	return session.open()
-}
-
-// landSession drives one landing through the screen. It owns the decisions a
-// person makes in the recovery view so the screen never touches git directly.
-type landSession struct {
-	c    *command
-	dir  string
-	cfg  config.Config
-	run  *orchestrate.Run
-	repo *gitx.Repo
-	mode string
-	// recipe is the ordered ship steps still to run. It is nil for a screen
-	// opened on its own.
-	recipe []string
-	// ffOnly makes the recipe's merge step refuse a merge commit. A person on
-	// the screen can still ask for one through the manual landing.
-	ffOnly bool
-	// interactive reports whether the caller has a terminal. Tests inject a
-	// screen and do not need it.
-	interactive bool
-	// preselect puts the screen's cursor on the step that blocked.
-	preselect ship.Action
-
-	pending        string
-	overwriteStale bool
-	stashConflicts bool
-	stashed        bool
-	landed         bool
-	signed         bool
-	// prOpened is set when the screen opened the post-merge pull request.
-	prOpened bool
-	// mergedHead and mergedBranch record a successful fast-forward, and
-	// checkedOut records a switch. pushed records a pushed base branch. The
-	// ship outcome saves them for the report and the summary.
-	mergedHead   string
-	mergedBranch string
-	checkedOut   bool
-	pushed       bool
-	kept         bool
-	// ranSteps are the recipe steps that finished, in order.
-	ranSteps []string
-}
-
-// runRecipe runs ship steps in order. The first step that blocks opens the
-// landing screen there and continues the rest when the person finishes it.
-func (s *landSession) runRecipe() error {
-	for i, step := range s.recipe {
-		problem, err := s.performStep(step)
-		if problem == nil && err == nil {
-			s.ranSteps = append(s.ranSteps, step)
-			continue
-		}
-		return s.blockAt(i, problem, err)
-	}
-	s.kept = !s.landed && !s.prOpened
-	s.printDone()
-	return nil
-}
-
-// performStep runs one ship step. A non-nil problem means the step needs a
-// person in the recovery view.
-func (s *landSession) performStep(step string) (*ship.Problem, error) {
-	switch step {
-	case config.ShipSign:
-		if s.signed {
-			return nil, nil
-		}
-		_, err := s.sign(s.grouping())
-		return nil, err
-	case config.ShipMerge, config.ShipCheckout:
-		s.pending = step
-		return s.landPending()
-	case config.ShipPush:
-		return nil, s.pushBase()
-	case config.ShipPR:
-		_, err := s.openPR()
-		return nil, err
-	default:
-		return nil, fmt.Errorf("unknown ship step %q", step)
-	}
-}
-
-// blockAt opens the landing screen at the step that blocked. Without a
-// terminal, or for a step the screen cannot run, it prints the commands that
-// finish the recipe instead.
-func (s *landSession) blockAt(index int, problem *ship.Problem, stepErr error) error {
-	step := s.recipe[index]
-	if stepErr != nil {
-		writef(s.c.app.Stderr, "warning: ship %s: %v\n", step, stepErr)
-	}
-	if !s.c.canLandScreen(s.interactive) || step == config.ShipPush {
-		if problem != nil {
-			writef(s.c.app.Stderr, "%s\n", problem.Summary)
-		}
-		s.kept = !s.landed && !s.prOpened
-		s.printRecipeCommand(s.recipe[index:])
-		return nil
-	}
-	s.preselect = actionForStep(step)
-	preflight, err := s.preflight()
-	if err != nil {
-		return err
-	}
-	result, err := s.c.openLand(context.Background(), s.options(preflight, problem))
-	if err != nil {
-		return err
-	}
-	if result == nil || result.Action == ship.Keep || !stepDone(step, result.Action) {
-		s.kept = !s.landed && !s.prOpened
-		s.printRecipeCommand(s.recipe[index:])
-		return nil
-	}
-	s.ranSteps = append(s.ranSteps, step)
-	s.recipe = s.recipe[index+1:]
-	return s.runRecipe()
-}
-
-// stepDone reports whether a screen action finished the blocking ship step.
-func stepDone(step string, action ship.Action) bool {
-	switch step {
-	case config.ShipSign:
-		return action == ship.Sign
-	case config.ShipMerge:
-		return action == ship.Merge
-	case config.ShipCheckout:
-		return action == ship.Switch
-	case config.ShipPR:
-		return action == ship.OpenPR
-	default:
-		return false
-	}
-}
-
-// pushBase pushes the base branch after a merge.
-func (s *landSession) pushBase() error {
-	branch := strings.TrimSpace(s.run.BaseBranch)
-	if branch == "" {
-		current, err := s.repo.CurrentBranch()
-		if err != nil {
-			return fmt.Errorf("push: cannot find the base branch: %w", err)
-		}
-		branch = current
-	}
-	remote := resolvePublishRemote(s.cfg.Publish, "")
-	if err := s.repo.PushBranch(remote, branch, ""); err != nil {
-		return fmt.Errorf("push %s to %s: %w", branch, remote, err)
-	}
-	s.pushed = true
-	writef(s.c.app.Stdout, "pushed %s to %s\n", branch, remote)
-	return nil
-}
-
-// printRecipeCommand names the commands that finish a stopped recipe.
-func (s *landSession) printRecipeCommand(steps []string) {
+	steps []string,
+) {
 	commands := make([]tui.NextStep, 0, len(steps))
 	for _, step := range steps {
 		switch step {
 		case config.ShipSign:
 			commands = append(commands, tui.NextStep{
 				Label:   "sign",
-				Command: "good-vibes sign " + s.run.Slug,
+				Command: "good-vibes sign " + run.Slug,
 				Note:    "sign the branch's commits",
 			})
 		case config.ShipMerge:
-			command := fmt.Sprintf("good-vibes commit %s --merge", s.run.Slug)
-			if s.signed {
-				command = fmt.Sprintf("good-vibes commit %s --sign --merge", s.run.Slug)
+			command := fmt.Sprintf("good-vibes commit %s --merge", run.Slug)
+			if signed {
+				command = fmt.Sprintf("good-vibes commit %s --sign --merge", run.Slug)
 			}
 			commands = append(commands, tui.NextStep{
 				Label:   "merge",
@@ -651,9 +466,9 @@ func (s *landSession) printRecipeCommand(steps []string) {
 				Note:    "merge the branch into this checkout",
 			})
 		case config.ShipCheckout:
-			command := fmt.Sprintf("good-vibes commit %s --checkout", s.run.Slug)
-			if s.signed {
-				command = fmt.Sprintf("good-vibes commit %s --sign --checkout", s.run.Slug)
+			command := fmt.Sprintf("good-vibes commit %s --checkout", run.Slug)
+			if signed {
+				command = fmt.Sprintf("good-vibes commit %s --sign --checkout", run.Slug)
 			}
 			commands = append(commands, tui.NextStep{
 				Label:   "checkout",
@@ -661,517 +476,32 @@ func (s *landSession) printRecipeCommand(steps []string) {
 				Note:    "check out the branch in the main workspace",
 			})
 		case config.ShipPush:
-			branch := strings.TrimSpace(s.run.BaseBranch)
+			branch := strings.TrimSpace(run.BaseBranch)
 			if branch == "" {
 				branch = "main"
 			}
 			commands = append(commands, tui.NextStep{
 				Label:   "push",
-				Command: fmt.Sprintf("git push -u %s %s", resolvePublishRemote(s.cfg.Publish, ""), branch),
+				Command: fmt.Sprintf("git push -u %s %s", resolvePublishRemote(cfg.Publish, ""), branch),
 				Note:    "push the base branch",
 			})
 		case config.ShipPR:
 			note := "push the branch and open a PR"
-			if s.run.PR != nil {
-				note = fmt.Sprintf("push new commits and update PR #%d", s.run.PR.Number)
+			if run.PR != nil {
+				note = fmt.Sprintf("push new commits and update PR #%d", run.PR.Number)
 			}
 			commands = append(commands, tui.NextStep{
 				Label:   "pr",
-				Command: "good-vibes pr " + s.run.Slug,
+				Command: "good-vibes pr " + run.Slug,
 				Note:    note,
 			})
 		}
 	}
 	if len(commands) == 0 {
-		s.c.printLandCommand(s.run)
+		c.printLandCommand(run)
 		return
 	}
-	tui.RenderNextSteps(s.c.app.Stdout, commands...)
-}
-
-// actionForStep maps a ship step to the screen action that finishes it.
-func actionForStep(step string) ship.Action {
-	switch step {
-	case config.ShipSign:
-		return ship.Sign
-	case config.ShipCheckout:
-		return ship.Switch
-	case config.ShipPR:
-		return ship.OpenPR
-	default:
-		return ship.Merge
-	}
-}
-
-// open lands a configured mode directly when nothing blocks it, then falls
-// back to the screen for the ready view or the recovery view.
-func (s *landSession) open() error {
-	preflight, err := s.preflight()
-	if err != nil {
-		return err
-	}
-	var problem *ship.Problem
-	if s.mode != "" {
-		s.pending = s.mode
-		problem, err = s.landPending()
-		if err != nil {
-			return err
-		}
-		if problem == nil {
-			s.printDone()
-			return nil
-		}
-	}
-	result, err := s.c.openLand(context.Background(), s.options(preflight, problem))
-	if err != nil {
-		return err
-	}
-	if result == nil || result.Action == ship.Keep {
-		s.kept = !s.landed && !s.prOpened
-		s.c.printLandCommand(s.run)
-		return nil
-	}
-	s.kept = !s.landed && !s.prOpened
-	s.printDone()
-	return nil
-}
-
-// options builds the screen from the current session and preflight.
-func (s *landSession) options(preflight gitx.LandPreflight, problem *ship.Problem) ship.ScreenOptions {
-	view := ship.PreflightView(preflight, s.run.ID)
-	if problem == nil && s.pending == "" && s.mode == "" {
-		if checkout, err := s.preflightFor(gitx.LandCheckout); err == nil {
-			view.SwitchBlockers = ship.SwitchBlockers(preflight, checkout)
-		}
-	}
-	opts := ship.ScreenOptions{
-		Change:    s.run.Slug,
-		RunID:     s.run.ID,
-		Branch:    s.run.Branch,
-		Current:   preflight.CurrentBranch,
-		Grouping:  s.grouping(),
-		Commits:   s.commits(),
-		Preflight: view,
-		Problem:   problem,
-		Apply:     s.apply,
-		Recheck:   s.recheck,
-		Signed:    s.signed,
-		Preselect: s.preselect,
-		Stdin:     s.c.app.Stdin,
-		Stdout:    s.c.app.Stdout,
-	}
-	if s.canCycle() {
-		opts.Cycle = s.cycle
-	}
-	if s.canSign() {
-		opts.Sign = s.sign
-	}
-	if s.canOpenPR() {
-		opts.OpenPR = s.openPR
-		opts.PRLabel = s.prLabel(preflight)
-		opts.OpenBranchPR = s.openBranchPR
-		opts.BranchPRLabel = s.branchPRLabel(preflight)
-	}
-	return opts
-}
-
-// apply records a decision from the recovery view and retries the landing.
-func (s *landSession) apply(action ship.Action) (*ship.Problem, error) {
-	switch action {
-	case ship.Merge:
-		s.pending = landMerge
-	case ship.Switch:
-		s.pending = landCheckout
-	case ship.Overwrite:
-		s.overwriteStale = true
-	case ship.Stash:
-		s.stashConflicts = true
-	default:
-		return nil, fmt.Errorf("unknown landing action %q", action)
-	}
-	return s.landPending()
-}
-
-// landPending runs the pending action with the decisions made so far. A dirty
-// tree or a 3-way conflict comes back as a problem the screen can recover from.
-func (s *landSession) landPending() (*ship.Problem, error) {
-	if s.pending == "" {
-		return nil, errors.New("land: no landing action")
-	}
-	preflight, err := s.preflight()
-	if err != nil {
-		return nil, err
-	}
-	if problem := ship.Blocked(preflight, ship.Decisions{
-		Action:         actionForMode(s.pending),
-		OverwriteStale: s.overwriteStale,
-		StashConflicts: s.stashConflicts,
-	}, s.run.ID); problem != nil {
-		return problem, nil
-	}
-	if s.stashConflicts {
-		if err := s.repo.StashPaths(
-			"good-vibes land "+s.run.Branch,
-			blockerPaths(preflight.DirtyConflicts),
-		); err != nil {
-			return nil, err
-		}
-		s.stashConflicts = false
-		s.stashed = true
-	}
-	if err := s.c.backupMainTreeCopy(s.dir, s.repo, s.run, s.overwriteStale, s.landingMode()); err != nil {
-		s.restoreStash(false)
-		return nil, err
-	}
-	s.overwriteStale = false
-
-	var landErr error
-	if s.ffOnly && s.pending == landMerge {
-		problem, err := s.landFastForward(preflight)
-		if problem != nil || err != nil {
-			s.restoreStash(false)
-			return problem, err
-		}
-	} else {
-		landErr = s.c.applyLandMode(s.repo, s.run, s.pending)
-		if conflict, ok := errors.AsType[*ship.MergeConflictError](landErr); ok {
-			s.restoreStash(false)
-			return ship.ConflictProblem(conflict, preflight, s.run.ID), nil
-		}
-	}
-	if s.stashed {
-		s.c.popLandingStash(s.repo, s.run, landErr == nil)
-		s.stashed = false
-	}
-	if landErr != nil {
-		return nil, landErr
-	}
-	s.landed = true
-	switch s.pending {
-	case landMerge:
-		s.mergedHead, _ = s.repo.Head()
-		s.mergedBranch, _ = s.repo.CurrentBranch()
-	case landCheckout:
-		s.checkedOut = true
-	}
-	return nil, nil
-}
-
-// landFastForward moves the main checkout forward to the run branch for the
-// recipe's merge step. A diverged base or a checkout on another branch comes
-// back as a problem for a person, because an unattended recipe must not write a
-// merge commit or land the run on a branch it did not name.
-func (s *landSession) landFastForward(preflight gitx.LandPreflight) (*ship.Problem, error) {
-	if want := strings.TrimSpace(s.run.BaseBranch); want != "" && preflight.CurrentBranch != want {
-		view := ship.PreflightView(preflight, s.run.ID)
-		return &ship.Problem{
-			Action: ship.Merge,
-			Summary: fmt.Sprintf(
-				"The main checkout is on %s, not %s; check out %s before merging.",
-				preflight.CurrentBranch,
-				want,
-				want,
-			),
-			CanSwitch: true,
-			Preflight: &view,
-		}, nil
-	}
-	moved, err := s.repo.FastForward(s.run.Branch)
-	if err != nil {
-		return nil, err
-	}
-	if !moved {
-		view := ship.PreflightView(preflight, s.run.ID)
-		return &ship.Problem{
-			Action: ship.Merge,
-			Summary: fmt.Sprintf(
-				"%s cannot fast-forward into %s; merge it by hand to create a merge commit.",
-				s.run.Branch,
-				preflight.CurrentBranch,
-			),
-			CanSwitch: true,
-			Preflight: &view,
-		}, nil
-	}
-	current, err := s.repo.CurrentBranch()
-	if err != nil {
-		return nil, err
-	}
-	writef(s.c.app.Stdout, "merged %s into %s\n", s.run.Branch, current)
-	s.landed = true
-	s.mergedHead, _ = s.repo.Head()
-	s.mergedBranch = current
-	return nil, nil
-}
-
-// restoreStash puts stashed local edits back after a failed landing attempt.
-func (s *landSession) restoreStash(landed bool) {
-	if !s.stashed {
-		return
-	}
-	s.c.popLandingStash(s.repo, s.run, landed)
-	s.stashed = false
-}
-
-// recheck refreshes the preflight after a person fixes files elsewhere. It
-// clears pending decisions so the screen reports the tree as it is now.
-func (s *landSession) recheck() (ship.Preflight, error) {
-	s.overwriteStale = false
-	s.stashConflicts = false
-	preflight, err := s.preflight()
-	if err != nil {
-		return ship.Preflight{}, err
-	}
-	return ship.PreflightView(preflight, s.run.ID), nil
-}
-
-// landingMode is the action the session is trying now, or the configured mode
-// before a choice is made. It picks the revision range the preflight compares.
-func (s *landSession) landingMode() gitx.LandMode {
-	mode := s.pending
-	if mode == "" {
-		mode = s.mode
-	}
-	return gitx.LandMode(mode)
-}
-
-// preflight inspects the main tree without touching it.
-func (s *landSession) preflight() (gitx.LandPreflight, error) {
-	return s.preflightFor(s.landingMode())
-}
-
-// preflightFor inspects the main tree for one explicit landing mode.
-func (s *landSession) preflightFor(mode gitx.LandMode) (gitx.LandPreflight, error) {
-	return s.repo.InspectLanding(
-		s.run.Branch,
-		changePrefix(s.run.Slug),
-		s.run.ChangeCopy,
-		mode,
-		s.run.Close.Closed(),
-	)
-}
-
-// grouping is the commit grouping the branch currently holds.
-func (s *landSession) grouping() string {
-	if s.run.CommitPer != "" {
-		return s.run.CommitPer
-	}
-	return orchestrate.PerTask
-}
-
-// commits counts the commits the branch will hold at the current grouping.
-func (s *landSession) commits() int {
-	plans, err := orchestrate.CommitPlans(s.run, s.grouping())
-	if err != nil {
-		return 0
-	}
-	return len(plans)
-}
-
-// canCycle reports whether the screen may replay the branch with a new
-// grouping. Real-commit runs keep their signatures and are not replayed.
-func (s *landSession) canCycle() bool {
-	if s.cfg.Implement.Commit == config.CommitUnsigned ||
-		s.cfg.Implement.Commit == config.CommitSign {
-		return false
-	}
-	return len(s.run.Checkpoints) > 0
-}
-
-// canSign reports whether the screen may replay the branch with signed
-// commits. A run that already signs its commits has nothing to offer, and a
-// run without checkpoints has no trees to replay.
-func (s *landSession) canSign() bool {
-	if s.cfg.Implement.Commit == config.CommitSign {
-		return false
-	}
-	return len(s.run.Checkpoints) > 0
-}
-
-// canOpenPR reports whether the landing screen can push the branch and open a PR.
-func (s *landSession) canOpenPR() bool {
-	if s.run == nil || strings.TrimSpace(s.run.Branch) == "" {
-		return false
-	}
-	return s.cfg.Publish.Provider != "" || s.c.app.PublishProvider != nil
-}
-
-// prLabel formats the Open PR row label for the ready view.
-func (s *landSession) prLabel(preflight gitx.LandPreflight) string {
-	if s.run.PR != nil && s.run.PR.Number > 0 {
-		return fmt.Sprintf("Update PR #%d", s.run.PR.Number)
-	}
-	base := s.prBaseLabel(preflight)
-	if s.cfg.Publish.Draft {
-		return "Open draft PR against " + base
-	}
-	return "Open PR against " + base
-}
-
-// prBaseLabel resolves the display base branch for the Open PR label without
-// making network calls.
-func (s *landSession) prBaseLabel(preflight gitx.LandPreflight) string {
-	candidates, _ := buildPublishCandidates(
-		change.NewStore(s.cfg.ChangesDir(s.dir)),
-		[]*orchestrate.Run{s.run},
-	)
-	base, err := publish.ResolveBaseLocal(
-		s.repo,
-		candidates[0],
-		publish.PlanOptions{
-			ConfigBase:    s.cfg.Publish.Base,
-			Remote:        resolvePublishRemote(s.cfg.Publish, ""),
-			BranchForSlug: branchForSlugLookup(s.dir),
-		},
-		preflight.CurrentBranch,
-	)
-	if err != nil {
-		if preflight.CurrentBranch != "" {
-			return preflight.CurrentBranch
-		}
-		return "main"
-	}
-	return base
-}
-
-// openPR pushes the run branch and opens or updates its pull request.
-func (s *landSession) openPR() (ship.PRResult, error) {
-	res, err := s.c.publishSingleRun(context.Background(), s.dir, s.cfg, s.run)
-	if err != nil {
-		return ship.PRResult{}, err
-	}
-	s.prOpened = true
-	if res != nil && len(res.Items) > 0 && res.Items[0].PR != nil {
-		pr := res.Items[0].PR
-		return ship.PRResult{
-			Number: pr.Number,
-			URL:    pr.URL,
-			Base:   pr.Base,
-		}, nil
-	}
-	return ship.PRResult{}, nil
-}
-
-// branchPRLabel formats the post-merge Open PR row: the branch the merge
-// landed on, and the branch its PR targets.
-func (s *landSession) branchPRLabel(preflight gitx.LandPreflight) string {
-	current := preflight.CurrentBranch
-	candidates, _ := buildPublishCandidates(
-		change.NewStore(s.cfg.ChangesDir(s.dir)),
-		[]*orchestrate.Run{s.run},
-	)
-	candidates[0].Branch = current
-	candidates[0].BaseBranch = ""
-	base, err := publish.ResolveBaseLocal(
-		s.repo,
-		candidates[0],
-		publish.PlanOptions{
-			ConfigBase:    s.cfg.Publish.Base,
-			Remote:        resolvePublishRemote(s.cfg.Publish, ""),
-			BranchForSlug: branchForSlugLookup(s.dir),
-		},
-		"",
-	)
-	if err != nil || base == "" {
-		base = "main"
-	}
-	verb := "Open PR"
-	if s.cfg.Publish.Draft {
-		verb = "Open draft PR"
-	}
-	return fmt.Sprintf("%s for %s against %s", verb, current, base)
-}
-
-// openBranchPR pushes the branch the merge landed on and opens or updates its
-// pull request.
-func (s *landSession) openBranchPR() (ship.PRResult, error) {
-	branch, err := s.repo.CurrentBranch()
-	if err != nil {
-		return ship.PRResult{}, err
-	}
-	res, err := s.c.publishCurrentBranch(
-		context.Background(), s.dir, s.cfg, s.run, branch, currentBranchOptions{},
-	)
-	if err != nil {
-		return ship.PRResult{}, err
-	}
-	s.prOpened = true
-	if res != nil && len(res.Items) > 0 && res.Items[0].PR != nil {
-		pr := res.Items[0].PR
-		return ship.PRResult{Number: pr.Number, URL: pr.URL, Base: pr.Base}, nil
-	}
-	return ship.PRResult{}, nil
-}
-
-// sign replays the branch with signed commits and reports its commit count.
-// Removing the worktree first keeps it from locking the branch, and the
-// signature state survives a later grouping change through cycle.
-func (s *landSession) sign(grouping string) (int, error) {
-	result, err := orchestrate.NewStore(s.dir).Materialize(
-		s.repo,
-		s.run,
-		orchestrate.MaterializeOptions{
-			Per:            grouping,
-			Sign:           true,
-			RemoveWorktree: true,
-		},
-	)
-	if err != nil {
-		return 0, err
-	}
-	s.signed = true
-	writef(
-		s.c.app.Stdout,
-		"signed %s at %s (%d %s commit(s))\n",
-		s.run.Branch,
-		shortHash(result.Head),
-		result.Commits,
-		result.Per,
-	)
-	return result.Commits, nil
-}
-
-// cycle replays the branch with a new grouping and reports its commit count.
-// It keeps signatures already made, so changing grouping never unsigns them.
-func (s *landSession) cycle(grouping string) (int, error) {
-	result, err := orchestrate.NewStore(s.dir).Materialize(
-		s.repo,
-		s.run,
-		orchestrate.MaterializeOptions{
-			Per:            grouping,
-			Sign:           s.signed,
-			RemoveWorktree: true,
-		},
-	)
-	if err != nil {
-		return 0, err
-	}
-	writef(
-		s.c.app.Stdout,
-		"replayed %s at %s (%d %s commit(s))\n",
-		s.run.Branch,
-		shortHash(result.Head),
-		result.Commits,
-		result.Per,
-	)
-	return result.Commits, nil
-}
-
-// printDone names the next step after a landing.
-func (s *landSession) printDone() {
-	if !s.landed {
-		return
-	}
-	if s.run.Close.Closed() {
-		s.c.finishAutoClosedLanding(s.dir, s.cfg, s.run)
-	} else {
-		writef(s.c.app.Stdout, "%s\n", closing.NextStep(
-			closing.Tree{Dir: s.dir, Config: s.cfg}, s.run.Slug, s.run.Close,
-		))
-	}
-	if s.pending == landMerge && !s.prOpened && s.canOpenPR() {
-		s.c.printBranchPRHint(s.run)
-	}
+	tui.RenderNextSteps(c.app.Stdout, commands...)
 }
 
 // finishAutoClosedLanding cleans up run refs and branches after an auto-closed
@@ -1186,29 +516,6 @@ func (c *command) finishAutoClosedLanding(dir string, cfg config.Config, run *or
 	writef(c.app.Stdout, "%s\n", closing.NextStep(
 		closing.Tree{Dir: dir, Config: cfg}, run.Slug, run.Close,
 	))
-}
-
-// pruneEmptyDirs removes empty directories inside dir bottom-up, including dir
-// itself when empty.
-func pruneEmptyDirs(dir string) {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return
-	}
-	for _, entry := range entries {
-		if entry.IsDir() {
-			pruneEmptyDirs(filepath.Join(dir, entry.Name()))
-		}
-	}
-	_ = os.Remove(dir)
-}
-
-// actionForMode maps a landing mode to its screen action.
-func actionForMode(mode string) ship.Action {
-	if mode == landCheckout {
-		return ship.Switch
-	}
-	return ship.Merge
 }
 
 // replayForLanding writes the run branch from its checkpoints. A run that
@@ -1292,15 +599,4 @@ func (c *command) askLand(branch string) (string, error) {
 			return "l", nil
 		}
 	}
-}
-
-// moveFile moves src to dst, making dst's folders first.
-func moveFile(src, dst string) error {
-	if err := fsx.MkdirAll(filepath.Dir(dst)); err != nil {
-		return err
-	}
-	if err := os.Remove(dst); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	return os.Rename(src, dst)
 }
