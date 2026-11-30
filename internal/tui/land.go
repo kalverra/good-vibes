@@ -851,33 +851,9 @@ func (m *landModel) recheck() {
 		m.note = "the working tree is clear for this landing"
 		return
 	}
-	m.problem = problemFromPreflight(m.problem.Action, preflight)
+	m.problem = ship.ProblemFor(ship.Decisions{Action: m.problem.Action}, preflight)
 	m.cursor = 0
 	m.note = "the same files still block the landing"
-}
-
-// problemFromPreflight rebuilds recovery details after a recheck.
-func problemFromPreflight(action ship.Action, preflight ship.Preflight) *ship.Problem {
-	problem := &ship.Problem{
-		Action:       action,
-		Summary:      "These files in the main checkout would be overwritten by the landing.",
-		CanOverwrite: len(preflight.StaleChange) > 0,
-		CanStash:     len(preflight.DirtyConflicts) > 0,
-		Preflight:    &preflight,
-	}
-	for _, path := range preflight.StaleChange {
-		problem.Files = append(problem.Files, ship.File{
-			Path:   path,
-			Reason: "edited in the main checkout after the run started",
-		})
-	}
-	for _, path := range preflight.DirtyConflicts {
-		problem.Files = append(problem.Files, ship.File{
-			Path:   path,
-			Reason: "local edits overlap with the branch",
-		})
-	}
-	return problem
 }
 
 // groupingLabel is the user-facing name of a commit grouping.

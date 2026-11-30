@@ -24,12 +24,19 @@ type Decisions struct {
 // the decisions already cover every blocker. The problem carries a fresh view
 // of the preflight, so the screen counts the files each option acts on.
 func Blocked(preflight gitx.LandPreflight, d Decisions, runID string) *Problem {
-	needOverwrite := len(preflight.StaleChange) > 0 && !d.OverwriteStale
-	needStash := len(preflight.DirtyConflicts) > 0 && !d.StashConflicts
+	return ProblemFor(d, PreflightView(preflight, runID))
+}
+
+// ProblemFor reports the recovery actions a preflight view still needs after
+// the decisions made so far. It returns nil when the decisions already cover
+// every blocker or the view has none. The summary and the reason strings live
+// here, so the recovery view and a post-recheck rebuild cannot drift apart.
+func ProblemFor(d Decisions, view Preflight) *Problem {
+	needOverwrite := len(view.StaleChange) > 0 && !d.OverwriteStale
+	needStash := len(view.DirtyConflicts) > 0 && !d.StashConflicts
 	if !needOverwrite && !needStash {
 		return nil
 	}
-	view := PreflightView(preflight, runID)
 	problem := &Problem{
 		Action:       d.Action,
 		Summary:      "These files in the main checkout would be overwritten by the landing.",
@@ -38,17 +45,17 @@ func Blocked(preflight gitx.LandPreflight, d Decisions, runID string) *Problem {
 		Preflight:    &view,
 	}
 	if needOverwrite {
-		for _, blocker := range preflight.StaleChange {
+		for _, path := range view.StaleChange {
 			problem.Files = append(problem.Files, File{
-				Path:   blocker.Path,
+				Path:   path,
 				Reason: "edited in the main checkout after the run started",
 			})
 		}
 	}
 	if needStash {
-		for _, blocker := range preflight.DirtyConflicts {
+		for _, path := range view.DirtyConflicts {
 			problem.Files = append(problem.Files, File{
-				Path:   blocker.Path,
+				Path:   path,
 				Reason: "local edits overlap with the branch",
 			})
 		}

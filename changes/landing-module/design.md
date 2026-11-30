@@ -316,3 +316,7 @@ Risk: medium (test-only, but deleting cli tests can drop a case the fakes miss)
 - [x] Cut `land_test.go` to cli wiring (implement with the `App.Land` hook, `commit --merge` with and without a screen,
       `pr` replay, auto-closed landing output); delete `ShipScreenForTest` and `ShipWithPublishForTest`; list in the
       handoff which test replaces each deleted one.
+
+## Reviews
+
+- [x] Final review: claude@claude-opus-5-5

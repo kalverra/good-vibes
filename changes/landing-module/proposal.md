@@ -2,6 +2,9 @@
 slug: landing-module
 status: implementing
 created: "2026-11-30"
+accepted_by:
+    - adam
+accepted_at: "2026-11-30T21:46:26Z"
 summary: Move the Ship recipe, landing recovery, and the ship outcome out of cli into one ship module with one entry per caller.
 area: runs
 amends:

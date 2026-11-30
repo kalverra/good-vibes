@@ -173,15 +173,14 @@ func resyncForShip(ctx context.Context, run *orchestrate.Run, o Options) (bool, 
 	return true, nil
 }
 
-// decisions are the landing choices a person has made so far. They record the
-// action being tried and the recoveries already accepted, so the recovery
-// rules can skip a question that is answered.
+// decisions are the landing choices a person has made so far. It embeds the
+// exported Decisions the recovery rules read and keeps the session's own
+// pending step and screen state beside it.
 type decisions struct {
-	pending        string
-	overwriteStale bool
-	stashConflicts bool
-	stashed        bool
-	preselect      Action
+	Decisions
+	pending   string
+	stashed   bool
+	preselect Action
 }
 
 // result is what a landing did, in the order the outcome builder reads it.
@@ -508,9 +507,9 @@ func (s *session) apply(action Action) (*Problem, error) {
 	case Switch:
 		s.decisions.pending = config.LandCheckout
 	case Overwrite:
-		s.decisions.overwriteStale = true
+		s.decisions.OverwriteStale = true
 	case Stash:
-		s.decisions.stashConflicts = true
+		s.decisions.StashConflicts = true
 	default:
 		return nil, fmt.Errorf("unknown landing action %q", action)
 	}
@@ -527,24 +526,22 @@ func (s *session) landPending() (*Problem, error) {
 	if err != nil {
 		return nil, err
 	}
-	if problem := Blocked(preflight, Decisions{
-		Action:         actionForMode(s.decisions.pending),
-		OverwriteStale: s.decisions.overwriteStale,
-		StashConflicts: s.decisions.stashConflicts,
-	}, s.run.ID); problem != nil {
+	d := s.decisions.Decisions
+	d.Action = actionForMode(s.decisions.pending)
+	if problem := Blocked(preflight, d, s.run.ID); problem != nil {
 		if s.manual && s.screen == nil {
 			return nil, DirtyTreeError(s.run.Branch, preflight)
 		}
 		return problem, nil
 	}
-	if s.decisions.stashConflicts {
+	if s.decisions.StashConflicts {
 		if err := s.repo.Stash(
 			"good-vibes land "+s.run.Branch,
 			blockerPaths(preflight.DirtyConflicts),
 		); err != nil {
 			return nil, err
 		}
-		s.decisions.stashConflicts = false
+		s.decisions.StashConflicts = false
 		s.decisions.stashed = true
 	}
 	if err := s.backUp(); err != nil {
@@ -597,12 +594,12 @@ func (s *session) backUp() error {
 	if len(preflight.DirtyConflicts) > 0 {
 		return DirtyTreeError(s.run.Branch, preflight)
 	}
-	if len(preflight.StaleChange) > 0 && !s.decisions.overwriteStale {
+	if len(preflight.StaleChange) > 0 && !s.decisions.OverwriteStale {
 		return DirtyTreeError(s.run.Branch, preflight)
 	}
 	blockers := make([]gitx.LandBlocker, 0, len(preflight.SafeBackups)+len(preflight.StaleChange))
 	blockers = append(blockers, preflight.SafeBackups...)
-	if s.decisions.overwriteStale {
+	if s.decisions.OverwriteStale {
 		blockers = append(blockers, preflight.StaleChange...)
 	}
 	backupDir, err := s.repo.BackUp(blockers)
@@ -612,7 +609,7 @@ func (s *session) backUp() error {
 	if backupDir != "" {
 		writef(s.o.Out, "moved %d main-tree file(s) to %s\n", len(blockers), backupDir)
 	}
-	s.decisions.overwriteStale = false
+	s.decisions.OverwriteStale = false
 	return nil
 }
 
@@ -732,8 +729,8 @@ func (s *session) popStash(landed bool) {
 // recheck refreshes the preflight after a person fixes files elsewhere. It
 // clears pending decisions so the screen reports the tree as it is now.
 func (s *session) recheck() (Preflight, error) {
-	s.decisions.overwriteStale = false
-	s.decisions.stashConflicts = false
+	s.decisions.OverwriteStale = false
+	s.decisions.StashConflicts = false
 	preflight, err := s.preflight()
 	if err != nil {
 		return Preflight{}, err

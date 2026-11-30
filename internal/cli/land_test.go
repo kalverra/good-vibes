@@ -1,6 +1,7 @@
 package cli_test
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"os/exec"
@@ -12,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/kalverra/good-vibes/internal/cli"
 	"github.com/kalverra/good-vibes/internal/closing"
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/fsx"
@@ -266,6 +268,76 @@ func TestCommitMergeWithoutAScreenRefusesTheDirtyTree(t *testing.T) {
 	assert.Equal(t, base, gitIn(t, h.dir, "rev-parse", "HEAD"), "nothing landed")
 	assert.Empty(t, gitIn(t, h.dir, "stash", "list"), "nothing was stashed")
 	assert.NoDirExists(t, run.Worktree)
+}
+
+// TestShipPrintsTheRecipeCommandsWithoutAScreen covers the only output a
+// person sees when a recipe stops on a dirty tree: the commands that finish
+// the remaining steps, signed when the run commits signed.
+func TestShipPrintsTheRecipeCommandsWithoutAScreen(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		commit    string
+		wantMerge string
+	}{
+		{
+			name:      "checkpoint commits",
+			commit:    config.CommitCheckpoint,
+			wantMerge: "merge: good-vibes commit rate-limit-api --merge",
+		},
+		{
+			name:      "signed commits",
+			commit:    config.CommitSign,
+			wantMerge: "merge: good-vibes commit rate-limit-api --sign --merge",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			h := newHarness(t)
+			run := codeChangeRun(t, h)
+			run.BaseBranch = "main"
+			require.NoError(t, orchestrate.NewStore(h.dir).Save(run))
+			if tt.commit == config.CommitSign {
+				// Sign mode skips the replay, so the branch needs its commit.
+				h.git("-C", run.Worktree, "add", "-A")
+				h.git("-C", run.Worktree, "commit", "-q", "-m", "Change code")
+			}
+			require.NoError(t, fsx.WriteFile(
+				h.path("code.txt"),
+				[]byte("local-one\ntwo\nthree\nfour\nfive\n"),
+			))
+
+			cfg := config.Config{Implement: config.ImplementConfig{
+				Commit: tt.commit,
+				Final: config.FinalConfig{Ship: []string{
+					config.ShipMerge,
+					config.ShipPush,
+				}},
+			}}
+			var out bytes.Buffer
+			err := cli.ShipForTest(
+				h.dir,
+				cfg,
+				run,
+				false,
+				strings.NewReader(""),
+				&out,
+				&out,
+			)
+			require.NoError(t, err)
+
+			assert.Contains(t, out.String(), tt.wantMerge)
+			assert.Contains(t, out.String(), "push: git push -u origin main")
+			assert.Equal(
+				t,
+				"local-one\ntwo\nthree\nfour\nfive\n",
+				readTestFile(t, h.path("code.txt")),
+				"a stopped recipe leaves the person's edits alone",
+			)
+		})
+	}
 }
 
 // TestPRReplaysCheckpointsBeforePublishing covers the cli wire into ship's
