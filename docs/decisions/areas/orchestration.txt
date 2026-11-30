@@ -5,6 +5,7 @@
 ## Live
 
 - [One Checkpoint writer](../checkpoint-writer.md) (2026-11-30): Give the lane one Checkpoint module that every checkpoint write goes through, so callers name the kind and the facts and the module owns the rest.
+- [One module runs a role's turn and guards what it may change](../role-turn.md) (2026-11-30): Give orchestration one Turn module that runs a role's turn end to end and enforces what that turn may change.
 - [Make blocked runs easy to clear](../implement-blockers.md) (2026-11-25): ### Before ### After Add one blocker path through orchestration for both a harness-reported block and an agent's explicit request for help.
 - [One recorder for lane position, events, and saves](../lane-recorder.md) (2026-11-25): Give each lane one recorder that owns its progress record, usage window, events, and saving, behind a small interface.
 - [Stop implement runs that cannot make progress](../stop-stalled-turns.md) (2026-11-25): Add three guards to the round loop, cheapest first: environment, progress, fingerprint.
