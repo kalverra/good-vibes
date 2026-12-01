@@ -98,8 +98,9 @@ type fakeProvider struct {
 	nextNum   int
 	created   []PRRequest
 	updated   []struct {
-		number int
-		req    PRRequest
+		number  int
+		current PR
+		req     PRRequest
 	}
 	linkCalls []struct {
 		base string
@@ -157,20 +158,23 @@ func (p *fakeProvider) CreatePR(_ context.Context, _ string, req PRRequest) (*PR
 	return &pr, nil
 }
 
-func (p *fakeProvider) UpdatePR(_ context.Context, _ string, number int, req PRRequest) (*PR, error) {
+func (p *fakeProvider) UpdatePR(_ context.Context, _ string, current PR, req PRRequest) (*PR, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	existing, ok := p.prsByHead[req.Head]
 	if !ok {
 		return nil, errors.New("not found")
 	}
-	existing.Number = number
-	existing.Base = req.Base
+	existing.Number = current.Number
+	if req.Base != "" {
+		existing.Base = req.Base
+	}
 	p.prsByHead[req.Head] = existing
 	p.updated = append(p.updated, struct {
-		number int
-		req    PRRequest
-	}{number: number, req: req})
+		number  int
+		current PR
+		req     PRRequest
+	}{number: current.Number, current: current, req: req})
 	copyPR := existing
 	return &copyPR, nil
 }

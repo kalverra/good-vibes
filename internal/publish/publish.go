@@ -117,7 +117,7 @@ func Publish(
 			}
 			created = true
 		} else {
-			pr, err = prov.UpdatePR(ctx, opts.Dir, existing.Number, PRRequest{
+			pr, err = prov.UpdatePR(ctx, opts.Dir, *existing, PRRequest{
 				Head:  item.Branch,
 				Base:  item.Base,
 				Title: title,

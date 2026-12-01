@@ -89,14 +89,16 @@ func (f *fakePublishProvider) CreatePR(_ context.Context, _ string, req publish.
 func (f *fakePublishProvider) UpdatePR(
 	_ context.Context,
 	_ string,
-	number int,
+	current publish.PR,
 	req publish.PRRequest,
 ) (*publish.PR, error) {
 	pr, ok := f.prs[req.Head]
 	if !ok {
-		return nil, fmt.Errorf("PR #%d not found", number)
+		return nil, fmt.Errorf("PR #%d not found", current.Number)
 	}
-	pr.Base = req.Base
+	if req.Base != "" {
+		pr.Base = req.Base
+	}
 	f.updated = append(f.updated, req)
 	cp := *pr
 	return &cp, nil

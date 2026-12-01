@@ -47,7 +47,10 @@ type Provider interface {
 	EnsureReady(ctx context.Context, dir string) error
 	FindPR(ctx context.Context, dir, head string) (*PR, error)
 	CreatePR(ctx context.Context, dir string, req PRRequest) (*PR, error)
-	UpdatePR(ctx context.Context, dir string, number int, req PRRequest) (*PR, error)
+	// UpdatePR brings current in line with req. Implementations skip a field
+	// when the request would not change it, since some forges reject no-op
+	// updates such as sending an unchanged base for a stacked pull request.
+	UpdatePR(ctx context.Context, dir string, current PR, req PRRequest) (*PR, error)
 	LinkStack(ctx context.Context, dir, base string, prs []PR) error
 }
 

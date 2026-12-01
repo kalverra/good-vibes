@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os/exec"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -68,38 +69,6 @@ func TestGitHubProvider_Commands(t *testing.T) {
 			if calls[0].stdin != "body text" {
 				t.Fatalf("stdin = %q, want %q", calls[0].stdin, "body text")
 			}
-		}
-	})
-
-	t.Run("UpdatePR never passes --draft", func(t *testing.T) {
-		t.Parallel()
-		var calls []ghCall
-		prov := NewGitHubProviderWithExec(
-			func(_ context.Context, dir, stdin, name string, args ...string) (string, string, error) {
-				calls = append(calls, ghCall{dir: dir, stdin: stdin, name: name, args: args})
-				if len(args) >= 2 && args[0] == "pr" && args[1] == "edit" {
-					return "", "", nil
-				}
-				return `{"number":42,"url":"https://github.com/org/repo/pull/42","headRefName":"gv/a","baseRefName":"main","isDraft":false,"state":"OPEN"}`, "", nil
-			},
-		)
-
-		pr, err := prov.UpdatePR(ctx, "/repo", 42, PRRequest{
-			Head:  "gv/a",
-			Base:  "main",
-			Title: "Updated title",
-			Body:  "updated body",
-			Draft: true,
-		})
-		if err != nil {
-			t.Fatalf("UpdatePR() error = %v", err)
-		}
-		if pr.Number != 42 || pr.Draft {
-			t.Fatalf("UpdatePR() = %+v", pr)
-		}
-		wantArgs := []string{"pr", "edit", "42", "--base", "main", "--title", "Updated title", "--body-file", "-"}
-		if !reflect.DeepEqual(calls[0].args, wantArgs) {
-			t.Fatalf("edit args = %v, want %v", calls[0].args, wantArgs)
 		}
 	})
 
@@ -183,6 +152,101 @@ func TestGitHubProvider_Commands(t *testing.T) {
 					t.Fatalf("LinkStack() error = %v, want ErrStacksUnsupported", err)
 				}
 			})
+		}
+	})
+}
+
+func TestGitHubProvider_UpdatePR(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	const stackBaseErr = "GraphQL: Cannot change the base branch because the pull request " +
+		"is part of a stack. (updatePullRequest)"
+
+	updatePR := func(t *testing.T, current PR, req PRRequest, editErr error, stderr string) ([]string, *PR, error) {
+		t.Helper()
+		var calls []ghCall
+		prov := NewGitHubProviderWithExec(
+			func(_ context.Context, dir, stdin, name string, args ...string) (string, string, error) {
+				calls = append(calls, ghCall{dir: dir, stdin: stdin, name: name, args: args})
+				if len(args) >= 2 && args[0] == "pr" && args[1] == "edit" {
+					return "", stderr, editErr
+				}
+				return `{"number":42,"url":"https://github.com/org/repo/pull/42",` +
+					`"headRefName":"gv/a","baseRefName":"` + current.Base +
+					`","isDraft":false,"state":"OPEN"}`, "", nil
+			},
+		)
+		pr, err := prov.UpdatePR(ctx, "/repo", current, req)
+		if err != nil {
+			return nil, nil, err
+		}
+		return calls[0].args, pr, nil
+	}
+
+	t.Run("never passes --draft or an unchanged base", func(t *testing.T) {
+		t.Parallel()
+		args, pr, err := updatePR(
+			t,
+			PR{Number: 42, Base: "main"},
+			PRRequest{Head: "gv/a", Base: "main", Title: "Updated title", Body: "updated body", Draft: true},
+			nil,
+			"",
+		)
+		if err != nil {
+			t.Fatalf("UpdatePR() error = %v", err)
+		}
+		if pr == nil || pr.Number != 42 || pr.Draft {
+			t.Fatalf("UpdatePR() = %+v", pr)
+		}
+		wantArgs := []string{"pr", "edit", "42", "--title", "Updated title", "--body-file", "-"}
+		if !reflect.DeepEqual(args, wantArgs) {
+			t.Fatalf("edit args = %v, want %v", args, wantArgs)
+		}
+	})
+
+	t.Run("passes --base only when the base changes", func(t *testing.T) {
+		t.Parallel()
+		args, _, err := updatePR(
+			t,
+			PR{Number: 42, Base: "main"},
+			PRRequest{Head: "gv/a", Base: "release/v1", Title: "Updated title", Body: "updated body"},
+			nil,
+			"",
+		)
+		if err != nil {
+			t.Fatalf("UpdatePR() error = %v", err)
+		}
+		wantArgs := []string{
+			"pr", "edit", "42",
+			"--title", "Updated title", "--body-file", "-",
+			"--base", "release/v1",
+		}
+		if !reflect.DeepEqual(args, wantArgs) {
+			t.Fatalf("edit args = %v, want %v", args, wantArgs)
+		}
+	})
+
+	t.Run("explains a stacked base change", func(t *testing.T) {
+		t.Parallel()
+		prov := NewGitHubProviderWithExec(
+			func(_ context.Context, _, _, _ string, _ ...string) (string, string, error) {
+				return "", stackBaseErr, fakeExitErr(1)
+			},
+		)
+
+		_, err := prov.UpdatePR(ctx, "/repo", PR{Number: 42, Base: "main"}, PRRequest{
+			Head:  "gv/a",
+			Base:  "release/v1",
+			Title: "Updated title",
+			Body:  "updated body",
+		})
+		if err == nil {
+			t.Fatal("UpdatePR() error = nil, want stack constraint error")
+		}
+		for _, want := range []string{"PR #42", "part of a GitHub stack", "gh stack"} {
+			if !strings.Contains(err.Error(), want) {
+				t.Fatalf("UpdatePR() error = %v, want %q", err, want)
+			}
 		}
 	})
 }

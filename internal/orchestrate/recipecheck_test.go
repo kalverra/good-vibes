@@ -41,7 +41,7 @@ func (p *stubProvider) CreatePR(context.Context, string, publish.PRRequest) (*pu
 	return nil, errors.New("unused")
 }
 
-func (p *stubProvider) UpdatePR(context.Context, string, int, publish.PRRequest) (*publish.PR, error) {
+func (p *stubProvider) UpdatePR(context.Context, string, publish.PR, publish.PRRequest) (*publish.PR, error) {
 	return nil, errors.New("unused")
 }
 

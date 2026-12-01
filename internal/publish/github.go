@@ -110,17 +110,30 @@ func (p *GitHubProvider) CreatePR(ctx context.Context, dir string, req PRRequest
 	return p.viewPR(ctx, dir, prURL)
 }
 
-// UpdatePR updates an existing pull request's base, title, and body without
-// altering its draft/ready state.
-func (p *GitHubProvider) UpdatePR(ctx context.Context, dir string, number int, req PRRequest) (*PR, error) {
-	ref := strconv.Itoa(number)
+// UpdatePR updates an existing pull request's title and body, and its base
+// only when the request changes it, without altering its draft/ready state.
+// Passing an unchanged base would make gh send baseRefName, which GitHub
+// rejects for any pull request that belongs to a stack.
+func (p *GitHubProvider) UpdatePR(ctx context.Context, dir string, current PR, req PRRequest) (*PR, error) {
+	ref := strconv.Itoa(current.Number)
 	args := []string{
 		"pr", "edit", ref,
-		"--base", req.Base,
 		"--title", req.Title,
 		"--body-file", "-",
 	}
+	if req.Base != "" && req.Base != current.Base {
+		args = append(args, "--base", req.Base)
+	}
 	if _, stderr, err := p.run(ctx, dir, req.Body, args...); err != nil {
+		if strings.Contains(strings.ToLower(stderr), "part of a stack") {
+			return nil, fmt.Errorf(
+				"gh pr edit: cannot change PR #%d to base %q because it is part of a GitHub stack; restack it with gh stack: %s: %w",
+				current.Number,
+				req.Base,
+				strings.TrimSpace(stderr),
+				err,
+			)
+		}
 		return nil, formatGHError("gh pr edit", stderr, err)
 	}
 	return p.viewPR(ctx, dir, ref)

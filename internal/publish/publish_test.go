@@ -127,6 +127,14 @@ func TestPublish_Flows(t *testing.T) {
 		if len(prov.created) != 1 || len(prov.updated) != 1 {
 			t.Fatalf("created=%d updated=%d, want 1/1", len(prov.created), len(prov.updated))
 		}
+		// The provider gets the existing PR so it can leave an unchanged base
+		// alone; GitHub rejects a baseRefName edit on a stacked PR.
+		if got := prov.updated[0].current.Base; got != "main" {
+			t.Fatalf("UpdatePR current.Base = %q, want main", got)
+		}
+		if got := prov.updated[0].req.Base; got != "main" {
+			t.Fatalf("UpdatePR req.Base = %q, want main", got)
+		}
 	})
 
 	t.Run("ready PR creation", func(t *testing.T) {
