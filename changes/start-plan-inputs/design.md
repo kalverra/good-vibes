@@ -320,7 +320,7 @@ Risk: low (no persisted state; the unedited characterization test pins every `--
       table tests over a temp change store and `fakeMachine` that cover each characterization case's choices, default,
       roster, final, teams, and warnings, plus the role-override, `AllowDone`, and nil-profiles cases. Move the ten
       `PlanStart` tests from `cli/implement_internal_test.go` into `orchestrate`.
-- [ ] Add `implementFlags.startFlags()` and `cli.prepareStart`, call it from `RunE` before the Herdr offer in place of
+- [x] Add `implementFlags.startFlags()` and `cli.prepareStart`, call it from `RunE` before the Herdr offer in place of
       `implement.Inspect`, and make `chooseStart` and `printRunPlan`'s new-run branch render the `PreparedStart`.
       `TestStartPlanCharacterization` passes unedited.
 

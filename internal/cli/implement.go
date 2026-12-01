@@ -139,12 +139,12 @@ good-vibes implement rate-limit-api --style orchestrated --print`,
 				)
 			}
 
-			brief, err := implement.Inspect(store, loaded.Config, slug)
+			prepared, err := c.prepareStart(loaded.Config, dir, slug, flags, false)
 			if err != nil {
 				return err
 			}
 			c.maybeOfferHerdrSetup(&loaded.Config)
-			selection, err := c.chooseStart(cmd.Context(), loaded.Config, dir, slug, brief, flags)
+			selection, err := c.chooseStart(cmd.Context(), loaded.Config, slug, prepared, flags)
 			if err != nil {
 				if errors.Is(err, tui.ErrCanceled) {
 					writef(c.app.Stdout, "canceled\n")
@@ -329,6 +329,16 @@ func (f implementFlags) overridesRoles() bool {
 	return f.worker != "" || len(f.reviewers) > 0 || f.noReviewers
 }
 
+// startFlags returns the flags PrepareStart reads.
+func (f implementFlags) startFlags() orchestrate.StartFlags {
+	return orchestrate.StartFlags{
+		Profile:   f.profile != "",
+		MaxRounds: f.maxRoundsSet,
+		Pair:      f.pair,
+		SetsRoles: f.overridesRoles(),
+	}
+}
+
 // wantsPhasePicker reports whether the run should ask for agents at each phase
 // boundary. A saved roster is followed silently unless --pick-phases asks for
 // the picker. An explicit lineup or --no-pick turns it off.
@@ -339,49 +349,64 @@ func wantsPhasePicker(flags implementFlags, roster []orchestrate.PhaseLineup, in
 		(flags.pickPhases || len(roster) == 0)
 }
 
-// chooseStart builds the style choices and opens the start screen when the
+// startInputs is a prepared start plus the catalog the screen renders it with.
+type startInputs struct {
+	orchestrate.PreparedStart
+	catalog tui.Catalog
+	refresh func(context.Context) (tui.Catalog, error)
+}
+
+// prepareStart gathers a new run's plan, brief, and warnings. It loads each
+// profile only when the start screen will open, and always builds the catalog
+// that supplies the machine facts planning reads.
+func (c *command) prepareStart(
+	cfg config.Config,
+	dir, slug string,
+	flags implementFlags,
+	allowDone bool,
+) (startInputs, error) {
+	interactive := isTerminalReader(c.app.Stdin) && isTerminal(c.app.Stdout)
+	opens := !flags.print && !flags.noPick && (interactive || c.app.Preview != nil)
+	var profiles map[string]config.Config
+	if opens {
+		var err error
+		profiles, err = c.profileConfigs(cfg, flags)
+		if err != nil {
+			return startInputs{}, err
+		}
+	}
+	catalog, refresh := c.catalogFor(cfg)
+	prepared, err := orchestrate.PrepareStart(orchestrate.StartRequest{
+		Config:    cfg,
+		Changes:   change.NewStore(cfg.ChangesDir(dir)),
+		Slug:      slug,
+		Profiles:  profiles,
+		Flags:     flags.startFlags(),
+		Runs:      orchestrate.NewStore(dir),
+		Machine:   catalog,
+		AllowDone: allowDone,
+	})
+	if err != nil {
+		return startInputs{}, err
+	}
+	return startInputs{PreparedStart: prepared, catalog: catalog, refresh: refresh}, nil
+}
+
+// chooseStart renders a prepared start and opens the start screen when the
 // streams allow it. Otherwise it returns the selection the config implies.
 func (c *command) chooseStart(
 	ctx context.Context,
 	cfg config.Config,
-	dir, slug string,
-	brief *implement.Brief,
+	slug string,
+	in startInputs,
 	flags implementFlags,
 ) (*tui.Selection, error) {
 	interactive := isTerminalReader(c.app.Stdin) && isTerminal(c.app.Stdout)
-	ratingBrief := brief
-	if flags.overridesRoles() {
-		// An explicit worker or reviewer applies to every phase, so the
-		// per-phase ratings must not prefill over it.
-		ratingBrief = nil
-	}
 	noScreen := flags.noPick || (!interactive && c.app.Preview == nil)
-	var profiles map[string]config.Config
-	if !noScreen {
-		var err error
-		profiles, err = c.profileConfigs(cfg, flags)
-		if err != nil {
-			return nil, err
-		}
-	}
-	catalog, refresh := c.catalogFor(cfg)
-	plan, err := orchestrate.PlanStart(orchestrate.StartInput{
-		Config:            cfg,
-		Profiles:          profiles,
-		Brief:             ratingBrief,
-		ExplicitProfile:   flags.profile != "",
-		ExplicitMaxRounds: flags.maxRoundsSet,
-		PairFlag:          flags.pair,
-		Store:             orchestrate.NewStore(dir),
-		Machine:           catalog,
-	})
-	if err != nil {
-		return nil, err
-	}
-	initial := plan.Default()
+	initial := in.Plan.Default()
 	if noScreen {
 		if !interactive {
-			writePairWarnings(c.app.Stdout, catalog, initial.Pair, pairRisk(brief))
+			writeWarnings(c.app.Stdout, in.Warnings)
 		}
 		return &tui.Selection{
 			Style:       initial.Style,
@@ -395,14 +420,14 @@ func (c *command) chooseStart(
 		}, nil
 	}
 	opts := tui.PickOptions{
-		Catalog:       catalog,
-		Refresh:       refresh,
+		Catalog:       in.catalog,
+		Refresh:       in.refresh,
 		Change:        slug,
 		Mode:          initial.Profile,
 		ProfileName:   cfg.Implement.Profile,
 		ProfileSource: flags.profileSource,
-		Brief:         brief,
-		Start:         &plan,
+		Brief:         in.Brief,
+		Start:         &in.Plan,
 		Stdin:         c.app.Stdin,
 		Stdout:        c.app.Stdout,
 	}
@@ -920,19 +945,11 @@ func (c *command) printRunPlan(
 	if err != nil {
 		return err
 	}
-	ch, proposal, _, todo, err := implement.Validate(change.NewStore(cfg.ChangesDir(dir)), cfg, slug)
+	prepared, err := c.prepareStart(cfg, dir, slug, flags, true)
 	if err != nil {
 		return err
 	}
-	from := 1
-	if phase, _, ok := todo.Next(); ok {
-		from = phase.Number
-	}
-	brief := &implement.Brief{
-		Change:  ch,
-		Phases:  implement.PhasesFrom(todo, from),
-		Ratings: change.EffectiveRatings(todo, proposal.Meta),
-	}
+	brief, todo := prepared.Brief, prepared.Todo
 	if err := c.writeDependencyWait(cfg, dir, slug); err != nil {
 		return err
 	}
@@ -948,29 +965,12 @@ func (c *command) printRunPlan(
 	} else {
 		writef(c.app.Stdout, "style %s\n", config.StyleOrchestrated)
 	}
-	ratingBrief := brief
-	if flags.overridesRoles() {
-		ratingBrief = nil
-	}
-	catalog, _ := c.catalogFor(cfg)
-	plan, err := orchestrate.PlanStart(orchestrate.StartInput{
-		Config:            cfg,
-		Brief:             ratingBrief,
-		ExplicitProfile:   flags.profile != "",
-		ExplicitMaxRounds: flags.maxRoundsSet,
-		PairFlag:          flags.pair,
-		Store:             orchestrate.NewStore(dir),
-		Machine:           catalog,
-	})
-	if err != nil {
-		return err
-	}
-	choice := plan.Default()
+	choice := prepared.Plan.Default()
 	if choice.FinalConfig != nil {
 		cfg.Implement.Final = *choice.FinalConfig
 	}
 	writePairPlan(c.app.Stdout, choice.Pair)
-	writePairWarnings(c.app.Stdout, catalog, choice.Pair, pairRisk(brief))
+	writeWarnings(c.app.Stdout, prepared.Warnings)
 	roles := choice.Roles
 	roster := choice.FillRoster(brief.Phases)
 	final := choice.Final
@@ -995,28 +995,24 @@ func (c *command) printRunPlan(
 	return nil
 }
 
-// pairRisk is the change's effective risk level, or empty when the brief is
-// absent. The high-risk warning reads it.
-func pairRisk(brief *implement.Brief) string {
-	if brief == nil {
-		return ""
+// writeWarnings prints the non-blocking notes about a run's lineup.
+func writeWarnings(w io.Writer, warnings []orchestrate.Warning) {
+	for _, warning := range warnings {
+		writef(w, "warning: %s\n", warning.Text)
 	}
-	return string(brief.Ratings.Risk)
 }
 
-// writePairWarnings prints the non-blocking notes about a run's pair, so a run
-// without a start screen still says what the lineup risks. It prints nothing
-// when no pair applies.
+// writePairWarnings prints the non-blocking notes about a run's pair, so a
+// resume without a start screen still says what the lineup risks. It prints
+// nothing when no pair applies.
 func writePairWarnings(w io.Writer, machine orchestrate.Machine, pair *orchestrate.PairRecord, risk string) {
 	if pair == nil {
 		return
 	}
-	for _, warning := range orchestrate.PairWarnings(machine, orchestrate.Pair{
+	writeWarnings(w, orchestrate.PairWarnings(machine, orchestrate.Pair{
 		Worker:    pair.Worker,
 		Reviewers: pair.Reviewers,
-	}, risk) {
-		writef(w, "warning: %s\n", warning.Text)
-	}
+	}, risk))
 }
 
 // writePairPlan prints the pair a run starts from and where it came from. It
