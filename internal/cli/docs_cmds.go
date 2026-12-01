@@ -873,8 +873,8 @@ good-vibes docs for internal/docs/lint.go --type living
 good-vibes docs for internal/cli/done.go --git --json`,
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
-			if typeFilter != "" && typeFilter != "living" && typeFilter != "decision" {
-				return fmt.Errorf("invalid --type %q: use living or decision", typeFilter)
+			if typeFilter != "" && typeFilter != "living" && typeFilter != docs.DecisionType {
+				return fmt.Errorf("invalid --type %q: use living or %s", typeFilter, docs.DecisionType)
 			}
 			tree, loaded, dir, err := c.docsTree()
 			if err != nil {
@@ -910,7 +910,7 @@ good-vibes docs for internal/cli/done.go --git --json`,
 			switch typeFilter {
 			case "living":
 				result.Decisions = nil
-			case "decision":
+			case docs.DecisionType:
 				result.Living = nil
 			}
 
@@ -921,7 +921,7 @@ good-vibes docs for internal/cli/done.go --git --json`,
 			return writeLookupTables(c.app.Stdout, result, replacedBy)
 		},
 	}
-	cmd.Flags().StringVar(&typeFilter, "type", "", "filter results to living or decision")
+	cmd.Flags().StringVar(&typeFilter, "type", "", "filter results to living or "+docs.DecisionType)
 	cmd.Flags().BoolVar(&useGit, "git", false, "also search git history for legacy ADRs")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "output matches as JSON")
 	return cmd

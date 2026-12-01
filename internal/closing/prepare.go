@@ -93,10 +93,7 @@ type Plan struct {
 func Prepare(tree Tree, req Request) (*Plan, error) {
 	decisionsDir, ok := tree.Config.DecisionsDir(tree.Dir)
 	if !ok {
-		return nil, fmt.Errorf(
-			"no %q doc type is configured; add [docs.types.%s] to good-vibes.toml",
-			docs.DecisionType, docs.DecisionType,
-		)
+		return nil, docs.ErrNoDecisionType
 	}
 	store := change.NewStore(tree.Config.ChangesDir(tree.Dir))
 	c, err := store.Get(req.Slug)

@@ -209,4 +209,4 @@ Risk: low (the docs list, for, and dates command tests run end to end, and the n
 
 ## Reviews
 
-- [ ] Final review: claude@claude-sonnet-5-5
+- [x] Final review: claude@claude-sonnet-5-5

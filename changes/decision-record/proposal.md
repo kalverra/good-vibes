@@ -2,6 +2,9 @@
 slug: decision-record
 status: implementing
 created: "2026-11-30"
+accepted_by:
+    - Adam Hamrick
+accepted_at: "2026-12-01T01:01:12Z"
 summary: Give the ADR's front matter one module in `docs` that owns its fields and every rule about them.
 area: docs
 amends:

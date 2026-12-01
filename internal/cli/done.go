@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/kalverra/good-vibes/internal/closing"
+	"github.com/kalverra/good-vibes/internal/docs"
 	"github.com/kalverra/good-vibes/internal/gitx"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
 )
@@ -46,7 +47,7 @@ func (c *command) done(args []string, force bool) error {
 		return err
 	}
 	if _, ok := loaded.Config.DecisionsDir(dir); !ok {
-		return errors.New(`no "decision" doc type is configured; add [docs.types.decision] to good-vibes.toml`)
+		return docs.ErrNoDecisionType
 	}
 	tree := closing.Tree{Dir: dir, Config: loaded.Config}
 	runStore := orchestrate.NewStore(dir)

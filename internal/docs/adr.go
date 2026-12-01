@@ -11,6 +11,14 @@ import (
 // DecisionType is the doc type an ADR carries.
 const DecisionType = "decision"
 
+// ErrNoDecisionType reports that the project configures no decision doc type.
+// The CLI's done command and the close plan return it, so the sentence naming the
+// missing config section lives once.
+var ErrNoDecisionType = fmt.Errorf(
+	"no %q doc type is configured; add [docs.types.%s] to good-vibes.toml",
+	DecisionType, DecisionType,
+)
+
 // DateLayout is the date format a closed or created date uses.
 const DateLayout = "2006-01-02"
 
