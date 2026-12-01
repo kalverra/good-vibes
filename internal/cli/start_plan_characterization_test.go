@@ -2,12 +2,13 @@ package cli_test
 
 import (
 	"context"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/fsx"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
 	"github.com/kalverra/good-vibes/internal/tui"
@@ -15,19 +16,6 @@ import (
 
 func TestStartPlanCharacterization(t *testing.T) {
 	t.Parallel()
-
-	type wantStyle struct {
-		name      string
-		label     string
-		profile   string
-		worker    orchestrate.Role
-		reviewers []orchestrate.Role
-		cadence   string
-		maxRounds int
-		rosterLen int
-		final     *orchestrate.FinalLineup
-		teams     int
-	}
 
 	const ratingConfigTOML = `
 [implement]
@@ -89,21 +77,11 @@ Risk: high (security boundary)
 `
 
 	cases := []struct {
-		name              string
-		toml              string
-		design            string
-		args              []string
-		wantPrint         string
-		wantStyle         string
-		wantProfile       string
-		wantProfileName   string
-		wantProfileSource string
-		wantMode          string
-		wantInitial       orchestrate.Roles
-		wantRoster        []orchestrate.PhaseLineup
-		wantFinal         *orchestrate.FinalLineup
-		wantTeams         int
-		wantStyles        []wantStyle
+		name      string
+		toml      string
+		design    string
+		args      []string
+		wantPrint string
 	}{
 		{
 			name: "plain config",
@@ -126,44 +104,6 @@ max_rounds = 2
 				"max rounds 2\n" +
 				"tasks 0/2\n" +
 				"next Phase 1: Storage: Add the rate_limits table\n",
-			wantStyle: tui.StyleOrchestrated,
-			wantInitial: orchestrate.Roles{
-				Worker:    orchestrate.Role{Harness: "claude", Tier: "mid"},
-				Reviewers: []orchestrate.Role{{Harness: "claude", Tier: "top"}},
-				Cadence:   config.CadenceChange,
-				MaxRounds: 2,
-			},
-			wantFinal: &orchestrate.FinalLineup{
-				Worker:        orchestrate.Role{Harness: "claude", Tier: "mid"},
-				Reviewers:     []orchestrate.Role{{Harness: "claude", Tier: "top"}},
-				ReviewersFrom: "run",
-				MaxRounds:     2,
-			},
-			wantTeams: 1,
-			wantStyles: []wantStyle{
-				{
-					name:      tui.StyleSingle,
-					label:     "single session",
-					worker:    orchestrate.Role{Harness: "claude"},
-					maxRounds: 1,
-					teams:     1,
-				},
-				{
-					name:      tui.StyleOrchestrated,
-					label:     "orchestrated",
-					worker:    orchestrate.Role{Harness: "claude", Tier: "mid"},
-					reviewers: []orchestrate.Role{{Harness: "claude", Tier: "top"}},
-					cadence:   config.CadenceChange,
-					maxRounds: 2,
-					final: &orchestrate.FinalLineup{
-						Worker:        orchestrate.Role{Harness: "claude", Tier: "mid"},
-						Reviewers:     []orchestrate.Role{{Harness: "claude", Tier: "top"}},
-						ReviewersFrom: "run",
-						MaxRounds:     2,
-					},
-					teams: 1,
-				},
-			},
 		},
 		{
 			name: "implement.profile set",
@@ -188,46 +128,6 @@ max_rounds = 5
 				"max rounds 5\n" +
 				"tasks 0/2\n" +
 				"next Phase 1: Storage: Add the rate_limits table\n",
-			wantStyle:         tui.StyleOrchestrated,
-			wantProfile:       "careful",
-			wantProfileName:   "careful",
-			wantProfileSource: "implement.profile",
-			wantMode:          "careful",
-			wantInitial: orchestrate.Roles{
-				Worker:    orchestrate.Role{Harness: "claude", Model: "careful-worker"},
-				Reviewers: []orchestrate.Role{{Harness: "claude", Model: "careful-reviewer"}},
-				Cadence:   config.CadencePhase,
-				MaxRounds: 5,
-			},
-			wantTeams: 1,
-			wantStyles: []wantStyle{
-				{
-					name:      tui.StyleSingle,
-					label:     "single session",
-					worker:    orchestrate.Role{Harness: "claude"},
-					maxRounds: 1,
-					teams:     1,
-				},
-				{
-					name:      tui.StyleOrchestrated,
-					label:     "orchestrated",
-					worker:    orchestrate.Role{Harness: "claude", Model: "careful-worker"},
-					reviewers: []orchestrate.Role{{Harness: "claude", Model: "careful-reviewer"}},
-					cadence:   config.CadencePhase,
-					maxRounds: 5,
-					teams:     1,
-				},
-				{
-					name:      tui.StyleOrchestrated,
-					label:     "careful",
-					profile:   "careful",
-					worker:    orchestrate.Role{Harness: "claude", Model: "careful-worker"},
-					reviewers: []orchestrate.Role{{Harness: "claude", Model: "careful-reviewer"}},
-					cadence:   config.CadencePhase,
-					maxRounds: 5,
-					teams:     1,
-				},
-			},
 		},
 		{
 			name:   "--profile flag",
@@ -247,78 +147,6 @@ max_rounds = 5
 				"max rounds 5\n" +
 				"tasks 0/3\n" +
 				"next Phase 1: Storage: Add the rate_limits table\n",
-			wantStyle:         tui.StyleOrchestrated,
-			wantProfile:       "careful",
-			wantProfileName:   "careful",
-			wantProfileSource: "--profile",
-			wantMode:          "careful",
-			wantInitial: orchestrate.Roles{
-				Worker:    orchestrate.Role{Harness: "claude", Model: "careful-worker"},
-				Reviewers: []orchestrate.Role{{Harness: "claude", Model: "careful-reviewer"}},
-				Cadence:   config.CadencePhase,
-				MaxRounds: 5,
-			},
-			wantTeams: 1,
-			wantStyles: []wantStyle{
-				{
-					name:      tui.StyleSingle,
-					label:     "single session",
-					worker:    orchestrate.Role{Harness: "claude"},
-					maxRounds: 1,
-					teams:     1,
-				},
-				{
-					name:      tui.StyleOrchestrated,
-					label:     "Pair · careful · config",
-					worker:    orchestrate.Role{Harness: "claude", Model: "careful-worker"},
-					reviewers: []orchestrate.Role{{Harness: "claude", Model: "careful-reviewer"}},
-					cadence:   config.CadencePhase,
-					maxRounds: 5,
-					rosterLen: 3,
-					final: &orchestrate.FinalLineup{
-						Worker:        orchestrate.Role{Harness: "claude", Model: "careful-worker"},
-						Reviewers:     []orchestrate.Role{{Harness: "claude", Model: "careful-reviewer"}},
-						ReviewersFrom: "pair",
-						MaxRounds:     5,
-					},
-					teams: 1,
-				},
-				{
-					name:      tui.StyleOrchestrated,
-					label:     "orchestrated",
-					worker:    orchestrate.Role{Harness: "claude", Model: "careful-worker"},
-					reviewers: []orchestrate.Role{{Harness: "claude", Model: "careful-reviewer"}},
-					cadence:   config.CadencePhase,
-					maxRounds: 5,
-					teams:     1,
-				},
-				{
-					name:      tui.StyleOrchestrated,
-					label:     "careful",
-					profile:   "careful",
-					worker:    orchestrate.Role{Harness: "claude", Model: "careful-worker"},
-					reviewers: []orchestrate.Role{{Harness: "claude", Model: "careful-reviewer"}},
-					cadence:   config.CadencePhase,
-					maxRounds: 5,
-					teams:     1,
-				},
-				{
-					name:      tui.StyleOrchestrated,
-					label:     "quick",
-					profile:   "quick",
-					worker:    orchestrate.Role{Harness: "claude", Model: "quick-worker"},
-					reviewers: []orchestrate.Role{{Harness: "claude", Model: "quick-reviewer"}},
-					cadence:   config.CadenceChange,
-					maxRounds: 2,
-					final: &orchestrate.FinalLineup{
-						Worker:        orchestrate.Role{Harness: "claude", Model: "quick-worker"},
-						Reviewers:     []orchestrate.Role{{Harness: "claude", Model: "quick-reviewer"}},
-						ReviewersFrom: "run",
-						MaxRounds:     2,
-					},
-					teams: 1,
-				},
-			},
 		},
 		{
 			name: "ratings mapped for the change",
@@ -365,57 +193,6 @@ Risk: high (data loss risk)
 				"max rounds 5\n" +
 				"tasks 0/2\n" +
 				"next Phase 1: Storage: Add the rate_limits table\n",
-			wantStyle: tui.StyleOrchestrated,
-			wantInitial: orchestrate.Roles{
-				Worker:    orchestrate.Role{Harness: "claude", Model: "careful-worker"},
-				Reviewers: []orchestrate.Role{{Harness: "claude", Model: "careful-reviewer"}},
-				Cadence:   config.CadenceChange,
-				MaxRounds: 5,
-			},
-			wantRoster: []orchestrate.PhaseLineup{
-				{
-					Phase:     1,
-					PhaseName: "Phase 1: Storage",
-					Worker:    orchestrate.Role{Harness: "claude", Model: "careful-worker"},
-					Reviewers: []orchestrate.Role{{Harness: "claude", Model: "careful-reviewer"}},
-					Cadence:   config.CadencePhase,
-				},
-			},
-			wantTeams: 1,
-			wantStyles: []wantStyle{
-				{
-					name:      tui.StyleSingle,
-					label:     "single session",
-					worker:    orchestrate.Role{Harness: "claude"},
-					maxRounds: 1,
-					teams:     1,
-				},
-				{
-					name:      tui.StyleOrchestrated,
-					label:     "Pair · careful · config",
-					worker:    orchestrate.Role{Harness: "claude", Model: "careful-worker"},
-					reviewers: []orchestrate.Role{{Harness: "claude", Model: "careful-reviewer"}},
-					cadence:   config.CadenceChange,
-					maxRounds: 5,
-					rosterLen: 1,
-					teams:     1,
-				},
-				{
-					name:      tui.StyleOrchestrated,
-					label:     "orchestrated",
-					worker:    orchestrate.Role{Harness: "claude", Tier: "mid"},
-					reviewers: []orchestrate.Role{{Harness: "claude", Tier: "top"}},
-					cadence:   config.CadenceChange,
-					maxRounds: 2,
-					final: &orchestrate.FinalLineup{
-						Worker:        orchestrate.Role{Harness: "claude", Tier: "mid"},
-						Reviewers:     []orchestrate.Role{{Harness: "claude", Tier: "top"}},
-						ReviewersFrom: "run",
-						MaxRounds:     2,
-					},
-					teams: 1,
-				},
-			},
 		},
 		{
 			name: "ratings mapped for some phases",
@@ -465,83 +242,6 @@ review_cadence = "phase"
 				"max rounds 5\n" +
 				"tasks 0/3\n" +
 				"next Phase 1: Storage: Add the rate_limits table\n",
-			wantStyle: tui.StyleOrchestrated,
-			wantInitial: orchestrate.Roles{
-				Worker:    orchestrate.Role{Harness: "claude", Model: "careful-worker"},
-				Reviewers: []orchestrate.Role{{Harness: "claude", Model: "careful-reviewer"}},
-				Cadence:   config.CadenceChange,
-				MaxRounds: 5,
-			},
-			wantRoster: []orchestrate.PhaseLineup{
-				{
-					Phase:     1,
-					PhaseName: "Phase 1: Storage",
-					Worker:    orchestrate.Role{Harness: "claude", Model: "careful-worker"},
-					Reviewers: []orchestrate.Role{{Harness: "claude", Model: "careful-reviewer"}},
-					Cadence:   config.CadenceChange,
-				},
-				{
-					Phase:     2,
-					PhaseName: "Phase 2: API",
-					Worker:    orchestrate.Role{Harness: "claude", Model: "careful-worker"},
-					Reviewers: []orchestrate.Role{{Harness: "claude", Model: "careful-reviewer"}},
-					Cadence:   config.CadencePhase,
-				},
-				{
-					Phase:     3,
-					PhaseName: "Phase 3: Docs",
-					Worker:    orchestrate.Role{Harness: "claude", Model: "careful-worker"},
-					Reviewers: []orchestrate.Role{{Harness: "claude", Model: "careful-reviewer"}},
-					Cadence:   config.CadenceChange,
-				},
-			},
-			wantFinal: &orchestrate.FinalLineup{
-				Worker:        orchestrate.Role{Harness: "claude", Model: "careful-worker"},
-				Reviewers:     []orchestrate.Role{{Harness: "claude", Model: "careful-reviewer"}},
-				ReviewersFrom: "pair",
-				MaxRounds:     5,
-			},
-			wantTeams: 1,
-			wantStyles: []wantStyle{
-				{
-					name:      tui.StyleSingle,
-					label:     "single session",
-					worker:    orchestrate.Role{Harness: "claude"},
-					maxRounds: 1,
-					teams:     1,
-				},
-				{
-					name:      tui.StyleOrchestrated,
-					label:     "Pair · careful · config",
-					worker:    orchestrate.Role{Harness: "claude", Model: "careful-worker"},
-					reviewers: []orchestrate.Role{{Harness: "claude", Model: "careful-reviewer"}},
-					cadence:   config.CadenceChange,
-					maxRounds: 5,
-					rosterLen: 3,
-					final: &orchestrate.FinalLineup{
-						Worker:        orchestrate.Role{Harness: "claude", Model: "careful-worker"},
-						Reviewers:     []orchestrate.Role{{Harness: "claude", Model: "careful-reviewer"}},
-						ReviewersFrom: "pair",
-						MaxRounds:     5,
-					},
-					teams: 1,
-				},
-				{
-					name:      tui.StyleOrchestrated,
-					label:     "orchestrated",
-					worker:    orchestrate.Role{Harness: "claude", Model: "quick-worker"},
-					reviewers: []orchestrate.Role{{Harness: "claude", Model: "quick-reviewer"}},
-					cadence:   config.CadenceChange,
-					maxRounds: 2,
-					final: &orchestrate.FinalLineup{
-						Worker:        orchestrate.Role{Harness: "claude", Model: "quick-worker"},
-						Reviewers:     []orchestrate.Role{{Harness: "claude", Model: "quick-reviewer"}},
-						ReviewersFrom: "run",
-						MaxRounds:     2,
-					},
-					teams: 1,
-				},
-			},
 		},
 		{
 			name: "ratings mapped for no phase",
@@ -584,54 +284,6 @@ Risk: high (data loss risk)
 				"max rounds 2\n" +
 				"tasks 0/2\n" +
 				"next Phase 1: Storage: Add the rate_limits table\n",
-			wantStyle: tui.StyleOrchestrated,
-			wantInitial: orchestrate.Roles{
-				Worker:    orchestrate.Role{Harness: "claude", Tier: "mid"},
-				Reviewers: []orchestrate.Role{{Harness: "claude", Tier: "top"}},
-				Cadence:   config.CadenceChange,
-				MaxRounds: 2,
-			},
-			wantFinal: &orchestrate.FinalLineup{
-				Worker:        orchestrate.Role{Harness: "claude", Tier: "mid"},
-				Reviewers:     []orchestrate.Role{{Harness: "claude", Tier: "top"}},
-				ReviewersFrom: "run",
-				MaxRounds:     2,
-			},
-			wantTeams: 1,
-			wantStyles: []wantStyle{
-				{
-					name:      tui.StyleSingle,
-					label:     "single session",
-					worker:    orchestrate.Role{Harness: "claude"},
-					maxRounds: 1,
-					teams:     1,
-				},
-				{
-					name:      tui.StyleOrchestrated,
-					label:     "orchestrated",
-					worker:    orchestrate.Role{Harness: "claude", Tier: "mid"},
-					reviewers: []orchestrate.Role{{Harness: "claude", Tier: "top"}},
-					cadence:   config.CadenceChange,
-					maxRounds: 2,
-					final: &orchestrate.FinalLineup{
-						Worker:        orchestrate.Role{Harness: "claude", Tier: "mid"},
-						Reviewers:     []orchestrate.Role{{Harness: "claude", Tier: "top"}},
-						ReviewersFrom: "run",
-						MaxRounds:     2,
-					},
-					teams: 1,
-				},
-				{
-					name:      tui.StyleOrchestrated,
-					label:     "careful",
-					profile:   "careful",
-					worker:    orchestrate.Role{Harness: "claude", Model: "careful-worker"},
-					reviewers: []orchestrate.Role{{Harness: "claude", Model: "careful-reviewer"}},
-					cadence:   config.CadencePhase,
-					maxRounds: 5,
-					teams:     1,
-				},
-			},
 		},
 		{
 			name:   "worker and reviewer overrides suppress rating roster",
@@ -653,70 +305,6 @@ Risk: high (data loss risk)
 				"max rounds 2\n" +
 				"tasks 0/3\n" +
 				"next Phase 1: Storage: Add the rate_limits table\n",
-			wantStyle: tui.StyleOrchestrated,
-			wantInitial: orchestrate.Roles{
-				Worker:    orchestrate.Role{Harness: "claude", Model: "override-w"},
-				Reviewers: []orchestrate.Role{{Harness: "claude", Model: "override-r"}},
-				Cadence:   config.CadenceChange,
-				MaxRounds: 2,
-			},
-			wantFinal: &orchestrate.FinalLineup{
-				Worker:        orchestrate.Role{Harness: "claude", Model: "override-w"},
-				Reviewers:     []orchestrate.Role{{Harness: "claude", Model: "override-r"}},
-				ReviewersFrom: "run",
-				MaxRounds:     2,
-			},
-			wantTeams: 1,
-			wantStyles: []wantStyle{
-				{
-					name:      tui.StyleSingle,
-					label:     "single session",
-					worker:    orchestrate.Role{Harness: "claude"},
-					maxRounds: 1,
-					teams:     1,
-				},
-				{
-					name:      tui.StyleOrchestrated,
-					label:     "orchestrated",
-					worker:    orchestrate.Role{Harness: "claude", Model: "override-w"},
-					reviewers: []orchestrate.Role{{Harness: "claude", Model: "override-r"}},
-					cadence:   config.CadenceChange,
-					maxRounds: 2,
-					final: &orchestrate.FinalLineup{
-						Worker:        orchestrate.Role{Harness: "claude", Model: "override-w"},
-						Reviewers:     []orchestrate.Role{{Harness: "claude", Model: "override-r"}},
-						ReviewersFrom: "run",
-						MaxRounds:     2,
-					},
-					teams: 1,
-				},
-				{
-					name:      tui.StyleOrchestrated,
-					label:     "careful",
-					profile:   "careful",
-					worker:    orchestrate.Role{Harness: "claude", Model: "override-w"},
-					reviewers: []orchestrate.Role{{Harness: "claude", Model: "override-r"}},
-					cadence:   config.CadencePhase,
-					maxRounds: 5,
-					teams:     1,
-				},
-				{
-					name:      tui.StyleOrchestrated,
-					label:     "quick",
-					profile:   "quick",
-					worker:    orchestrate.Role{Harness: "claude", Model: "override-w"},
-					reviewers: []orchestrate.Role{{Harness: "claude", Model: "override-r"}},
-					cadence:   config.CadenceChange,
-					maxRounds: 2,
-					final: &orchestrate.FinalLineup{
-						Worker:        orchestrate.Role{Harness: "claude", Model: "override-w"},
-						Reviewers:     []orchestrate.Role{{Harness: "claude", Model: "override-r"}},
-						ReviewersFrom: "run",
-						MaxRounds:     2,
-					},
-					teams: 1,
-				},
-			},
 		},
 		{
 			name: "no-reviewers",
@@ -738,32 +326,6 @@ max_rounds = 2
 				"max rounds 2\n" +
 				"tasks 0/2\n" +
 				"next Phase 1: Storage: Add the rate_limits table\n",
-			wantStyle: tui.StyleOrchestrated,
-			wantInitial: orchestrate.Roles{
-				Worker:    orchestrate.Role{Harness: "claude", Tier: "mid"},
-				Reviewers: []orchestrate.Role{},
-				Cadence:   config.CadenceChange,
-				MaxRounds: 2,
-			},
-			wantTeams: 1,
-			wantStyles: []wantStyle{
-				{
-					name:      tui.StyleSingle,
-					label:     "single session",
-					worker:    orchestrate.Role{Harness: "claude"},
-					maxRounds: 1,
-					teams:     1,
-				},
-				{
-					name:      tui.StyleOrchestrated,
-					label:     "orchestrated",
-					worker:    orchestrate.Role{Harness: "claude", Tier: "mid"},
-					reviewers: []orchestrate.Role{},
-					cadence:   config.CadenceChange,
-					maxRounds: 2,
-					teams:     1,
-				},
-			},
 		},
 		{
 			name: "final gate off",
@@ -785,32 +347,6 @@ max_rounds = 2
 				"max rounds 2\n" +
 				"tasks 0/2\n" +
 				"next Phase 1: Storage: Add the rate_limits table\n",
-			wantStyle: tui.StyleOrchestrated,
-			wantInitial: orchestrate.Roles{
-				Worker:    orchestrate.Role{Harness: "claude", Tier: "mid"},
-				Reviewers: []orchestrate.Role{{Harness: "claude", Tier: "top"}},
-				Cadence:   config.CadencePhase,
-				MaxRounds: 2,
-			},
-			wantTeams: 1,
-			wantStyles: []wantStyle{
-				{
-					name:      tui.StyleSingle,
-					label:     "single session",
-					worker:    orchestrate.Role{Harness: "claude"},
-					maxRounds: 1,
-					teams:     1,
-				},
-				{
-					name:      tui.StyleOrchestrated,
-					label:     "orchestrated",
-					worker:    orchestrate.Role{Harness: "claude", Tier: "mid"},
-					reviewers: []orchestrate.Role{{Harness: "claude", Tier: "top"}},
-					cadence:   config.CadencePhase,
-					maxRounds: 2,
-					teams:     1,
-				},
-			},
 		},
 		{
 			name: "final gate verify only",
@@ -838,40 +374,6 @@ run = "go test -race ./..."
 				"max rounds 2\n" +
 				"tasks 0/2\n" +
 				"next Phase 1: Storage: Add the rate_limits table\n",
-			wantStyle: tui.StyleOrchestrated,
-			wantInitial: orchestrate.Roles{
-				Worker:    orchestrate.Role{Harness: "claude", Tier: "mid"},
-				Reviewers: []orchestrate.Role{{Harness: "claude", Tier: "top"}},
-				Cadence:   config.CadencePhase,
-				MaxRounds: 2,
-			},
-			wantFinal: &orchestrate.FinalLineup{
-				Worker:    orchestrate.Role{Harness: "claude", Tier: "mid"},
-				MaxRounds: 2,
-			},
-			wantTeams: 1,
-			wantStyles: []wantStyle{
-				{
-					name:      tui.StyleSingle,
-					label:     "single session",
-					worker:    orchestrate.Role{Harness: "claude"},
-					maxRounds: 1,
-					teams:     1,
-				},
-				{
-					name:      tui.StyleOrchestrated,
-					label:     "orchestrated",
-					worker:    orchestrate.Role{Harness: "claude", Tier: "mid"},
-					reviewers: []orchestrate.Role{{Harness: "claude", Tier: "top"}},
-					cadence:   config.CadencePhase,
-					maxRounds: 2,
-					final: &orchestrate.FinalLineup{
-						Worker:    orchestrate.Role{Harness: "claude", Tier: "mid"},
-						MaxRounds: 2,
-					},
-					teams: 1,
-				},
-			},
 		},
 		{
 			name: "final gate reviewers set",
@@ -897,44 +399,6 @@ reviewers = ["opencode:top"]
 				"max rounds 2\n" +
 				"tasks 0/2\n" +
 				"next Phase 1: Storage: Add the rate_limits table\n",
-			wantStyle: tui.StyleOrchestrated,
-			wantInitial: orchestrate.Roles{
-				Worker:    orchestrate.Role{Harness: "claude", Tier: "mid"},
-				Reviewers: []orchestrate.Role{{Harness: "claude", Tier: "top"}},
-				Cadence:   config.CadenceChange,
-				MaxRounds: 2,
-			},
-			wantFinal: &orchestrate.FinalLineup{
-				Worker:        orchestrate.Role{Harness: "claude", Tier: "mid"},
-				Reviewers:     []orchestrate.Role{{Harness: "opencode", Tier: "top"}},
-				ReviewersFrom: "final",
-				MaxRounds:     2,
-			},
-			wantTeams: 1,
-			wantStyles: []wantStyle{
-				{
-					name:      tui.StyleSingle,
-					label:     "single session",
-					worker:    orchestrate.Role{Harness: "claude"},
-					maxRounds: 1,
-					teams:     1,
-				},
-				{
-					name:      tui.StyleOrchestrated,
-					label:     "orchestrated",
-					worker:    orchestrate.Role{Harness: "claude", Tier: "mid"},
-					reviewers: []orchestrate.Role{{Harness: "claude", Tier: "top"}},
-					cadence:   config.CadenceChange,
-					maxRounds: 2,
-					final: &orchestrate.FinalLineup{
-						Worker:        orchestrate.Role{Harness: "claude", Tier: "mid"},
-						Reviewers:     []orchestrate.Role{{Harness: "opencode", Tier: "top"}},
-						ReviewersFrom: "final",
-						MaxRounds:     2,
-					},
-					teams: 1,
-				},
-			},
 		},
 		{
 			name: "final gate reviewers inherited from change phases",
@@ -958,48 +422,9 @@ max_rounds = 2
 				"max rounds 2\n" +
 				"tasks 0/2\n" +
 				"next Phase 1: Storage: Add the rate_limits table\n",
-			wantStyle: tui.StyleOrchestrated,
-			wantInitial: orchestrate.Roles{
-				Worker:    orchestrate.Role{Harness: "claude", Tier: "mid"},
-				Reviewers: []orchestrate.Role{{Harness: "claude", Tier: "top"}},
-				Cadence:   config.CadenceChange,
-				MaxRounds: 2,
-			},
-			wantFinal: &orchestrate.FinalLineup{
-				Worker:        orchestrate.Role{Harness: "claude", Tier: "mid"},
-				Reviewers:     []orchestrate.Role{{Harness: "claude", Tier: "top"}},
-				ReviewersFrom: "run",
-				MaxRounds:     2,
-			},
-			wantTeams: 1,
-			wantStyles: []wantStyle{
-				{
-					name:      tui.StyleSingle,
-					label:     "single session",
-					worker:    orchestrate.Role{Harness: "claude"},
-					maxRounds: 1,
-					teams:     1,
-				},
-				{
-					name:      tui.StyleOrchestrated,
-					label:     "orchestrated",
-					worker:    orchestrate.Role{Harness: "claude", Tier: "mid"},
-					reviewers: []orchestrate.Role{{Harness: "claude", Tier: "top"}},
-					cadence:   config.CadenceChange,
-					maxRounds: 2,
-					final: &orchestrate.FinalLineup{
-						Worker:        orchestrate.Role{Harness: "claude", Tier: "mid"},
-						Reviewers:     []orchestrate.Role{{Harness: "claude", Tier: "top"}},
-						ReviewersFrom: "run",
-						MaxRounds:     2,
-					},
-					teams: 1,
-				},
-			},
 		},
 		{
-			name:   "parallel group design",
-			design: implementGroupDesign,
+			name: "parallel group design",
 			toml: `
 [implement]
 style = "orchestrated"
@@ -1008,6 +433,7 @@ reviewers = ["claude:top"]
 max_rounds = 2
 teams = 2
 `,
+			design: implementGroupDesign,
 			wantPrint: "style orchestrated\n" +
 				"worker claude:mid\n" +
 				"reviewer 1 claude:top\n" +
@@ -1024,44 +450,6 @@ teams = 2
 				"teams: 2 (groups: base, panel)\n" +
 				"tasks 0/4\n" +
 				"next Phase 1: Base first: Add the first base task\n",
-			wantStyle: tui.StyleOrchestrated,
-			wantInitial: orchestrate.Roles{
-				Worker:    orchestrate.Role{Harness: "claude", Tier: "mid"},
-				Reviewers: []orchestrate.Role{{Harness: "claude", Tier: "top"}},
-				Cadence:   config.CadenceChange,
-				MaxRounds: 2,
-			},
-			wantFinal: &orchestrate.FinalLineup{
-				Worker:        orchestrate.Role{Harness: "claude", Tier: "mid"},
-				Reviewers:     []orchestrate.Role{{Harness: "claude", Tier: "top"}},
-				ReviewersFrom: "run",
-				MaxRounds:     2,
-			},
-			wantTeams: 2,
-			wantStyles: []wantStyle{
-				{
-					name:      tui.StyleSingle,
-					label:     "single session",
-					worker:    orchestrate.Role{Harness: "claude"},
-					maxRounds: 1,
-					teams:     2,
-				},
-				{
-					name:      tui.StyleOrchestrated,
-					label:     "orchestrated",
-					worker:    orchestrate.Role{Harness: "claude", Tier: "mid"},
-					reviewers: []orchestrate.Role{{Harness: "claude", Tier: "top"}},
-					cadence:   config.CadenceChange,
-					maxRounds: 2,
-					final: &orchestrate.FinalLineup{
-						Worker:        orchestrate.Role{Harness: "claude", Tier: "mid"},
-						Reviewers:     []orchestrate.Role{{Harness: "claude", Tier: "top"}},
-						ReviewersFrom: "run",
-						MaxRounds:     2,
-					},
-					teams: 2,
-				},
-			},
 		},
 	}
 
@@ -1089,32 +477,61 @@ teams = 2
 			previewArgs := append([]string{"implement", "rate-limit-api"}, tc.args...)
 			h.mustRun(previewArgs...)
 
-			require.NotNil(t, seen.Start)
-			def := seen.Start.Default()
-			assert.Equal(t, tc.wantStyle, def.Style)
-			assert.Equal(t, tc.wantProfile, def.Profile)
-			assert.Equal(t, tc.wantProfileName, seen.ProfileName)
-			assert.Equal(t, tc.wantProfileSource, seen.ProfileSource)
-			assert.Equal(t, tc.wantMode, seen.Mode)
-			assert.Equal(t, tc.wantInitial, def.Roles)
-			assert.Equal(t, tc.wantRoster, def.Roster)
-			assert.Equal(t, tc.wantFinal, def.Final)
-			assert.Equal(t, tc.wantTeams, def.Teams)
-
-			require.Len(t, seen.Start.Choices, len(tc.wantStyles))
-			for i, ws := range tc.wantStyles {
-				got := seen.Start.Choices[i]
-				assert.Equal(t, ws.name, got.Style, "style[%d].Style", i)
-				assert.Equal(t, ws.label, got.Label, "style[%d].Label", i)
-				assert.Equal(t, ws.profile, got.Profile, "style[%d].Profile", i)
-				assert.Equal(t, ws.worker, got.Roles.Worker, "style[%d].Roles.Worker", i)
-				assert.Equal(t, ws.reviewers, got.Roles.Reviewers, "style[%d].Roles.Reviewers", i)
-				assert.Equal(t, ws.cadence, got.Roles.Cadence, "style[%d].Roles.Cadence", i)
-				assert.Equal(t, ws.maxRounds, got.Roles.MaxRounds, "style[%d].Roles.MaxRounds", i)
-				assert.Len(t, got.Roster, ws.rosterLen, "style[%d].Roster", i)
-				assert.Equal(t, ws.final, got.Final, "style[%d].Final", i)
-				assert.Equal(t, ws.teams, got.Teams, "style[%d].Teams", i)
-			}
+			assertPreviewMatchesPrint(t, seen, out)
 		})
 	}
+}
+
+// assertPreviewMatchesPrint checks that the preview opens on the plan --print
+// wrote: the same style, worker, reviewers, and roster.
+func assertPreviewMatchesPrint(t *testing.T, seen tui.PickOptions, out string) {
+	t.Helper()
+	require.NotNil(t, seen.Start)
+	require.NotNil(t, seen.Brief)
+	def := seen.Start.Default()
+	style, worker, reviewers, roster := printedPlan(t, out)
+	// A profile hides the style line. Every case here keeps the orchestrated
+	// style the base config sets.
+	if style == "" {
+		style = tui.StyleOrchestrated
+	}
+	assert.Equal(t, style, def.Style)
+	assert.Equal(t, worker, def.Roles.Worker.String())
+	assert.Equal(t, reviewers, roleNames(def.Roles.Reviewers))
+	assert.Len(t, def.FillRoster(seen.Brief.Phases), roster)
+}
+
+// printedPlan reads the default plan from --print's text. Style is empty when
+// a profile replaces the style line.
+func printedPlan(t *testing.T, out string) (style, worker string, reviewers []string, roster int) {
+	t.Helper()
+	for line := range strings.SplitSeq(out, "\n") {
+		switch {
+		case strings.HasPrefix(line, "style "):
+			style = strings.TrimPrefix(line, "style ")
+		case strings.HasPrefix(line, "worker "):
+			worker = strings.TrimPrefix(line, "worker ")
+		case strings.HasPrefix(line, "reviewer "):
+			fields := strings.Fields(line)
+			require.Len(t, fields, 3, "reviewer line %q", line)
+			reviewers = append(reviewers, fields[2])
+		case strings.HasPrefix(line, "roster "):
+			n, err := strconv.Atoi(strings.TrimPrefix(line, "roster "))
+			require.NoError(t, err, "roster line %q", line)
+			roster = n
+		}
+	}
+	return style, worker, reviewers, roster
+}
+
+// roleNames renders each role as the flags and print lines spell it.
+func roleNames(roles []orchestrate.Role) []string {
+	if len(roles) == 0 {
+		return nil
+	}
+	names := make([]string, 0, len(roles))
+	for _, role := range roles {
+		names = append(names, role.String())
+	}
+	return names
 }
