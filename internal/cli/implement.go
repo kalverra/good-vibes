@@ -352,8 +352,9 @@ func wantsPhasePicker(flags implementFlags, roster []orchestrate.PhaseLineup, in
 // startInputs is a prepared start plus the catalog the screen renders it with.
 type startInputs struct {
 	orchestrate.PreparedStart
-	catalog tui.Catalog
-	refresh func(context.Context) (tui.Catalog, error)
+	catalog     tui.Catalog
+	refresh     func(context.Context) (tui.Catalog, error)
+	opensScreen bool
 }
 
 // prepareStart gathers a new run's plan, brief, and warnings. It loads each
@@ -389,7 +390,12 @@ func (c *command) prepareStart(
 	if err != nil {
 		return startInputs{}, err
 	}
-	return startInputs{PreparedStart: prepared, catalog: catalog, refresh: refresh}, nil
+	return startInputs{
+		PreparedStart: prepared,
+		catalog:       catalog,
+		refresh:       refresh,
+		opensScreen:   opens,
+	}, nil
 }
 
 // chooseStart renders a prepared start and opens the start screen when the
@@ -402,9 +408,8 @@ func (c *command) chooseStart(
 	flags implementFlags,
 ) (*tui.Selection, error) {
 	interactive := isTerminalReader(c.app.Stdin) && isTerminal(c.app.Stdout)
-	noScreen := flags.noPick || (!interactive && c.app.Preview == nil)
 	initial := in.Plan.Default()
-	if noScreen {
+	if !in.opensScreen {
 		if !interactive {
 			writeWarnings(c.app.Stdout, in.Warnings)
 		}
@@ -536,7 +541,7 @@ func positionLabel(run *orchestrate.Run, pos orchestrate.ResumePosition) string 
 		return fmt.Sprintf("integration (%s) round %d", pos.Group, pos.Round)
 	default:
 		return fmt.Sprintf(
-			"phase %d task %d round %d", run.Phase, run.Task, run.Round,
+			"phase %d task %d round %d", run.Phase, run.Task, pos.Round,
 		)
 	}
 }

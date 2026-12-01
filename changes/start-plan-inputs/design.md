@@ -345,3 +345,7 @@ Risk: low (test-only; each removed assertion has a named `PrepareStart` case fir
 - [x] Cut `TestStartPlanCharacterization` to "the preview prints the plan": keep each case's `--print` text and one
       check that the preview's `Start.Default()` matches it, and drop the per-choice matrix for every case a
       `PrepareStart` test covers.
+
+## Reviews
+
+- [x] Final review: claude@claude-sonnet-5-5
