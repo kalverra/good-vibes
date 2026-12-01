@@ -15,9 +15,6 @@ import (
 	"github.com/kalverra/good-vibes/internal/fsx"
 )
 
-// DateLayout is the created date format used in proposal front matter.
-const DateLayout = "2006-01-02"
-
 // Proposal is a parsed proposal.md.
 type Proposal struct {
 	Path string
@@ -176,10 +173,4 @@ func (m Meta) AmendedDocs() []string {
 		return nil
 	}
 	return m.Amends
-}
-
-// ValidDate reports whether s is a date in DateLayout form.
-func ValidDate(s string) bool {
-	_, err := time.Parse(DateLayout, s)
-	return err == nil
 }

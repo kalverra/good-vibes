@@ -21,7 +21,7 @@ import (
 func (s Scan) FixSummaries(limit int) ([]string, error) {
 	fixed := make([]string, 0)
 	for _, doc := range s.Docs {
-		if doc.Meta.Type != "decision" || summaryProblem(doc.Meta.Summary, limit) == "" {
+		if !IsADR(doc) || summaryProblem(doc.Meta.Summary, limit) == "" {
 			continue
 		}
 		body, _ := markdown.SectionBody(doc.Body, "Decision")

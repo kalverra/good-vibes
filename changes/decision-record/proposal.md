@@ -1,6 +1,6 @@
 ---
 slug: decision-record
-status: designed
+status: implementing
 created: "2026-11-30"
 summary: Give the ADR's front matter one module in `docs` that owns its fields and every rule about them.
 area: docs

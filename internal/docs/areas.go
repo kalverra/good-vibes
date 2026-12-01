@@ -20,7 +20,7 @@ func lintAreas(
 	if len(cfg.Areas) == 0 {
 		return
 	}
-	if doc.Meta.Type != "decision" {
+	if !IsADR(doc) {
 		if strings.TrimSpace(doc.Meta.Area) != "" {
 			add("area", "only decision docs carry an area")
 		}
@@ -35,20 +35,8 @@ func lintAreas(
 
 // lintArea requires a decision doc to name one declared area.
 func lintArea(doc *Doc, cfg config.DocsConfig, add func(rule, message string)) {
-	area := strings.TrimSpace(doc.Meta.Area)
-	if area == "" {
-		add("area", fmt.Sprintf(
-			"missing area; declare one of %s in docs.areas",
-			strings.Join(cfg.AreaNames(), ", "),
-		))
-		return
-	}
-	if _, ok := cfg.Areas[area]; !ok {
-		add("area", fmt.Sprintf(
-			"area %q is not declared in docs.areas; declared areas: %s",
-			area,
-			strings.Join(cfg.AreaNames(), ", "),
-		))
+	if problem := AreaProblem(doc.Meta.Area, cfg.AreaNames()); problem != "" {
+		add("area", problem)
 	}
 }
 
@@ -92,7 +80,7 @@ func lintReplaces(doc *Doc, idTypes map[string][]string, add func(rule, message 
 			add("replaces", fmt.Sprintf("doc %q cannot replace itself", id))
 		case len(idTypes[id]) == 0:
 			add("replaces", fmt.Sprintf("replaced doc %q does not exist", id))
-		case !slices.Contains(idTypes[id], "decision"):
+		case !slices.Contains(idTypes[id], DecisionType):
 			add("replaces", fmt.Sprintf("replaced doc %q is not a decision", id))
 		}
 	}

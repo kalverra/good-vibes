@@ -16,6 +16,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/closing"
 	"github.com/kalverra/good-vibes/internal/config"
+	"github.com/kalverra/good-vibes/internal/docs"
 	"github.com/kalverra/good-vibes/internal/feed"
 	"github.com/kalverra/good-vibes/internal/fsx"
 	"github.com/kalverra/good-vibes/internal/lens"
@@ -82,7 +83,7 @@ good-vibes propose area-rename --area docs --replaces adr-template`,
 			content, err := templates.Render(templates.TemplateProposal, templates.Data{
 				Slug:      slug,
 				Title:     title,
-				Date:      c.app.Now().Format(change.DateLayout),
+				Date:      c.app.Now().Format(docs.DateLayout),
 				DependsOn: dependencies,
 				Tickets:   refs,
 				Amends:    amended,

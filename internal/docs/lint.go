@@ -181,7 +181,7 @@ func lintDoc(
 				),
 			)
 		}
-		if doc.Meta.Type != "decision" {
+		if !IsADR(doc) {
 			for _, related := range doc.Meta.Related {
 				if len(ids[related]) == 0 {
 					add("related", fmt.Sprintf("related doc %q does not exist", related))

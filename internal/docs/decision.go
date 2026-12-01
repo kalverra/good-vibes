@@ -43,7 +43,7 @@ func RenderDecision(d Decision) ([]byte, error) {
 	meta := FrontMatter{
 		ID:       d.ID,
 		Title:    title,
-		Type:     "decision",
+		Type:     DecisionType,
 		Summary:  decisionSummary(d, title),
 		Area:     d.Area,
 		Touched:  d.Touched,

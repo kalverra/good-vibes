@@ -456,8 +456,8 @@ func proposalFindings(c *change.Change, proposal *change.Proposal, cfg config.Co
 			statusList(),
 		))
 	}
-	if !change.ValidDate(proposal.Meta.Created) {
-		add("proposal", fmt.Sprintf("created %q is not a %s date", proposal.Meta.Created, change.DateLayout))
+	if !docs.ValidDate(proposal.Meta.Created) {
+		add("proposal", fmt.Sprintf("created %q is not a %s date", proposal.Meta.Created, docs.DateLayout))
 	}
 	if finding, ok := levelFinding(
 		path,
@@ -482,21 +482,8 @@ func proposalFindings(c *change.Change, proposal *change.Proposal, cfg config.Co
 			add("proposal", fmt.Sprintf(`missing "## %s" section`, section))
 		}
 	}
-	if len(cfg.Docs.Areas) > 0 {
-		area := strings.TrimSpace(proposal.Meta.Area)
-		switch _, ok := cfg.Docs.Areas[area]; {
-		case area == "":
-			add("area", fmt.Sprintf(
-				"proposal has no area; declare one of %s in docs.areas",
-				strings.Join(cfg.Docs.AreaNames(), ", "),
-			))
-		case !ok:
-			add("area", fmt.Sprintf(
-				"area %q is not declared in docs.areas; declared areas: %s",
-				area,
-				strings.Join(cfg.Docs.AreaNames(), ", "),
-			))
-		}
+	if problem := docs.AreaProblem(proposal.Meta.Area, cfg.Docs.AreaNames()); problem != "" {
+		add("area", problem)
 	}
 	for _, name := range proposal.Meta.Amends {
 		doc, ok := cfg.Docs.HighLevel[name]

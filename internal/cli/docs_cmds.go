@@ -93,28 +93,13 @@ good-vibes docs list --ticket PLAT-123`,
 			for _, broken := range scan.Broken {
 				writef(c.app.Stderr, "warning: %s: %v\n", broken.Rel, broken.Err)
 			}
-			listed := make([]*docs.Doc, 0, len(scan.Docs))
-			for _, doc := range scan.Docs {
-				if doc.NoFrontMatter {
-					continue
-				}
-				if typeName != "" && doc.Meta.Type != typeName {
-					continue
-				}
-				if tag != "" && !slices.Contains(doc.Meta.Tags, tag) {
-					continue
-				}
-				if area != "" && strings.TrimSpace(doc.Meta.Area) != area {
-					continue
-				}
-				if !sinceDate.IsZero() && !closedOnOrAfter(doc, sinceDate) {
-					continue
-				}
-				if ticket != "" && !ticketMatches(doc.Meta.Tickets, ticket) {
-					continue
-				}
-				listed = append(listed, doc)
-			}
+			listed := scan.List(docs.ListFilter{
+				Type:   typeName,
+				Tag:    tag,
+				Area:   area,
+				Ticket: ticket,
+				Since:  sinceDate,
+			})
 			if len(listed) == 0 {
 				writef(c.app.Stdout, "no docs\n")
 				return nil
@@ -140,34 +125,11 @@ func parseSince(value string) (time.Time, error) {
 	if strings.TrimSpace(value) == "" {
 		return time.Time{}, nil
 	}
-	date, err := time.Parse(docs.CloseDateLayout, value)
+	date, err := docs.ParseDate(value)
 	if err != nil {
 		return time.Time{}, fmt.Errorf("invalid --since %q: use YYYY-MM-DD", value)
 	}
 	return date, nil
-}
-
-// closedOnOrAfter reports whether doc carries a closed date on or after date.
-// A doc with no closed date, or a malformed one, is dropped.
-func closedOnOrAfter(doc *docs.Doc, date time.Time) bool {
-	closed, err := time.Parse(docs.CloseDateLayout, strings.TrimSpace(doc.Meta.Closed))
-	return err == nil && !closed.Before(date)
-}
-
-// ticketMatches reports whether tickets holds key, with or without the
-// <system>: prefix.
-func ticketMatches(tickets []string, key string) bool {
-	key = strings.TrimSpace(key)
-	if key == "" {
-		return false
-	}
-	for _, ticket := range tickets {
-		ticket = strings.TrimSpace(ticket)
-		if ticket == key || strings.HasSuffix(ticket, ":"+key) {
-			return true
-		}
-	}
-	return false
 }
 
 func (c *command) docsAreaCmd() *cobra.Command {
@@ -335,54 +297,33 @@ good-vibes docs dates --check`,
 			for _, broken := range scan.Broken {
 				writef(c.app.Stderr, "warning: %s: %v\n", broken.Rel, broken.Err)
 			}
-			type plannedDate struct {
-				doc  *docs.Doc
-				date string
-			}
 			repo := gitx.New(dir)
-			missing := scan.MissingClosed()
-			planned := make([]plannedDate, 0, len(missing))
-			skipped := make([]string, 0)
-			for _, doc := range missing {
-				added, ok, err := repo.FirstAddedDate(doc.Rel)
-				if err != nil {
-					return fmt.Errorf("%s: %w", doc.Rel, err)
-				}
-				if !ok {
-					skipped = append(skipped, doc.Rel)
-					continue
-				}
-				planned = append(planned, plannedDate{
-					doc:  doc,
-					date: added.Format(docs.CloseDateLayout),
-				})
+			plan, err := scan.PlanDates(repo.FirstAddedDate)
+			if err != nil {
+				return err
 			}
 			if check {
-				for _, plan := range planned {
-					writef(c.app.Stdout, "would date %s %s\n", plan.doc.Rel, plan.date)
+				for _, date := range plan.Dates {
+					writef(c.app.Stdout, "would date %s %s\n", date.Rel, date.Date)
 				}
-				writeSkippedDates(c.app.Stdout, skipped)
-				if len(planned) == 0 {
-					if len(skipped) == 0 {
+				writeSkippedDates(c.app.Stdout, plan.Skipped)
+				if len(plan.Dates) == 0 {
+					if len(plan.Skipped) == 0 {
 						writef(c.app.Stdout, "no missing dates\n")
 					}
 					return nil
 				}
 				return ErrFindings
 			}
-			dates := make([]docs.CloseDate, 0, len(planned))
-			for _, plan := range planned {
-				dates = append(dates, docs.CloseDate{ID: plan.doc.Meta.ID, Date: plan.date})
-			}
-			written, err := scan.SetClosedDates(dates)
+			written, err := scan.SetClosedDates(plan.Dates)
 			if err != nil {
 				return err
 			}
 			for _, rel := range written {
 				writef(c.app.Stdout, "dated %s\n", rel)
 			}
-			writeSkippedDates(c.app.Stdout, skipped)
-			if len(written) == 0 && len(skipped) == 0 {
+			writeSkippedDates(c.app.Stdout, plan.Skipped)
+			if len(written) == 0 && len(plan.Skipped) == 0 {
 				writef(c.app.Stdout, "no changes\n")
 			}
 			return nil
@@ -953,8 +894,16 @@ good-vibes docs for internal/cli/done.go --git --json`,
 
 			result := scan.ForPaths(relPaths)
 			if useGit {
-				if err := appendGitHistoryMatches(dir, loaded.Config, scan, relPaths, &result); err != nil {
-					return err
+				decisionsDir, ok := loaded.Config.DecisionsDir(dir)
+				if ok {
+					decisionsRel := relSlash(dir, decisionsDir)
+					repo := gitx.New(dir)
+					err := scan.AddHistoryMatches(&result, func(known []string) ([]string, error) {
+						return repo.DecisionSlugsForPaths(relPaths, decisionsRel, known)
+					})
+					if err != nil {
+						return err
+					}
 				}
 			}
 
@@ -1004,52 +953,6 @@ func resolveProjectPaths(projectDir string, inputs []string) ([]string, error) {
 		out = append(out, slashed)
 	}
 	return out, nil
-}
-
-func appendGitHistoryMatches(
-	dir string,
-	cfg config.Config,
-	scan docs.Scan,
-	relPaths []string,
-	result *docs.LookupResult,
-) error {
-	decisionsDir, ok := cfg.DecisionsDir(dir)
-	if !ok {
-		return nil
-	}
-	decisionsRel := relSlash(dir, decisionsDir)
-	bySlug := make(map[string]*docs.Doc)
-	knownSlugs := make([]string, 0)
-	for _, doc := range scan.Docs {
-		if doc.NoFrontMatter || doc.Meta.Type != "decision" {
-			continue
-		}
-		slug := strings.TrimSuffix(path.Base(doc.Rel), ".md")
-		bySlug[slug] = doc
-		knownSlugs = append(knownSlugs, slug)
-	}
-
-	slugs, err := gitx.New(dir).DecisionSlugsForPaths(relPaths, decisionsRel, knownSlugs)
-	if err != nil {
-		return err
-	}
-	already := make(map[string]bool, len(result.Decisions))
-	for _, m := range result.Decisions {
-		already[m.Doc.Rel] = true
-	}
-	for _, slug := range slugs {
-		doc, exists := bySlug[slug]
-		if !exists || already[doc.Rel] {
-			continue
-		}
-		result.Decisions = append(result.Decisions, docs.LookupMatch{
-			Doc:   doc,
-			Match: "git history",
-		})
-		already[doc.Rel] = true
-	}
-	docs.SortDecisions(result.Decisions)
-	return nil
 }
 
 type lookupJSONMatch struct {

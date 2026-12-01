@@ -146,9 +146,9 @@ ship's screen model.
 
 ## Overview
 
-The Ship recipe, landing recovery, ship state, and the landing screen's model moved out of `cli` into
-`internal/ship`. `cli` now builds adapters and renders `ship.Outcome`; `tui` renders a model it no longer computes.
-The recipe and recovery tests run on fakes, and a small set of real-git tests cover the `GitRepo` adapter.
+The Ship recipe, landing recovery, ship state, and the landing screen's model moved out of `cli` into `internal/ship`.
+`cli` now builds adapters and renders `ship.Outcome`; `tui` renders a model it no longer computes. The recipe and
+recovery tests run on fakes, and a small set of real-git tests cover the `GitRepo` adapter.
 
 ```mermaid
 flowchart LR
@@ -171,8 +171,8 @@ flowchart LR
 
 ## Consequences
 
-- Easier: recipe order, block-and-resume, stash, overwrite, and switch recovery are tested against in-memory fakes,
-  with no repo setup and no git.
+- Easier: recipe order, block-and-resume, stash, overwrite, and switch recovery are tested against in-memory fakes, with
+  no repo setup and no git.
 - Easier: one module answers what a ship or landing did. `land-batch` can call `ship.Ship` and `ship.Land` instead of
   copying a cli loop.
 - Easier: the recovery summary, reasons, and rules live in `ship.ProblemFor`, so the screen and a post-recheck rebuild
@@ -201,13 +201,13 @@ flowchart LR
 
 ## Implementation notes
 
-- The plan said the recovery rules would leave cli and tui at once. tui's post-recheck rebuild lingered one phase
-  longer and rebuilt a `ship.Problem` by hand; it now goes through `ship.ProblemFor` like the preflight path.
+- The plan said the recovery rules would leave cli and tui at once. tui's post-recheck rebuild lingered one phase longer
+  and rebuilt a `ship.Problem` by hand; it now goes through `ship.ProblemFor` like the preflight path.
 - `Land` leaves `Outcome.State` nil and only `Ship` saves `run.Ship`, so cli renders landing follow-ups from flags and
   config. `Land` accepts mode `""` for the screen-with-no-mode path; a manual mode with no screen still returns a
   dirty-tree or conflict error instead of a `Next` list.
-- The `Forge` port's branch PR entry takes no branch: `cliForge` reads the checkout after the merge. That keeps the
-  port small, but the branch choice is adapter behavior with no fake covering it.
+- The `Forge` port's branch PR entry takes no branch: `cliForge` reads the checkout after the merge. That keeps the port
+  small, but the branch choice is adapter behavior with no fake covering it.
 - `Ship` saves state even when a screen or preflight error ends the recipe, matching the old cli behavior; a resync or
   replay failure returns before saving. `Resync: nil` skips the base sync, which is how the fake-backed recipe tests
   keep a settled base.
@@ -222,14 +222,19 @@ flowchart LR
   provider, since the port fake covers `ship` and `publish_test` covers only the publish calls beneath it.
 - Cover the checkout-mode stale overwrite and the no-screen dirty-tree refusal. Both share the merge path today, and
   only merge is asserted.
-- Restore the auto-closed, stale-change, and keep combination as one ship fake scenario; it was a single cli test
-  before the split.
+- Restore the auto-closed, stale-change, and keep combination as one ship fake scenario; it was a single cli test before
+  the split.
 - Decide whether the branch PR port should take the landed branch as an argument instead of reading the checkout, and
   make the design and the port agree.
 - Propose `land-batch` on top of `ship.Ship` and `ship.Land`; the module now exists for it.
 
 ## Docs checked
 
-- docs/guides/herdr.md — still true: it covers the panel, run wall, and `good-vibes commit <slug>` landing, and none of that changed; the tui landing screen keeps its layout and keys. (claude@claude-opus-5-5)
-- docs/reference/commands.md — still true: `commit --merge|--checkout`, the landing screen keys, the recipe fallback, and the no-terminal refusal behave and print as before, and the doc never described the removed line prompt. (claude@claude-opus-5-5)
-- docs/reference/run-state.md — still true: the turn.go edit only removes a branch that could not run, because `stopBlocked` always returns the stop error; the blocker and pending fields and the resync fallback are unchanged. (claude@claude-opus-5-5)
+- docs/guides/herdr.md — still true: it covers the panel, run wall, and `good-vibes commit <slug>` landing, and none of
+  that changed; the tui landing screen keeps its layout and keys. (claude@claude-opus-5-5)
+- docs/reference/commands.md — still true: `commit --merge|--checkout`, the landing screen keys, the recipe fallback,
+  and the no-terminal refusal behave and print as before, and the doc never described the removed line prompt.
+  (claude@claude-opus-5-5)
+- docs/reference/run-state.md — still true: the turn.go edit only removes a branch that could not run, because
+  `stopBlocked` always returns the stop error; the blocker and pending fields and the resync fallback are unchanged.
+  (claude@claude-opus-5-5)

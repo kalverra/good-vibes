@@ -34,7 +34,7 @@ func (s Scan) ForPaths(paths []string) LookupResult {
 	matchedLivingIDs := make(map[string]bool)
 
 	for _, doc := range s.Docs {
-		if doc.NoFrontMatter || doc.Meta.Type == "decision" {
+		if doc.NoFrontMatter || IsADR(doc) {
 			continue
 		}
 		if entry, ok := matchAnyPath(doc.Meta.Covers, queries); ok {
@@ -49,7 +49,7 @@ func (s Scan) ForPaths(paths []string) LookupResult {
 	}
 
 	for _, doc := range s.Docs {
-		if doc.NoFrontMatter || doc.Meta.Type != "decision" {
+		if !IsADR(doc) {
 			continue
 		}
 		if entry, ok := matchAnyPath(doc.Meta.Touched, queries); ok {
@@ -86,7 +86,7 @@ func SortDecisions(matches []LookupMatch) {
 func (s Scan) ReplacedBy() map[string][]*Doc {
 	decisions := make([]*Doc, 0, len(s.Docs))
 	for _, doc := range s.Docs {
-		if doc.NoFrontMatter || doc.Meta.Type != "decision" {
+		if !IsADR(doc) {
 			continue
 		}
 		decisions = append(decisions, doc)

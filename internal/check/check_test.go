@@ -105,12 +105,12 @@ func TestChangeArea(t *testing.T) {
 		{name: "declared", area: "api"},
 		{
 			name: "missing",
-			want: "area: proposal has no area; declare one of api, docs in docs.areas",
+			want: "area: no area; set one of api, docs",
 		},
 		{
 			name: "undeclared",
 			area: "other",
-			want: `area: area "other" is not declared in docs.areas; declared areas: api, docs`,
+			want: `area: area "other" is not declared; set one of api, docs`,
 		},
 	}
 	for _, tt := range tests {

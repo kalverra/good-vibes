@@ -45,7 +45,7 @@ flowchart TD
   CLI --> CLOSING[closing: close checks, ADR, close state]
   CLI --> PUB[publish: push, PR, stack,<br/>and forge links: repo URL, permalinks]
   TPL[templates: embedded files and skills] --> CLI
-  CHECK --> DOCS[docs: tree, lint, index]
+  CHECK --> DOCS[docs: tree, lint, index, and the ADR record]
   CHECK --> GENR[docs/generated: marked regions]
   GENR --> DOCS
   IMPL --> FLOW
@@ -62,7 +62,7 @@ defines, and `cli` holds no landing state: it builds the screen and forge adapte
 runs the merged readiness pre-checks before it marks a change implementing or resolves a harness, and `orchestrate`
 repeats the pre-checks opted into `each_turn` before each worker turn. `closing` owns a change's close: the check table,
 the ADR, the docs index refresh, and the close state. `cli` and `orchestrate` both call it, so `good-vibes done` and
-auto-close follow one recipe.
+auto-close follow one recipe. `docs` owns the ADR record that `check`, `change`, and `cli` ask for.
 
 ### Orchestration and adapters
 

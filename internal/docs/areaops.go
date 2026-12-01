@@ -52,7 +52,7 @@ func (s Scan) AreaStatus() AreaStatus {
 	}
 	undeclared := make(map[string][]string)
 	for _, doc := range s.Docs {
-		if doc.NoFrontMatter || doc.Meta.Type != "decision" {
+		if !IsADR(doc) {
 			continue
 		}
 		name := strings.TrimSpace(doc.Meta.Area)
@@ -115,7 +115,7 @@ func (s Scan) RenameArea(old, newArea string) ([]string, error) {
 	}
 	targets := make([]*Doc, 0)
 	for _, doc := range s.Docs {
-		if doc.NoFrontMatter || doc.Meta.Type != "decision" {
+		if !IsADR(doc) {
 			continue
 		}
 		if strings.TrimSpace(doc.Meta.Area) == old {
@@ -162,7 +162,7 @@ func (s Scan) decisionDocs(ids []string) ([]*Doc, error) {
 		if err != nil {
 			return nil, err
 		}
-		if doc.Meta.Type != "decision" {
+		if !IsADR(doc) {
 			return nil, fmt.Errorf("doc %q is not a decision", id)
 		}
 		docs = append(docs, doc)

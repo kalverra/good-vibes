@@ -120,8 +120,7 @@ func TestDoneAreaCheck(t *testing.T) {
 		Areas:   []string{"api", "docs"},
 	})
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), change.CheckArea+":")
-	assert.Contains(t, err.Error(), "api, docs")
+	assert.Contains(t, err.Error(), change.CheckArea+": no area; set one of api, docs; --force skips this check")
 	assert.NoFileExists(t, adrPath)
 
 	proposal, err := c.LoadProposal()
@@ -134,9 +133,7 @@ func TestDoneAreaCheck(t *testing.T) {
 		Areas:   []string{"api", "docs"},
 	})
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), change.CheckArea+":")
-	assert.Contains(t, err.Error(), `"nope"`)
-	assert.Contains(t, err.Error(), "api, docs")
+	assert.Contains(t, err.Error(), `area: area "nope" is not declared; set one of api, docs; --force skips this check`)
 	assert.NoFileExists(t, adrPath)
 
 	_, err = store.Done("rate-limit-api", change.DoneOptions{

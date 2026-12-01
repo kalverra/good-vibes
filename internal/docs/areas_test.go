@@ -79,7 +79,7 @@ func TestLintAreas(t *testing.T) {
 			files: map[string]string{
 				"docs/decisions/lone.md": adr("adr-lone", ""),
 			},
-			want: []wantFinding{{rule: "area", message: "missing area"}},
+			want: []wantFinding{{rule: "area", message: "no area; set one of herdr, runs"}},
 		},
 		{
 			name:  "area is not declared",
@@ -87,7 +87,7 @@ func TestLintAreas(t *testing.T) {
 			files: map[string]string{
 				"docs/decisions/lone.md": adr("adr-lone", "area: tools\n"),
 			},
-			want: []wantFinding{{rule: "area", message: `area "tools" is not declared in docs.areas`}},
+			want: []wantFinding{{rule: "area", message: `area "tools" is not declared; set one of herdr, runs`}},
 		},
 		{
 			name:  "area on a living doc",

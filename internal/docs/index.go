@@ -48,7 +48,7 @@ func (s Scan) groups() []group {
 	groups := make([]group, 0, len(names))
 	for _, name := range names {
 		docs := byType[name]
-		if name == "decision" {
+		if name == DecisionType {
 			sort.Slice(docs, func(i, j int) bool { return newestFirst(docs[i], docs[j]) })
 		}
 		groups = append(groups, group{name: name, docs: docs})
@@ -129,7 +129,7 @@ func (s Scan) Maps(projectName string) []Map {
 		if !ok || !docType.OwnMap || docType.Dir == "" {
 			continue
 		}
-		if group.name == "decision" && len(s.Areas) > 0 {
+		if group.name == DecisionType && len(s.Areas) > 0 {
 			maps = append(maps, s.areaMaps(projectName, group, docType.Dir)...)
 			continue
 		}

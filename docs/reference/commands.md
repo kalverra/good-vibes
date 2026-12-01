@@ -716,9 +716,9 @@ reports the other doc types without changing them.
 
 `docs list` prints each doc's id, path, and summary. `--type` and `--tag` narrow the list, and `--area` keeps only
 decision docs that carry that declared area, which is how a reader surveys one part of the ADR map.
-`--since <YYYY-MM-DD>` keeps only docs closed on or after that date and drops docs with no `closed`, and
-`--ticket <key>` keeps docs whose `tickets` hold the key, with or without its `<system>:` prefix. Every filter combines,
-so `--since 2026-01-01 --ticket PLAT-123` lists decisions that satisfy both.
+`--since <YYYY-MM-DD>` keeps only docs closed on or after that date, dropping docs with no `closed` or a malformed one,
+and `--ticket <key>` keeps docs whose `tickets` hold the key, with or without its `<system>:` prefix. Every filter
+combines, so `--since 2026-01-01 --ticket PLAT-123` lists decisions that satisfy both.
 
 `docs area` reports each declared area with its live and replaced ADR counts and flags an area whose live count passes
 `docs.lint.area_max_live`, then the ADRs with no `area` and each area an ADR names that `docs.areas` does not declare.

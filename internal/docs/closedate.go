@@ -9,8 +9,10 @@ import (
 	"github.com/kalverra/good-vibes/internal/fsx"
 )
 
-// CloseDate is one decision doc id and the date to write to its closed field.
+// CloseDate is one decision doc id, its project-relative path, and the date to
+// write to its closed field.
 type CloseDate struct {
+	Rel  string
 	ID   string
 	Date string
 }
@@ -21,7 +23,7 @@ type CloseDate struct {
 func (s Scan) MissingClosed() []*Doc {
 	missing := make([]*Doc, 0)
 	for _, doc := range s.Docs {
-		if doc.NoFrontMatter || doc.Meta.Type != "decision" {
+		if !IsADR(doc) {
 			continue
 		}
 		if strings.TrimSpace(doc.Meta.Closed) != "" {
@@ -44,14 +46,14 @@ func (s Scan) SetClosedDates(dates []CloseDate) ([]string, error) {
 	updates := make([]update, 0, len(dates))
 	for _, date := range dates {
 		date.Date = strings.TrimSpace(date.Date)
-		if !validCloseDate(date.Date) {
+		if !ValidDate(date.Date) {
 			return nil, fmt.Errorf("closed date %q for %s is not a YYYY-MM-DD date", date.Date, date.ID)
 		}
 		doc, err := s.Find(date.ID)
 		if err != nil {
 			return nil, err
 		}
-		if doc.Meta.Type != "decision" {
+		if !IsADR(doc) {
 			return nil, fmt.Errorf("doc %q is not a decision", date.ID)
 		}
 		if strings.TrimSpace(doc.Meta.Closed) != "" {

@@ -169,7 +169,7 @@ identical while folding three copies)
 
 Risk: low (pure functions with table tests, and the existing lint, area, and lookup tests fail loudly on drift)
 
-- [ ] Add `internal/docs/adr.go` with `DecisionType`, `IsADR`, `Scan.ADRs`, `DateLayout`, `ParseDate`, `ValidDate`, and
+- [x] Add `internal/docs/adr.go` with `DecisionType`, `IsADR`, `Scan.ADRs`, `DateLayout`, `ParseDate`, `ValidDate`, and
       `AreaProblem`, with plain-value table tests. Replace every `"decision"` literal and `NoFrontMatter || Type` guard
       in `docs` with them, drop `CloseDateLayout` and `validCloseDate`, and have `lintArea` report `AreaProblem`'s
       sentence; update `areas_test.go` to the new wording.
@@ -183,9 +183,9 @@ and per-slug grouping intact)
 
 Risk: low (message and constant moves that check_test and done_test assert directly)
 
-- [ ] Make the proposal area check in `check` and `CheckArea` in the close plan call `docs.AreaProblem`, the close plan
+- [x] Make the proposal area check in `check` and `CheckArea` in the close plan call `docs.AreaProblem`, the close plan
       appending `; --force skips this check`; assert the same sentence in `check_test.go` and `done_test.go`.
-- [ ] Remove `change.DateLayout` and `change.ValidDate`; use `docs.DateLayout` and `docs.ValidDate` in `check`,
+- [x] Remove `change.DateLayout` and `change.ValidDate`; use `docs.DateLayout` and `docs.ValidDate` in `check`,
       `change/done.go`, `cli/change_cmds.go`, and the templates comment, and `docs.DecisionType` in
       `change/provenance.go` and `closing/prepare.go`.
 
@@ -198,11 +198,15 @@ codes byte for byte)
 
 Risk: low (the docs list, for, and dates command tests run end to end, and the new planner and history tests use stubs)
 
-- [ ] Add `ListFilter`, `Scan.List`, and `TicketMatches` with table tests; `docs list` builds the filter from flags and
+- [x] Add `ListFilter`, `Scan.List`, and `TicketMatches` with table tests; `docs list` builds the filter from flags and
       `parseSince` uses `docs.ParseDate`. Delete `ticketMatches` and `closedOnOrAfter` from `cli`.
-- [ ] Add `Scan.PlanDates` over a `FirstAdded` function and `Scan.AddHistoryMatches` over a `HistorySlugs` function,
+- [x] Add `Scan.PlanDates` over a `FirstAdded` function and `Scan.AddHistoryMatches` over a `HistorySlugs` function,
       with stubbed tests; `docs dates` and `docs for` pass `gitx` adapters. Shrink `cli/docs_dates_test.go` to one
       wiring test and delete `appendGitHistoryMatches`.
-- [ ] Docs: amend `ARCHITECTURE.md` (code map `docs` node and its paragraph) to say `docs` owns the ADR record that
+- [x] Docs: amend `ARCHITECTURE.md` (code map `docs` node and its paragraph) to say `docs` owns the ADR record that
       `check`, `change`, and `cli` ask; re-check `docs/reference/doc-front-matter.md` and `docs/reference/commands.md`
       for the area message and list filters.
+
+## Reviews
+
+- [ ] Final review: claude@claude-sonnet-5-5

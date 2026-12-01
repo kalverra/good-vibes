@@ -26,7 +26,7 @@ func lintCovers(
 	if len(doc.Meta.Covers) == 0 {
 		return
 	}
-	if doc.Meta.Type == "decision" {
+	if IsADR(doc) {
 		add("covers", "a decision doc is history; it does not cover code")
 		return
 	}
@@ -52,7 +52,7 @@ func lintTouched(doc *Doc, add func(rule, message string)) {
 	if len(doc.Meta.Touched) == 0 {
 		return
 	}
-	if doc.Meta.Type != "decision" {
+	if !IsADR(doc) {
 		add("touched", "only decision docs record touched paths; use covers instead")
 		return
 	}
@@ -176,7 +176,7 @@ func (s Scan) Impact(changed []string) []ImpactDoc {
 	}
 	var impact []ImpactDoc
 	for _, doc := range s.Docs {
-		if doc.Meta.Type == "decision" || changedSet[doc.Rel] {
+		if IsADR(doc) || changedSet[doc.Rel] {
 			continue
 		}
 		entries, hits := coveredBy(doc.Meta.Covers, paths)
@@ -346,7 +346,7 @@ func (s Scan) coverageEntries() []coverageEntry {
 	seen := make(map[string]bool)
 	var entries []coverageEntry
 	for _, doc := range s.Docs {
-		if doc.Meta.Type == "decision" {
+		if IsADR(doc) {
 			continue
 		}
 		for _, raw := range doc.Meta.Covers {

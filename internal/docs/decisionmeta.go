@@ -4,18 +4,14 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"time"
 )
-
-// CloseDateLayout is the date format a decision doc's closed field uses.
-const CloseDateLayout = "2006-01-02"
 
 // lintDecisionFields checks the decision-only close fields: closed, tickets,
 // and builds_on. A living doc may not carry any of them. Every decision doc
 // must carry a valid closed date, and each builds_on id must resolve to a
 // different decision doc.
 func lintDecisionFields(doc *Doc, idTypes map[string][]string, add func(rule, message string)) {
-	if doc.Meta.Type != "decision" {
+	if !IsADR(doc) {
 		if strings.TrimSpace(doc.Meta.Closed) != "" {
 			add("closed", "only decision docs carry a closed date")
 		}
@@ -37,7 +33,7 @@ func lintClosed(closed string, add func(rule, message string)) {
 	switch {
 	case closed == "":
 		add("closed", "missing closed date; set the date the change closed")
-	case !validCloseDate(closed):
+	case !ValidDate(closed):
 		add("closed", fmt.Sprintf("closed %q is not a YYYY-MM-DD date", closed))
 	}
 }
@@ -52,14 +48,8 @@ func lintBuildsOn(buildsOn []string, id string, idTypes map[string][]string, add
 			add("builds_on", fmt.Sprintf("doc %q cannot build on itself", built))
 		case len(idTypes[built]) == 0:
 			add("builds_on", fmt.Sprintf("built-on doc %q does not exist", built))
-		case !slices.Contains(idTypes[built], "decision"):
+		case !slices.Contains(idTypes[built], DecisionType):
 			add("builds_on", fmt.Sprintf("built-on doc %q is not a decision", built))
 		}
 	}
-}
-
-// validCloseDate reports whether value parses as a YYYY-MM-DD date.
-func validCloseDate(value string) bool {
-	_, err := time.Parse(CloseDateLayout, value)
-	return err == nil
 }

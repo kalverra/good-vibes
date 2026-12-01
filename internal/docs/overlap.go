@@ -25,7 +25,7 @@ func (s Scan) lintCoversOverlap(cfg config.DocsConfig) []Finding {
 	}
 	eligible := make([]coveredDoc, 0, len(s.Docs))
 	for _, doc := range s.Docs {
-		if doc.Meta.Type == "decision" || len(doc.Meta.Covers) == 0 {
+		if IsADR(doc) || len(doc.Meta.Covers) == 0 {
 			continue
 		}
 		covers := cleanCovers(doc.Meta.Covers)

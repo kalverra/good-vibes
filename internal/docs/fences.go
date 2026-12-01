@@ -58,7 +58,7 @@ func (s Scan) CheckFences(
 	index := make(map[fenceJob]int)
 	occurrences := make([]fenceOccurrence, 0)
 	for _, doc := range s.Docs {
-		if doc.Meta.Type == "decision" {
+		if IsADR(doc) {
 			continue
 		}
 		severity := severityFor(doc.Rel, cfg.Lint, opts.Changed)

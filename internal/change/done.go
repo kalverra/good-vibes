@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"slices"
 	"strings"
 	"time"
 
@@ -101,22 +100,9 @@ func (s *Store) PlanDone(slug string, opts DoneOptions) (*DonePlan, error) {
 	if !opts.Skips[CheckRejected] && proposal.Meta.Status == StatusRejected {
 		add(CheckRejected, fmt.Sprintf("change %q is rejected; leave it or delete it by hand", slug))
 	}
-	if !opts.Skips[CheckArea] && len(opts.Areas) > 0 {
-		area := strings.TrimSpace(proposal.Meta.Area)
-		switch {
-		case area == "":
-			add(CheckArea, fmt.Sprintf(
-				"change %q has no area; set one of %s in the proposal or pass --force",
-				slug,
-				strings.Join(opts.Areas, ", "),
-			))
-		case !slices.Contains(opts.Areas, area):
-			add(CheckArea, fmt.Sprintf(
-				"change %q names undeclared area %q; set one of %s in the proposal or pass --force",
-				slug,
-				area,
-				strings.Join(opts.Areas, ", "),
-			))
+	if !opts.Skips[CheckArea] {
+		if problem := docs.AreaProblem(proposal.Meta.Area, opts.Areas); problem != "" {
+			add(CheckArea, problem+"; --force skips this check")
 		}
 	}
 
@@ -403,7 +389,7 @@ func renderADR(
 		Touched:  provenance.Touched,
 		Related:  provenance.Related,
 		Replaces: adrIDs(proposal.Meta.Replaces),
-		Closed:   closed.UTC().Format(DateLayout),
+		Closed:   closed.UTC().Format(docs.DateLayout),
 		Tickets:  proposal.Meta.Tickets,
 		BuildsOn: provenance.BuildsOn,
 		Sections: sections,

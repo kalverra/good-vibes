@@ -44,7 +44,7 @@ func buildsOnIDs(scan docs.Scan, ch *Change) []string {
 	}
 	decisions := make(map[string]bool, len(scan.Docs))
 	for _, doc := range scan.Docs {
-		if doc.Meta.Type == "decision" && doc.Meta.ID != "" {
+		if doc.Meta.Type == docs.DecisionType && doc.Meta.ID != "" {
 			decisions[doc.Meta.ID] = true
 		}
 	}
@@ -163,7 +163,7 @@ func collectRelatedDocIDs(scan docs.Scan, changedPaths []string, ch *Change) []s
 	}
 	ids := map[string]bool{}
 	for _, doc := range scan.Docs {
-		if doc.Meta.Type == "decision" || doc.Meta.ID == "" {
+		if doc.Meta.Type == docs.DecisionType || doc.Meta.ID == "" {
 			continue
 		}
 		if docPaths[doc.Rel] {

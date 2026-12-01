@@ -27,7 +27,7 @@ type Data struct {
 	ID string
 	// Type is the doc type name.
 	Type string
-	// Date is the creation date in change.DateLayout form.
+	// Date is the creation date in docs.DateLayout form.
 	Date string
 	// DependsOn is the change slugs a proposal waits on. An empty list omits
 	// the depends_on key from the front matter.
