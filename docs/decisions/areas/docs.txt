@@ -4,6 +4,7 @@
 
 ## Live
 
+- [One decision-record module for ADR front matter](../decision-record.md) (2026-12-01): Give the ADR's front matter one module in `docs` that owns its fields and every rule about them.
 - [Carry dates, tickets, and better summaries into ADRs](../adr-front-matter.md) (2026-11-26): Close writes three things the binary already knows into the ADR: the date it closed, the proposal's tickets, and the ADRs the change built on.
 - [Group ADRs into areas with a bounded map](../decision-areas.md) (2026-11-25): Give each ADR one **area**, a topic from a short list the project declares in config (for example `herdr`, `tui`, `runs`, `docs`, `changes`).
 - [Give the flow's document shape one leaf module](../doc-shape.md) (2026-11-24): Add a small leaf module for the flow's document shape.
