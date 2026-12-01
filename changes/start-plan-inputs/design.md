@@ -316,7 +316,7 @@ subtly)
 
 Risk: low (no persisted state; the unedited characterization test pins every `--print` line and start choice)
 
-- [ ] Add `implement.Brief.Todo()`, `orchestrate.StartFlags`, `StartRequest`, `PreparedStart`, and `PrepareStart`, with
+- [x] Add `implement.Brief.Todo()`, `orchestrate.StartFlags`, `StartRequest`, `PreparedStart`, and `PrepareStart`, with
       table tests over a temp change store and `fakeMachine` that cover each characterization case's choices, default,
       roster, final, teams, and warnings, plus the role-override, `AllowDone`, and nil-profiles cases. Move the ten
       `PlanStart` tests from `cli/implement_internal_test.go` into `orchestrate`.

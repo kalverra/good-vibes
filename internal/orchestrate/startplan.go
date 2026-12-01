@@ -291,6 +291,82 @@ func PlanStart(in StartInput) (StartPlan, error) {
 	}, nil
 }
 
+// StartFlags records the flags that shape a new run's start.
+type StartFlags struct {
+	Profile   bool   // --profile was passed
+	MaxRounds bool   // --max-rounds was passed
+	Pair      string // --pair
+	SetsRoles bool   // --worker, --reviewer, or --no-reviewers: drop the rating brief
+}
+
+// StartRequest is everything PrepareStart reads to plan a new run.
+type StartRequest struct {
+	Config    config.Config            // merged, with the run's profile applied
+	Changes   *change.Store            // where the change's proposal and design live
+	Slug      string                   // the change to implement
+	Profiles  map[string]config.Config // each named profile, merged; nil when not loaded
+	Flags     StartFlags
+	Runs      *Store // past runs for used lineups; nil skips history
+	Machine   Machine
+	AllowDone bool // --print plans a finished TODO from phase 1
+}
+
+// PreparedStart is a new run's plan plus the brief and warnings both
+// renderings show.
+type PreparedStart struct {
+	Plan     StartPlan
+	Brief    *implement.Brief // full brief: the screen, the ratings line, and the warning risk
+	Todo     *change.Todo     // --print's groups, task count, and next task
+	Warnings []Warning        // for Plan.Default().Pair at the brief's risk
+}
+
+// PrepareStart reads a change and plans every way to start it. It is the one
+// caller that reads disk for PlanStart. The brief comes from Inspect, or
+// InspectResume when a finished TODO may still be planned. Flags.SetsRoles
+// drops the brief from the plan, because an explicit lineup applies to every
+// phase, but the returned Brief stays full for the screen and the risk warning.
+func PrepareStart(in StartRequest) (PreparedStart, error) {
+	var (
+		brief *implement.Brief
+		err   error
+	)
+	if in.AllowDone {
+		brief, err = implement.InspectResume(in.Changes, in.Config, in.Slug)
+	} else {
+		brief, err = implement.Inspect(in.Changes, in.Config, in.Slug)
+	}
+	if err != nil {
+		return PreparedStart{}, err
+	}
+
+	ratingBrief := brief
+	if in.Flags.SetsRoles {
+		ratingBrief = nil
+	}
+	plan, err := PlanStart(StartInput{
+		Config:            in.Config,
+		Profiles:          in.Profiles,
+		Brief:             ratingBrief,
+		ExplicitProfile:   in.Flags.Profile,
+		ExplicitMaxRounds: in.Flags.MaxRounds,
+		PairFlag:          in.Flags.Pair,
+		Store:             in.Runs,
+		Machine:           in.Machine,
+	})
+	if err != nil {
+		return PreparedStart{}, err
+	}
+
+	prepared := PreparedStart{Plan: plan, Brief: brief, Todo: brief.Todo()}
+	if pair := plan.Default().Pair; pair != nil {
+		prepared.Warnings = PairWarnings(in.Machine, Pair{
+			Worker:    pair.Worker,
+			Reviewers: pair.Reviewers,
+		}, string(brief.Ratings.Risk))
+	}
+	return prepared, nil
+}
+
 // pairOpens reports whether a resolved pair is the screen's initial choice. A
 // flag or profile pair always opens. Config, history, and suggestions open only
 // an orchestrated run without an explicit profile, so a session start still

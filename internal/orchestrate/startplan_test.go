@@ -966,3 +966,331 @@ func TestPlanStartProfilePair(t *testing.T) {
 	assert.Equal(t, Role{Harness: "opencode", Model: "deep-worker"}, result.Roles.Worker)
 	assert.Equal(t, []Role{{Harness: "codex", Model: "deep-reviewer"}}, result.Roles.Reviewers)
 }
+
+// styleNames lists the names in order.
+func styleNames(choices []StartChoice) []string {
+	names := make([]string, 0, len(choices))
+	for _, choice := range choices {
+		names = append(names, choice.Style)
+	}
+	return names
+}
+
+func TestStartChoicesIncludesSingleAndOrchestrated(t *testing.T) {
+	t.Parallel()
+	cfg := config.Config{
+		DefaultHarness: "claude",
+		Implement: config.ImplementConfig{
+			Style:     config.StyleSession,
+			Worker:    "mid",
+			Reviewers: []string{"top"},
+			MaxRounds: 3,
+		},
+	}
+
+	plan, err := PlanStart(StartInput{Config: cfg})
+	require.NoError(t, err)
+	initial := plan.Default()
+
+	assert.Equal(t, StyleSingle, initial.Style)
+	assert.Equal(t, "claude", initial.Roles.Worker.Harness)
+	names := styleNames(plan.Choices)
+	assert.Contains(t, names, StyleSingle)
+	assert.Contains(t, names, StyleOrchestrated)
+}
+
+func TestStartChoicesUsesConfigRoles(t *testing.T) {
+	t.Parallel()
+	cfg := config.Config{
+		DefaultHarness: "claude",
+		Implement: config.ImplementConfig{
+			Style:     config.StyleOrchestrated,
+			Worker:    "top",
+			Reviewers: []string{"mid"},
+			MaxRounds: 5,
+		},
+	}
+
+	plan, err := PlanStart(StartInput{Config: cfg})
+	require.NoError(t, err)
+	initial := plan.Default()
+
+	assert.Equal(t, StyleOrchestrated, initial.Style)
+	assert.Equal(t, Role{Harness: "claude", Tier: "top"}, initial.Roles.Worker)
+	assert.Equal(t, []Role{{Harness: "claude", Tier: "mid"}}, initial.Roles.Reviewers)
+	assert.Equal(t, 5, initial.Roles.MaxRounds)
+	assert.Contains(t, styleNames(plan.Choices), StyleOrchestrated)
+}
+
+func TestStartChoicesIncludesProfiles(t *testing.T) {
+	t.Parallel()
+	cfg := config.Config{
+		DefaultHarness: "claude",
+		Implement: config.ImplementConfig{
+			Style:     config.StyleOrchestrated,
+			Worker:    "mid",
+			Reviewers: []string{"top"},
+			MaxRounds: 3,
+			Profiles: map[string]config.ProfileConfig{
+				"careful": {MaxRounds: 5, Reviewers: []string{"top", "mid"}},
+			},
+		},
+	}
+	profiles := map[string]config.Config{
+		"careful": {
+			DefaultHarness: "claude",
+			Implement: config.ImplementConfig{
+				Style:     config.StyleOrchestrated,
+				Profile:   "careful",
+				Worker:    "mid",
+				Reviewers: []string{"top", "mid"},
+				MaxRounds: 5,
+			},
+		},
+	}
+
+	plan, err := PlanStart(StartInput{Config: cfg, Profiles: profiles})
+	require.NoError(t, err)
+	initial := plan.Default()
+
+	assert.Equal(t, StyleOrchestrated, initial.Style)
+	assert.Empty(t, initial.Profile)
+	found := false
+	for _, style := range plan.Choices {
+		if style.Profile == "careful" {
+			found = true
+			assert.Equal(t, "careful", style.Label)
+			assert.Equal(t, 5, style.Roles.MaxRounds)
+			assert.Len(t, style.Roles.Reviewers, 2)
+		}
+	}
+	assert.True(t, found, "the profile has its own start choice")
+}
+
+func TestStartChoicesSelectsConfiguredProfile(t *testing.T) {
+	t.Parallel()
+	cfg := config.Config{
+		DefaultHarness: "claude",
+		Implement: config.ImplementConfig{
+			Style:     config.StyleOrchestrated,
+			Profile:   "careful",
+			Worker:    "mid",
+			Reviewers: []string{"top"},
+			MaxRounds: 3,
+		},
+	}
+	profiles := map[string]config.Config{
+		"careful": {
+			DefaultHarness: "claude",
+			Implement: config.ImplementConfig{
+				Style:     config.StyleOrchestrated,
+				Profile:   "careful",
+				Worker:    "top",
+				Reviewers: []string{"mid"},
+				MaxRounds: 5,
+			},
+		},
+	}
+
+	plan, err := PlanStart(StartInput{Config: cfg, Profiles: profiles})
+	require.NoError(t, err)
+	initial := plan.Default()
+
+	assert.Equal(t, StyleOrchestrated, initial.Style)
+	assert.Equal(t, "careful", initial.Profile)
+	assert.Equal(t, 5, initial.Roles.MaxRounds)
+	assert.Equal(t, Role{Harness: "claude", Tier: "top"}, initial.Roles.Worker)
+}
+
+func TestDefaultSelectionOrchestrated(t *testing.T) {
+	t.Parallel()
+	cfg := config.Config{
+		DefaultHarness: "claude",
+		Implement: config.ImplementConfig{
+			Style:     config.StyleOrchestrated,
+			Worker:    "mid",
+			Reviewers: []string{"top"},
+			MaxRounds: 3,
+		},
+	}
+
+	plan, err := PlanStart(StartInput{Config: cfg})
+	require.NoError(t, err)
+	selection := plan.Default()
+
+	assert.Equal(t, StyleOrchestrated, selection.Style)
+	assert.Equal(t, Role{Harness: "claude", Tier: "mid"}, selection.Roles.Worker)
+	assert.Equal(t, []Role{{Harness: "claude", Tier: "top"}}, selection.Roles.Reviewers)
+	assert.Equal(t, 3, selection.Roles.MaxRounds)
+}
+
+func TestStartChoicesNeedsHarness(t *testing.T) {
+	t.Parallel()
+
+	_, err := PlanStart(StartInput{Config: config.Config{}})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "no harness selected")
+}
+
+// ratingStartConfig is the run config the `by rating` tests share.
+func ratingStartConfig() config.Config {
+	return config.Config{
+		DefaultHarness: "claude",
+		Implement: config.ImplementConfig{
+			Style:         config.StyleOrchestrated,
+			Profile:       "quick",
+			Worker:        "claude@run-worker",
+			Reviewers:     []string{"claude@run-reviewer"},
+			MaxRounds:     3,
+			ReviewCadence: config.CadenceChange,
+			Pairs: map[string]config.PairConfig{
+				"quick":   {Worker: "claude@quick-worker", Reviewers: []string{"claude@quick-reviewer"}},
+				"careful": {Worker: "claude@careful-worker", Reviewers: []string{"claude@careful-reviewer"}},
+			},
+			RatingPairs: map[string]string{
+				"low":  "quick",
+				"high": "careful",
+			},
+			Complexity: map[string]config.ComplexityConfig{
+				"low":  {MaxRounds: 2},
+				"high": {MaxRounds: 5},
+			},
+			Risk: map[string]config.RiskConfig{
+				"low":  {ReviewCadence: config.CadenceChange},
+				"high": {ReviewCadence: config.CadencePhase},
+			},
+			Profiles: map[string]config.ProfileConfig{
+				"quick":   {},
+				"careful": {},
+			},
+		},
+	}
+}
+
+func TestRatingRosterAppliesPair(t *testing.T) {
+	t.Parallel()
+	cfg := ratingStartConfig()
+	brief := &implement.Brief{
+		Ratings: change.Ratings{Complexity: change.LevelHigh, Risk: change.LevelHigh},
+		Phases: []change.Phase{
+			{Name: "Phase 1: Storage", Number: 1, Complexity: change.LevelLow, Risk: change.LevelLow},
+			{Name: "Phase 2: API", Number: 2, Complexity: change.LevelHigh, Risk: change.LevelHigh},
+			{Name: "Phase 3: Docs", Number: 3, Complexity: change.LevelMedium, Risk: change.LevelMedium},
+		},
+	}
+	plan, err := PlanStart(StartInput{
+		Config: cfg,
+		Brief:  brief,
+	})
+	require.NoError(t, err)
+	roster := plan.Default().Roster
+	require.Len(t, roster, 3)
+
+	first, ok := FindLineup(roster, 1)
+	require.True(t, ok)
+	assert.Equal(t, "careful-worker", first.Worker.Model)
+	assert.Equal(t, "careful-reviewer", first.Reviewers[0].Model)
+	assert.Equal(t, config.CadenceChange, first.Cadence)
+
+	second, ok := FindLineup(roster, 2)
+	require.True(t, ok)
+	assert.Equal(t, "careful-worker", second.Worker.Model)
+	assert.Equal(t, "careful-reviewer", second.Reviewers[0].Model)
+	assert.Equal(t, config.CadencePhase, second.Cadence)
+
+	third, ok := FindLineup(roster, 3)
+	require.True(t, ok)
+	assert.Equal(t, "careful-worker", third.Worker.Model, "an unrated phase still gets the pair")
+	assert.Equal(t, "careful-reviewer", third.Reviewers[0].Model)
+	assert.Equal(t, config.CadenceChange, third.Cadence)
+}
+
+func TestRatingChoiceSkipsWhenNoRatingMaps(t *testing.T) {
+	t.Parallel()
+	cfg := ratingStartConfig()
+	cfg.Implement.RatingPairs = map[string]string{
+		"medium": "careful",
+	}
+	brief := &implement.Brief{
+		Ratings: change.Ratings{Complexity: change.LevelHigh},
+		Phases:  []change.Phase{{Name: "Phase 1: Storage", Number: 1, Complexity: change.LevelHigh}},
+	}
+
+	plan, err := PlanStart(StartInput{
+		Config: cfg,
+		Brief:  brief,
+	})
+	require.NoError(t, err)
+	for _, choice := range plan.Choices {
+		assert.NotContains(t, choice.Label, "Pair", "no rating maps, so no config pair choice")
+	}
+}
+
+func TestDefaultSelectionMatchesRatingChoice(t *testing.T) {
+	t.Parallel()
+	cfg := ratingStartConfig()
+	brief := &implement.Brief{
+		Ratings: change.Ratings{Complexity: change.LevelLow},
+		Phases:  []change.Phase{{Name: "Phase 1: Storage", Number: 1, Complexity: change.LevelLow}},
+	}
+
+	plan, err := PlanStart(StartInput{
+		Config: cfg,
+		Brief:  brief,
+	})
+	require.NoError(t, err)
+	initial := plan.Default()
+	var byRating StartChoice
+	found := false
+	for _, style := range plan.Choices {
+		if style.Label == "Pair · quick · config" {
+			byRating = style
+			found = true
+			break
+		}
+	}
+	require.True(t, found, "the start screen offers the pair choice")
+	assert.Equal(t, byRating.Roster, initial.Roster, "the pair is the initial selection")
+	assert.Equal(t, "quick-worker", initial.Roles.Worker.Model, "its lineup comes from the low pair")
+
+	selection := plan.Default()
+	assert.Equal(t, byRating.Roster, selection.Roster, "--no-pick and --print use the same roster")
+	assert.Equal(t, initial.Roles, selection.Roles)
+	assert.Equal(t, initial.Final, selection.Final)
+}
+
+func TestDefaultSelectionHonorsExplicitProfile(t *testing.T) {
+	t.Parallel()
+	cfg := ratingStartConfig()
+
+	plan, err := PlanStart(StartInput{
+		Config: cfg,
+		Profiles: map[string]config.Config{
+			"quick": {
+				DefaultHarness: "claude",
+				Implement: config.ImplementConfig{
+					Style:         config.StyleOrchestrated,
+					Profile:       "quick",
+					Worker:        "claude@quick-worker",
+					Reviewers:     []string{"claude@quick-reviewer"},
+					MaxRounds:     2,
+					ReviewCadence: config.CadenceChange,
+				},
+			},
+		},
+		Brief: &implement.Brief{
+			Ratings: change.Ratings{Complexity: change.LevelHigh, Risk: change.LevelHigh},
+			Phases: []change.Phase{{
+				Name:       "Phase 1: Storage",
+				Number:     1,
+				Complexity: change.LevelHigh,
+				Risk:       change.LevelHigh,
+			}},
+		},
+		ExplicitProfile: true,
+	})
+	require.NoError(t, err)
+	selection := plan.Default()
+	assert.Equal(t, "quick", selection.Profile)
+	assert.Empty(t, selection.Roster, "--profile keeps every phase on the run lineup")
+}

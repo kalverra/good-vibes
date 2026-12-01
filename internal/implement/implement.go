@@ -50,6 +50,14 @@ type Brief struct {
 	todo *change.Todo
 }
 
+// Todo returns the parsed TODO the brief was built from. A nil brief has none.
+func (b *Brief) Todo() *change.Todo {
+	if b == nil {
+		return nil
+	}
+	return b.todo
+}
+
 // Focus moves the brief to a run's saved phase and task. When the target
 // phase is missing, an already-populated brief stays put while an empty brief
 // falls back to the last phase so Phases is never left empty. Out-of-range
