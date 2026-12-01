@@ -387,17 +387,6 @@ func blendedPrice(price pricing.Price) float64 {
 	return price.Input*priceInputShare + price.Output*priceOutputShare
 }
 
-// PairWarnings returns the non-blocking notes about a pair, given the change's
-// risk. The start screen and --print show them as-is.
-func (c Catalog) PairWarnings(pair orchestrate.Pair, risk string) []orchestrate.Warning {
-	return orchestrate.PairWarnings(orchestrate.PairWarningInput{
-		Pair:       pair,
-		Candidates: c.PairCandidates(),
-		Harnesses:  c.PairHarnesses(),
-		Risk:       risk,
-	})
-}
-
 // PairHarnesses reports what discovery found for every harness it probed. A
 // harness that was never probed is absent, so neither a warning nor a used
 // lineup claims an unchecked harness is missing.

@@ -9,24 +9,14 @@ import (
 )
 
 // PairHarness is what discovery found for one harness. A harness absent from
-// PairWarningInput.Harnesses was never probed, so the warning rules stay quiet
-// about it rather than guess.
+// Machine.PairHarnesses was never probed, so the warning rules stay quiet about
+// it rather than guess.
 type PairHarness struct {
 	Installed bool
 	// Models are the model ids the harness offers. An empty list means
 	// discovery listed none, so a model check cannot tell a typo from an
 	// unlisted model.
 	Models []string
-}
-
-// PairWarningInput is the catalog data the pair warning rules read. Warnings
-// never block a run.
-type PairWarningInput struct {
-	Pair       Pair
-	Candidates []PairCandidate
-	Harnesses  map[string]PairHarness
-	// Risk is the change's effective risk level. The high-risk rule reads it.
-	Risk string
 }
 
 // Warning is one non-blocking note about a run's pair. Text is the whole
@@ -39,18 +29,20 @@ type Warning struct {
 var tierOrder = []string{lowWorkerTier, defaultWorkerTier, reviewerTier}
 
 // PairWarnings returns every non-blocking note about a pair, in rule order. It
-// is pure: the catalog supplies the candidates and what discovery found. A
-// warning the catalog cannot derive is left out, because a guessed warning
-// costs more than a missing one.
-func PairWarnings(in PairWarningInput) []Warning {
-	if in.Pair.Worker.IsZero() {
+// is pure: the machine supplies the candidates and what discovery found. A nil
+// machine has no facts, so only the rules that need none still fire. A warning
+// the machine cannot derive is left out, because a guessed warning costs more
+// than a missing one.
+func PairWarnings(m Machine, pair Pair, risk string) []Warning {
+	if pair.Worker.IsZero() {
 		return nil
 	}
-	worker, workerKnown := candidateFor(in.Pair.Worker, in.Candidates)
-	workerModel := roleModel(in.Pair.Worker, worker, workerKnown)
+	harnesses, _, candidates := machineFacts(m)
+	worker, workerKnown := candidateFor(pair.Worker, candidates)
+	workerModel := roleModel(pair.Worker, worker, workerKnown)
 
-	out := make([]Warning, 0, len(in.Pair.Reviewers)+3)
-	seen := make(map[string]bool, len(in.Pair.Reviewers)+3)
+	out := make([]Warning, 0, len(pair.Reviewers)+3)
+	seen := make(map[string]bool, len(pair.Reviewers)+3)
 	add := func(text string) {
 		if seen[text] {
 			return
@@ -59,8 +51,8 @@ func PairWarnings(in PairWarningInput) []Warning {
 		out = append(out, Warning{Text: text})
 	}
 
-	for _, reviewer := range in.Pair.Reviewers {
-		candidate, known := candidateFor(reviewer, in.Candidates)
+	for _, reviewer := range pair.Reviewers {
+		candidate, known := candidateFor(reviewer, candidates)
 		reviewerModel := roleModel(reviewer, candidate, known)
 
 		if workerKnown && known && worker.IQ > 0 && candidate.IQ > 0 &&
@@ -71,7 +63,7 @@ func PairWarnings(in PairWarningInput) []Warning {
 				worker.IQ,
 			))
 		}
-		workerTierName := knownTier(in.Pair.Worker, worker, workerKnown)
+		workerTierName := knownTier(pair.Worker, worker, workerKnown)
 		reviewerTierName := knownTier(reviewer, candidate, known)
 		if worker.IQ <= 0 && candidate.IQ <= 0 && tierRank(reviewerTierName) > 0 &&
 			tierRank(reviewerTierName) < tierRank(workerTierName) {
@@ -83,7 +75,7 @@ func PairWarnings(in PairWarningInput) []Warning {
 		}
 
 		switch {
-		case reviewer == in.Pair.Worker || (workerModel != "" && workerModel == reviewerModel):
+		case reviewer == pair.Worker || (workerModel != "" && workerModel == reviewerModel):
 			add("the worker reviews its own work; it shares the same blind spots")
 		case worker.Family != "" && worker.Family == candidate.Family:
 			add(fmt.Sprintf(
@@ -93,15 +85,15 @@ func PairWarnings(in PairWarningInput) []Warning {
 		}
 	}
 
-	if in.Risk == string(change.LevelHigh) && len(in.Pair.Reviewers) == 0 {
+	if risk == string(change.LevelHigh) && len(pair.Reviewers) == 0 {
 		add("high-risk change with no reviewer; only verify checks it")
 	}
 
-	roles := make([]Role, 0, 1+len(in.Pair.Reviewers))
-	roles = append(roles, in.Pair.Worker)
-	roles = append(roles, in.Pair.Reviewers...)
+	roles := make([]Role, 0, 1+len(pair.Reviewers))
+	roles = append(roles, pair.Worker)
+	roles = append(roles, pair.Reviewers...)
 	for _, role := range roles {
-		check, ok := in.Harnesses[role.Harness]
+		check, ok := harnesses[role.Harness]
 		if !ok {
 			continue
 		}

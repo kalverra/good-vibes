@@ -160,6 +160,8 @@ The catalog puts `harness.<name>.tiers` first as pinned favorites, then discover
 ids removed. `harness.<name>.ignore` hides model ids and `implement.ignore_harnesses` hides harnesses. Both only hide
 choices, so a profile or flag that names one still resolves. Tiers map to the worker and reviewer roles the same way. A
 configured tier stays a pinned favorite, but its alias is not printed: the menu shows the concrete model the tier names.
+The catalog is the machine the start plan and pair warnings read, reporting which harnesses were probed, each role's
+exact model, and the ranked candidates.
 
 OpenCode ids carry their provider first, such as `fireworks-ai/accounts/fireworks/models/glm-5p3`. The picker shows a
 colored source tag, a human model name from the provider's pricing entry (falling back to the quality source), and a

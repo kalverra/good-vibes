@@ -304,7 +304,7 @@ Risk: low (pure planning code; the characterization test and pair tests catch an
       `fakeMachine`. Add **Machine** to `GLOSSARY.md` beside Harness and Tier: what this computer can run, the probed
       harnesses, each role's exact model, and the ranked candidates, which the start plan and pair warnings read through
       one port.
-- [ ] Make `PairWarnings` take `(Machine, Pair, risk)`, delete `PairWarningInput` and `tui.Catalog.PairWarnings`, and
+- [x] Make `PairWarnings` take `(Machine, Pair, risk)`, delete `PairWarningInput` and `tui.Catalog.PairWarnings`, and
       point `form.pairWarnings` and `cli.writePairWarnings` at it. Move `warnings_test.go` to `fakeMachine`, including
       the nil-machine case. Docs: in `docs/concepts/implement-sessions.md` "Harnesses and models", one sentence that the
       catalog is the machine the start plan and pair warnings read.

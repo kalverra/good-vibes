@@ -1007,11 +1007,11 @@ func pairRisk(brief *implement.Brief) string {
 // writePairWarnings prints the non-blocking notes about a run's pair, so a run
 // without a start screen still says what the lineup risks. It prints nothing
 // when no pair applies.
-func writePairWarnings(w io.Writer, catalog tui.Catalog, pair *orchestrate.PairRecord, risk string) {
+func writePairWarnings(w io.Writer, machine orchestrate.Machine, pair *orchestrate.PairRecord, risk string) {
 	if pair == nil {
 		return
 	}
-	for _, warning := range catalog.PairWarnings(orchestrate.Pair{
+	for _, warning := range orchestrate.PairWarnings(machine, orchestrate.Pair{
 		Worker:    pair.Worker,
 		Reviewers: pair.Reviewers,
 	}, risk) {

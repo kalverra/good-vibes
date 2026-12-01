@@ -30,113 +30,123 @@ func TestPairWarnings(t *testing.T) {
 	}
 
 	tests := []struct {
-		name string
-		in   PairWarningInput
-		want []string
+		name    string
+		machine Machine
+		pair    Pair
+		risk    string
+		want    []string
 	}{
 		{
 			name: "clean pair",
-			in: PairWarningInput{
-				Pair:       Pair{Worker: worker, Reviewers: []Role{reviewer}},
-				Candidates: cleanCandidates,
-				Harnesses: map[string]PairHarness{
+			machine: fakeMachine{
+				harnesses: map[string]PairHarness{
 					"test": {Installed: true, Models: []string{"worker", "reviewer"}},
 				},
-				Risk: string(change.LevelHigh),
+				candidates: cleanCandidates,
 			},
+			pair: Pair{Worker: worker, Reviewers: []Role{reviewer}},
+			risk: string(change.LevelHigh),
 		},
 		{
 			name: "reviewer scores below the worker",
-			in: PairWarningInput{
-				Pair: Pair{Worker: worker, Reviewers: []Role{reviewer}},
-				Candidates: []PairCandidate{
+			machine: fakeMachine{
+				candidates: []PairCandidate{
 					warningCandidate(worker, "alpha", 61, ""),
 					warningCandidate(reviewer, "beta", 52, ""),
 				},
 			},
+			pair: Pair{Worker: worker, Reviewers: []Role{reviewer}},
 			want: []string{
 				"reviewer scores below the worker (IQ 52 < 61); it may miss the worker's mistakes",
 			},
 		},
 		{
-			name: "reviewer tier is below the worker tier",
-			in: PairWarningInput{
-				Pair:       Pair{Worker: topRole, Reviewers: []Role{midRole}},
-				Candidates: tierCandidates,
-			},
-			want: []string{"reviewer tier (mid) is below the worker tier (top)"},
+			name:    "reviewer tier is below the worker tier",
+			machine: fakeMachine{candidates: tierCandidates},
+			pair:    Pair{Worker: topRole, Reviewers: []Role{midRole}},
+			want:    []string{"reviewer tier (mid) is below the worker tier (top)"},
 		},
 		{
 			name: "worker reviews its own work",
-			in: PairWarningInput{
-				Pair: Pair{Worker: worker, Reviewers: []Role{worker}},
-				Candidates: []PairCandidate{
+			machine: fakeMachine{
+				candidates: []PairCandidate{
 					warningCandidate(worker, "alpha", 61, ""),
 				},
 			},
+			pair: Pair{Worker: worker, Reviewers: []Role{worker}},
 			want: []string{"the worker reviews its own work; it shares the same blind spots"},
 		},
 		{
 			name: "same family different model",
-			in: PairWarningInput{
-				Pair: Pair{Worker: worker, Reviewers: []Role{reviewer}},
-				Candidates: []PairCandidate{
+			machine: fakeMachine{
+				candidates: []PairCandidate{
 					warningCandidate(worker, "alpha", 61, ""),
 					warningCandidate(reviewer, "alpha", 61, ""),
 				},
 			},
+			pair: Pair{Worker: worker, Reviewers: []Role{reviewer}},
 			want: []string{"worker and reviewer are both alpha; a different family catches more"},
 		},
 		{
-			name: "high risk without a reviewer",
-			in: PairWarningInput{
-				Pair: Pair{Worker: worker},
-				Risk: string(change.LevelHigh),
-			},
-			want: []string{"high-risk change with no reviewer; only verify checks it"},
+			name:    "high risk without a reviewer",
+			machine: fakeMachine{},
+			pair:    Pair{Worker: worker},
+			risk:    string(change.LevelHigh),
+			want:    []string{"high-risk change with no reviewer; only verify checks it"},
 		},
 		{
 			name: "harness is not installed",
-			in: PairWarningInput{
-				Pair: Pair{Worker: worker, Reviewers: []Role{reviewer}},
-				Harnesses: map[string]PairHarness{
+			machine: fakeMachine{
+				harnesses: map[string]PairHarness{
 					"test": {Installed: false},
 				},
 			},
+			pair: Pair{Worker: worker, Reviewers: []Role{reviewer}},
 			want: []string{"test is not installed"},
 		},
 		{
 			name: "model is missing from the harness list",
-			in: PairWarningInput{
-				Pair: Pair{Worker: Role{Harness: "test", Model: "typo"}},
-				Harnesses: map[string]PairHarness{
+			machine: fakeMachine{
+				harnesses: map[string]PairHarness{
 					"test": {Installed: true, Models: []string{"known"}},
 				},
 			},
+			pair: Pair{Worker: Role{Harness: "test", Model: "typo"}},
 			want: []string{"typo is not in test's model list"},
 		},
 		{
-			name: "an unprobed harness stays quiet",
-			in: PairWarningInput{
-				Pair: Pair{Worker: worker},
-			},
+			name:    "an unprobed harness stays quiet",
+			machine: fakeMachine{},
+			pair:    Pair{Worker: worker},
 		},
 		{
 			name: "one missing harness reads once for two reviewers",
-			in: PairWarningInput{
-				Pair: Pair{Worker: worker, Reviewers: []Role{reviewer, {Harness: "test", Model: "third"}}},
-				Harnesses: map[string]PairHarness{
+			machine: fakeMachine{
+				harnesses: map[string]PairHarness{
 					"test": {Installed: false},
 				},
 			},
+			pair: Pair{Worker: worker, Reviewers: []Role{reviewer, {Harness: "test", Model: "third"}}},
 			want: []string{"test is not installed"},
+		},
+		{
+			name:    "nil machine keeps the high-risk rule",
+			machine: nil,
+			pair:    Pair{Worker: worker},
+			risk:    string(change.LevelHigh),
+			want:    []string{"high-risk change with no reviewer; only verify checks it"},
+		},
+		{
+			name:    "nil machine has no harness facts",
+			machine: nil,
+			pair:    Pair{Worker: worker, Reviewers: []Role{reviewer}},
 		},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 			var got []string
-			for _, warning := range PairWarnings(test.in) {
+			for _, warning := range PairWarnings(test.machine, test.pair, test.risk) {
 				got = append(got, warning.Text)
 			}
 			assert.Equal(t, test.want, got)
@@ -146,5 +156,5 @@ func TestPairWarnings(t *testing.T) {
 
 func TestPairWarningsIgnoresAnEmptyPair(t *testing.T) {
 	t.Parallel()
-	assert.Empty(t, PairWarnings(PairWarningInput{Risk: string(change.LevelHigh)}))
+	assert.Empty(t, PairWarnings(nil, Pair{}, string(change.LevelHigh)))
 }

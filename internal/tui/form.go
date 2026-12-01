@@ -2200,7 +2200,7 @@ func (f *roleForm) pairWarnings() []orchestrate.Warning {
 	if f.opts.brief != nil {
 		risk = string(f.opts.brief.Ratings.Risk)
 	}
-	return f.opts.catalog.PairWarnings(orchestrate.Pair{
+	return orchestrate.PairWarnings(f.opts.catalog, orchestrate.Pair{
 		Worker:    pair.Worker,
 		Reviewers: pair.Reviewers,
 	}, risk)
