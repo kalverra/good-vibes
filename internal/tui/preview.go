@@ -41,9 +41,9 @@ type Selection struct {
 // Resume stages for ResumeInfo.Stage.
 const (
 	// StageFinalGate indicates the run is paused in the final gate.
-	StageFinalGate = "final gate"
+	StageFinalGate = orchestrate.ResumeStageFinalGate
 	// StageIntegration indicates the run is paused in parallel-group integration.
-	StageIntegration = "integration"
+	StageIntegration = orchestrate.ResumeStageIntegration
 )
 
 // ResumeInfo describes the run a start screen is continuing.

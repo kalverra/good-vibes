@@ -285,6 +285,78 @@ func TestPlanResumeConfigFinalWorkerOverridesInheritance(t *testing.T) {
 	assert.Equal(t, orchestrate.Role{Harness: "opencode", Model: "config-final"}, plan.Final.Worker)
 }
 
+func TestRunPosition(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		run  *orchestrate.Run
+		want orchestrate.ResumePosition
+	}{
+		{
+			name: "nil run",
+			want: orchestrate.ResumePosition{},
+		},
+		{
+			name: "final gate stage and round",
+			run: &orchestrate.Run{
+				Phase: 2, Task: 3, Round: 1,
+				Gate: &orchestrate.GateState{Stage: orchestrate.GateStageFix, Round: 3},
+			},
+			want: orchestrate.ResumePosition{
+				Stage:     orchestrate.ResumeStageFinalGate,
+				Round:     3,
+				GateStage: orchestrate.GateStageFix,
+			},
+		},
+		{
+			name: "final gate with no stage is pending",
+			run: &orchestrate.Run{
+				Gate: &orchestrate.GateState{Round: 1},
+			},
+			want: orchestrate.ResumePosition{
+				Stage:     orchestrate.ResumeStageFinalGate,
+				Round:     1,
+				GateStage: "pending",
+			},
+		},
+		{
+			name: "integration beats an approved gate",
+			run: &orchestrate.Run{
+				Phase: 3, Task: 4, Round: 2,
+				Gate:  &orchestrate.GateState{Stage: orchestrate.GateStageApproved, Round: 5},
+				Group: &orchestrate.GroupState{Name: "api", Round: 2, Integrating: true},
+			},
+			want: orchestrate.ResumePosition{
+				Stage: orchestrate.ResumeStageIntegration,
+				Round: 2,
+				Group: "api",
+			},
+		},
+		{
+			name: "landed group is a task",
+			run: &orchestrate.Run{
+				Phase: 3, Task: 4, Round: 2,
+				Gate:  &orchestrate.GateState{Stage: orchestrate.GateStageApproved, Round: 5},
+				Group: &orchestrate.GroupState{Name: "api", Round: 2},
+			},
+			want: orchestrate.ResumePosition{Round: 2},
+		},
+		{
+			name: "task uses the run round",
+			run: &orchestrate.Run{
+				Phase: 4, Task: 5, Round: 2,
+			},
+			want: orchestrate.ResumePosition{Round: 2},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tt.want, tt.run.Position())
+		})
+	}
+}
+
 func TestStoreResumable(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

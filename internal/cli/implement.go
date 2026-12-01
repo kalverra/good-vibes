@@ -462,10 +462,11 @@ func (c *command) chooseResume(
 	mainStore *change.Store,
 	flags implementFlags,
 ) (*tui.Selection, error) {
-	run, plan, err := orchestrate.LoadResumePlan(dir, cfg, slug, flags.runID, flags.teams, flags.resumeMaxRounds())
+	resume, err := orchestrate.LoadResume(dir, cfg, slug, flags.runID, flags.teams, flags.resumeMaxRounds())
 	if err != nil {
 		return nil, err
 	}
+	run, plan, pos := resume.Run, resume.Plan, resume.Position
 	profile := run.Profile
 	label := profile
 	if label == "" {
@@ -491,8 +492,7 @@ func (c *command) chooseResume(
 	if err != nil {
 		return nil, err
 	}
-	pos := resumePosition(run)
-	if pos.stage == "" {
+	if pos.Stage == "" {
 		brief.Focus(run.Phase, run.Task)
 	}
 	catalog, refresh := c.catalogFor(cfg)
@@ -516,8 +516,8 @@ func (c *command) chooseResume(
 			ID:         run.ID,
 			Phase:      run.Phase,
 			Task:       run.Task,
-			Round:      pos.round,
-			Stage:      pos.stage,
+			Round:      pos.Round,
+			Stage:      pos.Stage,
 			StopReason: run.StopReason,
 		},
 		Stdin:  c.app.Stdin,
@@ -525,37 +525,19 @@ func (c *command) chooseResume(
 	})
 }
 
-type runPosition struct {
-	stage string
-	round int
-	label string
-}
-
-func resumePosition(run *orchestrate.Run) runPosition {
-	if run == nil {
-		return runPosition{}
-	}
-	if run.Gate != nil && run.Gate.Stage != orchestrate.GateStageApproved {
-		gateStage := run.Gate.Stage
-		if gateStage == "" {
-			gateStage = "pending"
-		}
-		return runPosition{
-			stage: tui.StageFinalGate,
-			round: run.Gate.Round,
-			label: fmt.Sprintf("final gate (%s) round %d", gateStage, run.Gate.Round),
-		}
-	}
-	if run.Group != nil && run.Group.Integrating {
-		return runPosition{
-			stage: tui.StageIntegration,
-			round: run.Group.Round,
-			label: fmt.Sprintf("integration (%s) round %d", run.Group.Name, run.Group.Round),
-		}
-	}
-	return runPosition{
-		round: run.Round,
-		label: fmt.Sprintf("phase %d task %d round %d", run.Phase, run.Task, run.Round),
+// positionLabel words a resume's saved position for --print.
+func positionLabel(run *orchestrate.Run, pos orchestrate.ResumePosition) string {
+	switch pos.Stage {
+	case orchestrate.ResumeStageFinalGate:
+		return fmt.Sprintf(
+			"final gate (%s) round %d", pos.GateStage, pos.Round,
+		)
+	case orchestrate.ResumeStageIntegration:
+		return fmt.Sprintf("integration (%s) round %d", pos.Group, pos.Round)
+	default:
+		return fmt.Sprintf(
+			"phase %d task %d round %d", run.Phase, run.Task, run.Round,
+		)
 	}
 }
 
@@ -913,16 +895,16 @@ func (c *command) printRunPlan(
 	flags implementFlags,
 ) error {
 	if flags.resume {
-		run, plan, err := orchestrate.LoadResumePlan(dir, cfg, slug, flags.runID, flags.teams, flags.resumeMaxRounds())
+		resume, err := orchestrate.LoadResume(dir, cfg, slug, flags.runID, flags.teams, flags.resumeMaxRounds())
 		if err != nil {
 			return err
 		}
+		run, plan := resume.Run, resume.Plan
 		if err := c.writeDependencyWait(cfg, dir, slug); err != nil {
 			return err
 		}
-		pos := resumePosition(run)
 		writef(c.app.Stdout, "resume %s: %s on %s, %s\n",
-			run.ID, run.Profile, run.Branch, pos.label)
+			run.ID, run.Profile, run.Branch, positionLabel(run, resume.Position))
 		writePairPlan(c.app.Stdout, run.Pair)
 		view := loadView(cfg, dir, slug, run.ID)
 		ratings := view.Ratings

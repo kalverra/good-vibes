@@ -582,9 +582,9 @@ func loadResumePlan(
 	runID string,
 ) *orchestrate.ResumePlan {
 	t.Helper()
-	_, plan, err := orchestrate.LoadResumePlan(dir, cfg, runSlug, runID, 0, 0)
+	resume, err := orchestrate.LoadResume(dir, cfg, runSlug, runID, 0, 0)
 	require.NoError(t, err)
-	return &plan
+	return &resume.Plan
 }
 
 // resumeRun resumes one named run against a fake harness.
@@ -6830,8 +6830,9 @@ func TestRunFinalGateResumesWithMaxRoundsOverride(t *testing.T) {
 
 	// Resume with --max-rounds 4: reject once more on the resumed run, then
 	// approve on round 2 (which would fail under the old budget of 1).
-	_, plan, err := orchestrate.LoadResumePlan(dir, cfg, runSlug, run.ID, 0, 4)
+	resume, err := orchestrate.LoadResume(dir, cfg, runSlug, run.ID, 0, 4)
 	require.NoError(t, err)
+	plan := resume.Plan
 	require.NotNil(t, plan.Final)
 	assert.Equal(t, 4, plan.Roles.MaxRounds)
 	assert.Equal(t, 4, plan.Final.MaxRounds)
@@ -6888,8 +6889,9 @@ func TestRunTaskStopResumesWithMaxRoundsOverride(t *testing.T) {
 	require.ErrorIs(t, err, orchestrate.ErrStopped, output)
 	assert.Contains(t, run.StopReason, "max rounds")
 
-	_, plan, err := orchestrate.LoadResumePlan(dir, cfg, runSlug, run.ID, 0, 3)
+	resume, err := orchestrate.LoadResume(dir, cfg, runSlug, run.ID, 0, 3)
 	require.NoError(t, err)
+	plan := resume.Plan
 	assert.Equal(t, 3, plan.Roles.MaxRounds)
 
 	reviewCalls := 0
@@ -6954,8 +6956,9 @@ func TestRunGroupIntegrationResumesWithMaxRoundsOverride(t *testing.T) {
 	require.NotNil(t, run.Group)
 	assert.True(t, run.Group.Integrating)
 
-	_, plan, err := orchestrate.LoadResumePlan(dir, cfg, runSlug, run.ID, 0, 3)
+	resume, err := orchestrate.LoadResume(dir, cfg, runSlug, run.ID, 0, 3)
 	require.NoError(t, err)
+	plan := resume.Plan
 	assert.Equal(t, 3, plan.Roles.MaxRounds)
 
 	integrateReviewCalls := 0

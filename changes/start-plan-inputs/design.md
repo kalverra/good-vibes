@@ -330,7 +330,7 @@ Complexity: low (moves one small decoder next to the fields it reads, following 
 
 Risk: low (resume print labels and the preview's stage are pinned by existing CLI and form tests)
 
-- [ ] Add `orchestrate.ResumePosition`, the stage constants, `Run.Position`, `Resume`, and `LoadResume` in place of
+- [x] Add `orchestrate.ResumePosition`, the stage constants, `Run.Position`, `Resume`, and `LoadResume` in place of
       `LoadResumePlan`, with a table test over gate, integration, and task states. Alias `tui.StageFinalGate` and
       `tui.StageIntegration` to the new constants. Replace `cli.resumePosition` with `positionLabel`, and make
       `chooseResume` and the print branch each make one `LoadResume` call. Resume print tests and the characterization

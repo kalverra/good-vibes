@@ -9,6 +9,52 @@ import (
 	"github.com/kalverra/good-vibes/internal/config"
 )
 
+// Resume stages a Run.Position can report. A resume continues the stage it
+// saved instead of repeating an earlier step.
+const (
+	ResumeStageFinalGate   = "final gate"
+	ResumeStageIntegration = "integration"
+)
+
+// ResumePosition is where a run stopped. Stage is empty for a task, so the
+// saved phase and task decide what to focus.
+type ResumePosition struct {
+	// Stage is "", ResumeStageFinalGate, or ResumeStageIntegration.
+	Stage string
+	// Round is the round of the stage that stopped, or the run's task round.
+	Round int
+	// GateStage is the gate's own stage, "pending" when empty.
+	GateStage string
+	// Group is the integrating group's name.
+	Group string
+}
+
+// Position decodes the run fields that say where a resume picks up.
+func (r *Run) Position() ResumePosition {
+	if r == nil {
+		return ResumePosition{}
+	}
+	if r.Gate != nil && r.Gate.Stage != GateStageApproved {
+		gateStage := r.Gate.Stage
+		if gateStage == "" {
+			gateStage = "pending"
+		}
+		return ResumePosition{
+			Stage:     ResumeStageFinalGate,
+			Round:     r.Gate.Round,
+			GateStage: gateStage,
+		}
+	}
+	if r.Group != nil && r.Group.Integrating {
+		return ResumePosition{
+			Stage: ResumeStageIntegration,
+			Round: r.Group.Round,
+			Group: r.Group.Name,
+		}
+	}
+	return ResumePosition{Round: r.Round}
+}
+
 // ResumePlan is what a resume runs. The preview shows it, the form edits it,
 // and Start runs it as given.
 type ResumePlan struct {
@@ -166,18 +212,25 @@ func (s *Store) Resumable(slug, runID string) (*Run, error) {
 	return run, nil
 }
 
-// LoadResumePlan loads the run a resume will continue and computes its plan.
+// Resume is the run a resume will continue, its plan, and where it stopped.
+type Resume struct {
+	Run      *Run
+	Plan     ResumePlan
+	Position ResumePosition
+}
+
+// LoadResume loads the run a resume will continue and computes its plan.
 // Callers use this one function so the preview and the run agree.
-func LoadResumePlan(
+func LoadResume(
 	projectDir string,
 	cfg config.Config,
 	slug, runID string,
 	teams, maxRounds int,
-) (*Run, ResumePlan, error) {
+) (Resume, error) {
 	runs := NewStore(projectDir)
 	run, err := runs.Resumable(slug, runID)
 	if err != nil {
-		return nil, ResumePlan{}, err
+		return Resume{}, err
 	}
 	todo := loadRunTodo(cfg, projectDir, run)
 	plan, err := PlanResume(ResumeInput{
@@ -188,9 +241,9 @@ func LoadResumePlan(
 		MaxRounds: maxRounds,
 	})
 	if err != nil {
-		return nil, ResumePlan{}, err
+		return Resume{}, err
 	}
-	return run, plan, nil
+	return Resume{Run: run, Plan: plan, Position: run.Position()}, nil
 }
 
 // loadRunTodo reads the run's design from its worktree, falling back to the
