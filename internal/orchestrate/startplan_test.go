@@ -660,11 +660,13 @@ func TestPlanStartListsResolvedPairs(t *testing.T) {
 	}
 
 	plan, err := PlanStart(StartInput{
-		Config:     cfg,
-		Brief:      brief,
-		Store:      store,
-		Harnesses:  map[string]PairHarness{"claude": {Installed: true}, "codex": {Installed: true}},
-		Candidates: []PairCandidate{worker, reviewer},
+		Config: cfg,
+		Brief:  brief,
+		Store:  store,
+		Machine: fakeMachine{
+			harnesses:  map[string]PairHarness{"claude": {Installed: true}, "codex": {Installed: true}},
+			candidates: []PairCandidate{worker, reviewer},
+		},
 	})
 	require.NoError(t, err)
 
@@ -736,12 +738,14 @@ func TestPlanStartOpensOnMostUsedLineup(t *testing.T) {
 		Config: cfg,
 		Brief:  brief,
 		Store:  store,
-		Harnesses: map[string]PairHarness{
-			"claude":   {Installed: true},
-			"opencode": {Installed: true},
-			"test":     {Installed: true},
+		Machine: fakeMachine{
+			harnesses: map[string]PairHarness{
+				"claude":   {Installed: true},
+				"opencode": {Installed: true},
+				"test":     {Installed: true},
+			},
+			candidates: cands,
 		},
-		Candidates: cands,
 	})
 	require.NoError(t, err)
 	require.Equal(t, 1, plan.Initial, "the first pair choice opens")
@@ -787,19 +791,15 @@ func TestPlanStartGroupsTierAndModelSpellings(t *testing.T) {
 			Roster: []PhaseLineup{{Phase: 1, Worker: tier, Reviewers: []Role{reviewer}}},
 		})
 	}
-	resolve := func(role Role) string {
-		if role.Harness == "opencode" && role.Tier == "mid" {
-			return "deepseek"
-		}
-		return role.Model
-	}
 
 	plan, err := PlanStart(StartInput{
-		Config:    cfg,
-		Brief:     brief,
-		Store:     store,
-		Harnesses: map[string]PairHarness{"opencode": {Installed: true}, "claude": {Installed: true}},
-		Resolve:   resolve,
+		Config: cfg,
+		Brief:  brief,
+		Store:  store,
+		Machine: fakeMachine{
+			harnesses: map[string]PairHarness{"opencode": {Installed: true}, "claude": {Installed: true}},
+			models:    map[Role]string{{Harness: "opencode", Tier: "mid"}: "deepseek"},
+		},
 	})
 	require.NoError(t, err)
 

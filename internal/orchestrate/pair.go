@@ -78,19 +78,10 @@ type PairInput struct {
 	Brief *implement.Brief
 	// Store reads past runs for the lineups a person used. Nil skips history.
 	Store *Store
-	// Harnesses is what discovery found for each harness a used lineup may
-	// name. Nil trusts a saved lineup, which keeps --print useful without a
-	// catalog. A harness absent from a non-nil map was never probed, so its
-	// lineup stays.
-	Harnesses map[string]PairHarness
-	// Resolve returns a role's exact model, the catalog's tier lookup. It lets
-	// tier and exact-model spellings of one lineup group into one count, and it
-	// checks a tier's model against the harness list. Nil uses the role as
-	// saved.
-	Resolve func(Role) string
-	// Candidates are the installed models suggestions rank. Nil skips
-	// suggestions.
-	Candidates []PairCandidate
+	// Machine is what this computer can run, so history never offers a lineup
+	// whose harness or exact model is gone and suggestions rank installed
+	// models. Nil trusts a saved lineup and skips suggestions.
+	Machine Machine
 }
 
 // ResolvePair picks the run's highest-priority pair. A nil result means no
@@ -112,15 +103,16 @@ func ResolvePair(in PairInput) (*PairRecord, error) {
 // lineups collapse, so a used lineup that matches config appears once. A nil
 // result means no pair applies and the plain implement roles do.
 func ResolvePairs(in PairInput) ([]*PairRecord, error) {
+	_, resolve, candidates := machineFacts(in.Machine)
 	rating := pairRating(in.Brief)
-	pairs := make([]*PairRecord, 0, 1+usedLimit+len(in.Candidates))
+	pairs := make([]*PairRecord, 0, 1+usedLimit+len(candidates))
 	add := func(record *PairRecord) {
 		if record == nil {
 			return
 		}
-		key := lineupKey(*record, in.Resolve)
+		key := lineupKey(*record, resolve)
 		for _, existing := range pairs {
-			if lineupKey(*existing, in.Resolve) == key {
+			if lineupKey(*existing, resolve) == key {
 				return
 			}
 		}
@@ -159,7 +151,7 @@ func ResolvePairs(in PairInput) ([]*PairRecord, error) {
 		for _, record := range used {
 			add(record)
 		}
-		suggestions := SuggestPairs(in.Candidates, rating)
+		suggestions := SuggestPairs(candidates, rating)
 		if len(used) > 0 && len(suggestions) > suggestTail {
 			suggestions = suggestions[:suggestTail]
 		}
@@ -202,6 +194,7 @@ type usedLineup struct {
 // lineup trusted at one rating is a better guess than an untried model. Equal
 // lineups group together even when their saved names differ.
 func usedPairs(in PairInput, rating string) ([]*PairRecord, error) {
+	harnesses, resolve, _ := machineFacts(in.Machine)
 	if in.Store == nil {
 		return nil, nil
 	}
@@ -220,7 +213,7 @@ func usedPairs(in PairInput, rating string) ([]*PairRecord, error) {
 		if !ok {
 			continue
 		}
-		key := lineupKey(record, in.Resolve)
+		key := lineupKey(record, resolve)
 		var group *usedLineup
 		for _, existing := range groups {
 			if existing.key == key {
@@ -260,7 +253,7 @@ func usedPairs(in PairInput, rating string) ([]*PairRecord, error) {
 		if len(out) == usedLimit {
 			break
 		}
-		if !pairAvailable(group.record, in.Harnesses, in.Resolve) {
+		if !pairAvailable(group.record, harnesses, resolve) {
 			continue
 		}
 		record := group.record.Clone()

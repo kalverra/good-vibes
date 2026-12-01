@@ -298,7 +298,7 @@ semantics exact)
 
 Risk: low (pure planning code; the characterization test and pair tests catch any drift before a run spends anything)
 
-- [ ] Add `orchestrate.Machine` and the test adapter `fakeMachine`. Replace `Harnesses`, `Resolve`, and `Candidates` in
+- [x] Add `orchestrate.Machine` and the test adapter `fakeMachine`. Replace `Harnesses`, `Resolve`, and `Candidates` in
       `StartInput` and `PairInput` with `Machine`, keeping nil behavior. Assert `tui.Catalog` implements it, and pass
       the catalog from both `cli` call sites. Move the `pair_test.go` and `startplan_test.go` machine cases to
       `fakeMachine`. Add **Machine** to `GLOSSARY.md` beside Harness and Tier: what this computer can run, the probed

@@ -384,6 +384,11 @@ _Avoid:_ model class
 
 An agent CLI good-vibes drives, such as Claude, OpenCode, or agy, through a harness adapter.
 
+## Machine
+
+What this computer can run: the harnesses discovery probed, each role's exact model, and the ranked candidates. The
+start plan and pair warnings read it through one port, so a test fake can stand in for the catalog.
+
 ## Step
 
 What a harness turn is for: a task, a fix, a handoff, an integration, or a final turn. It travels on the harness request

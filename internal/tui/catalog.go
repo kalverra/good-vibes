@@ -61,6 +61,10 @@ type Catalog struct {
 	quality *quality.Catalog
 }
 
+// Catalog is the machine the start plan and pair warnings read: its probed
+// harnesses, each role's exact model, and the models suggestions rank.
+var _ orchestrate.Machine = Catalog{}
+
 // NewCatalog merges discovery into the picker catalog. Configured tiers come
 // first as pinned favorites, then discovered models. Ignore lists hide
 // choices. A nil discovered slice keeps the config-only behavior.

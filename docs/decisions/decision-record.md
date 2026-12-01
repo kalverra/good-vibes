@@ -170,8 +170,9 @@ flowchart LR
 
 - Phase 1 was meant to delete `CloseDateLayout`, but `cli/docs_cmds.go` still used it and belonged to Phase 3. The
   interim fix pointed those uses at `docs.DateLayout`; Phase 3 then moved `parseSince` onto `docs.ParseDate`.
-- The design's review grep for `not declared in docs.areas` outside `adr.go` conflicts with the non-goal for `docs area`.
-  `areaops.requireDeclaredArea` keeps the command's own error, so the grep is clean only if that file is excluded.
+- The design's review grep for `not declared in docs.areas` outside `adr.go` conflicts with the non-goal for
+  `docs area`. `areaops.requireDeclaredArea` keeps the command's own error, so the grep is clean only if that file is
+  excluded.
 - The design did not name `docs.ErrNoDecisionType` or the `docs for --type` set. A final fix added the shared error and
   moved `cli/done.go` and `closing/prepare.go` onto it, so the missing-type sentence and the flag's doc-type set now
   also come from the record.
@@ -193,8 +194,13 @@ flowchart LR
 
 ## Docs checked
 
-- docs/concepts/change-lifecycle.md — still true: it says the close area check and `check` both reject a missing or undeclared area, which still holds. It quotes no message wording. (claude@claude-sonnet-5-5)
-- docs/concepts/living-docs.md — still true: it describes ADR maps, area maps, and git-history lookup, and none of that changed. It names no moved helper. (claude@claude-sonnet-5-5)
-- docs/guides/git-hooks.md — still true: it covers hook snippets and what `check` runs, and does not quote area or date message text. (claude@claude-sonnet-5-5)
-- docs/guides/reorganize-adr-areas.md — still true: it describes `docs area` reports and the `set` and `rename` flow. Area moves are unchanged and keep their own error text. (claude@claude-sonnet-5-5)
-- docs/reference/doc-front-matter.md — still true: the lint rules (`area` declared, `closed` as a YYYY-MM-DD date, decision-only fields) match the new rules. It does not quote the old messages. (claude@claude-sonnet-5-5)
+- docs/concepts/change-lifecycle.md — still true: it says the close area check and `check` both reject a missing or
+  undeclared area, which still holds. It quotes no message wording. (claude@claude-sonnet-5-5)
+- docs/concepts/living-docs.md — still true: it describes ADR maps, area maps, and git-history lookup, and none of that
+  changed. It names no moved helper. (claude@claude-sonnet-5-5)
+- docs/guides/git-hooks.md — still true: it covers hook snippets and what `check` runs, and does not quote area or date
+  message text. (claude@claude-sonnet-5-5)
+- docs/guides/reorganize-adr-areas.md — still true: it describes `docs area` reports and the `set` and `rename` flow.
+  Area moves are unchanged and keep their own error text. (claude@claude-sonnet-5-5)
+- docs/reference/doc-front-matter.md — still true: the lint rules (`area` declared, `closed` as a YYYY-MM-DD date,
+  decision-only fields) match the new rules. It does not quote the old messages. (claude@claude-sonnet-5-5)

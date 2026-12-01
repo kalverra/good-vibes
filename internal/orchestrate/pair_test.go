@@ -201,10 +201,10 @@ func TestResolvePairsReadsHistory(t *testing.T) {
 	})
 
 	pairs, err := ResolvePairs(PairInput{
-		Config:    cfg,
-		Brief:     high,
-		Store:     store,
-		Harnesses: map[string]PairHarness{"claude": {Installed: true}},
+		Config:  cfg,
+		Brief:   high,
+		Store:   store,
+		Machine: fakeMachine{harnesses: map[string]PairHarness{"claude": {Installed: true}}},
 	})
 	require.NoError(t, err)
 	require.Len(t, pairs, 2)
@@ -214,10 +214,10 @@ func TestResolvePairsReadsHistory(t *testing.T) {
 
 	// A pair whose harness is no longer installed is skipped.
 	pairs, err = ResolvePairs(PairInput{
-		Config:    cfg,
-		Brief:     high,
-		Store:     store,
-		Harnesses: map[string]PairHarness{"claude": {Installed: false}},
+		Config:  cfg,
+		Brief:   high,
+		Store:   store,
+		Machine: fakeMachine{harnesses: map[string]PairHarness{"claude": {Installed: false}}},
 	})
 	require.NoError(t, err)
 	assert.Empty(t, pairs)
@@ -252,11 +252,13 @@ func TestResolvePairsOrdersHistoryBeforeSuggestions(t *testing.T) {
 	})
 
 	pairs, err := ResolvePairs(PairInput{
-		Config:     cfg,
-		Brief:      high,
-		Store:      store,
-		Harnesses:  map[string]PairHarness{"claude": {Installed: true}, "codex": {Installed: true}},
-		Candidates: []PairCandidate{worker, reviewer},
+		Config: cfg,
+		Brief:  high,
+		Store:  store,
+		Machine: fakeMachine{
+			harnesses:  map[string]PairHarness{"claude": {Installed: true}, "codex": {Installed: true}},
+			candidates: []PairCandidate{worker, reviewer},
+		},
 	})
 	require.NoError(t, err)
 	require.Len(t, pairs, 1, "the suggestion repeats the saved lineup and collapses")
@@ -269,23 +271,19 @@ func TestResolvePairsCollapsesTierAndModelSpellings(t *testing.T) {
 	cfg := pairTestConfig()
 	cfg.Implement.Pair = "tier-pair"
 	cfg.Implement.Pairs["tier-pair"] = config.PairConfig{Worker: "claude:mid"}
-	resolve := func(role Role) string {
-		if role.Harness == "claude" && role.Tier == "mid" {
-			return "sonnet"
-		}
-		return role.Model
-	}
 	store := NewStore(t.TempDir())
 	addPairRun(t, store, "saved", time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), &PairRecord{
 		Worker: Role{Harness: "claude", Model: "sonnet"},
 	})
 
 	pairs, err := ResolvePairs(PairInput{
-		Config:    cfg,
-		Brief:     &implement.Brief{},
-		Store:     store,
-		Harnesses: map[string]PairHarness{"claude": {Installed: true}},
-		Resolve:   resolve,
+		Config: cfg,
+		Brief:  &implement.Brief{},
+		Store:  store,
+		Machine: fakeMachine{
+			harnesses: map[string]PairHarness{"claude": {Installed: true}},
+			models:    map[Role]string{{Harness: "claude", Tier: "mid"}: "sonnet"},
+		},
 	})
 	require.NoError(t, err)
 	require.Len(t, pairs, 1, "the config's tier and the used model are one lineup")
@@ -311,11 +309,10 @@ func TestResolvePairsTrimsSuggestionsAfterUsedLineups(t *testing.T) {
 
 	empty := NewStore(t.TempDir())
 	pairs, err := ResolvePairs(PairInput{
-		Config:     cfg,
-		Brief:      low,
-		Store:      empty,
-		Harnesses:  harnesses,
-		Candidates: cands,
+		Config:  cfg,
+		Brief:   low,
+		Store:   empty,
+		Machine: fakeMachine{harnesses: harnesses, candidates: cands},
 	})
 	require.NoError(t, err)
 	require.Len(t, pairs, suggestLimit, "no used lineup leaves all three suggestions")
@@ -332,11 +329,10 @@ func TestResolvePairsTrimsSuggestionsAfterUsedLineups(t *testing.T) {
 		}},
 	})
 	pairs, err = ResolvePairs(PairInput{
-		Config:     cfg,
-		Brief:      low,
-		Store:      store,
-		Harnesses:  harnesses,
-		Candidates: cands,
+		Config:  cfg,
+		Brief:   low,
+		Store:   store,
+		Machine: fakeMachine{harnesses: harnesses, candidates: cands},
 	})
 	require.NoError(t, err)
 	require.Len(t, pairs, 1+suggestTail, "a used lineup leaves only the suggestion tail")
@@ -374,9 +370,9 @@ func TestResolvePairsSkipsSuggestionsWithNoBrief(t *testing.T) {
 	}
 
 	pairs, err := ResolvePairs(PairInput{
-		Config:     cfg,
-		Store:      store,
-		Candidates: []PairCandidate{worker, reviewer},
+		Config:  cfg,
+		Store:   store,
+		Machine: fakeMachine{candidates: []PairCandidate{worker, reviewer}},
 	})
 	require.NoError(t, err)
 	assert.Empty(t, pairs, "flags that pin the lineup leave no history or suggestion")
@@ -505,11 +501,11 @@ func TestUsedPairsDerivesOldRunShapes(t *testing.T) {
 
 			pairs, err := usedPairs(PairInput{
 				Store: store,
-				Harnesses: map[string]PairHarness{
+				Machine: fakeMachine{harnesses: map[string]PairHarness{
 					"claude":   {Installed: true},
 					"codex":    {Installed: true},
 					"opencode": {Installed: true},
-				},
+				}},
 			}, "high")
 			require.NoError(t, err)
 			if test.wantSkip {
@@ -549,8 +545,10 @@ func TestUsedPairsRanksByUse(t *testing.T) {
 	})
 
 	pairs, err := usedPairs(PairInput{
-		Store:     store,
-		Harnesses: map[string]PairHarness{"claude": {Installed: true}, "opencode": {Installed: true}},
+		Store: store,
+		Machine: fakeMachine{
+			harnesses: map[string]PairHarness{"claude": {Installed: true}, "opencode": {Installed: true}},
+		},
 	}, "high")
 	require.NoError(t, err)
 	require.Len(t, pairs, 3)
@@ -594,8 +592,8 @@ func TestUsedPairsBreaksTiesByRatingThenNewest(t *testing.T) {
 	})
 
 	pairs, err := usedPairs(PairInput{
-		Store:     store,
-		Harnesses: map[string]PairHarness{"claude": {Installed: true}},
+		Store:   store,
+		Machine: fakeMachine{harnesses: map[string]PairHarness{"claude": {Installed: true}}},
 	}, "high")
 	require.NoError(t, err)
 	require.Len(t, pairs, 3)
@@ -624,8 +622,8 @@ func TestUsedPairsIgnoresRunsOutsideTheWindow(t *testing.T) {
 	}
 
 	pairs, err := usedPairs(PairInput{
-		Store:     store,
-		Harnesses: map[string]PairHarness{"claude": {Installed: true}},
+		Store:   store,
+		Machine: fakeMachine{harnesses: map[string]PairHarness{"claude": {Installed: true}}},
 	}, "high")
 	require.NoError(t, err)
 	require.Len(t, pairs, 1, "the older habit is outside the window")
@@ -650,8 +648,8 @@ func TestUsedPairsLimitsToThree(t *testing.T) {
 	}
 
 	pairs, err := usedPairs(PairInput{
-		Store:     store,
-		Harnesses: map[string]PairHarness{"claude": {Installed: true}},
+		Store:   store,
+		Machine: fakeMachine{harnesses: map[string]PairHarness{"claude": {Installed: true}}},
 	}, "high")
 	require.NoError(t, err)
 	require.Len(t, pairs, usedLimit)
@@ -674,8 +672,8 @@ func TestUsedPairsGroupsEqualLineupsByNewestName(t *testing.T) {
 	})
 
 	pairs, err := usedPairs(PairInput{
-		Store:     store,
-		Harnesses: map[string]PairHarness{"claude": {Installed: true}},
+		Store:   store,
+		Machine: fakeMachine{harnesses: map[string]PairHarness{"claude": {Installed: true}}},
 	}, "high")
 	require.NoError(t, err)
 	require.Len(t, pairs, 1, "equal lineups group into one count")
@@ -691,12 +689,6 @@ func TestUsedPairsGroupsTierAndModelSpellings(t *testing.T) {
 	reviewer := Role{Harness: "claude", Model: "sonnet"}
 	tier := Role{Harness: "opencode", Tier: "mid"}
 	exact := Role{Harness: "opencode", Model: "deepseek"}
-	resolve := func(role Role) string {
-		if role.Harness == "opencode" && role.Tier == "mid" {
-			return "deepseek"
-		}
-		return role.Model
-	}
 	for i := range 2 {
 		addRunState(t, store, fmt.Sprintf("exact-%d", i), started.Add(time.Duration(i)*time.Minute), Run{
 			Roster: []PhaseLineup{{Phase: 1, Worker: exact, Reviewers: []Role{reviewer}}},
@@ -709,9 +701,11 @@ func TestUsedPairsGroupsTierAndModelSpellings(t *testing.T) {
 	}
 
 	pairs, err := usedPairs(PairInput{
-		Store:     store,
-		Harnesses: map[string]PairHarness{"opencode": {Installed: true}, "claude": {Installed: true}},
-		Resolve:   resolve,
+		Store: store,
+		Machine: fakeMachine{
+			harnesses: map[string]PairHarness{"opencode": {Installed: true}, "claude": {Installed: true}},
+			models:    map[Role]string{{Harness: "opencode", Tier: "mid"}: "deepseek"},
+		},
 	}, "high")
 	require.NoError(t, err)
 	require.Len(t, pairs, 1, "a tier and the model it names are one lineup")
@@ -723,38 +717,33 @@ func TestUsedPairsChecksResolvedTierModel(t *testing.T) {
 	t.Parallel()
 
 	worker := Role{Harness: "claude", Tier: "mid"}
-	resolve := func(role Role) string {
-		if role.Harness == "claude" && role.Tier == "mid" {
-			return "claude-mid"
-		}
-		return role.Model
-	}
+	resolved := map[Role]string{{Harness: "claude", Tier: "mid"}: "claude-mid"}
 	tests := []struct {
-		name     string
-		models   []string
-		resolve  func(Role) string
-		wantKeep bool
+		name          string
+		harnessModels []string
+		resolved      map[Role]string
+		wantKeep      bool
 	}{
 		{
-			name:     "resolved model listed",
-			models:   []string{"claude-mid"},
-			resolve:  resolve,
-			wantKeep: true,
+			name:          "resolved model listed",
+			harnessModels: []string{"claude-mid"},
+			resolved:      resolved,
+			wantKeep:      true,
 		},
 		{
-			name:    "resolved model absent from a non-empty list",
-			models:  []string{"other"},
-			resolve: resolve,
+			name:          "resolved model absent from a non-empty list",
+			harnessModels: []string{"other"},
+			resolved:      resolved,
 		},
 		{
 			name:     "empty list cannot check a tier",
-			resolve:  resolve,
+			resolved: resolved,
 			wantKeep: true,
 		},
 		{
-			name:     "nil resolve cannot check a tier",
-			models:   []string{"other"},
-			wantKeep: true,
+			name:          "nil resolve cannot check a tier",
+			harnessModels: []string{"other"},
+			wantKeep:      true,
 		},
 	}
 
@@ -767,9 +756,11 @@ func TestUsedPairsChecksResolvedTierModel(t *testing.T) {
 			})
 
 			pairs, err := usedPairs(PairInput{
-				Store:     store,
-				Harnesses: map[string]PairHarness{"claude": {Installed: true, Models: test.models}},
-				Resolve:   test.resolve,
+				Store: store,
+				Machine: fakeMachine{
+					harnesses: map[string]PairHarness{"claude": {Installed: true, Models: test.harnessModels}},
+					models:    test.resolved,
+				},
 			}, "high")
 			require.NoError(t, err)
 			if test.wantKeep {
@@ -846,7 +837,7 @@ func TestUsedPairsDropsUnavailableLineups(t *testing.T) {
 				Reviewers: []Role{reviewer},
 			})
 
-			pairs, err := usedPairs(PairInput{Store: store, Harnesses: test.harnesses}, "high")
+			pairs, err := usedPairs(PairInput{Store: store, Machine: fakeMachine{harnesses: test.harnesses}}, "high")
 			require.NoError(t, err)
 			if test.wantKeep {
 				require.Len(t, pairs, 1)

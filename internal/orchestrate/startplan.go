@@ -32,16 +32,10 @@ type StartInput struct {
 	PairFlag          string                   // --pair
 	// Store supplies the lineups a person used. Nil skips history.
 	Store *Store
-	// Harnesses is what discovery found, so history never offers a lineup
-	// whose harness or exact model is gone. Nil trusts a saved lineup, and a
-	// harness absent from a non-nil map was never probed, so its roles stay.
-	Harnesses map[string]PairHarness
-	// Resolve returns a role's exact model, so tier and exact-model spellings
-	// of one lineup share a count and a tier's model is checked. Nil uses the
-	// role as saved.
-	Resolve func(Role) string
-	// Candidates are the installed models suggestions rank.
-	Candidates []PairCandidate
+	// Machine is what this computer can run, so history never offers a lineup
+	// whose harness or exact model is gone and suggestions rank installed
+	// models. Nil trusts a saved lineup and skips suggestions.
+	Machine Machine
 }
 
 // StartChoice is one way to start: a single session, a resolved pair, the
@@ -189,13 +183,11 @@ func PlanStart(in StartInput) (StartPlan, error) {
 	}
 
 	pairs, err := ResolvePairs(PairInput{
-		Flag:       in.PairFlag,
-		Config:     cfg,
-		Brief:      in.Brief,
-		Store:      in.Store,
-		Harnesses:  in.Harnesses,
-		Resolve:    in.Resolve,
-		Candidates: in.Candidates,
+		Flag:    in.PairFlag,
+		Config:  cfg,
+		Brief:   in.Brief,
+		Store:   in.Store,
+		Machine: in.Machine,
 	})
 	if err != nil {
 		return StartPlan{}, err

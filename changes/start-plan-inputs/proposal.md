@@ -1,6 +1,6 @@
 ---
 slug: start-plan-inputs
-status: designed
+status: implementing
 created: "2026-11-30"
 summary: The orchestrator gathers the start plan's inputs in one function and reads the harness and model facts through one machine port, so the start screen, `--no-pick`, `--print`, and the resume preview share their inputs, not only their plan.
 area: runs
