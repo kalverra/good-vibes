@@ -726,21 +726,20 @@ combines, so `--since 2026-01-01 --ticket PLAT-123` lists decisions that satisfy
 agent.
 
 `docs area set <area> <adr-id>...` moves the named ADRs into a declared area, and `docs area rename <old> <new>` moves
-every ADR whose area is `<old>`. Both check the area and every id before writing, so a bad argument writes nothing, and
-both rewrite only the `area` line, leaving every other key and the body alone. Declare the new area first: both refuse a
-target that `docs.areas` does not declare. Renaming onto an area that ADRs already use merges the two; move only some
-ADRs with `set`. Neither command rewrites the generated maps, so run `docs index` after them.
+every ADR whose area is `<old>`. Both check the area and every id before writing, rewrite only the `area` line, leave
+every other key and the body alone, and refuse an undeclared target. Renaming onto an area ADRs already use merges them;
+`set` moves only some. Neither rewrites the generated maps, so run `docs index` after them.
 
-`docs dates` fills `closed` on every decision doc that has none, from the UTC author date of the commit that first added
-the file. It follows renames, never rewrites an existing date, and reports an ADR no commit adds, such as an uncommitted
-one, as skipped; lint keeps naming it. `--check` prints the dates it would write and exits `1` without writing, or `0`
-when every undated ADR is also skipped. Run `docs index` after it so the maps show the new dates.
+`docs dates` fills `closed` from the UTC author date of the commit that first added each undated decision doc, follows
+renames, and never rewrites a date. An ADR no commit adds is skipped and lint keeps naming it; `--check` prints the
+dates and exits `1` without writing, or `0` when every undated ADR is skipped. Run `docs index` after it.
 
 `docs for` prints living docs whose `covers` entries overlap the path, plus ADRs matched through `touched`, a related
-living doc, or, with `--git`, git history. Decisions print newest first, ties by id, and an ADR with no `closed` last.
-Each decision row carries its area and close date, each `-` when it has none, and a replaced ADR names the ADR that
-replaced it, as `(replaced by adr-x)`. `--json` adds `area`, `closed`, and `replaced_by` to each decision match, so a
-tool learns the same thing without opening the ADR.
+living doc, or, with `--git`, git history. `--git` reads commit bodies for `Change` and `ADR` trailers; a slug resolves
+by ADR file stem, then its `adr-<slug>` id, so per-task, per-phase, squash, and moved ADRs all link. Decisions print
+newest first, ties by id, and an ADR with no `closed` last. Each row carries its area, close date, and
+`(replaced by adr-x)`; `--json` adds `area`, `closed`, and `replaced_by`, so a tool learns the same thing without
+opening the ADR.
 
 `docs index` writes `docs/llms.txt`, one `<type dir>/llms.txt` for each type with `own_map` set, and, when `docs.nav` is
 set, the nav file. `docs template` needs `--id`; an omitted `--title` is derived from the id.

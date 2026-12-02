@@ -269,7 +269,7 @@ Complexity: medium (spans gitx, docs, and cli across the docs-must-not-import-gi
 Risk: medium (`docs for` feeds agents before they edit code; fixture repos cover each grouping but not every real
 history)
 
-- [ ] Make `DecisionSlugsForPaths` read commit bodies and add slugs from `provenance.Parse` (changes and ADR file
+- [x] Make `DecisionSlugsForPaths` read commit bodies and add slugs from `provenance.Parse` (changes and ADR file
       stems), and make `AddHistoryMatches` resolve a slug by file stem, then by `adr-<slug>` id. Cover per-task,
       per-phase, squash-merged, and moved-ADR fixture repos, and update the `docs for` entry in
       `docs/reference/commands.md`.

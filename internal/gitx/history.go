@@ -7,6 +7,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/kalverra/good-vibes/internal/provenance"
 )
 
 const historyCommitLimit = "200"
@@ -14,12 +16,14 @@ const historyCommitLimit = "200"
 type historyCommit struct {
 	hash    string
 	subject string
+	body    string
 }
 
 // DecisionSlugsForPaths inspects up to the last 200 commits touching paths and
 // returns sorted ADR slugs from commits that also modified
-// <decisionsDirRel>/<slug>.md or whose subject mentions a known slug.
-// Outside a git repository or when HEAD does not exist yet, it returns nil.
+// <decisionsDirRel>/<slug>.md, whose subject mentions a known slug, or whose
+// body carries a provenance Change or ADR trailer. Outside a git repository or
+// when HEAD does not exist yet, it returns nil.
 func (r *Repo) DecisionSlugsForPaths(paths []string, decisionsDirRel string, knownSlugs []string) ([]string, error) {
 	if len(paths) == 0 || !r.IsRepo() {
 		return nil, nil
@@ -51,6 +55,18 @@ func (r *Repo) DecisionSlugsForPaths(paths []string, decisionsDirRel string, kno
 		for _, slug := range byCommit[c.hash] {
 			found[slug] = true
 		}
+		trailers := provenance.Parse(c.body)
+		for _, slug := range trailers.Changes {
+			found[slug] = true
+		}
+		for _, adr := range trailers.ADRs {
+			if !strings.HasSuffix(adr, ".md") {
+				continue
+			}
+			if slug := strings.TrimSuffix(path.Base(adr), ".md"); slug != "" {
+				found[slug] = true
+			}
+		}
 		for _, slug := range knownSlugs {
 			if slug != "" && strings.Contains(c.subject, slug) {
 				found[slug] = true
@@ -68,7 +84,7 @@ func (r *Repo) DecisionSlugsForPaths(paths []string, decisionsDirRel string, kno
 
 func (r *Repo) commitsForPaths(paths []string) ([]historyCommit, error) {
 	args := make([]string, 0, 5+len(paths))
-	args = append(args, "log", "-n", historyCommitLimit, "--format=%H\t%s", "--")
+	args = append(args, "log", "-n", historyCommitLimit, "--format=%H%x00%s%x00%B%x1e", "--")
 	for _, p := range paths {
 		args = append(args, filepath.FromSlash(p))
 	}
@@ -77,16 +93,20 @@ func (r *Repo) commitsForPaths(paths []string) ([]historyCommit, error) {
 		return nil, err
 	}
 	var commits []historyCommit
-	for line := range strings.SplitSeq(string(out), "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" {
+	for record := range strings.SplitSeq(string(out), "\x1e") {
+		record = strings.TrimSpace(record)
+		if record == "" {
 			continue
 		}
-		hash, subject, ok := strings.Cut(line, "\t")
+		hash, rest, ok := strings.Cut(record, "\x00")
 		if !ok {
 			continue
 		}
-		commits = append(commits, historyCommit{hash: hash, subject: subject})
+		subject, body, ok := strings.Cut(rest, "\x00")
+		if !ok {
+			continue
+		}
+		commits = append(commits, historyCommit{hash: hash, subject: subject, body: body})
 	}
 	return commits, nil
 }

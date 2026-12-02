@@ -181,16 +181,25 @@ func (s Scan) PlanDates(first FirstAdded) (DatePlan, error) {
 type HistorySlugs func(known []string) ([]string, error)
 
 // AddHistoryMatches merges the ADRs that slugs names into result, labeled as a
-// git history match, and sorts the decision matches. A match already in result
-// is not repeated, and a slug with no ADR is ignored.
+// git history match, and sorts the decision matches. A slug resolves by file
+// stem first, then by the ADR's adr-<slug> id, so a moved or renamed ADR still
+// matches. A match already in result is not repeated, and a slug with no ADR is
+// ignored.
 func (s Scan) AddHistoryMatches(result *LookupResult, slugs HistorySlugs) error {
 	adrs := s.ADRs()
-	bySlug := make(map[string]*Doc, len(adrs))
-	known := make([]string, 0, len(adrs))
+	byStem := make(map[string]*Doc, len(adrs))
+	byID := make(map[string]*Doc, len(adrs))
+	known := make([]string, 0, 2*len(adrs))
 	for _, doc := range adrs {
-		slug := strings.TrimSuffix(path.Base(doc.Rel), ".md")
-		bySlug[slug] = doc
-		known = append(known, slug)
+		stem := strings.TrimSuffix(path.Base(doc.Rel), ".md")
+		if stem != "" {
+			byStem[stem] = doc
+			known = append(known, stem)
+		}
+		if idSlug, ok := adrSlug(doc.Meta.ID); ok && idSlug != stem {
+			byID["adr-"+idSlug] = doc
+			known = append(known, idSlug)
+		}
 	}
 	found, err := slugs(known)
 	if err != nil {
@@ -201,7 +210,10 @@ func (s Scan) AddHistoryMatches(result *LookupResult, slugs HistorySlugs) error 
 		already[match.Doc.Rel] = true
 	}
 	for _, slug := range found {
-		doc, ok := bySlug[slug]
+		doc, ok := byStem[slug]
+		if !ok {
+			doc, ok = byID["adr-"+slug]
+		}
 		if !ok || already[doc.Rel] {
 			continue
 		}
@@ -213,4 +225,10 @@ func (s Scan) AddHistoryMatches(result *LookupResult, slugs HistorySlugs) error 
 	}
 	SortDecisions(result.Decisions)
 	return nil
+}
+
+// adrSlug returns the slug an adr-<slug> id carries.
+func adrSlug(id string) (string, bool) {
+	slug, ok := strings.CutPrefix(strings.TrimSpace(id), "adr-")
+	return slug, ok && slug != ""
 }

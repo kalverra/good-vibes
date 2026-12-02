@@ -60,6 +60,108 @@ func TestDecisionSlugsForPaths(t *testing.T) {
 	}
 }
 
+// TestDecisionSlugsForPathsFromTrailers covers the commit shapes a run leaves
+// behind: one commit per task, one per phase, a squash merge, and an ADR moved
+// after the run. Only the commit bodies name the change; no ADR file sits in
+// the same commit as the code.
+func TestDecisionSlugsForPathsFromTrailers(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		setup func(t *testing.T, dir string)
+		known []string
+		want  []string
+	}{
+		{
+			name: "per task",
+			setup: func(t *testing.T, dir string) {
+				t.Helper()
+				write(t, filepath.Join(dir, "pkg", "task.go"), "package pkg\n")
+				commitAll(t, dir, "2026-01-01T00:00:00Z", "Add the parser\n\n"+
+					"Change: per-task\nADR: docs/decisions/per-task.md\n"+
+					"Phase: 1 (Parse)\nTask: 1 (Add the parser)\n")
+			},
+			want: []string{"per-task"},
+		},
+		{
+			name: "per phase",
+			setup: func(t *testing.T, dir string) {
+				t.Helper()
+				write(t, filepath.Join(dir, "pkg", "phase.go"), "package pkg\n")
+				commitAll(t, dir, "2026-01-01T00:00:00Z", "Add the phase\n\n"+
+					"Change: per-phase\nPhase: 1 (Parse)\n"+
+					"Task: 1 (Add the parser)\nTask: 2 (Add the table)\n")
+			},
+			want: []string{"per-phase"},
+		},
+		{
+			name: "squash merged",
+			setup: func(t *testing.T, dir string) {
+				t.Helper()
+				write(t, filepath.Join(dir, "pkg", "squash.go"), "package pkg\n")
+				commitAll(t, dir, "2026-01-01T00:00:00Z", "Add the squashed change (#7)\n\n"+
+					"Add the parser\n\nChange: squash-merged\nADR: docs/decisions/squash-merged.md\n"+
+					"Phase: 1 (Parse)\nTask: 1 (Add the parser)\n\n"+
+					"Add the table\n\nChange: squash-merged\nPhase: 1 (Parse)\nTask: 2 (Add the table)\n")
+			},
+			want: []string{"squash-merged"},
+		},
+		{
+			name: "ADR trailer only",
+			setup: func(t *testing.T, dir string) {
+				t.Helper()
+				write(t, filepath.Join(dir, "pkg", "adr.go"), "package pkg\n")
+				commitAll(t, dir, "2026-01-01T00:00:00Z", "Document the parser\n\n"+
+					"ADR: docs/decisions/adr-only.md\nTask: 1 (Document the parser)\n")
+			},
+			want: []string{"adr-only"},
+		},
+		{
+			name: "moved ADR",
+			setup: func(t *testing.T, dir string) {
+				t.Helper()
+				write(t, filepath.Join(dir, "pkg", "moved.go"), "package pkg\n")
+				write(t, filepath.Join(dir, "docs", "decisions", "moved.md"), "---\nid: adr-moved\n---\n")
+				commitAll(t, dir, "2026-01-01T00:00:00Z", "Add the moved change\n\n"+
+					"Change: moved\nADR: docs/decisions/moved.md\n")
+				require.NoError(t, os.MkdirAll(filepath.Join(dir, "docs", "decisions", "archive"), 0o750))
+				git(t, dir, "mv", "docs/decisions/moved.md", "docs/decisions/archive/legacy.md")
+				commitAll(t, dir, "2026-01-02T00:00:00Z", "Archive the ADR")
+			},
+			want: []string{"moved"},
+		},
+		{
+			name: "prose mentions a trailer",
+			setup: func(t *testing.T, dir string) {
+				t.Helper()
+				write(t, filepath.Join(dir, "pkg", "prose.go"), "package pkg\n")
+				commitAll(t, dir, "2026-01-01T00:00:00Z", "Refactor the parser\n\n"+
+					"The review asked about Change: prose-says-no mid-sentence.\n")
+			},
+			want: []string{},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := newRepo(t)
+			git(t, dir, "config", "user.email", "test@example.com")
+			git(t, dir, "config", "user.name", "Test")
+			tc.setup(t, dir)
+
+			slugs, err := gitx.New(dir).DecisionSlugsForPaths(
+				[]string{"pkg"},
+				"docs/decisions",
+				tc.known,
+			)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, slugs)
+		})
+	}
+}
+
 func TestFirstAddedDate(t *testing.T) {
 	t.Parallel()
 

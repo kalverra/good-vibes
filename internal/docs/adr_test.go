@@ -317,6 +317,52 @@ func TestScanAddHistoryMatches(t *testing.T) {
 	assert.Equal(t, "adr-undated", result.Decisions[2].Doc.Meta.ID)
 }
 
+// TestScanAddHistoryMatchesResolvesMovedADR covers an ADR renamed after its
+// change closed: the file stem no longer matches, and the adr-<slug> id does.
+func TestScanAddHistoryMatchesResolvesMovedADR(t *testing.T) {
+	t.Parallel()
+	moved := &docs.Doc{
+		Rel:  "docs/decisions/archive/legacy.md",
+		Meta: docs.FrontMatter{ID: "adr-moved", Type: docs.DecisionType, Closed: "2026-01-01"},
+	}
+	scan := docs.Scan{Docs: []*docs.Doc{moved}}
+	var result docs.LookupResult
+	var known []string
+
+	require.NoError(t, scan.AddHistoryMatches(&result, func(got []string) ([]string, error) {
+		known = got
+		return []string{"moved"}, nil
+	}))
+
+	assert.ElementsMatch(t, []string{"legacy", "moved"}, known)
+	require.Len(t, result.Decisions, 1)
+	assert.Equal(t, moved, result.Decisions[0].Doc)
+	assert.Equal(t, "git history", result.Decisions[0].Match)
+}
+
+// TestScanAddHistoryMatchesPrefersFileStem pins the resolution order: a file
+// stem wins over another ADR's adr-<slug> id.
+func TestScanAddHistoryMatchesPrefersFileStem(t *testing.T) {
+	t.Parallel()
+	byID := &docs.Doc{
+		Rel:  "docs/decisions/shared.md",
+		Meta: docs.FrontMatter{ID: "adr-a", Type: docs.DecisionType, Closed: "2026-01-01"},
+	}
+	byStem := &docs.Doc{
+		Rel:  "docs/decisions/a.md",
+		Meta: docs.FrontMatter{ID: "adr-b", Type: docs.DecisionType, Closed: "2026-01-02"},
+	}
+	scan := docs.Scan{Docs: []*docs.Doc{byID, byStem}}
+	var result docs.LookupResult
+
+	require.NoError(t, scan.AddHistoryMatches(&result, func([]string) ([]string, error) {
+		return []string{"a"}, nil
+	}))
+
+	require.Len(t, result.Decisions, 1)
+	assert.Equal(t, byStem, result.Decisions[0].Doc)
+}
+
 func TestScanAddHistoryMatchesError(t *testing.T) {
 	t.Parallel()
 	scan := docs.Scan{}

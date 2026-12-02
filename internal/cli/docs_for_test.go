@@ -362,3 +362,42 @@ summary: Legacy ADR without touched front matter.
 	assert.Contains(t, gitOut, "adr-legacy-change")
 	assert.Contains(t, gitOut, "git history")
 }
+
+// TestDocsForGitHistoryTrailers covers a run commit whose body names the
+// change and an ADR archived under a different file stem. The slug resolves
+// through the body's Change trailer and the ADR's adr-<slug> id.
+func TestDocsForGitHistoryTrailers(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	h.mustRun("init")
+
+	writeTestFile(t, h.path("pkg", "trailer", "trailer.go"), "package trailer\n")
+	h.git("init", "-q")
+	h.git("config", "user.email", "test@example.com")
+	h.git("config", "user.name", "Test")
+	h.git("add", "-A")
+	h.git("commit", "-q", "-m", "Add the trailer\n\nChange: trailer-change\n"+
+		"ADR: docs/decisions/trailer-change.md\nPhase: 1 (Build)\nTask: 1 (Add the trailer)\n")
+
+	writeTestFile(t, h.path("docs", "decisions", "trailer-change.md"), `---
+id: adr-trailer-change
+title: Trailer change
+type: decision
+summary: Body trailers link a commit to its change after the ADR moves.
+closed: 2026-01-01
+---
+
+# Trailer change
+`)
+	h.git("add", "-A")
+	h.git("commit", "-q", "-m", "Close the trailer change")
+
+	require.NoError(t, os.MkdirAll(h.path("docs", "decisions", "archive"), 0o750))
+	h.git("mv", "docs/decisions/trailer-change.md", "docs/decisions/archive/legacy.md")
+	h.git("commit", "-q", "-m", "Archive the trailer ADR")
+
+	out := h.mustRun("docs", "for", "pkg/trailer/trailer.go", "--git")
+	assert.Contains(t, out, "adr-trailer-change")
+	assert.Contains(t, out, "git history")
+}
