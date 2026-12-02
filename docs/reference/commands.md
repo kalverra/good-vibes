@@ -9,10 +9,10 @@ covers:
   - internal/cli
   - internal/templates/templates.go
 budget:
-  max_lines: 720
+  max_lines: 740
   reason: Each section maps to one command group; splitting it would break the generated command tables and their
-    anchors. The headroom covers 120-column reflow of the prose, the pair prose, the area and replaces fields, and the
-    three docs area commands.
+    anchors. The headroom covers 120-column reflow of the prose, the pair prose, the area and replaces fields, the
+    three docs area commands, and the docs why output fields.
 ---
 
 # Commands
@@ -707,6 +707,7 @@ paths offline, whereas `pr` omits the footer when no GitHub URL can be resolved.
 | `good-vibes docs list [--area <name>] [--since <name>] [--tag <name>] [--ticket <name>] [--type <name>]` | List docs with id, path, and summary |
 | `good-vibes docs names` | Check names in code spans against configured vocabularies |
 | `good-vibes docs template <type> [--id <name>] [--title <name>]` | Print a starter doc |
+| `good-vibes docs why <path>:<line> [--json]` | Explain the commit and change behind a line |
 <!-- good-vibes:end commands-docs -->
 
 `docs lint` checks the front matter, the doc's configured type and folder, and required sections. It treats files
@@ -740,6 +741,14 @@ by ADR file stem, then its `adr-<slug>` id, so per-task, per-phase, squash, and 
 newest first, ties by id, and an ADR with no `closed` last. Each row carries its area, close date, and
 `(replaced by adr-x)`; `--json` adds `area`, `closed`, and `replaced_by`, so a tool learns the same thing without
 opening the ADR.
+
+`docs why <path>:<line>` blames the line at HEAD and prints the commit and its body, then the `Change`, `Task`, and
+`ADR` trailers it carries. Each ADR prints its path, id, summary, and `(replaced by adr-x)` when a newer ADR replaces
+it. A `design` line names `<hash>:changes/<slug>/design.md` when the blamed commit or its first parent still holds the
+change folder, which is true for merge and rebase runs and false after a squash. A commit with no `Change` or `ADR`
+trailer prints the `docs for` matches for the path instead, under a `fallback docs for` heading. `--json` prints the
+same fields as `path`, `line`, `commit` (`hash`, `short`, `subject`, `why`), `changes`, `tasks`, `adrs`, `design`, and
+`fallback`.
 
 `docs index` writes `docs/llms.txt`, one `<type dir>/llms.txt` for each type with `own_map` set, and, when `docs.nav` is
 set, the nav file. `docs template` needs `--id`; an omitted `--title` is derived from the id.

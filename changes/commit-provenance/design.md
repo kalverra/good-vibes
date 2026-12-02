@@ -282,7 +282,7 @@ Complexity: medium (new command composing blame, message parsing, and ADR resolu
 
 Risk: low (read-only command; fixture repos exercise every path offline)
 
-- [ ] Add `gitx.BlameLine` and `gitx.CommitMessage`, and add `good-vibes docs why <path>:<line> [--json]` printing the
+- [x] Add `gitx.BlameLine` and `gitx.CommitMessage`, and add `good-vibes docs why <path>:<line> [--json]` printing the
       commit, why, change, task, ADR (with summary, id, and replaced-by), and a `design` line when the commit's tree or
       its first parent's still holds the change folder; fall back to `docs for` matches with no trailers. Document it in
       `docs/reference/commands.md`.
