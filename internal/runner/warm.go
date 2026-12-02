@@ -51,6 +51,7 @@ type spareSpec struct {
 	permissions harness.Permissions
 	bin         string
 	args        []string
+	env         []string
 }
 
 // equal reports whether two start specs build the same agent.
@@ -59,7 +60,8 @@ func (s spareSpec) equal(other spareSpec) bool {
 		s.model == other.model &&
 		s.permissions == other.permissions &&
 		s.bin == other.bin &&
-		slices.Equal(s.args, other.args)
+		slices.Equal(s.args, other.args) &&
+		slices.Equal(s.env, other.env)
 }
 
 // specFor builds the start spec a request would use with pin.
@@ -86,6 +88,7 @@ func specFor(
 		permissions: req.Permissions,
 		bin:         command.Bin,
 		args:        slices.Clone(command.Args),
+		env:         slices.Clone(command.Env),
 	}, command, nil
 }
 

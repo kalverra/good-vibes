@@ -224,7 +224,14 @@ func (h *coreHost) startWith(
 	if team != "" {
 		args = append(args, "--label", "gv.team="+team)
 	}
-	args = append(args, "--", cmd.Bin)
+	args = append(args, "--")
+	// hc run takes no environment flags, so a command with extra variables
+	// runs through env.
+	if len(cmd.Env) > 0 {
+		args = append(args, "env")
+		args = append(args, cmd.Env...)
+	}
+	args = append(args, cmd.Bin)
 	args = append(args, cmd.Args...)
 	data, err := h.client.call(ctx, args...)
 	if err != nil {

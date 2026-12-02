@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"strings"
 )
@@ -14,6 +15,8 @@ import (
 type invocation struct {
 	bin  string
 	args []string
+	// env holds extra KEY=value variables on top of the inherited environment.
+	env []string
 	// capture copies stdout into Result so the adapter can read a session id
 	// out of a JSON reply.
 	capture bool
@@ -25,6 +28,9 @@ func run(ctx context.Context, inv invocation, req Request) (Result, error) {
 	cmd := exec.CommandContext(ctx, inv.bin, inv.args...) //nolint:gosec // argv, not a shell command
 	cmd.Dir = req.Dir
 	cmd.Stdin = req.Stdin
+	if len(inv.env) > 0 {
+		cmd.Env = append(os.Environ(), inv.env...)
+	}
 
 	var captured bytes.Buffer
 	cmd.Stderr = req.Stderr

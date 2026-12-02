@@ -200,7 +200,7 @@ keep the worktree editable)
 
 Risk: medium (a private OpenCode server may change ledger lookup or startup, which unit tests cannot see)
 
-- [ ] Add `Env` to `harness.Command` and the headless invocation; `run` appends it to the inherited environment,
+- [x] Add `Env` to `harness.Command` and the headless invocation; `run` appends it to the inherited environment,
       `runner/core.go` prefixes it as `env KEY=value`, the dashboard attach sets `cmd.Env`, and the spare spec compares
       it. Test the headless env, the `hc run` argv, and that a spare with another `Env` is not adopted.
 - [ ] Add the OpenCode grant: for a worktree `Dir`, both launch paths add `--standalone` and set

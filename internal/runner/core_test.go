@@ -539,6 +539,37 @@ func TestCoreTurnStartsChildAndPrompts(t *testing.T) {
 	assert.Contains(t, log.String(), "worker output")
 }
 
+func TestCoreTurnPrefixesEnv(t *testing.T) {
+	t.Parallel()
+	fake := newFakeHC()
+	runner := newCoreRunner(t, fake)
+	inner := fakeAdapter{
+		name: "opencode",
+		args: []string{"--standalone"},
+		env:  []string{"OPENCODE_CONFIG_CONTENT={}", "SECOND=2"},
+	}
+	adapter, err := runner.Wrap(inner, "worker")
+	require.NoError(t, err)
+
+	_, err = adapter.Run(context.Background(), harness.Request{
+		Dir: runner.worktree, Prompt: "go", Stdout: &strings.Builder{},
+	})
+	require.NoError(t, err)
+
+	run := fake.callsMatching("run")
+	require.Len(t, run, 1)
+	assert.Equal(t, []string{
+		"run", "--bg", "--json",
+		"--name", agentName("rate-limit-api", "worker", 2),
+		"--cwd", runner.worktree,
+		"--label", "gv.run=run-1",
+		"--label", "gv.harness=opencode",
+		"--label", "gv.role=worker",
+		"--label", "gv.change=rate-limit-api",
+		"--", "env", "OPENCODE_CONFIG_CONTENT={}", "SECOND=2", "opencode", "--standalone",
+	}, run[0], "a command with env runs through env")
+}
+
 func TestCoreLaneAgentLabelsTeam(t *testing.T) {
 	t.Parallel()
 	fake := newFakeHC()

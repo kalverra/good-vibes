@@ -195,6 +195,7 @@ func flagValue(args []string, name string) string {
 type fakeAdapter struct {
 	name     string
 	args     []string
+	env      []string
 	warning  string
 	startErr error
 	// sessions, when set, records the Session of every Start request.
@@ -221,7 +222,7 @@ func (f fakeAdapter) Start(req harness.Request) (harness.Command, error) {
 	if f.hosted != nil {
 		*f.hosted = append(*f.hosted, req.Hosted)
 	}
-	return harness.Command{Bin: f.name, Args: f.args, Warning: f.warning}, f.startErr
+	return harness.Command{Bin: f.name, Args: f.args, Env: f.env, Warning: f.warning}, f.startErr
 }
 
 // noStartAdapter is an adapter without the interactive start command.

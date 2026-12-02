@@ -170,6 +170,9 @@ type Adapter interface {
 type Command struct {
 	Bin  string
 	Args []string
+	// Env holds extra KEY=value variables on top of the inherited environment.
+	// Nil inherits only.
+	Env []string
 	// Warning reports a request setting the command cannot carry, such as a
 	// model the interactive UI has no flag for. A hosting runner shows it once.
 	Warning string

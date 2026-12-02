@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"strings"
 	"sync"
@@ -805,6 +806,9 @@ func (m *dashModel) attach(index int) tea.Cmd {
 		command.Args...,
 	)
 	cmd.Dir = agent.dir
+	if len(command.Env) > 0 {
+		cmd.Env = append(os.Environ(), command.Env...)
+	}
 	return tea.ExecProcess(cmd, func(err error) tea.Msg {
 		return attachDoneMsg{role: role, err: err}
 	})

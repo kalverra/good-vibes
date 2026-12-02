@@ -134,6 +134,47 @@ func TestWarmMismatchDiscardsSpareAndStartsFresh(t *testing.T) {
 	assert.Nil(t, runner.pendingSpare("worker"))
 }
 
+// TestWarmMismatchedEnvDiscardsSpare checks a spare built with another
+// environment is never adopted, because it would run with the wrong config.
+func TestWarmMismatchedEnvDiscardsSpare(t *testing.T) {
+	t.Parallel()
+	fake := newFakeHC()
+	runner := newCoreRunner(t, fake)
+	warmInner := fakeAdapter{
+		name: "opencode",
+		args: []string{"--standalone"},
+		env:  []string{"OPENCODE_CONFIG_CONTENT=first"},
+	}
+	runner.Warm(context.Background(), "worker", warmInner,
+		harness.Request{Dir: runner.worktree, Permissions: harness.Edit})
+	spare := waitSpare(t, runner, "worker")
+
+	runInner := fakeAdapter{
+		name: "opencode",
+		args: []string{"--standalone"},
+		env:  []string{"OPENCODE_CONFIG_CONTENT=second"},
+	}
+	adapter, err := runner.Wrap(runInner, "worker")
+	require.NoError(t, err)
+	result, err := adapter.Run(context.Background(), harness.Request{
+		Dir: runner.worktree, Prompt: "go", Permissions: harness.Edit,
+	})
+	require.NoError(t, err)
+
+	base := agentName("rate-limit-api", "worker", 2)
+	assert.Equal(t, base, result.Agent, "a spare with another env is not adopted")
+
+	run := fake.callsMatching("run")
+	require.Len(t, run, 2)
+	assert.Equal(t, spare.name, flagValue(run[0], "--name"))
+	assert.Equal(t, base, flagValue(run[1], "--name"))
+
+	kills := fake.callsMatching("kill")
+	require.Len(t, kills, 1)
+	assert.Equal(t, spare.name, kills[0][1], "the mismatched spare is stopped")
+	assert.Nil(t, runner.pendingSpare("worker"))
+}
+
 func TestWarmAwaitsStartingSpare(t *testing.T) {
 	t.Parallel()
 	fake := newFakeHC()
