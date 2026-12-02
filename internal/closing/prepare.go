@@ -91,7 +91,7 @@ type Plan struct {
 // Prepare runs every check a close needs and renders the ADR. It writes
 // nothing and returns one error naming every reason the change is not ready.
 func Prepare(tree Tree, req Request) (*Plan, error) {
-	decisionsDir, ok := tree.Config.DecisionsDir(tree.Dir)
+	decisions, ok := docs.DecisionsFor(tree.Config, tree.Dir)
 	if !ok {
 		return nil, docs.ErrNoDecisionType
 	}
@@ -105,7 +105,7 @@ func Prepare(tree Tree, req Request) (*Plan, error) {
 		return nil, err
 	}
 
-	adrPath := change.ADRPath(decisionsDir, req.Slug)
+	adrPath := decisions.Place(req.Slug)
 	plan, planErr := store.PlanDone(req.Slug, change.DoneOptions{
 		ADRPath:    adrPath,
 		Skips:      skipsFor(req.Force),

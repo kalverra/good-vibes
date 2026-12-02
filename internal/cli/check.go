@@ -7,6 +7,7 @@ import (
 
 	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/check"
+	"github.com/kalverra/good-vibes/internal/docs"
 )
 
 func (c *command) checkCmd() *cobra.Command {
@@ -45,8 +46,8 @@ good-vibes check --fast`,
 				if err != nil {
 					return err
 				}
-				decisionsDir, _ := loaded.Config.DecisionsDir(dir)
-				deps := change.NewDependencies(store, decisionsDir)
+				decisions, _ := docs.DecisionsFor(loaded.Config, dir)
+				deps := change.NewDependencies(store, decisions)
 				lenses, lensFindings := check.LoadLenses(dir, loaded.Config)
 				findings = lensFindings
 				findings = append(findings, check.Change(ch, loaded.Config, deps, lenses)...)

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/kalverra/good-vibes/internal/docs"
 	"github.com/kalverra/good-vibes/internal/docshape"
 	"github.com/kalverra/good-vibes/internal/frontmatter"
 	"github.com/kalverra/good-vibes/internal/markdown"
@@ -194,7 +195,7 @@ func recordPaths(layout Layout, slug string) RecordPaths {
 		Design:   path.Join(changeDir, DesignFile),
 	}
 	if layout.DecisionsDir != "" {
-		paths.ADR = filepath.ToSlash(ADRPath(layout.DecisionsDir, slug))
+		paths.ADR = filepath.ToSlash(docs.Decisions{Root: layout.DecisionsDir}.Place(slug))
 	}
 	return paths
 }

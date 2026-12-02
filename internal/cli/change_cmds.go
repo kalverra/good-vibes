@@ -602,8 +602,8 @@ func loadView(cfg config.Config, dir, slug, runID string) *runview.View {
 // tree, so a dependency closed on main counts even while a run worktree still
 // shows the change open.
 func dependenciesIn(cfg config.Config, dir string) change.Dependencies {
-	decisionsDir, _ := cfg.DecisionsDir(dir)
-	return change.NewDependencies(change.NewStore(cfg.ChangesDir(dir)), decisionsDir)
+	decisions, _ := docs.DecisionsFor(cfg, dir)
+	return change.NewDependencies(change.NewStore(cfg.ChangesDir(dir)), decisions)
 }
 
 // taskProgress returns "done/total" for a parsed design, else "-" or "?" when

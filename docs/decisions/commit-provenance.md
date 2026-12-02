@@ -102,8 +102,8 @@ the gaps above.
 
 **Non-goals:**
 
-- Commit types and the subject format. [conventional-commits](../conventional-commits/proposal.md) covers them and
-  builds on this change.
+- Commit types and the subject format. [conventional-commits](../../changes/conventional-commits/proposal.md) covers
+  them and builds on this change.
 - Changing a repo's merge settings. good-vibes reports a squash setting that buries trailers and says how to fix it. A
   person decides.
 - Requiring squash, merge, or rebase. The docs say that merge and rebase keep the full per-task history, and that under
@@ -159,7 +159,7 @@ squash setting and the pull request ref fetch are external, and only partly exer
 No high-level doc needs an amendment: the change adds a lookup and a trailer block without moving a module's
 responsibility. The design adds glossary terms if it coins any.
 
-## Alternatives considered
+## Alternatives considered (proposal)
 
 - **Keep the trailers write-only.** Rejected. Per-task and per-phase runs stay unlinked, and under squash merges no
   readable link survives.
@@ -201,8 +201,8 @@ flowchart LR
 
 ## Consequences
 
-- Easier: a reader gets the change, the commit's why, the task, and the ADR behind one line, without knowing the
-  history layout.
+- Easier: a reader gets the change, the commit's why, the task, and the ADR behind one line, without knowing the history
+  layout.
 - Easier: `docs for --git` now links `--per task` and `--per phase` runs, because it reads commit bodies instead of
   relying on an ADR added in the same commit.
 - Easier: a moved or renamed ADR still resolves, because a slug is looked up by ADR file stem and then by `adr-<slug>`
@@ -267,20 +267,23 @@ Limits a user will hit:
 
 - Surface `Result.Warnings` in the landing flow, which calls `publishSingleRun` without printing them, so a squash
   setting that buries the record is reported wherever a pull request is published.
-- Cap the number of `Task` trailers a squash commit carries, or summarize past a threshold, so a large run does not
-  bury the change-level record.
+- Cap the number of `Task` trailers a squash commit carries, or summarize past a threshold, so a large run does not bury
+  the change-level record.
 - Skip or mark the `ADR` trailer in a PR body when the record path does not exist yet, so a squash before close never
   names a missing file.
 - Add a revision or range argument to `docs why`, so an agent can ask about a line at a ref other than `HEAD` without
   checking the ref out.
-- Fetch pull request heads into a per-run `FETCH_HEAD` substitute, or serialize the fetch, so concurrent `docs why
-  --fetch` runs cannot race.
+- Fetch pull request heads into a per-run `FETCH_HEAD` substitute, or serialize the fetch, so concurrent
+  `docs why --fetch` runs cannot race.
 - Measure `docs for --git` on this repository's full history and lower the 200-commit scan if reading bodies pushes the
   command past a comfortable time.
 - Reject `--remote` without `--fetch` instead of ignoring it, so a typo in a flag name does not pass silently.
 
 ## Docs checked
 
-- docs/concepts/living-docs.md — still true: it says `docs for` matches ADRs via `touched`, `related`, or git history, which still holds; trailer and id details live in the commands reference. (claude@claude-opus-5-5)
-- docs/reference/doc-front-matter.md — still true: the diff reads the existing `id` field for `adr-<slug>` resolution and adds no front matter field or lint rule. (claude@claude-opus-5-5)
-- docs/reference/run-state.md — still true: the commit formatter reads `Checkpoint.Task` and `Checkpoint.Message` it already saved; the run record, blocker fields, and read model are unchanged. (claude@claude-opus-5-5)
+- docs/concepts/living-docs.md — still true: it says `docs for` matches ADRs via `touched`, `related`, or git history,
+  which still holds; trailer and id details live in the commands reference. (claude@claude-opus-5-5)
+- docs/reference/doc-front-matter.md — still true: the diff reads the existing `id` field for `adr-<slug>` resolution
+  and adds no front matter field or lint rule. (claude@claude-opus-5-5)
+- docs/reference/run-state.md — still true: the commit formatter reads `Checkpoint.Task` and `Checkpoint.Message` it
+  already saved; the run record, blocker fields, and read model are unchanged. (claude@claude-opus-5-5)

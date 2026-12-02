@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path"
 	"path/filepath"
 	"runtime/debug"
 	"slices"
@@ -16,6 +15,7 @@ import (
 
 	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/config"
+	"github.com/kalverra/good-vibes/internal/docs"
 	"github.com/kalverra/good-vibes/internal/fsx"
 	"github.com/kalverra/good-vibes/internal/gitx"
 	"github.com/kalverra/good-vibes/internal/harness"
@@ -485,9 +485,9 @@ func (r *runner) snapshotRunMetadata(cfg config.Config, proposal *change.Proposa
 		}
 	}
 	if r.run.ADRPath == "" {
-		if decisionsDir, ok := cfg.DecisionsDir(r.opts.ProjectDir); ok {
-			if rel, err := filepath.Rel(r.opts.ProjectDir, decisionsDir); err == nil {
-				r.run.ADRPath = path.Join(filepath.ToSlash(rel), change.ADRFile(r.opts.Slug))
+		if decisions, ok := docs.DecisionsFor(cfg, r.opts.ProjectDir); ok {
+			if rel, err := filepath.Rel(r.opts.ProjectDir, decisions.Place(r.opts.Slug)); err == nil {
+				r.run.ADRPath = filepath.ToSlash(rel)
 			}
 		}
 	}

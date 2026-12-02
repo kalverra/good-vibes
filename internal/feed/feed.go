@@ -10,6 +10,7 @@ import (
 
 	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/config"
+	"github.com/kalverra/good-vibes/internal/docs"
 	"github.com/kalverra/good-vibes/internal/markdown"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
 	"github.com/kalverra/good-vibes/internal/runview"
@@ -389,8 +390,8 @@ func Build(cfg config.Config, projectDir, slug string) (*Document, error) {
 		return nil, fmt.Errorf("resolve project: %w", err)
 	}
 	store := change.NewStore(cfg.ChangesDir(project))
-	decisionsDir, _ := cfg.DecisionsDir(project)
-	dependencies := change.NewDependencies(store, decisionsDir)
+	decisions, _ := docs.DecisionsFor(cfg, project)
+	dependencies := change.NewDependencies(store, decisions)
 	var changes []*change.Change
 	if slug != "" {
 		ch, err := store.Get(slug)

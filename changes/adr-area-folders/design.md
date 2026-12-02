@@ -290,7 +290,7 @@ must keep the record lookup working at a git revision)
 Risk: medium (a missed caller misreports closed dependencies or close clashes; removing ADRPath makes most misses
 compile errors, and existing close, check, and depends tests cover the rest)
 
-- [ ] Add `docs.Decisions` with `DecisionsFor`, `Find`, `FindIn`, and a flat-only `Place`. Remove `change.ADRPath` and
+- [x] Add `docs.Decisions` with `DecisionsFor`, `Find`, `FindIn`, and a flat-only `Place`. Remove `change.ADRPath` and
       `change.ADRFile`, and switch `closing.Prepare`, `change.Dependencies` (`resolve`, `Problems`), and every
       `NewDependencies` caller (`check`, `cli/check`, `cli/change_cmds`, `feed`, `implement`) to it, with tests for
       nested and duplicate ADRs.

@@ -32,16 +32,6 @@ const (
 	maxSlugLength = 64
 )
 
-// ADRFile is the file name of the ADR a change produces.
-func ADRFile(slug string) string {
-	return slug + ".md"
-}
-
-// ADRPath is the ADR's path under a decisions folder.
-func ADRPath(decisionsDir, slug string) string {
-	return filepath.Join(decisionsDir, ADRFile(slug))
-}
-
 // Store is a folder of active changes, usually <project>/changes.
 type Store struct {
 	Root string

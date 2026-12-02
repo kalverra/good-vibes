@@ -49,7 +49,7 @@ func newChange(t *testing.T, proposalText, designText string) *change.Change {
 // noDependencies resolves against the change's own store with no decisions
 // folder, which is enough for changes without depends_on.
 func noDependencies(c *change.Change) change.Dependencies {
-	return change.NewDependencies(change.NewStore(filepath.Dir(c.Dir)), "")
+	return change.NewDependencies(change.NewStore(filepath.Dir(c.Dir)), docs.Decisions{})
 }
 
 // dependenciesWithADRs resolves against the change's own store and a decisions
@@ -64,7 +64,7 @@ func dependenciesWithADRs(t *testing.T, c *change.Change, slugs ...string) chang
 			[]byte("---\nid: adr-"+slug+"\ntitle: Old\ntype: decision\nsummary: Old.\n---\n# Old\n"),
 		))
 	}
-	return change.NewDependencies(change.NewStore(root), decisions)
+	return change.NewDependencies(change.NewStore(root), docs.Decisions{Root: decisions})
 }
 
 func messages(findings []check.Finding) []string {

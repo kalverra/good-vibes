@@ -65,8 +65,8 @@ type Options struct {
 
 // All validates every active change and the docs tree.
 func All(store *change.Store, opts Options) ([]Finding, error) {
-	decisionsDir, _ := opts.Config.DecisionsDir(opts.ProjectDir)
-	deps := change.NewDependencies(store, decisionsDir)
+	decisions, _ := docs.DecisionsFor(opts.Config, opts.ProjectDir)
+	deps := change.NewDependencies(store, decisions)
 	lenses, lensFindings := LoadLenses(opts.ProjectDir, opts.Config)
 	findings, err := Changes(store, opts.Config, deps, lenses)
 	if err != nil {

@@ -58,8 +58,8 @@ subjects.
 ## Goals and non-goals
 
 **Why now:** the binary already writes every run commit and pull request title, so it can add the type without a hook
-anyone can skip. [commit-provenance](../commit-provenance/proposal.md) makes the squash commit carry the pull request
-title and body, so a typed title reaches the main branch in every merge style.
+anyone can skip. [commit-provenance](../../docs/decisions/commit-provenance.md) makes the squash commit carry the pull
+request title and body, so a typed title reaches the main branch in every merge style.
 
 **Success looks like:**
 
@@ -76,7 +76,7 @@ title and body, so a typed title reaches the main branch in every merge style.
 
 **Non-goals:**
 
-- The link from commits to changes and ADRs. [commit-provenance](../commit-provenance/proposal.md) covers it.
+- The link from commits to changes and ADRs. [commit-provenance](../../docs/decisions/commit-provenance.md) covers it.
 - Enforcing a type on commits humans write by hand, shipping a commit-msg hook, or failing a run for a bad subject.
 - Driving version bumps or release notes from commit types. Release notes come from ADRs.
 - Requiring a scope, or keeping a controlled scope vocabulary. Scope is optional and free-form; the binary does not

@@ -6,12 +6,14 @@ import (
 	"io/fs"
 	"os"
 	"strings"
+
+	"github.com/kalverra/good-vibes/internal/docs"
 )
 
 // Dependencies resolves depends_on lists against the main tree.
 type Dependencies struct {
-	store        *Store // the main tree's changes
-	decisionsDir string // where `done` writes ADRs; "" when no decision type is set
+	store     *Store         // the main tree's changes
+	decisions docs.Decisions // where `done` writes ADRs; the zero value means no decision type
 }
 
 // Dependency is one resolved depends_on entry.
@@ -46,9 +48,9 @@ func (d Dependency) State() string {
 }
 
 // NewDependencies returns a resolver for a main-tree change store and its
-// decisions folder. An empty decisionsDir means no decision doc type is set.
-func NewDependencies(store *Store, decisionsDir string) Dependencies {
-	return Dependencies{store: store, decisionsDir: decisionsDir}
+// decisions folder. A zero docs.Decisions means no decision doc type is set.
+func NewDependencies(store *Store, decisions docs.Decisions) Dependencies {
+	return Dependencies{store: store, decisions: decisions}
 }
 
 // Resolve returns each depends_on entry in list order.
@@ -138,23 +140,22 @@ func (d Dependencies) ReplacesProblems(slug string, meta Meta) ([]string, error)
 			problems = append(problems, fmt.Sprintf("change %q replaces itself", slug))
 			continue
 		}
-		if d.decisionsDir == "" {
+		if d.decisions.Root == "" {
 			problems = append(
 				problems,
 				fmt.Sprintf("replaces names %q, but no decisions folder is configured", replaced),
 			)
 			continue
 		}
-		_, err := os.Stat(ADRPath(d.decisionsDir, replaced))
+		_, ok, err := d.decisions.Find(replaced)
 		switch {
-		case err == nil:
-		case errors.Is(err, fs.ErrNotExist):
+		case err != nil:
+			return nil, fmt.Errorf("find ADR for %q: %w", replaced, err)
+		case !ok:
 			problems = append(
 				problems,
 				fmt.Sprintf("replaces names %q, which has no ADR in the decisions folder", replaced),
 			)
-		default:
-			return nil, fmt.Errorf("stat ADR for %q: %w", replaced, err)
 		}
 	}
 	return problems, nil
@@ -184,15 +185,12 @@ func (d Dependencies) resolve(slug string) (Dependency, bool, error) {
 			return Dependency{}, false, fmt.Errorf("stat %s: %w", dir, err)
 		}
 	}
-	if d.decisionsDir != "" {
-		path := ADRPath(d.decisionsDir, slug)
-		_, err := os.Stat(path)
-		switch {
-		case err == nil:
-			dep.Closed = true
-		case !errors.Is(err, fs.ErrNotExist):
-			return Dependency{}, false, fmt.Errorf("stat %s: %w", path, err)
+	if d.decisions.Root != "" {
+		_, ok, err := d.decisions.Find(slug)
+		if err != nil {
+			return Dependency{}, false, err
 		}
+		dep.Closed = ok
 	}
 	return dep, false, nil
 }

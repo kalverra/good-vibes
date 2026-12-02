@@ -8,6 +8,7 @@ import (
 
 	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/config"
+	"github.com/kalverra/good-vibes/internal/docs"
 )
 
 // UnmetDependencies returns slug's unfinished dependencies, read from the main
@@ -27,8 +28,8 @@ func UnmetDependencies(
 	if err != nil {
 		return nil, err
 	}
-	decisionsDir, _ := cfg.DecisionsDir(projectDir)
-	return change.NewDependencies(store, decisionsDir).Unmet(proposal.Meta)
+	decisions, _ := docs.DecisionsFor(cfg, projectDir)
+	return change.NewDependencies(store, decisions).Unmet(proposal.Meta)
 }
 
 // CheckDependencies returns an error naming every unmet dependency of slug,

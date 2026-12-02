@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/kalverra/good-vibes/internal/change"
+	"github.com/kalverra/good-vibes/internal/docs"
 	"github.com/kalverra/good-vibes/internal/fsx"
 )
 
@@ -122,10 +123,10 @@ func TestDependenciesResolve(t *testing.T) {
 			for _, active := range tt.active {
 				writeChange(t, store, active.slug, active.status, active.depends...)
 			}
-			decisions := ""
+			decisions := docs.Decisions{}
 			if tt.decisions {
-				decisions = filepath.Join(t.TempDir(), "decisions")
-				writeADRs(t, decisions, tt.adrs...)
+				decisions = docs.Decisions{Root: filepath.Join(t.TempDir(), "decisions")}
+				writeADRs(t, decisions.Root, tt.adrs...)
 			}
 			deps := change.NewDependencies(store, decisions)
 
@@ -145,8 +146,8 @@ func TestDependenciesUnmet(t *testing.T) {
 	store := change.NewStore(t.TempDir())
 	writeChange(t, store, "finished", change.StatusDone)
 	writeChange(t, store, "waiting", change.StatusDesigned)
-	decisions := filepath.Join(t.TempDir(), "decisions")
-	writeADRs(t, decisions, "closed")
+	decisions := docs.Decisions{Root: filepath.Join(t.TempDir(), "decisions")}
+	writeADRs(t, decisions.Root, "closed")
 	deps := change.NewDependencies(store, decisions)
 	meta := change.Meta{Slug: "demo", DependsOn: []string{"finished", "waiting", "closed", "ghost"}}
 
@@ -244,14 +245,133 @@ func TestDependenciesProblems(t *testing.T) {
 			for _, active := range tt.active {
 				writeChange(t, store, active.slug, active.status, active.depends...)
 			}
-			decisions := ""
+			decisions := docs.Decisions{}
 			if tt.decisions {
-				decisions = filepath.Join(t.TempDir(), "decisions")
-				writeADRs(t, decisions, tt.adrs...)
+				decisions = docs.Decisions{Root: filepath.Join(t.TempDir(), "decisions")}
+				writeADRs(t, decisions.Root, tt.adrs...)
 			}
 			deps := change.NewDependencies(store, decisions)
 
 			got, err := deps.Problems(tt.slug, change.Meta{Slug: tt.slug, DependsOn: tt.depends})
+			require.NoError(t, err)
+			require.Len(t, got, len(tt.want))
+			for i, want := range tt.want {
+				assert.Contains(t, got[i], want)
+			}
+		})
+	}
+}
+
+func TestDependenciesResolveNestedADR(t *testing.T) {
+	t.Parallel()
+	store := change.NewStore(t.TempDir())
+	decisions := docs.Decisions{Root: filepath.Join(t.TempDir(), "decisions")}
+	require.NoError(t, fsx.WriteFile(
+		filepath.Join(decisions.Root, "docs", "replaced", "dep.md"),
+		[]byte("# Decision\n"),
+	))
+	deps := change.NewDependencies(store, decisions)
+
+	got, err := deps.Resolve(change.Meta{Slug: "demo", DependsOn: []string{"dep"}})
+	require.NoError(t, err)
+	assert.Equal(t, []change.Dependency{{Slug: "dep", Closed: true}}, got)
+}
+
+func TestDependenciesResolveDuplicateADR(t *testing.T) {
+	t.Parallel()
+	store := change.NewStore(t.TempDir())
+	decisions := docs.Decisions{Root: filepath.Join(t.TempDir(), "decisions")}
+	for _, rel := range []string{"dep.md", "docs/dep.md"} {
+		require.NoError(t, fsx.WriteFile(
+			filepath.Join(decisions.Root, filepath.FromSlash(rel)),
+			[]byte("# Decision\n"),
+		))
+	}
+	deps := change.NewDependencies(store, decisions)
+
+	_, err := deps.Resolve(change.Meta{Slug: "demo", DependsOn: []string{"dep"}})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "more than one place")
+}
+
+func TestReplacesProblems(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name      string
+		adrs      []string
+		decisions bool
+		slug      string
+		replaces  []string
+		want      []string
+	}{
+		{
+			name:      "nested ADR",
+			adrs:      []string{"docs/replaced/old.md"},
+			decisions: true,
+			slug:      "demo",
+			replaces:  []string{"old"},
+		},
+		{
+			name:      "flat ADR",
+			adrs:      []string{"old.md"},
+			decisions: true,
+			slug:      "demo",
+			replaces:  []string{"old"},
+		},
+		{
+			name:      "missing ADR",
+			decisions: true,
+			slug:      "demo",
+			replaces:  []string{"old"},
+			want:      []string{`replaces names "old", which has no ADR in the decisions folder`},
+		},
+		{
+			name:     "no decisions folder",
+			slug:     "demo",
+			replaces: []string{"old"},
+			want:     []string{`replaces names "old", but no decisions folder is configured`},
+		},
+		{
+			name:      "self",
+			decisions: true,
+			slug:      "demo",
+			replaces:  []string{"demo"},
+			want:      []string{`change "demo" replaces itself`},
+		},
+		{
+			name:      "duplicate",
+			adrs:      []string{"old.md"},
+			decisions: true,
+			slug:      "demo",
+			replaces:  []string{"old", "old"},
+			want:      []string{`replaces lists "old" twice`},
+		},
+		{
+			name:      "bad slug",
+			decisions: true,
+			slug:      "demo",
+			replaces:  []string{"Bad_Slug"},
+			want:      []string{`replaces entry "Bad_Slug" is not a valid change slug`},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			store := change.NewStore(t.TempDir())
+			decisions := docs.Decisions{}
+			if tt.decisions {
+				decisions.Root = filepath.Join(t.TempDir(), "decisions")
+				require.NoError(t, fsx.MkdirAll(decisions.Root))
+			}
+			for _, rel := range tt.adrs {
+				require.NoError(t, fsx.WriteFile(
+					filepath.Join(decisions.Root, filepath.FromSlash(rel)),
+					[]byte("# Decision\n"),
+				))
+			}
+			deps := change.NewDependencies(store, decisions)
+
+			got, err := deps.ReplacesProblems(tt.slug, change.Meta{Slug: tt.slug, Replaces: tt.replaces})
 			require.NoError(t, err)
 			require.Len(t, got, len(tt.want))
 			for i, want := range tt.want {
