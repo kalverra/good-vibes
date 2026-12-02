@@ -4,6 +4,7 @@
 
 ## Live
 
+- [Give harnesses access to good-vibes folders](../harness-folder-access.md) (2026-12-02): Every session good-vibes opens in a run worktree gets read access to the main checkout from its launch flags, so no harness stalls on a folder prompt and no user config changes.
 - [Add a safe repository update command](../update-command.md) (2026-11-18): Add a dedicated repository `update` command with the same optional harness selection as `init`.
 - [Guide agents to write focused project config](../configure-skill.md) (2026-11-17): Add one embedded configuration skill alongside the existing skills.
 - [Prefix every good-vibes skill with gv-](../skill-prefix.md) (2026-11-17): Rename each embedded skill to `gv-<step>`.
