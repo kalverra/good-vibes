@@ -162,6 +162,47 @@ func TestDecisionSlugsForPathsFromTrailers(t *testing.T) {
 	}
 }
 
+// TestDecisionSlugsForPathsAcrossADRMoves covers an ADR that moves between
+// area folders. The add commit ties the ADR to its code, the move commit ties
+// it to nothing, and an edit at the new path finds it again by base name.
+func TestDecisionSlugsForPathsAcrossADRMoves(t *testing.T) {
+	t.Parallel()
+
+	dir := newRepo(t)
+	git(t, dir, "config", "user.email", "test@example.com")
+	git(t, dir, "config", "user.name", "Test")
+
+	write(t, filepath.Join(dir, "pkg", "parser.go"), "package pkg\n")
+	write(t, filepath.Join(dir, "docs", "decisions", "docs", "parser.md"), "# Parser\n")
+	commitAll(t, dir, "2026-01-01T00:00:00Z", "Add the parser")
+
+	// A sync commit moves the ADR into another area folder and changes code
+	// that has nothing to do with it.
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "docs", "decisions", "unsorted"), 0o750))
+	git(t, dir, "mv", "docs/decisions/docs/parser.md", "docs/decisions/unsorted/parser.md")
+	write(t, filepath.Join(dir, "pkg", "other.go"), "package pkg\n")
+	commitAll(t, dir, "2026-01-02T00:00:00Z", "Reorganize the ADRs")
+
+	write(t, filepath.Join(dir, "pkg", "table.go"), "package pkg\n")
+	write(t, filepath.Join(dir, "docs", "decisions", "unsorted", "parser.md"), "# Parser\n\nMore.\n")
+	commitAll(t, dir, "2026-01-03T00:00:00Z", "Document the table")
+
+	repo := gitx.New(dir)
+	got := func(paths []string) []string {
+		t.Helper()
+		slugs, err := repo.DecisionSlugsForPaths(paths, "docs/decisions", nil)
+		require.NoError(t, err)
+		return slugs
+	}
+
+	assert.Equal(t, []string{"parser"}, got([]string{"pkg/parser.go"}),
+		"code keeps the ADR that landed with it")
+	assert.Empty(t, got([]string{"pkg/other.go"}),
+		"the move commit ties no ADR to its code")
+	assert.Equal(t, []string{"parser"}, got([]string{"pkg/table.go"}),
+		"the new folder still maps to the base-name slug")
+}
+
 func TestFirstAddedDate(t *testing.T) {
 	t.Parallel()
 

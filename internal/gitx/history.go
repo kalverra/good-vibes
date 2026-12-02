@@ -5,13 +5,20 @@ import (
 	"path"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/kalverra/good-vibes/internal/provenance"
 )
 
-const historyCommitLimit = "200"
+const (
+	historyCommitLimit = "200"
+	// pureRenameScore is the similarity at or above which a rename entry only
+	// moved a file. Git reports a byte-identical move as R100, and a move that
+	// rewrites relative Markdown links lands just below that.
+	pureRenameScore = 90
+)
 
 type historyCommit struct {
 	hash    string
@@ -109,7 +116,8 @@ func (r *Repo) decisionCommits(decisionsDirRel, prefix string) (map[string][]str
 	}
 	out, err := r.runEnv(
 		[]string{"GIT_OPTIONAL_LOCKS=0"},
-		"log", "-n", historyCommitLimit, "--name-only", "--format=commit:%H", "--", filepath.FromSlash(decisionsDirRel),
+		"log", "-n", historyCommitLimit, "--name-status", "-M", "--format=commit:%H", "--",
+		filepath.FromSlash(decisionsDirRel),
 	)
 	if err != nil {
 		return nil, err
@@ -130,17 +138,62 @@ func (r *Repo) decisionCommits(decisionsDirRel, prefix string) (map[string][]str
 		if currentHash == "" {
 			continue
 		}
-		rel, ok := trimPrefix(prefix, trimmed)
-		if !ok || !strings.HasPrefix(rel, dirPrefix) || !strings.HasSuffix(rel, ".md") {
+		fields := strings.Split(trimmed, "\t")
+		if len(fields) < 2 {
 			continue
 		}
-		slug := strings.TrimSuffix(path.Base(rel), ".md")
-		if slug == "" {
+		status := fields[0]
+		if pureRename(status) {
+			// A move touches every ADR in a sync commit. Counting those paths
+			// would tie every slug to whatever else the move commit changed.
 			continue
 		}
-		byCommit[currentHash] = append(byCommit[currentHash], slug)
+		for _, changed := range changedPaths(status, fields[1:]) {
+			rel, ok := trimPrefix(prefix, changed)
+			if !ok || !strings.HasPrefix(rel, dirPrefix) || !strings.HasSuffix(rel, ".md") {
+				continue
+			}
+			// A moved ADR keeps its slug because lookups key on the base name,
+			// whichever area folder now holds it.
+			slug := strings.TrimSuffix(path.Base(rel), ".md")
+			if slug == "" {
+				continue
+			}
+			byCommit[currentHash] = append(byCommit[currentHash], slug)
+		}
 	}
 	return byCommit, nil
+}
+
+// pureRename reports whether a name-status entry moved a file without an edit
+// worth treating as a decision change.
+func pureRename(status string) bool {
+	score, ok := strings.CutPrefix(status, "R")
+	if !ok {
+		return false
+	}
+	if score == "" {
+		// Git detected a rename but printed no score.
+		return true
+	}
+	n, err := strconv.Atoi(score)
+	if err != nil {
+		return true
+	}
+	return n >= pureRenameScore
+}
+
+// changedPaths returns the paths a name-status entry covers. A rename below
+// the score floor keeps both ends, because either base name may be a known
+// slug. A copy keeps only its destination, since the source is unchanged.
+func changedPaths(status string, fields []string) []string {
+	if strings.HasPrefix(status, "R") {
+		return fields
+	}
+	if strings.HasPrefix(status, "C") && len(fields) > 1 {
+		return fields[len(fields)-1:]
+	}
+	return fields[:1]
 }
 
 // FirstAddedDate returns the author date of the first commit that added

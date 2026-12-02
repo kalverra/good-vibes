@@ -298,7 +298,7 @@ compile errors, and existing close, check, and depends tests cover the rest)
       `change.Layout` carry `docs.Decisions`, and resolve the ADR in `ReadRecord` and `recordPaths`. Switch
       `cli/prbody`, `cli/publish`, and `orchestrate.snapshotRunMetadata` to it, and have `autoClose` store the path the
       close wrote.
-- [ ] Make `gitx.decisionCommits` read `--name-status -M`, drop rename-only entries, and keep the base-name slug, so
+- [x] Make `gitx.decisionCommits` read `--name-status -M`, drop rename-only entries, and keep the base-name slug, so
       `docs for --git` finds an ADR after it moves and does not tie every ADR to a move commit. Fixture-repo test for
       both.
 
