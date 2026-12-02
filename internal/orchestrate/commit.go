@@ -4,10 +4,12 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/kalverra/good-vibes/internal/gitx"
+	"github.com/kalverra/good-vibes/internal/provenance"
 )
 
 // Commit groupings for replay.
@@ -574,34 +576,23 @@ func wrapTokens(text, firstPrefix, contPrefix string, width int) string {
 	return strings.Join(lines, "\n")
 }
 
-// formatTrailers emits git interpret-trailers lines for Change, ADR, Phase, and
-// Ticket. Phase is omitted when phase <= 0 (squash and final-gate commits).
+// formatTrailers builds the change provenance git interpret-trailers reads.
+// Phase is omitted when phase <= 0 (squash and final-gate commits).
 func formatTrailers(run *Run, phase int, phaseName string) string {
-	var lines []string
-	if slug := strings.TrimSpace(run.Slug); slug != "" {
-		lines = append(lines, "Change: "+slug)
-	}
-	if adr := strings.TrimSpace(run.ADRPath); adr != "" {
-		lines = append(lines, "ADR: "+adr)
+	trailers := provenance.Trailers{
+		Changes: []string{run.Slug},
+		ADRs:    []string{run.ADRPath},
+		Tickets: run.Tickets,
 	}
 	if phase > 0 {
 		cleaned := strings.Join(strings.Fields(cleanPhaseName(phase, phaseName)), " ")
 		if cleaned != "" {
-			lines = append(lines, fmt.Sprintf("Phase: %d (%s)", phase, cleaned))
+			trailers.Phases = []string{fmt.Sprintf("%d (%s)", phase, cleaned)}
 		} else {
-			lines = append(lines, fmt.Sprintf("Phase: %d", phase))
+			trailers.Phases = []string{strconv.Itoa(phase)}
 		}
 	}
-	seen := make(map[string]bool, len(run.Tickets))
-	for _, ticket := range run.Tickets {
-		t := strings.TrimSpace(ticket)
-		if t == "" || seen[t] {
-			continue
-		}
-		seen[t] = true
-		lines = append(lines, "Ticket: "+t)
-	}
-	return strings.Join(lines, "\n")
+	return provenance.Format(trailers)
 }
 
 func assembleCommitMessage(subject, body, trailers string) string {

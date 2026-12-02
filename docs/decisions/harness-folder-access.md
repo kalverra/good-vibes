@@ -137,8 +137,8 @@ flowchart LR
 
 **Easier:**
 
-- Every session good-vibes opens in a worktree can read the run record and change folder without a prompt, so nobody
-  has to fix harness config mid-run.
+- Every session good-vibes opens in a worktree can read the run record and change folder without a prompt, so nobody has
+  to fix harness config mid-run.
 - A new harness grant is adapter-local: call `mainTree`/`pathForms` in the argv builder and every launch path inherits
   it.
 - `Command.Env` is now a working seam through headless, hosted, attach, and warm-spare paths, so later env-based
@@ -146,8 +146,8 @@ flowchart LR
 
 **Harder:**
 
-- Each adapter carries a harness-specific rule format that can drift with an upgrade. A schema change silently drops
-  the grant, and the symptom is the old prompt.
+- Each adapter carries a harness-specific rule format that can drift with an upgrade. A schema change silently drops the
+  grant, and the symptom is the old prompt.
 - OpenCode worktree sessions start a private server per session because the shared service never sees the client's
   environment. That is startup cost per session.
 - The warm-spare spec compares `Env` byte for byte, so the OpenCode config document must stay deterministic or spares
@@ -171,10 +171,10 @@ flowchart LR
 - **Each harness's allow-everything-outside switch.** It grants access to home and other repositories, far more than a
   run needs.
 - **An OpenCode config file in the worktree.** It would appear as an untracked file the run stages.
-- **Prefixing `env` inside the adapter.** It hides the binary from `run`'s missing-binary error and from the spare
-  spec. `exec` can set the environment directly, so the prefix belongs in the runner.
-- **OpenCode's shared background server.** It never sees the client's environment, so the injected config is ignored.
-  A private server per session is the cost of an inline grant.
+- **Prefixing `env` inside the adapter.** It hides the binary from `run`'s missing-binary error and from the spare spec.
+  `exec` can set the environment directly, so the prefix belongs in the runner.
+- **OpenCode's shared background server.** It never sees the client's environment, so the injected config is ignored. A
+  private server per session is the cost of an inline grant.
 
 ## Implementation notes
 
@@ -182,12 +182,12 @@ flowchart LR
   symlink-resolved spelling. Without it, the deny for the resolved main path would win for an unresolved `/var` worktree
   path on macOS. Everything still depends on rule order: every main-tree deny precedes the worktree allow, because
   OpenCode takes the last matching rule.
-- The design left the agy read rule unproven against `trustedWorkspaces`. On agy 1.5.22 the `read_file` rule alone
-  held; the main tree never had to join `trustedWorkspaces`. That check ran in the default accept-edits mode and proved
-  reads only, not that a main-tree edit is refused.
-- The Claude grant has argv and decoded-payload tests but no real-session proof. The phase 1 by-hand check (read
-  without prompt, refused main-tree edit, worktree edit allowed) did not run. Only OpenCode's read, refused edit,
-  worktree write, and ledger lookup were proven against the real CLI.
+- The design left the agy read rule unproven against `trustedWorkspaces`. On agy 1.5.22 the `read_file` rule alone held;
+  the main tree never had to join `trustedWorkspaces`. That check ran in the default accept-edits mode and proved reads
+  only, not that a main-tree edit is refused.
+- The Claude grant has argv and decoded-payload tests but no real-session proof. The phase 1 by-hand check (read without
+  prompt, refused main-tree edit, worktree edit allowed) did not run. Only OpenCode's read, refused edit, worktree
+  write, and ledger lookup were proven against the real CLI.
 - Round 1 had three copies of the absolute-plus-resolve block, and a grant could cover only one spelling of a macOS
   path. `pathForms` in `internal/harness/access.go` is now the sole helper, used by `mainTree`, `agySettings`, and
   `opencodeGrant`. A later rule for a folder must call it rather than re-derive the two spellings.
@@ -212,6 +212,10 @@ flowchart LR
 
 ## Docs checked
 
-- docs/concepts/orchestrated-runs.md — still true: the spare is adopted when its "start command" matches, and `Env` is now part of that command. The dashboard attach text is unchanged. (claude@claude-sonnet-5-5)
-- docs/guides/herdr.md — still true: it covers Herdr setup, telemetry, and warm spares. The `env` prefix is internal to the runner's `hc run` call, and OpenCode's newest-session usage lookup still holds with `--standalone`. (claude@claude-sonnet-5-5)
-- docs/reference/run-state.md — still true: the saved run record and read model are unchanged. The dashboard edit only passes `Env` to the attach command. (claude@claude-sonnet-5-5)
+- docs/concepts/orchestrated-runs.md — still true: the spare is adopted when its "start command" matches, and `Env` is
+  now part of that command. The dashboard attach text is unchanged. (claude@claude-sonnet-5-5)
+- docs/guides/herdr.md — still true: it covers Herdr setup, telemetry, and warm spares. The `env` prefix is internal to
+  the runner's `hc run` call, and OpenCode's newest-session usage lookup still holds with `--standalone`.
+  (claude@claude-sonnet-5-5)
+- docs/reference/run-state.md — still true: the saved run record and read model are unchanged. The dashboard edit only
+  passes `Env` to the attach command. (claude@claude-sonnet-5-5)

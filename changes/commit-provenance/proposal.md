@@ -1,6 +1,6 @@
 ---
 slug: commit-provenance
-status: designed
+status: implementing
 created: "2026-12-02"
 summary: Make the change and ADR trailers good-vibes already writes survive squash merges and renames, and add a lookup that goes from any line of code to the change, ADR, and plan behind it.
 accepted_by:

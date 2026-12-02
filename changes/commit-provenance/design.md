@@ -255,7 +255,7 @@ Complexity: medium (adds a leaf package that two writers and later readers share
 Risk: medium (every run commit's message changes; golden formatter tests catch drift, but the format lands in permanent
 history)
 
-- [ ] Add `internal/provenance` with the trailer keys, `Format`, `Parse` (every line, list markers allowed, deduped),
+- [x] Add `internal/provenance` with the trailer keys, `Format`, `Parse` (every line, list markers allowed, deduped),
   and `PRNumber`, and switch the orchestrate commit formatter to build `provenance.Trailers` and call `Format`, with
   byte-identical output for existing goldens.
 - [ ] Write a `Task: <n> (<first sentence>)` trailer on task commits, one per task on phase and squash commits, none on
