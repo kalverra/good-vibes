@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
-	"path/filepath"
 	"strings"
 )
 
@@ -178,7 +177,7 @@ func opencodeGrant(dir string) ([]string, bool) {
 			},
 		)
 	}
-	for _, path := range opencodePathForms(dir) {
+	for _, path := range pathForms(dir) {
 		rules = append(rules, opencodePermission{
 			Action:   "edit",
 			Resource: path + "/**",
@@ -190,19 +189,4 @@ func opencodeGrant(dir string) ([]string, bool) {
 		return nil, false
 	}
 	return []string{"OPENCODE_CONFIG_CONTENT=" + string(payload)}, true
-}
-
-// opencodePathForms returns the requested folder as an absolute path and, when
-// it differs, with symlinks resolved. macOS hides temporary folders behind
-// /private, and OpenCode may see either spelling.
-func opencodePathForms(dir string) []string {
-	abs, err := filepath.Abs(dir)
-	if err != nil {
-		abs = dir
-	}
-	paths := []string{abs}
-	if realDir, err := filepath.EvalSymlinks(abs); err == nil && realDir != abs && realDir != "" {
-		paths = append(paths, realDir)
-	}
-	return paths
 }

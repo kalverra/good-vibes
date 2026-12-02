@@ -41,10 +41,20 @@ func mainTree(dir string) []string {
 	if filepath.Base(commonDir) != ".git" {
 		return nil
 	}
-	main := filepath.Dir(commonDir)
-	paths := []string{main}
-	if realMain, err := filepath.EvalSymlinks(main); err == nil && realMain != main && realMain != "" {
-		paths = append(paths, realMain)
+	return pathForms(filepath.Dir(commonDir))
+}
+
+// pathForms returns dir as an absolute path and, when it differs, with
+// symlinks resolved. macOS hides /tmp and /var behind /private, so a harness
+// may see either spelling of the same folder and every rule needs both.
+func pathForms(dir string) []string {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		abs = dir
+	}
+	paths := []string{abs}
+	if realDir, err := filepath.EvalSymlinks(abs); err == nil && realDir != abs && realDir != "" {
+		paths = append(paths, realDir)
 	}
 	return paths
 }

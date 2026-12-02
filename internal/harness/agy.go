@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os/exec"
-	"path/filepath"
 	"strings"
 )
 
@@ -100,16 +99,8 @@ func agySettings(dir string) string {
 	if dir == "" {
 		return ""
 	}
-	abs, err := filepath.Abs(dir)
-	if err != nil {
-		abs = dir
-	}
-	workspaces := []string{abs}
-	if realDir, err := filepath.EvalSymlinks(abs); err == nil && realDir != abs && realDir != "" {
-		workspaces = append(workspaces, realDir)
-	}
 	settings := map[string]any{
-		"trustedWorkspaces": workspaces,
+		"trustedWorkspaces": pathForms(dir),
 	}
 	if paths := mainTree(dir); len(paths) > 0 {
 		allow := make([]string, 0, len(paths))
