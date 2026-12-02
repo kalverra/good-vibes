@@ -2,6 +2,7 @@ package cli_test
 
 import (
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -85,6 +86,9 @@ flowchart LR
 			" · [Design](https://github.com/acme/widget/blob/"+changeSHA+"/changes/rate-limit/design.md)"+
 			" · [ADR](https://github.com/acme/widget/blob/"+adrSHA+"/docs/decisions/rate-limit.md)",
 	)
+	assert.True(t, strings.HasSuffix(out,
+		"Change: rate-limit\nADR: docs/decisions/rate-limit.md\n",
+	), "the body should end with the provenance block:\n%s", out)
 
 	upstreamOut := h.mustRun("pr-body", "rate-limit", "--remote", "upstream")
 	assert.Contains(t, upstreamOut,
@@ -102,6 +106,8 @@ func TestPRBodyActiveChangeOfflineFallback(t *testing.T) {
 
 	require.NoError(t, fsx.WriteFile(h.path("changes/active-feat/proposal.md"), []byte(`---
 slug: active-feat
+tickets:
+  - jira:ABC-1
 ---
 
 # Proposal
@@ -129,6 +135,10 @@ Stream CSV rows directly from the query cursor.
 		"[Proposal](changes/active-feat/proposal.md) · [Design](changes/active-feat/design.md)",
 	)
 	assert.NotContains(t, out, "[ADR]")
+	assert.True(t,
+		strings.HasSuffix(out, "Change: active-feat\nADR: docs/decisions/active-feat.md\nTicket: jira:ABC-1\n"),
+		"an active change should end with its record and proposal tickets:\n%s", out,
+	)
 }
 
 func TestPRBodyClosedChangeOfflineWithoutRemote(t *testing.T) {

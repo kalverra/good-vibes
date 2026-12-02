@@ -940,6 +940,7 @@ the gate still replays, with a warning that the gate did not approve it.
 Every commit ends with `git interpret-trailers` lines separated from the body by one blank line: `Change: <slug>`,
 `ADR: <path>` (when configured), `Phase: <N> (<name>)` (omitted for `--per squash`, `final`, and `close`), one
 `Task: <N> (<first sentence>)` per task (capped at 60; none on `final`, `close`, or old checkpoints), one `Ticket` line.
+`pr-body` ends with the change-level block too, so a `PR_BODY` squash merge keeps the record without the task lines.
 
 Checkpoints are hidden refs, so a walk-away run never needs a signing key. After the run:
 

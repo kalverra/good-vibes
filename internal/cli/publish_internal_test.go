@@ -13,6 +13,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/fsx"
+	"github.com/kalverra/good-vibes/internal/orchestrate"
 )
 
 func runGit(t *testing.T, dir string, args ...string) string {
@@ -90,6 +91,19 @@ Add token bucket middleware.
 			" · [Design](https://github.com/acme/widget/blob/"+changeSHA+"/changes/rate-limit/design.md)"+
 			" · [ADR](https://github.com/acme/widget/blob/"+adrSHA+"/docs/decisions/rate-limit.md)",
 	)
+	assert.True(t, strings.HasSuffix(body, "Change: rate-limit\nADR: docs/decisions/rate-limit.md\n"),
+		"publish should end the body with the provenance block:\n%s", body)
+
+	run := &orchestrate.Run{
+		Slug:    "rate-limit",
+		ADRPath: "docs/decisions/rate-limit.md",
+		Tickets: []string{"jira:ABC-1"},
+	}
+	_, body, err = renderPRForRevision(t.Context(), cfg, dir, "gv/rate-limit", "origin", links, "rate-limit", run)
+	require.NoError(t, err)
+	assert.True(t, strings.HasSuffix(body,
+		"Change: rate-limit\nADR: docs/decisions/rate-limit.md\nTicket: jira:ABC-1\n",
+	), "a run should supply the change, ADR, and tickets:\n%s", body)
 }
 
 func TestRenderPRForRevisionOmitsRelativeLinksWithoutGitHubRemote(t *testing.T) {
@@ -138,5 +152,7 @@ Omit the Docs footer instead of emitting relative paths.
 	assert.Equal(t, "No GitHub remote", title)
 	assert.Contains(t, body, "Publish runs without a resolved GitHub URL.")
 	assert.NotContains(t, body, "Docs:")
-	assert.NotContains(t, body, "docs/decisions/no-gh.md")
+	assert.NotContains(t, body, "[ADR](")
+	assert.True(t, strings.HasSuffix(body, "Change: no-gh\nADR: docs/decisions/no-gh.md\n"),
+		"the trailer block keeps the ADR path even without a GitHub URL:\n%s", body)
 }

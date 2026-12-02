@@ -189,7 +189,8 @@ the pushed branch. Both read one change record: a closed change's record comes f
 comes from the proposal, plus the close-out and run summary when they exist. The output distills the intent, leads the
 Changes section with up to two Mermaid diagrams from Overview (falling back to Decision when Overview has none) followed
 by concise bullets or collapsed detail blocks from Consequences (without a Touched areas block), lists trade-offs in
-Notes when present, and ends with links to the proposal, design, and ADR.
+Notes when present, ends with links to the proposal, design, and ADR, and closes with the provenance trailer block
+(`Change`, `ADR`, and `Ticket`) that a `PR_BODY` squash merge writes into the commit message.
 
 When a GitHub repository URL is resolved—directly from the configured remote (defaulting to origin, override with
 `--remote`), by resolving an SSH host alias via `ssh -G`, or via `gh repo view`—each link is a permalink to the last

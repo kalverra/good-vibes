@@ -520,12 +520,17 @@ func renderPRForRevision(
 	slug string,
 	run *orchestrate.Run,
 ) (title, body string, err error) {
-	rec, err := change.ReadRecord(gitx.New(dir).FilesAt(rev), recordLayout(cfg, dir), slug)
+	src := gitx.New(dir).FilesAt(rev)
+	rec, err := change.ReadRecord(src, recordLayout(cfg, dir), slug)
 	if err != nil {
 		return "", "", err
 	}
 	bodyLinks := resolvePRBodyLinksAt(ctx, links, dir, remote, rev, rec.Paths, true)
-	body = change.RenderPRBody(rec, bodyLinks)
+	trailers, err := prBodyTrailers(src, rec, run)
+	if err != nil {
+		return "", "", err
+	}
+	body = change.RenderPRBody(rec, bodyLinks, trailers)
 	fallback := ""
 	if run != nil {
 		fallback = run.Title

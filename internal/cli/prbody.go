@@ -10,6 +10,8 @@ import (
 	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/gitx"
+	"github.com/kalverra/good-vibes/internal/orchestrate"
+	"github.com/kalverra/good-vibes/internal/provenance"
 	"github.com/kalverra/good-vibes/internal/publish"
 )
 
@@ -44,9 +46,40 @@ func (c *command) runPRBody(ctx context.Context, slug, remote string) error {
 		return err
 	}
 	links := resolvePRBodyLinksAt(ctx, c.forgeLinks(loaded.Config.Publish), dir, remote, "", rec.Paths, false)
+	trailers, err := prBodyTrailers(change.DirSource(dir), rec, nil)
+	if err != nil {
+		return err
+	}
 
-	writef(c.app.Stdout, "%s", change.RenderPRBody(rec, links))
+	writef(c.app.Stdout, "%s", change.RenderPRBody(rec, links, trailers))
 	return nil
+}
+
+// prBodyTrailers builds the trailer block that closes a PR body. A run owns the
+// facts when one exists; a change with no run falls back to its record and the
+// proposal front matter.
+func prBodyTrailers(src change.FileSource, rec change.Record, run *orchestrate.Run) (provenance.Trailers, error) {
+	meta, err := change.ReadProposalMeta(src, rec.Paths.Proposal)
+	if err != nil {
+		return provenance.Trailers{}, err
+	}
+	trailers := provenance.Trailers{
+		Changes: []string{rec.Slug},
+		ADRs:    []string{rec.Paths.ADR},
+		Tickets: meta.Tickets,
+	}
+	if run != nil {
+		if run.Slug != "" {
+			trailers.Changes = []string{run.Slug}
+		}
+		if run.ADRPath != "" {
+			trailers.ADRs = []string{run.ADRPath}
+		}
+		if len(run.Tickets) > 0 {
+			trailers.Tickets = run.Tickets
+		}
+	}
+	return trailers, nil
 }
 
 // recordLayout says where a project keeps changes and ADRs, as project-relative

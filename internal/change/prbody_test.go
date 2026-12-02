@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/kalverra/good-vibes/internal/change"
+	"github.com/kalverra/good-vibes/internal/provenance"
 )
 
 var prbodyLayout = change.Layout{ChangesDir: "changes", DecisionsDir: "docs/decisions"}
@@ -525,7 +526,7 @@ Visible decision.
 				return
 			}
 			rec := readPRRecord(t, tt.slug, tt.files)
-			got := change.RenderPRBody(rec, tt.links)
+			got := change.RenderPRBody(rec, tt.links, provenance.Trailers{})
 			for _, want := range tt.contains {
 				assert.Contains(t, got, want)
 			}
@@ -537,6 +538,35 @@ Visible decision.
 			}
 		})
 	}
+}
+
+func TestRenderPRBodyEndsWithTrailerBlock(t *testing.T) {
+	t.Parallel()
+
+	files := change.MemSource{"docs/decisions/provenance.md": `---
+id: provenance
+---
+
+# Provenance
+
+## Context
+
+Readers need the record.
+
+## Decision
+
+Write the trailers last.
+`}
+	rec := readPRRecord(t, "provenance", files)
+	got := change.RenderPRBody(rec, change.PRBodyLinks{ADR: "docs/decisions/provenance.md"}, provenance.Trailers{
+		Changes: []string{"provenance"},
+		ADRs:    []string{"docs/decisions/provenance.md"},
+		Tickets: []string{"jira:ABC-1"},
+	})
+
+	want := "---\n\n[ADR](docs/decisions/provenance.md)" +
+		"\n\nChange: provenance\nADR: docs/decisions/provenance.md\nTicket: jira:ABC-1\n"
+	assert.True(t, strings.HasSuffix(got, want), "PR body should end with the trailer block after the footer:\n%s", got)
 }
 
 func TestPRTitle(t *testing.T) {

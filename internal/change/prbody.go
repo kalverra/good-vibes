@@ -8,6 +8,7 @@ import (
 
 	"github.com/kalverra/good-vibes/internal/docshape"
 	"github.com/kalverra/good-vibes/internal/markdown"
+	"github.com/kalverra/good-vibes/internal/provenance"
 )
 
 const (
@@ -53,8 +54,9 @@ func PRTitle(rec Record, fallback string) string {
 }
 
 // RenderPRBody drafts a concise, deterministic Markdown PR body from a change's
-// record, closed or active.
-func RenderPRBody(rec Record, links PRBodyLinks) string {
+// record, closed or active. It ends with the formatted provenance trailers so a
+// PR_BODY squash merge carries the change's record in the commit message.
+func RenderPRBody(rec Record, links PRBodyLinks, trailers provenance.Trailers) string {
 	var sections []string
 
 	if intent := buildPRIntent(rec.Context, rec.Decision); intent != "" {
@@ -89,6 +91,10 @@ func RenderPRBody(rec Record, links PRBodyLinks) string {
 
 	if footer := buildPRFooter(links); footer != "" {
 		sections = append(sections, footer)
+	}
+
+	if block := provenance.Format(trailers); block != "" {
+		sections = append(sections, block)
 	}
 
 	if len(sections) == 0 {

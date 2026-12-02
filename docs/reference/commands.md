@@ -683,9 +683,10 @@ checkpoint refs are removed while the local branch stays intact.
 
 `pr-body` drafts `## Intent`, `## Changes` (up to two Mermaid diagrams from `Overview` or `Decision`, then
 `Consequences` bullets or collapsed details without `"Touched areas"`), `## Notes`, and a footer listing the `Proposal`,
-`Design`, and `ADR` links. Permalinks resolve literal `github.com` remotes, SSH host aliases via `ssh -G`, and
-`gh repo view` as a fallback, pointing each file to its last non-deleted commit. `pr-body` falls back to repo-relative
-paths offline, whereas `pr` omits the footer when no GitHub URL can be resolved.
+`Design`, and `ADR` links. The body closes with the provenance trailer block (`Change`, `ADR`, and `Ticket`), so a
+`PR_BODY` squash merge carries the change's record. Permalinks resolve literal `github.com` remotes, SSH host aliases
+via `ssh -G`, and `gh repo view` as a fallback, pointing each file to its last non-deleted commit. `pr-body` falls back
+to repo-relative paths offline, whereas `pr` omits the footer when no GitHub URL can be resolved.
 
 ## Docs
 

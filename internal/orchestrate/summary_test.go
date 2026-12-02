@@ -14,6 +14,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/closing"
 	"github.com/kalverra/good-vibes/internal/fsx"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
+	"github.com/kalverra/good-vibes/internal/provenance"
 )
 
 // updateSummaryGolden rewrites the summary goldens instead of comparing them.
@@ -265,7 +266,7 @@ func TestBuildSummaryRoundTripsThroughPRBody(t *testing.T) {
 	}, change.Layout{ChangesDir: "changes"}, "rate-limit-api")
 	require.NoError(t, err)
 
-	body := change.RenderPRBody(rec, change.PRBodyLinks{})
+	body := change.RenderPRBody(rec, change.PRBodyLinks{}, provenance.Trailers{})
 	assert.Contains(t, body,
 		"<summary>Phase 1: Storage</summary>\n\n- Added the table.\n\n</details>",
 		"the PR renderer reads the phases the summary writes")

@@ -56,19 +56,46 @@ func LoadProposal(path string) (*Proposal, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read proposal: %w", err)
 	}
+	return parseProposal(content, path)
+}
+
+// ReadProposalMeta reads only a proposal's front matter from src. A missing
+// proposal returns an empty Meta and no error, so a closed change whose change
+// folder is gone still renders. A proposal that is present but malformed is an
+// error, matching LoadProposal.
+func ReadProposalMeta(src FileSource, rel string) (Meta, error) {
+	if rel == "" {
+		return Meta{}, nil
+	}
+	content, ok, err := src.ReadFile(rel)
+	if err != nil {
+		return Meta{}, fmt.Errorf("read proposal %s: %w", rel, err)
+	}
+	if !ok {
+		return Meta{}, nil
+	}
+	proposal, err := parseProposal(content, rel)
+	if err != nil {
+		return Meta{}, err
+	}
+	return proposal.Meta, nil
+}
+
+// parseProposal parses proposal bytes. Front matter keys are strict.
+func parseProposal(content []byte, name string) (*Proposal, error) {
 	header, body, ok := frontmatter.Split(content)
 	if !ok {
-		return nil, fmt.Errorf("%s has no YAML front matter", path)
+		return nil, fmt.Errorf("%s has no YAML front matter", name)
 	}
 	var meta Meta
 	decoder := yaml.NewDecoder(bytes.NewReader(header))
 	decoder.KnownFields(true)
 	if err := decoder.Decode(&meta); err != nil {
-		return nil, fmt.Errorf("%s: parse front matter: %w", path, err)
+		return nil, fmt.Errorf("%s: parse front matter: %w", name, err)
 	}
 	meta.Complexity, _ = ParseLevel(string(meta.Complexity))
 	meta.Risk, _ = ParseLevel(string(meta.Risk))
-	return &Proposal{Path: path, Meta: meta, Body: string(body)}, nil
+	return &Proposal{Path: name, Meta: meta, Body: string(body)}, nil
 }
 
 // Save writes the proposal back, replacing front matter and keeping the body.
