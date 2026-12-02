@@ -230,3 +230,66 @@ func TestDocsAreaRename(t *testing.T) {
 	assert.Contains(t, string(content), "# Base\n")
 	assert.NotContains(t, string(content), "area: herdr")
 }
+
+func TestDocsAreaSync(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	writeAreaConfig(t, h)
+	writeAreaADRs(t, h)
+	writeTestFile(t, h.path("docs", "concepts", "live.md"), `---
+id: live
+title: Live
+type: concept
+summary: A living doc.
+---
+# Live
+
+Read [base](../decisions/base.md) and `+"`../decisions/base.md`"+`.
+`)
+	writeTestFile(t, h.path("changes", "demo", "proposal.md"),
+		"Read [base](../../docs/decisions/base.md).\n")
+
+	dry := h.mustRun("docs", "area", "sync", "--dry-run")
+	assert.Contains(t, dry, "would move docs/decisions/base.md -> docs/decisions/herdr/replaced/base.md")
+	assert.Contains(t, dry, "would move docs/decisions/next.md -> docs/decisions/herdr/next.md")
+	assert.Contains(t, dry, "would move docs/decisions/tool.md -> docs/decisions/unsorted/tool.md")
+	assert.FileExists(t, h.path("docs", "decisions", "base.md"), "a dry run writes nothing")
+	assert.NoFileExists(t, h.path("docs", "decisions", "herdr", "next.md"))
+
+	out := h.mustRun("docs", "area", "sync")
+	assert.Contains(t, out, "moved docs/decisions/base.md -> docs/decisions/herdr/replaced/base.md")
+	assert.Contains(t, out, "moved docs/decisions/next.md -> docs/decisions/herdr/next.md")
+	assert.Contains(t, out, "moved docs/decisions/run.md -> docs/decisions/runs/run.md")
+	assert.Contains(t, out, "moved docs/decisions/lone.md -> docs/decisions/unsorted/lone.md")
+	assert.Contains(t, out, "moved docs/decisions/tool.md -> docs/decisions/unsorted/tool.md")
+	assert.Contains(t, out, "wrote docs/decisions/llms.txt")
+	assert.Contains(t, out, "moved 5, rewrote")
+
+	assert.NoFileExists(t, h.path("docs", "decisions", "base.md"))
+	assert.FileExists(t, h.path("docs", "decisions", "herdr", "replaced", "base.md"))
+	assert.FileExists(t, h.path("docs", "decisions", "herdr", "next.md"))
+	assert.FileExists(t, h.path("docs", "decisions", "runs", "run.md"))
+	assert.FileExists(t, h.path("docs", "decisions", "unsorted", "lone.md"))
+	assert.FileExists(t, h.path("docs", "decisions", "unsorted", "tool.md"))
+
+	live := readFile(t, h.path("docs", "concepts", "live.md"))
+	assert.Contains(t, live, "[base](../decisions/herdr/replaced/base.md)")
+	assert.Contains(t, live, "`../decisions/base.md`")
+
+	proposal := readFile(t, h.path("changes", "demo", "proposal.md"))
+	assert.Contains(t, proposal, "[base](../../docs/decisions/herdr/replaced/base.md)")
+
+	areaMap := readFile(t, h.path("docs", "decisions", "areas", "herdr.txt"))
+	assert.Contains(t, areaMap, "../herdr/next.md")
+	assert.Contains(t, areaMap, "../herdr/replaced/base.md")
+
+	second := h.mustRun("docs", "area", "sync")
+	assert.Equal(t, "nothing to move\n", second)
+}
+
+func readFile(t *testing.T, path string) string {
+	t.Helper()
+	content, err := os.ReadFile(path) //nolint:gosec // test fixture path
+	require.NoError(t, err)
+	return string(content)
+}

@@ -313,7 +313,7 @@ reviewable git diff)
 - [x] Make `Place` return `<area>/slug.md`, `<area>/replaced/slug.md`, or `unsorted/slug.md` when areas are declared,
       and reject `areas`, `replaced`, and `unsorted` in `validateAreas`. Have close write the new ADR at
       `Place(slug, area, false)`.
-- [ ] Add `markdown.Links`, `Scan.PlanMoves`, and `docs.Relocate` (outbound and inbound link rewrite, write-then-remove,
+- [x] Add `markdown.Links`, `Scan.PlanMoves`, and `docs.Relocate` (outbound and inbound link rewrite, write-then-remove,
       empty-folder cleanup), and expose them as `good-vibes docs area sync [--dry-run]`, which regenerates the indexes
       after moving.
 - [ ] Docs: document `docs area sync` and the folder layout in `docs/reference/commands.md`,
