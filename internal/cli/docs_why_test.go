@@ -306,10 +306,23 @@ func TestDocsWhyFetchFollowsSquashToTask(t *testing.T) {
 
 	offline := f.h.mustRun("docs", "why", "pkg/alpha/alpha.go:8")
 	assert.Contains(t, offline, "Add the answer (#7)")
+	assert.Contains(t, offline, "pr       #7: rerun with --fetch to find the task commit")
 	assert.NotContains(t, offline, "4 Read the line")
+
+	var offlineJSON struct {
+		PR struct {
+			Number int    `json:"number"`
+			Hint   string `json:"hint"`
+		} `json:"pr"`
+	}
+	offlineJSONOut := f.h.mustRun("docs", "why", "pkg/alpha/alpha.go:8", "--json")
+	require.NoError(t, json.Unmarshal([]byte(offlineJSONOut), &offlineJSON))
+	assert.Equal(t, 7, offlineJSON.PR.Number)
+	assert.Contains(t, offlineJSON.PR.Hint, "--fetch")
 
 	out := f.h.mustRun("docs", "why", "pkg/alpha/alpha.go:8", "--fetch", "--remote", "origin")
 	assert.NotContains(t, out, "Add the answer (#7)", "the task commit replaces the squash commit")
+	assert.NotContains(t, out, "rerun with --fetch", "a followed answer needs no hint")
 	assert.Contains(t, out, "4 Read the line")
 	assert.Contains(t, out, "adr-line-change")
 	assert.Contains(t, out, "design   "+f.task[:7]+":changes/line-change/design.md")

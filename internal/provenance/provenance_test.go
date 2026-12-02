@@ -161,6 +161,45 @@ func TestParseReadsBareTaskNumbers(t *testing.T) {
 	}, provenance.Parse("Task: 1\nTask: 2 (Add the index)\nTask: not a number\n").Tasks)
 }
 
+func TestIsTrailerLine(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		line string
+		want bool
+	}{
+		{line: "Change: rate-limit-api", want: true},
+		{line: "- Change: rate-limit-api", want: true},
+		{line: "2) Ticket: ENG-101", want: true},
+		{line: "Task: 4 (Add the index)", want: true},
+		{line: "Change:", want: false},
+		{line: "Change:   ", want: false},
+		{line: "-Change: rate-limit-api", want: false},
+		{line: "This body explains the Change: rate-limit-api trailer.", want: false},
+		{line: "  ADR: docs/decisions/rate-limit-api.md  ", want: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.line, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, provenance.IsTrailerLine(tc.line))
+		})
+	}
+}
+
+func TestSlugs(t *testing.T) {
+	t.Parallel()
+	trailers := provenance.Trailers{
+		Changes: []string{" one ", "one", "two"},
+		ADRs: []string{
+			"docs/decisions/two.md",
+			"docs/decisions/three.md",
+			"docs/decisions/notes.txt",
+			"docs/decisions/.md",
+		},
+	}
+
+	assert.Equal(t, []string{"one", "two", "three"}, trailers.Slugs())
+}
+
 func TestPRNumber(t *testing.T) {
 	t.Parallel()
 	cases := []struct {

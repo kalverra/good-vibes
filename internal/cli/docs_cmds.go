@@ -871,8 +871,7 @@ func (c *command) docsForCmd() *cobra.Command {
 			"to also search recent git history for legacy ADRs.",
 		Example: `good-vibes docs for internal/docs
 good-vibes docs for internal/docs/lint.go --type living
-good-vibes docs for internal/cli/done.go --git
-good-vibes docs why internal/gitx/history.go:51 --json`,
+good-vibes docs for internal/cli/done.go --git --json`,
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
 			if typeFilter != "" && typeFilter != "living" && typeFilter != docs.DecisionType {

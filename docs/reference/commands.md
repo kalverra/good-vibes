@@ -759,7 +759,9 @@ opening the ADR.
 `ADR` trailers it carries. Each ADR prints its path, id, summary, and `(replaced by adr-x)` when a newer ADR replaces
 it. A `design` line names `<hash>:changes/<slug>/design.md` when the blamed commit or its first parent still holds the
 change folder, which is true for merge and rebase runs and false after a squash. A commit with no `Change` or `ADR`
-trailer prints the `docs for` matches for the path instead, under a `fallback docs for` heading.
+trailer prints the `docs for` matches for the path instead, under a `fallback docs for` heading. When the subject names
+a pull request and `--fetch` is off, a `pr` line gives its number and says to rerun with `--fetch` to reach the task
+commit.
 
 With `--fetch`, a blame hit whose subject ends in a pull request number is followed to the task commit behind it. The
 command fetches `refs/pull/<n>/head` from `--remote` (default `origin`) into `FETCH_HEAD` only, never a branch or
@@ -767,8 +769,9 @@ remote-tracking ref, and blames the same path at that head. A line matches when 
 the squash line, and the blamed commit must fall between the merge base and the fetched head. A match prints the task
 commit's body, `Task`, ADR, and design. A missing or repeated line, a line that stays on the base, a fetch failure, and
 a commit with no pull request number each print a `fetch` line with the reason and the offline answer. `--json` adds
-`fetch` (`pr`, `remote`, `commit`, `task`, and `reason` on a fallback) to `path`, `line`, `commit` (`hash`, `short`,
-`subject`, `why`), `changes`, `tasks`, `adrs`, `design`, and `fallback`.
+`pr` (`number`, `hint`) when an offline answer names a pull request, and `fetch` (`pr`, `remote`, `commit`, `task`, and
+`reason` on a fallback) to `path`, `line`, `commit` (`hash`, `short`, `subject`, `why`), `changes`, `tasks`, `adrs`,
+`design`, and `fallback`.
 
 `docs index` writes `docs/llms.txt`, one `<type dir>/llms.txt` for each type with `own_map` set, and, when `docs.nav` is
 set, the nav file. `docs template` needs `--id`; an omitted `--title` is derived from the id.

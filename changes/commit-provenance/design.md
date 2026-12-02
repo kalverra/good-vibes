@@ -312,3 +312,7 @@ Risk: medium (opt-in network fetch; a local bare remote in tests covers the happ
       `FETCH_HEAD` only, blame the path over `merge-base..FETCH_HEAD`, match the line by text within 50 lines, and print
       the task commit's why, `Task`, and design; on any miss or fetch error, say why and print the offline answer.
       Document the flag in `docs/reference/commands.md`.
+
+## Reviews
+
+- [x] Final review: claude@claude-opus-5-5

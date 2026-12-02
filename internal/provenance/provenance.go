@@ -3,6 +3,7 @@
 package provenance
 
 import (
+	"path"
 	"regexp"
 	"strconv"
 	"strings"
@@ -138,6 +139,41 @@ func Parse(message string) Trailers {
 		}
 	}
 	return trailers
+}
+
+// IsTrailerLine reports whether line is a provenance trailer line: one of the
+// keys followed by a non-empty value, optionally after a list marker. It is the
+// same test Parse uses, so a reader that hides trailers keeps exactly the lines
+// Parse consumes.
+func IsTrailerLine(line string) bool {
+	line = listMarkerRe.ReplaceAllString(strings.TrimSpace(line), "")
+	return trailerLineRe.MatchString(line)
+}
+
+// Slugs returns the ADR slugs a commit's trailers name: its Change values, then
+// the .md file stem of each ADR path. The stem is the key because a moved ADR
+// keeps it while its path changes. Values are deduped in order.
+func (t Trailers) Slugs() []string {
+	slugs := make([]string, 0, len(t.Changes)+len(t.ADRs))
+	seen := make(map[string]bool, cap(slugs))
+	add := func(slug string) {
+		slug = strings.TrimSpace(slug)
+		if slug == "" || seen[slug] {
+			return
+		}
+		seen[slug] = true
+		slugs = append(slugs, slug)
+	}
+	for _, change := range t.Changes {
+		add(change)
+	}
+	for _, adr := range t.ADRs {
+		if !strings.HasSuffix(adr, ".md") {
+			continue
+		}
+		add(strings.TrimSuffix(path.Base(adr), ".md"))
+	}
+	return slugs
 }
 
 // parseTask reads "4 (Scan commit bodies)" or a bare "4".

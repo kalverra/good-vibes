@@ -26,10 +26,10 @@ covers:
   - internal/tui/styles.go
   - internal/watch
 budget:
-  max_lines: 1299
+  max_lines: 1295
   max_spans_per_100_lines: 70
   extra_fences: [toml, sh, markdown]
-  reason: The run loop has many knobs and no reference doc yet; the diff-packet layout, saved prompt, per-turn pre-check stop, recipe readiness checks, pair warnings, the publish-time squash settings, and the checkpoint kinds need describing here until a run-loop reference exists.
+  reason: The run loop has many knobs and no reference doc yet; the diff-packet layout, saved prompt, per-turn pre-check stop, recipe readiness checks, pair warnings, and the checkpoint kinds need describing here until a run-loop reference exists.
 ---
 
 # Orchestrated runs
@@ -926,25 +926,21 @@ sentences explaining *why* the change was made. The section is optional—omitti
 is excluded from assembled phase handoffs. Parallel lane landing has no worker turn of its own, so it sets the phase
 checkpoint subject to the cleaned phase name and its body to a bullet list of the lane's task subjects and why lines.
 
-Commit replay normalizes every subject (single line, no backticks or trailing `.;:`, capitalized unless prefixed with a
-Conventional Commits `type:` / `type(scope):`, capped at 72 runes) and wraps body prose and lists at 72 columns while
-leaving fenced or indented code blocks and long tokens intact. When `## Commit` is omitted, each grouping falls back
-deterministically: `--per task` takes the first sentence of the task text (moving extra sentences or truncated text into
-the body), `--per phase` uses the cleaned phase name (stripping repeated `Phase <N>:` prefixes, or
-`Phase <N> of <slug>`) with a bullet per task, and `--per squash` uses the proposal H1 title (or `Complete <slug>`) with
-per-phase task sections. The `final` and `close` checkpoints are not tasks: `--per task` and `--per phase` write each as
-its own commit (the `close` commit uses `Close <slug> into ADR` and leaves earlier commits holding `proposal.md` and
-`design.md` for `pr-body` permalinks), and `--per squash` folds them into the single commit. A run that stopped inside
-the gate still replays, with a warning that the gate did not approve it.
+Commit replay normalizes every subject (one line, no backticks or trailing `.;:`, capitalized unless prefixed with a
+Conventional Commits `type:` / `type(scope):`, at most 72 runes) and wraps body prose and lists at 72 columns, leaving
+fenced or indented code and long tokens intact. Without a `## Commit` note, each grouping falls back: `--per task` takes
+the task's first sentence (extra or truncated text moves into the body), `--per phase` uses the cleaned phase name
+(stripping repeated `Phase <N>:` prefixes, or `Phase <N> of <slug>`) with a bullet per task, and `--per squash` uses the
+proposal H1 title (or `Complete <slug>`) with per-phase task sections. `final` and `close` are not tasks: `--per task`
+and `--per phase` write each as its own commit (the `close` commit uses `Close <slug> into ADR`, leaving earlier commits
+with `proposal.md` and `design.md` for `pr-body` permalinks), and `--per squash` folds them into the single commit. A
+run that stopped inside the gate still replays, warning that the gate did not approve it.
 
-Every commit ends with `git interpret-trailers` lines separated from the body by one blank line: `Change: <slug>`,
-`ADR: <path>` (when configured), `Phase: <N> (<name>)` (omitted for `--per squash`, `final`, and `close`), one
-`Task: <N> (<first sentence>)` per task (capped at 60; none on `final`, `close`, or old checkpoints), one `Ticket` line.
-`pr-body` ends with the change-level block too, so a `PR_BODY` squash merge keeps the record without the task lines. The
-recommended GitHub settings use the pull request for both the squash title and message
-(`squash_merge_commit_title = PR_TITLE`, `squash_merge_commit_message = PR_BODY`), and `pr` warns once with the
-`gh api -X PATCH` command that sets them when either is not the pull request. A merge commit or a rebase keeps every
-per-task commit and its `Task` trailer, so the full per-task history stays available between the code and the change.
+Every commit ends with `git interpret-trailers` lines after a blank line: `Change: <slug>`, `ADR: <path>` when a
+decision doc type is set, `Phase: <N> (<name>)` (or `Phase: <N>` when unnamed; omitted on `--per squash`, `final`, and
+`close`), one `Task: <N> (<first sentence>)` per task, capped at 60 (none on `final`, `close`, or old checkpoints), and
+one `Ticket: <ticket>` per ticket in the proposal front matter. `pr-body` ends with the change-level block (`Change`,
+`ADR`, `Ticket`), never `Phase` or `Task`; a `PR_BODY` squash keeps it; see [commands](../reference/commands.md).
 
 Checkpoints are hidden refs, so a walk-away run never needs a signing key. After the run:
 

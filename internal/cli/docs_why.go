@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"path"
-	"regexp"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -23,12 +22,6 @@ const (
 	whyFetchWindow = 50
 )
 
-var whyTrailerLineRe = regexp.MustCompile(
-	`^(?:[-*+]|[0-9]+[.)])?[ \t]*(?:` +
-		provenance.KeyChange + `|` + provenance.KeyADR + `|` + provenance.KeyPhase + `|` +
-		provenance.KeyTask + `|` + provenance.KeyTicket + `):[ \t]`,
-)
-
 // whyResult is everything docs why learned about one line.
 type whyResult struct {
 	Path       string
@@ -40,7 +33,15 @@ type whyResult struct {
 	Design     *whyDesign
 	Fallback   *docs.LookupResult
 	ReplacedBy map[string][]*docs.Doc
+	PR         *whyPR
 	Fetch      *whyFetch
+}
+
+// whyPR points an offline squash answer at the pull request whose task commit
+// --fetch can reach.
+type whyPR struct {
+	Number int
+	Hint   string
 }
 
 // whyFetch records what --fetch tried, so the answer can name the task commit
@@ -85,6 +86,7 @@ type whyJSONOutput struct {
 	ADRs     []whyJSONADR      `json:"adrs"`
 	Design   *whyJSONDesign    `json:"design,omitempty"`
 	Fallback *lookupJSONOutput `json:"fallback,omitempty"`
+	PR       *whyJSONPR        `json:"pr,omitempty"`
 	Fetch    *whyJSONFetch     `json:"fetch,omitempty"`
 }
 
@@ -110,6 +112,11 @@ type whyJSONADR struct {
 type whyJSONDesign struct {
 	Commit string `json:"commit"`
 	Path   string `json:"path"`
+}
+
+type whyJSONPR struct {
+	Number int    `json:"number"`
+	Hint   string `json:"hint"`
 }
 
 type whyJSONFetch struct {
@@ -178,6 +185,8 @@ good-vibes docs why internal/gitx/history.go:51 --json`,
 			}
 			if fetch {
 				result = followWhy(repo, scan, changesRel, relPath, line, hit, remote, result)
+			} else if pr, ok := provenance.PRNumber(result.Commit.Subject); ok {
+				result.PR = &whyPR{Number: pr, Hint: "rerun with --fetch to find the task commit"}
 			}
 
 			if asJSON {
@@ -213,7 +222,7 @@ func whyResultFor(
 		Changes: trailers.Changes,
 		Tasks:   whyTasks(trailers.Tasks),
 	}
-	slugs := whySlugs(trailers)
+	slugs := trailers.Slugs()
 	if len(slugs) > 0 {
 		var lookup docs.LookupResult
 		err = scan.AddHistoryMatches(&lookup, func([]string) ([]string, error) {
@@ -299,21 +308,6 @@ func parseWhyTarget(raw string) (string, int, error) {
 	return target[:idx], line, nil
 }
 
-// whySlugs returns the ADR slugs a commit's change and ADR trailers name. An
-// ADR path contributes its file stem because a moved ADR keeps that key.
-func whySlugs(trailers provenance.Trailers) []string {
-	slugs := append([]string(nil), trailers.Changes...)
-	for _, adr := range trailers.ADRs {
-		if !strings.HasSuffix(adr, ".md") {
-			continue
-		}
-		if slug := strings.TrimSuffix(path.Base(adr), ".md"); slug != "" {
-			slugs = append(slugs, slug)
-		}
-	}
-	return slugs
-}
-
 // hasDocTrailer reports whether a commit names a change or ADR, so a lookup
 // with neither can fall back to the path-based docs for matches.
 func hasDocTrailer(trailers provenance.Trailers) bool {
@@ -377,7 +371,7 @@ func commitWhy(body string) string {
 	var kept []string
 	for line := range strings.SplitSeq(body, "\n") {
 		line = strings.TrimRight(line, " \t\r")
-		if whyTrailerLineRe.MatchString(strings.TrimSpace(line)) {
+		if provenance.IsTrailerLine(line) {
 			continue
 		}
 		if strings.TrimSpace(line) == "" {
@@ -406,6 +400,9 @@ func writeWhyText(w io.Writer, result whyResult) error {
 	}
 	writeWhyField(w, "commit", commit)
 	writeWhyField(w, "why", result.Commit.Why)
+	if result.PR != nil {
+		writeWhyField(w, "pr", fmt.Sprintf("#%d: %s", result.PR.Number, result.PR.Hint))
+	}
 	for _, change := range result.Changes {
 		writeWhyField(w, "change", change)
 	}
@@ -513,6 +510,9 @@ func writeWhyJSON(w io.Writer, result whyResult) error {
 	}
 	if result.Design != nil {
 		out.Design = &whyJSONDesign{Commit: result.Design.Commit, Path: result.Design.Path}
+	}
+	if result.PR != nil {
+		out.PR = &whyJSONPR{Number: result.PR.Number, Hint: result.PR.Hint}
 	}
 	if result.Fetch != nil {
 		out.Fetch = &whyJSONFetch{

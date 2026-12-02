@@ -56,16 +56,8 @@ func (r *Repo) DecisionSlugsForPaths(paths []string, decisionsDirRel string, kno
 			found[slug] = true
 		}
 		trailers := provenance.Parse(c.body)
-		for _, slug := range trailers.Changes {
+		for _, slug := range trailers.Slugs() {
 			found[slug] = true
-		}
-		for _, adr := range trailers.ADRs {
-			if !strings.HasSuffix(adr, ".md") {
-				continue
-			}
-			if slug := strings.TrimSuffix(path.Base(adr), ".md"); slug != "" {
-				found[slug] = true
-			}
 		}
 		for _, slug := range knownSlugs {
 			if slug != "" && strings.Contains(c.subject, slug) {
