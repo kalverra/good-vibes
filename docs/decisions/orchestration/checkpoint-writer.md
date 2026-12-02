@@ -19,11 +19,11 @@ closed: "2026-11-30"
 
 ## Context
 
-A run writes a [checkpoint](../../GLOSSARY.md#checkpoint) at nine points: an approved task, a phase review fix, a phase
-handoff, a landed group phase, an integration round, a base sync, the final gate fix, auto-close, and the run summary.
-Each point has its own function, and each repeats the same recipe: snapshot the worktree under a hidden ref, read the
-`## Commit` note, clear the step, append or rewrite a checkpoint record, refresh the
-[conflict forecast](../../GLOSSARY.md#conflict-forecast), and then commit, materialize, or wait.
+A run writes a [checkpoint](../../../GLOSSARY.md#checkpoint) at nine points: an approved task, a phase review fix, a
+phase handoff, a landed group phase, an integration round, a base sync, the final gate fix, auto-close, and the run
+summary. Each point has its own function, and each repeats the same recipe: snapshot the worktree under a hidden ref,
+read the `## Commit` note, clear the step, append or rewrite a checkpoint record, refresh the
+[conflict forecast](../../../GLOSSARY.md#conflict-forecast), and then commit, materialize, or wait.
 
 The copies have drifted, and nothing says which differences are on purpose:
 

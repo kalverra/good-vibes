@@ -102,7 +102,7 @@ the gaps above.
 
 **Non-goals:**
 
-- Commit types and the subject format. [conventional-commits](../../changes/conventional-commits/proposal.md) covers
+- Commit types and the subject format. [conventional-commits](../../../changes/conventional-commits/proposal.md) covers
   them and builds on this change.
 - Changing a repo's merge settings. good-vibes reports a squash setting that buries trailers and says how to fix it. A
   person decides.

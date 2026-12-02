@@ -48,18 +48,18 @@ flowchart LR
   classDef today stroke-dasharray:4 4
 ```
 
-The prior [commit messages ADR](../../docs/decisions/commit-messages.md) left Conventional Commits out as a non-goal.
-That ADR made run commits standard and *why*-focused. This change keeps that work and reverses only the dialect choice.
-Typed subjects from 2026-11-04 and 2026-11-05 show the vocabulary was in use before the run pipeline settled on untyped
-subjects.
+The prior [commit messages ADR](../../docs/decisions/changes/commit-messages.md) left Conventional Commits out as a
+non-goal. That ADR made run commits standard and *why*-focused. This change keeps that work and reverses only the
+dialect choice. Typed subjects from 2026-11-04 and 2026-11-05 show the vocabulary was in use before the run pipeline
+settled on untyped subjects.
 
 [cc]: https://www.conventionalcommits.org/en/v1.0.0/
 
 ## Goals and non-goals
 
 **Why now:** the binary already writes every run commit and pull request title, so it can add the type without a hook
-anyone can skip. [commit-provenance](../../docs/decisions/commit-provenance.md) makes the squash commit carry the pull
-request title and body, so a typed title reaches the main branch in every merge style.
+anyone can skip. [commit-provenance](../../docs/decisions/docs/commit-provenance.md) makes the squash commit carry the
+pull request title and body, so a typed title reaches the main branch in every merge style.
 
 **Success looks like:**
 
@@ -76,7 +76,8 @@ request title and body, so a typed title reaches the main branch in every merge 
 
 **Non-goals:**
 
-- The link from commits to changes and ADRs. [commit-provenance](../../docs/decisions/commit-provenance.md) covers it.
+- The link from commits to changes and ADRs. [commit-provenance](../../docs/decisions/docs/commit-provenance.md) covers
+  it.
 - Enforcing a type on commits humans write by hand, shipping a commit-msg hook, or failing a run for a bad subject.
 - Driving version bumps or release notes from commit types. Release notes come from ADRs.
 - Requiring a scope, or keeping a controlled scope vocabulary. Scope is optional and free-form; the binary does not

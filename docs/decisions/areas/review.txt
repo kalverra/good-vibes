@@ -4,20 +4,20 @@
 
 ## Live
 
-- [Find recurring review issues across runs](../review-analysis.md) (2026-11-25): The binary gathers the facts and the agent reasons over them.
-- [Hand reviewers the diff as files, not prompt text](../review-diff-files.md) (2026-11-24): Hand reviewers the diff as files, not prompt text
-- [Split ratings into complexity and risk](../complexity-risk-ratings.md) (2026-11-20): Replace `effort` with independent **complexity** and **risk** ratings, rated per phase once designed, derived as the maximum across phases for the change as a whole, and routed independently to worker and review settings.
-- [Lock passing reviews into binary checks](../review-gate-checks.md) (2026-11-16): Lock passing reviews into the binary's own checks alongside task completion.
-- [Let a check fix what it reports](../fixing-checks.md) (2026-11-15): A check gains one flag that says it may rewrite files.
-- [Reuse check results the tree already earned](../reuse-check-results.md) (2026-11-12): First, the binary runs every check, whether a gate or an agent asked for it, in one fixed environment per run: the same working directory, temp directory, and tool cache settings.
-- [Make the orchestrate and herdr test suites fast](../fast-test-suites.md) (2026-11-11): Build the orchestrate test repository once per package run and copy it for each test, then cut the `git` calls each test makes.
-- [Ground effort ratings in agent reasoning and context needs](../effort-criteria.md) (2026-11-07): Tie effort ratings to the model intelligence and context window a change needs, with an explicit rubric in the propose and design skills and the change-lifecycle docs.
-- [Replace blocker/nit verdicts with compact, actionable reviews](../reviewer-feedback.md) (2026-11-07): Replace blocker/nit verdicts with compact, actionable reviews
-- [Rate changes and phases by effort](../effort-ratings.md) (2026-11-05): Add an optional effort rating to the proposal, the design, and each phase in the design's TODO.
-- [Make the final gate pickable, and make review plans readable](../final-gate-picker.md) (2026-11-05): **The final gate is one more lineup boundary.** When the gate begins and a role picker is set, the run asks for the gate's lineup through the same picker the phases use, prefilled with the saved final lineup.
-- [Review once per change by default](../change-review-cadence.md) (2026-11-04): Add a third value to `review_cadence`, `change`, and make it the default.
-- [Redesign the verify gate as a pre-review check](../verify-gate.md) (2026-11-04): Treat the gate as a pre-commit check the binary owns and the worker can rehearse.
-- [Add a final gate to orchestrated runs](../final-gate.md) (2026-11-03): Add a final stage to the orchestrated loop that runs after the last phase's handoff and before the run is marked done.
-- [Optimize the review loop and run efficiency](../optimize-review-loop.md) (2026-11-03): Optimize the review loop and run accounting in five focused adjustments: First, send the review context only on the first turn of a conversation, matching the existing first-turn-only rule for proposals and designs.
-- [Phase-level review cadence and vertical task scoping](../review-cadence.md) (2026-11-03): Make review cadence a plain setting that defaults to phase.
-- [Make reviewer prompts templated and add review context](../reviewer-prompt-templates.md) (2026-11-03): Move the two reviewer prompts out of Go strings and into embedded `text/template` files, following the pattern in `internal/templates`.
+- [Find recurring review issues across runs](../review/review-analysis.md) (2026-11-25): The binary gathers the facts and the agent reasons over them.
+- [Hand reviewers the diff as files, not prompt text](../review/review-diff-files.md) (2026-11-24): Hand reviewers the diff as files, not prompt text
+- [Split ratings into complexity and risk](../review/complexity-risk-ratings.md) (2026-11-20): Replace `effort` with independent **complexity** and **risk** ratings, rated per phase once designed, derived as the maximum across phases for the change as a whole, and routed independently to worker and review settings.
+- [Lock passing reviews into binary checks](../review/review-gate-checks.md) (2026-11-16): Lock passing reviews into the binary's own checks alongside task completion.
+- [Let a check fix what it reports](../review/fixing-checks.md) (2026-11-15): A check gains one flag that says it may rewrite files.
+- [Reuse check results the tree already earned](../review/reuse-check-results.md) (2026-11-12): First, the binary runs every check, whether a gate or an agent asked for it, in one fixed environment per run: the same working directory, temp directory, and tool cache settings.
+- [Make the orchestrate and herdr test suites fast](../review/fast-test-suites.md) (2026-11-11): Build the orchestrate test repository once per package run and copy it for each test, then cut the `git` calls each test makes.
+- [Ground effort ratings in agent reasoning and context needs](../review/effort-criteria.md) (2026-11-07): Tie effort ratings to the model intelligence and context window a change needs, with an explicit rubric in the propose and design skills and the change-lifecycle docs.
+- [Replace blocker/nit verdicts with compact, actionable reviews](../review/reviewer-feedback.md) (2026-11-07): Replace blocker/nit verdicts with compact, actionable reviews
+- [Rate changes and phases by effort](../review/effort-ratings.md) (2026-11-05): Add an optional effort rating to the proposal, the design, and each phase in the design's TODO.
+- [Make the final gate pickable, and make review plans readable](../review/final-gate-picker.md) (2026-11-05): **The final gate is one more lineup boundary.** When the gate begins and a role picker is set, the run asks for the gate's lineup through the same picker the phases use, prefilled with the saved final lineup.
+- [Review once per change by default](../review/change-review-cadence.md) (2026-11-04): Add a third value to `review_cadence`, `change`, and make it the default.
+- [Redesign the verify gate as a pre-review check](../review/verify-gate.md) (2026-11-04): Treat the gate as a pre-commit check the binary owns and the worker can rehearse.
+- [Add a final gate to orchestrated runs](../review/final-gate.md) (2026-11-03): Add a final stage to the orchestrated loop that runs after the last phase's handoff and before the run is marked done.
+- [Optimize the review loop and run efficiency](../review/optimize-review-loop.md) (2026-11-03): Optimize the review loop and run accounting in five focused adjustments: First, send the review context only on the first turn of a conversation, matching the existing first-turn-only rule for proposals and designs.
+- [Phase-level review cadence and vertical task scoping](../review/review-cadence.md) (2026-11-03): Make review cadence a plain setting that defaults to phase.
+- [Make reviewer prompts templated and add review context](../review/reviewer-prompt-templates.md) (2026-11-03): Move the two reviewer prompts out of Go strings and into embedded `text/template` files, following the pattern in `internal/templates`.

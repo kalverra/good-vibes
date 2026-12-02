@@ -20,10 +20,10 @@ builds_on:
 
 ## Context
 
-A [Turn](../../GLOSSARY.md#turn) is one harness invocation. Around that call, the run must do the same things every
+A [Turn](../../../GLOSSARY.md#turn) is one harness invocation. Around that call, the run must do the same things every
 time: write the transcript, add the blocker request to the prompt, replay or settle a pending prompt on resume, read and
-save the session, record usage, save the step, settle the [Blocker](../../GLOSSARY.md#blocker), and undo what the role
-was not allowed to change.
+save the session, record usage, save the step, settle the [Blocker](../../../GLOSSARY.md#blocker), and undo what the
+role was not allowed to change.
 
 Today three copies do this work, and each does it a little differently:
 
@@ -85,8 +85,8 @@ already reshaping the lane code these copies live in.
   failure.
 - Tests drive one turn against a fake harness adapter without a run: blocked, then resumed, then cleared; a reviewer
   edit gets reset; a close-out that writes a stray file keeps only its file.
-- Saves still go through the [Lane recorder](../../GLOSSARY.md#lane-recorder), and a reviewer batch still saves its step
-  once before its goroutines start.
+- Saves still go through the [Lane recorder](../../../GLOSSARY.md#lane-recorder), and a reviewer batch still saves its
+  step once before its goroutines start.
 
 **Non-goals:**
 

@@ -24,7 +24,7 @@ closed: "2026-11-30"
 ## Context
 
 The architecture says `cli` parses flags, calls one package, and prints. Landing breaks that rule more than any other
-command. One cli file of 1,433 lines runs the whole [Ship recipe](../../GLOSSARY.md#ship-recipe) and the landing
+command. One cli file of 1,433 lines runs the whole [Ship recipe](../../../GLOSSARY.md#ship-recipe) and the landing
 screen's recovery:
 
 - A session object with about 20 mutable fields drives one landing: the step in flight, the stash and overwrite choices,

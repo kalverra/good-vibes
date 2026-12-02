@@ -344,7 +344,7 @@ Complexity: low (runs the phase 2 command on this repo and reviews the result)
 Risk: medium (moves about 130 files and rewrites their links in one commit; `check`, `docs lint`, and the full-flow
 commands verify it, and git reverts it)
 
-- [ ] Run `good-vibes docs area sync` on this repo, then `docs index`, and confirm `check`, `status`,
+- [x] Run `good-vibes docs area sync` on this repo, then `docs index`, and confirm `check`, `status`,
       `docs for internal/change --git`, and `pr-body` on a closed slug still work. Commit the move as its own commit.
 - [ ] Docs: amend the glossary entries **Area** (drop "a field, not a folder, so an ADR keeps one path") and **ADR** (an
       ADR lives in its area's folder under `docs/decisions/`), pending `amends: [glossary]` on the proposal, and update

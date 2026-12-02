@@ -58,7 +58,7 @@ tasks now have to stay on one line, because reflow splits longer list items and 
 - **Run rumdl from `good-vibes check`.** Rejected: it would make the binary depend on a tool many users do not have, and
   the hook plus CI already gate the repo. **Superseded:** `check` now lints a change's `proposal.md` and `design.md`
   when rumdl is on `PATH` and the project has a `rumdl.toml`; a missing tool or config skips the lint, and `--fast`
-  leaves it to the hook. See [Markdown](../guides/markdown.md) for the current rule and exceptions.
+  leaves it to the hook. See [Markdown](../../guides/markdown.md) for the current rule and exceptions.
 - **Drop the body H1 or the front-matter `title`.** Rejected: both are part of the docs schema and what the generated
   sites and `docs get` expect. Telling `MD025` to ignore the front-matter title fixes the conflict with no schema
   change.
