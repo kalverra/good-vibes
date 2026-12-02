@@ -261,7 +261,13 @@ func recordPaths(src FileSource, layout Layout, slug string) (RecordPaths, error
 		return RecordPaths{}, err
 	}
 	if !ok {
-		adr = layout.Decisions.Place(slug)
+		area := ""
+		// A record reads only a proposal's body, so a proposal without front
+		// matter is not an error here; it places as unsorted.
+		if meta, err := ReadProposalMeta(src, paths.Proposal); err == nil {
+			area = meta.Area
+		}
+		adr = layout.Decisions.Place(slug, area, false)
 	}
 	paths.ADR = filepath.ToSlash(adr)
 	return paths, nil

@@ -104,8 +104,12 @@ func Prepare(tree Tree, req Request) (*Plan, error) {
 	if err != nil {
 		return nil, err
 	}
+	proposal, err := c.LoadProposal()
+	if err != nil {
+		return nil, err
+	}
 
-	adrPath := decisions.Place(req.Slug)
+	adrPath := decisions.Place(req.Slug, proposal.Meta.Area, false)
 	plan, planErr := store.PlanDone(req.Slug, change.DoneOptions{
 		ADRPath:    adrPath,
 		Skips:      skipsFor(req.Force),

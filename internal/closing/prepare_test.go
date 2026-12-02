@@ -284,6 +284,51 @@ func TestPrepareAreaCheck(t *testing.T) {
 	require.NoError(t, err)
 }
 
+func TestApplyWritesADRInAreaFolder(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name  string
+		area  string
+		force bool
+		want  string
+	}{
+		{
+			name: "declared area",
+			area: "api",
+			want: "docs/decisions/api/rate-limit-api.md",
+		},
+		{
+			name:  "no area is unsorted",
+			force: true,
+			want:  "docs/decisions/unsorted/rate-limit-api.md",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir, cfg, c := prepareProject(t)
+			cfg.Docs.Areas = map[string]config.Area{"api": {Summary: "The HTTP API."}}
+			if tt.area != "" {
+				proposal, err := c.LoadProposal()
+				require.NoError(t, err)
+				proposal.Meta.Area = tt.area
+				require.NoError(t, proposal.Save())
+			}
+
+			plan, err := closing.Prepare(
+				closing.Tree{Dir: dir, Config: cfg},
+				closing.Request{Slug: c.Slug, Force: tt.force},
+			)
+			require.NoError(t, err)
+
+			result, err := plan.Apply(nil)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, result.ADRPath)
+			assert.FileExists(t, filepath.Join(dir, filepath.FromSlash(result.ADRPath)))
+		})
+	}
+}
+
 func TestPrepareJoinsProblemsInTableOrder(t *testing.T) {
 	t.Parallel()
 	dir, cfg, c := prepareProject(t)

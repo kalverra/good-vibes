@@ -310,7 +310,7 @@ across a partial failure)
 Risk: medium (a bad rewrite breaks links across docs; unit tests and a fixture migration cover it, and the result is one
 reviewable git diff)
 
-- [ ] Make `Place` return `<area>/slug.md`, `<area>/replaced/slug.md`, or `unsorted/slug.md` when areas are declared,
+- [x] Make `Place` return `<area>/slug.md`, `<area>/replaced/slug.md`, or `unsorted/slug.md` when areas are declared,
       and reject `areas`, `replaced`, and `unsorted` in `validateAreas`. Have close write the new ADR at
       `Place(slug, area, false)`.
 - [ ] Add `markdown.Links`, `Scan.PlanMoves`, and `docs.Relocate` (outbound and inbound link rewrite, write-then-remove,

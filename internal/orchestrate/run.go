@@ -486,7 +486,11 @@ func (r *runner) snapshotRunMetadata(cfg config.Config, proposal *change.Proposa
 	}
 	if r.run.ADRPath == "" {
 		if decisions, ok := docs.DecisionsFor(cfg, r.opts.ProjectDir); ok {
-			if rel, err := filepath.Rel(r.opts.ProjectDir, decisions.Place(r.opts.Slug)); err == nil {
+			area := ""
+			if proposal != nil {
+				area = proposal.Meta.Area
+			}
+			if rel, err := filepath.Rel(r.opts.ProjectDir, decisions.Place(r.opts.Slug, area, false)); err == nil {
 				r.run.ADRPath = filepath.ToSlash(rel)
 			}
 		}

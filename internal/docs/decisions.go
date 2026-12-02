@@ -6,15 +6,22 @@ import (
 	"io/fs"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
 	"github.com/kalverra/good-vibes/internal/config"
 )
 
-// areaMapFolder holds the generated area maps inside a decisions folder. It is
-// not a place for ADRs, so Find and FindIn skip it.
-const areaMapFolder = "areas"
+// Folders inside a decisions folder with a meaning of their own. The generated
+// area maps are not a place for ADRs, so Find and FindIn skip them. An ADR
+// without a declared area lands in unsorted, and a superseded one moves into
+// its area's replaced folder.
+const (
+	areaMapFolder  = "areas"
+	unsortedFolder = "unsorted"
+	replacedFolder = "replaced"
+)
 
 // Decisions is the decisions folder and its layout. Root is absolute for a
 // working tree and project-relative slash for a git listing.
@@ -81,10 +88,24 @@ func (d Decisions) FindIn(files []string, slug string) (string, bool, error) {
 	return oneADR(slug, found)
 }
 
-// Place returns where an ADR belongs. Every ADR lands directly under Root until
-// areas get their own folders.
-func (d Decisions) Place(slug string) string {
-	return filepath.Join(d.Root, slug+".md")
+// Place returns where an ADR belongs: Root/slug.md when no areas are declared,
+// otherwise Root/<area>/[replaced/]slug.md. An empty or undeclared area lands
+// in Root/unsorted/.
+func (d Decisions) Place(slug, area string, replaced bool) string {
+	if len(d.Areas) == 0 {
+		return filepath.Join(d.Root, slug+".md")
+	}
+	folder := unsortedFolder
+	area = strings.TrimSpace(area)
+	if slices.Contains(d.Areas, area) {
+		folder = area
+	}
+	parts := []string{d.Root, folder}
+	if replaced {
+		parts = append(parts, replacedFolder)
+	}
+	parts = append(parts, slug+".md")
+	return filepath.Join(parts...)
 }
 
 // oneADR returns the single path for slug, or an error naming both when the

@@ -2067,6 +2067,21 @@ func TestLoadRejectsBadAreas(t *testing.T) {
 			want:   "docs.areas.Herdr: area name must use lowercase letters, digits, and hyphens",
 		},
 		{
+			name:   "area map folder is reserved",
+			config: "[docs.areas.areas]\nsummary = \"The app.\"\n",
+			want:   `docs.areas.areas: area name "areas" is reserved for the decisions folder layout`,
+		},
+		{
+			name:   "replaced folder is reserved",
+			config: "[docs.areas.replaced]\nsummary = \"The app.\"\n",
+			want:   `docs.areas.replaced: area name "replaced" is reserved for the decisions folder layout`,
+		},
+		{
+			name:   "unsorted folder is reserved",
+			config: "[docs.areas.unsorted]\nsummary = \"The app.\"\n",
+			want:   `docs.areas.unsorted: area name "unsorted" is reserved for the decisions folder layout`,
+		},
+		{
 			name:   "empty summary",
 			config: "[docs.areas.herdr]\nsummary = \"\"\n",
 			want:   "docs.areas.herdr.summary must not be empty",

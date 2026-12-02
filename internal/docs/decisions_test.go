@@ -142,11 +142,73 @@ func TestDecisionsFindInDuplicate(t *testing.T) {
 
 func TestDecisionsPlace(t *testing.T) {
 	t.Parallel()
-	got := docs.Decisions{Root: filepath.Join("docs", "decisions")}.Place("rate-limit-api")
-	assert.Equal(t, filepath.Join("docs", "decisions", "rate-limit-api.md"), got)
+	root := filepath.Join("docs", "decisions")
+	flat := docs.Decisions{Root: root}
+	withAreas := docs.Decisions{Root: root, Areas: []string{"docs", "runs"}}
 
-	// Areas keep the flat layout until they get folders of their own.
-	got = docs.Decisions{Root: filepath.Join("docs", "decisions"), Areas: []string{"docs"}}.
-		Place("rate-limit-api")
-	assert.Equal(t, filepath.Join("docs", "decisions", "rate-limit-api.md"), got)
+	tests := []struct {
+		name      string
+		decisions docs.Decisions
+		area      string
+		replaced  bool
+		want      string
+	}{
+		{
+			name:      "flat layout ignores the area",
+			decisions: flat,
+			area:      "docs",
+			want:      filepath.Join(root, "rate-limit-api.md"),
+		},
+		{
+			name:      "flat layout ignores replaced",
+			decisions: flat,
+			area:      "docs",
+			replaced:  true,
+			want:      filepath.Join(root, "rate-limit-api.md"),
+		},
+		{
+			name:      "declared area",
+			decisions: withAreas,
+			area:      "docs",
+			want:      filepath.Join(root, "docs", "rate-limit-api.md"),
+		},
+		{
+			name:      "declared area, replaced",
+			decisions: withAreas,
+			area:      "docs",
+			replaced:  true,
+			want:      filepath.Join(root, "docs", "replaced", "rate-limit-api.md"),
+		},
+		{
+			name:      "empty area is unsorted",
+			decisions: withAreas,
+			want:      filepath.Join(root, "unsorted", "rate-limit-api.md"),
+		},
+		{
+			name:      "undeclared area is unsorted",
+			decisions: withAreas,
+			area:      "ghost",
+			want:      filepath.Join(root, "unsorted", "rate-limit-api.md"),
+		},
+		{
+			name:      "unsorted area can be replaced",
+			decisions: withAreas,
+			area:      "ghost",
+			replaced:  true,
+			want:      filepath.Join(root, "unsorted", "replaced", "rate-limit-api.md"),
+		},
+		{
+			name:      "area is trimmed",
+			decisions: withAreas,
+			area:      " docs ",
+			want:      filepath.Join(root, "docs", "rate-limit-api.md"),
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got := tt.decisions.Place("rate-limit-api", tt.area, tt.replaced)
+			assert.Equal(t, tt.want, got)
+		})
+	}
 }

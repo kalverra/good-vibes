@@ -559,6 +559,23 @@ func TestSnapshotRunMetadata(t *testing.T) {
 	customRunner.snapshotRunMetadata(customCfg, proposal)
 	assert.Equal(t, "documentation/adr/rate-limit-api.md", customRunner.run.ADRPath)
 
+	// A declared area predicts its folder.
+	areaCfg := config.Config{
+		Docs: config.DocsConfig{
+			Root:  "docs",
+			Types: map[string]config.DocType{"decision": {Dir: "decisions"}},
+			Areas: map[string]config.Area{"docs": {Summary: "Living docs."}},
+		},
+	}
+	areaProposal := *proposal
+	areaProposal.Meta.Area = "docs"
+	areaRunner := &runner{
+		run:  &Run{Slug: "rate-limit-api"},
+		opts: Options{ProjectDir: dir, Slug: "rate-limit-api"},
+	}
+	areaRunner.snapshotRunMetadata(areaCfg, &areaProposal)
+	assert.Equal(t, "docs/decisions/docs/rate-limit-api.md", areaRunner.run.ADRPath)
+
 	// Disabled decision doc type leaves ADRPath empty.
 	noDecisionCfg := config.Config{
 		Docs: config.DocsConfig{

@@ -231,6 +231,22 @@ func TestReadRecord(t *testing.T) {
 		assert.Equal(t, "docs/decisions/rate-limit-api.md", rec.Paths.ADR)
 	})
 
+	t.Run("missing ADR predicts the proposal's area folder", func(t *testing.T) {
+		t.Parallel()
+		layout := change.Layout{
+			ChangesDir: "changes",
+			Decisions:  docs.Decisions{Root: "docs/decisions", Areas: []string{"api"}},
+		}
+		proposal := strings.Replace(recordProposal, "created: 2026-10-28\n", "created: 2026-10-28\narea: api\n", 1)
+		rec, err := change.ReadRecord(change.MemSource{
+			"changes/rate-limit-api/proposal.md": proposal,
+		}, layout, recordSlug)
+		require.NoError(t, err)
+
+		assert.False(t, rec.Closed)
+		assert.Equal(t, "docs/decisions/api/rate-limit-api.md", rec.Paths.ADR)
+	})
+
 	t.Run("proposal Goals alias still reads the record", func(t *testing.T) {
 		t.Parallel()
 		proposal := strings.Replace(recordProposal, "## Goals and non-goals", "## Goals", 1)

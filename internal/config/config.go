@@ -1902,12 +1902,23 @@ func (c Config) validateDocs() error {
 	return nil
 }
 
+// reservedAreaNames are folder names the decisions layout means to use itself,
+// so an area cannot take one.
+var reservedAreaNames = map[string]bool{
+	"areas":    true,
+	"replaced": true,
+	"unsorted": true,
+}
+
 // validateAreas checks every [docs.areas.<name>] table. The name is the value
 // a decision doc carries in area, and the summary follows the doc summary rule.
 // An empty table declares no areas and turns the feature off.
 func (c Config) validateAreas() error {
 	for _, name := range c.Docs.AreaNames() {
 		key := "docs.areas." + name
+		if reservedAreaNames[name] {
+			return fmt.Errorf("%s: area name %q is reserved for the decisions folder layout", key, name)
+		}
 		if !ValidAreaName(name) {
 			return fmt.Errorf(
 				"%s: area name must use lowercase letters, digits, and hyphens",
