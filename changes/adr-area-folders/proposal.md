@@ -5,6 +5,7 @@ created: "2026-12-01"
 accepted_by:
     - adam
 accepted_at: "2026-12-01T23:01:23Z"
+amends: [glossary]
 area: docs
 replaces:
     - decision-areas

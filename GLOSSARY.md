@@ -65,7 +65,8 @@ gone. It is not the [close-out](#close-out), the file the close reads.
 
 ## ADR
 
-A decision record in `docs/decisions/`. The lasting record of a closed change. The change folder is deleted.
+A decision record in `docs/decisions/`. The lasting record of a closed change. The change folder is deleted. An ADR
+lives in its area's folder under `docs/decisions/`, or in `unsorted/` when it has no declared area.
 
 _Avoid:_ decision doc
 
@@ -80,7 +81,8 @@ gets its own map by setting `own_map = true`, which places it at `<dir>/llms.txt
 
 A declared topic that groups ADRs. A decision doc carries one in its `area` front matter, and a proposal picks it from
 the list in `good-vibes.toml` under `[docs.areas.<name>]`, where each area has a one-line summary. An ADR with no
-declared area is unsorted, and lint flags it. An area is a field, not a folder, so an ADR keeps one path and one id.
+declared area is unsorted, and lint flags it. An area is also a folder: `docs area set`, `rename`, and `sync` file each
+ADR under `docs/decisions/<area>/`.
 
 ## Living docs
 

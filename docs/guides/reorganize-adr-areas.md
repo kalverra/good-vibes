@@ -78,7 +78,8 @@ Reworking the list changes every reader's map, so do it inside a change and let 
    good-vibes docs area rename old-name herdr
    ```
 
-   Both check the area and every id before writing, and both rewrite only the `area` line. Renaming onto an area that
+   Both check the area and every id before writing, then rewrite the `area` line and move each ADR into its new area
+   folder, fixing the relative links in the moved file and in every doc that linked to it. Renaming onto an area that
    already holds ADRs merges the two. To split an area, declare the new one and `set` the ids that move. Drop the old
    table after a rename.
 
@@ -119,7 +120,7 @@ Reworking the list changes every reader's map, so do it inside a change and let 
 The `gv-areas` skill walks the same steps. Ask an agent to reorganize the ADR areas, or run `good-vibes guide areas` to
 print its rules. The skill reads the status, reads the ADRs, proposes the list, waits for a person's approval, edits the
 config, applies with `docs area set` and `docs area rename`, and finishes with `docs index` and `docs lint`. It touches
-only the `area` and `replaces` front matter lines.
+only the `area` and `replaces` front matter lines and the file moves those commands make.
 
 ## Check your work
 

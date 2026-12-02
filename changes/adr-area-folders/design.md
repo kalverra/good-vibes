@@ -346,6 +346,6 @@ commands verify it, and git reverts it)
 
 - [x] Run `good-vibes docs area sync` on this repo, then `docs index`, and confirm `check`, `status`,
       `docs for internal/change --git`, and `pr-body` on a closed slug still work. Commit the move as its own commit.
-- [ ] Docs: amend the glossary entries **Area** (drop "a field, not a folder, so an ADR keeps one path") and **ADR** (an
+- [x] Docs: amend the glossary entries **Area** (drop "a field, not a folder, so an ADR keeps one path") and **ADR** (an
       ADR lives in its area's folder under `docs/decisions/`), pending `amends: [glossary]` on the proposal, and update
       the `docs/guides/reorganize-adr-areas.md` steps to say `set` and `rename` move files.
