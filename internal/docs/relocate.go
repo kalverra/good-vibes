@@ -138,6 +138,78 @@ func sameAfterMove(projectDir, from, to string, destinations map[string]string) 
 	return bytes.Equal(rewriteLinks(stale, from, to, destinations), placed), nil
 }
 
+// RelocateSources lists the files whose links can point at a moved ADR: every
+// docs file the scan read, every Markdown file under each extra folder, and the
+// project's root-level Markdown files. Hidden folders are skipped. extraDirs are
+// absolute paths; a missing one is skipped. The result is project-relative with
+// forward slashes, sorted.
+func (s Scan) RelocateSources(extraDirs ...string) ([]string, error) {
+	seen := make(map[string]bool)
+	sources := make([]string, 0, len(s.Docs)+len(s.Broken)+len(extraDirs)+16)
+	add := func(rel string) {
+		rel = path.Clean(filepath.ToSlash(rel))
+		if rel == "" || rel == "." || seen[rel] {
+			return
+		}
+		seen[rel] = true
+		sources = append(sources, rel)
+	}
+	for _, doc := range s.Docs {
+		add(doc.Rel)
+	}
+	for _, broken := range s.Broken {
+		add(broken.Rel)
+	}
+	for _, dir := range extraDirs {
+		if err := walkMarkdown(dir, s.ProjectDir, add); err != nil {
+			return nil, err
+		}
+	}
+	entries, err := os.ReadDir(s.ProjectDir)
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w", s.ProjectDir, err)
+	}
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(strings.ToLower(entry.Name()), ".md") {
+			continue
+		}
+		add(entry.Name())
+	}
+	sort.Strings(sources)
+	return sources, nil
+}
+
+// walkMarkdown adds every Markdown file under root, skipping hidden folders.
+func walkMarkdown(root, projectDir string, add func(string)) error {
+	err := filepath.WalkDir(root, func(walked string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
+			return err
+		}
+		if entry.IsDir() {
+			if walked != root && strings.HasPrefix(entry.Name(), ".") {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(strings.ToLower(entry.Name()), ".md") {
+			return nil
+		}
+		rel, relErr := filepath.Rel(projectDir, walked)
+		if relErr != nil {
+			return relErr
+		}
+		add(filepath.ToSlash(rel))
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("read %s: %w", root, err)
+	}
+	return nil
+}
+
 // Relocate rewrites relative links, writes each moved file at its new path, and
 // then removes the old paths and any folder left empty. Sources are the files
 // whose inbound links may point at a moved file; a source that does not exist is

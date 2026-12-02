@@ -329,6 +329,45 @@ func TestApplyWritesADRInAreaFolder(t *testing.T) {
 	}
 }
 
+func TestApplyRelocatesReplacedADRs(t *testing.T) {
+	t.Parallel()
+	dir, cfg, c := prepareProject(t)
+	cfg.Docs.Areas = map[string]config.Area{
+		"api":  {Summary: "The HTTP API."},
+		"runs": {Summary: "Orchestrated runs."},
+	}
+	proposal, err := c.LoadProposal()
+	require.NoError(t, err)
+	proposal.Meta.Area = "api"
+	proposal.Meta.Replaces = []string{"legacy-api"}
+	require.NoError(t, proposal.Save())
+	require.NoError(t, fsx.WriteFile(
+		filepath.Join(dir, "docs", "decisions", "runs", "legacy-api.md"),
+		[]byte("---\nid: adr-legacy-api\ntitle: Legacy API\ntype: decision\n"+
+			"summary: The old API.\narea: runs\n---\n# Legacy API\n"),
+	))
+	require.NoError(t, fsx.WriteFile(
+		filepath.Join(dir, "docs", "concepts", "live.md"),
+		[]byte("---\nid: live\ntitle: Live\ntype: concept\nsummary: A living doc.\n---\n"+
+			"# Live\n\nRead [legacy](../decisions/runs/legacy-api.md).\n"),
+	))
+
+	plan, err := closing.Prepare(closing.Tree{Dir: dir, Config: cfg}, closing.Request{Slug: c.Slug})
+	require.NoError(t, err)
+	result, err := plan.Apply(nil)
+	require.NoError(t, err)
+
+	assert.Equal(t, "docs/decisions/api/rate-limit-api.md", result.ADRPath)
+	assert.Equal(t, []string{"docs/decisions/runs/replaced/legacy-api.md"}, result.Moved)
+	assert.NoFileExists(t, filepath.Join(dir, "docs", "decisions", "runs", "legacy-api.md"))
+	assert.FileExists(t, filepath.Join(dir, "docs", "decisions", "runs", "replaced", "legacy-api.md"))
+	assert.Contains(t, result.CommitBody, "docs/decisions/runs/replaced/legacy-api.md")
+
+	live, err := os.ReadFile(filepath.Join(dir, "docs", "concepts", "live.md")) //nolint:gosec // test fixture
+	require.NoError(t, err)
+	assert.Contains(t, string(live), "[legacy](../decisions/runs/replaced/legacy-api.md)")
+}
+
 func TestPrepareJoinsProblemsInTableOrder(t *testing.T) {
 	t.Parallel()
 	dir, cfg, c := prepareProject(t)

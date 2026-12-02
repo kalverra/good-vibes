@@ -148,6 +148,16 @@ func TestCloseCommitBody(t *testing.T) {
 	assert.Equal(
 		t,
 		"Write docs/decisions/rate-limit-api.md and remove changes/rate-limit-api/.",
-		closing.CloseCommitBody("docs/decisions/rate-limit-api.md", "changes/rate-limit-api"),
+		closing.CloseCommitBody("docs/decisions/rate-limit-api.md", "changes/rate-limit-api", nil),
+	)
+	assert.Equal(
+		t,
+		"Write docs/decisions/api/rate-limit-api.md and remove changes/rate-limit-api/.\n\n"+
+			"Moved into replaced/: docs/decisions/api/replaced/old-api.md.",
+		closing.CloseCommitBody(
+			"docs/decisions/api/rate-limit-api.md",
+			"changes/rate-limit-api",
+			[]string{"docs/decisions/api/replaced/old-api.md"},
+		),
 	)
 }

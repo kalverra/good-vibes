@@ -5,12 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -216,12 +214,13 @@ func (c *command) docsAreaSetCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "set <area> <adr-id>...",
 		Short: "Move ADRs into a declared area",
-		Long: "Rewrites the area line on each ADR. The area must be declared and every\n" +
-			"id must resolve to a decision doc; a bad area or id writes nothing.",
+		Long: "Rewrites the area line on each ADR, moves it into that area's folder, and\n" +
+			"fixes relative links. The area must be declared and every id must resolve\n" +
+			"to a decision doc; a bad area or id writes nothing.",
 		Example: `good-vibes docs area set herdr adr-panel adr-layout`,
 		Args:    cobra.MinimumNArgs(2),
 		RunE: func(_ *cobra.Command, args []string) error {
-			tree, _, _, err := c.docsTree()
+			tree, loaded, dir, err := c.docsTree()
 			if err != nil {
 				return err
 			}
@@ -234,7 +233,7 @@ func (c *command) docsAreaSetCmd() *cobra.Command {
 				return err
 			}
 			writeAreaUpdates(c.app.Stdout, written)
-			return nil
+			return relocateAreaWrites(c.app.Stdout, dir, loaded, scan, written)
 		},
 	}
 }
@@ -243,13 +242,14 @@ func (c *command) docsAreaRenameCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "rename <old> <new>",
 		Short: "Move every ADR from one area to another",
-		Long: "Rewrites every ADR whose area is old. The new area must be declared, so\n" +
-			"declare it first; renaming onto an already used area merges the two. To\n" +
-			"move only some ADRs, use set with their ids.",
+		Long: "Rewrites every ADR whose area is old, moves it into the new area's folder,\n" +
+			"and fixes relative links. The new area must be declared, so declare it\n" +
+			"first; renaming onto an already used area merges the two. To move only\n" +
+			"some ADRs, use set with their ids.",
 		Example: `good-vibes docs area rename old-name herdr`,
 		Args:    cobra.ExactArgs(2),
 		RunE: func(_ *cobra.Command, args []string) error {
-			tree, _, _, err := c.docsTree()
+			tree, loaded, dir, err := c.docsTree()
 			if err != nil {
 				return err
 			}
@@ -262,7 +262,7 @@ func (c *command) docsAreaRenameCmd() *cobra.Command {
 				return err
 			}
 			writeAreaUpdates(c.app.Stdout, written)
-			return nil
+			return relocateAreaWrites(c.app.Stdout, dir, loaded, scan, written)
 		},
 	}
 }
@@ -338,68 +338,81 @@ good-vibes docs area sync --dry-run`,
 // docs file, every Markdown file under the changes folder, and the root-level
 // Markdown files.
 func relocateSources(dir string, loaded config.Loaded, scan docs.Scan) ([]string, error) {
-	seen := make(map[string]bool)
-	sources := make([]string, 0, len(scan.Docs)+len(scan.Broken)+16)
-	add := func(rel string) {
-		rel = path.Clean(filepath.ToSlash(rel))
-		if rel == "" || rel == "." || seen[rel] {
-			return
-		}
-		seen[rel] = true
-		sources = append(sources, rel)
-	}
-	for _, doc := range scan.Docs {
-		add(doc.Rel)
-	}
-	for _, broken := range scan.Broken {
-		add(broken.Rel)
-	}
-	if err := walkMarkdown(loaded.Config.ChangesDir(dir), dir, add); err != nil {
-		return nil, err
-	}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return nil, fmt.Errorf("read %s: %w", dir, err)
-	}
-	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(strings.ToLower(entry.Name()), ".md") {
-			continue
-		}
-		add(entry.Name())
-	}
-	sort.Strings(sources)
-	return sources, nil
+	return scan.RelocateSources(loaded.Config.ChangesDir(dir))
 }
 
-// walkMarkdown adds every Markdown file under root, skipping hidden folders.
-func walkMarkdown(root, projectDir string, add func(string)) error {
-	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			if errors.Is(err, fs.ErrNotExist) {
-				return nil
-			}
-			return err
-		}
-		if entry.IsDir() {
-			if path != root && strings.HasPrefix(entry.Name(), ".") {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if !strings.HasSuffix(strings.ToLower(entry.Name()), ".md") {
-			return nil
-		}
-		rel, relErr := filepath.Rel(projectDir, path)
-		if relErr != nil {
-			return relErr
-		}
-		add(filepath.ToSlash(rel))
+// relocateAreaWrites moves the ADRs an area command rewrote into the folders
+// their new area and replaced state call for, then fixes links and regenerates
+// the maps. It rescans so it sees the area line the command just wrote.
+func relocateAreaWrites(
+	w io.Writer,
+	dir string,
+	loaded config.Loaded,
+	scan docs.Scan,
+	written []string,
+) error {
+	if len(written) == 0 {
 		return nil
-	})
+	}
+	changed := make(map[string]bool, len(written))
+	for _, rel := range written {
+		changed[rel] = true
+	}
+	ids := make([]string, 0, len(written))
+	for _, doc := range scan.Docs {
+		if changed[doc.Rel] {
+			ids = append(ids, doc.Meta.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	decisions, ok := docs.DecisionsFor(loaded.Config, dir)
+	if !ok {
+		return docs.ErrNoDecisionType
+	}
+	tree := docs.NewTree(dir, loaded.Config.Docs)
+	fresh, err := tree.Scan()
 	if err != nil {
-		return fmt.Errorf("read %s: %w", root, err)
+		return err
+	}
+	moves := fresh.PlanMoves(decisions, ids)
+	if len(moves) == 0 {
+		return nil
+	}
+	sources, err := relocateSources(dir, loaded, fresh)
+	if err != nil {
+		return err
+	}
+	moved, err := docs.Relocate(dir, sources, moves)
+	if err != nil {
+		return err
+	}
+	for _, move := range moves {
+		writef(w, "moved %s -> %s\n", move.From, move.To)
+	}
+	writeRelocatedUpdates(w, dir, moves, moved)
+	if !maintainsMaps(tree, loaded.Config.Docs.Nav) {
+		return nil
+	}
+	writtenMaps, err := tree.WriteIndex(gitx.New(dir).ProjectName(), loaded.Config.Docs.Nav)
+	if err != nil {
+		return err
+	}
+	for _, rel := range writtenMaps {
+		writef(w, "wrote %s\n", rel)
 	}
 	return nil
+}
+
+// maintainsMaps reports whether the repo already keeps generated docs maps, so
+// a move refreshes them without creating an index a project never asked for.
+func maintainsMaps(tree *docs.Tree, nav string) bool {
+	if nav != "" {
+		return true
+	}
+	_, err := os.Stat(filepath.Join(tree.Root, docs.IndexFile))
+	return err == nil
 }
 
 // writeRelocatedUpdates prints the files Link rewrite touched, leaving out the

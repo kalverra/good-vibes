@@ -113,6 +113,9 @@ func (c *command) done(args []string, force bool) error {
 			)
 		}
 		writef(c.app.Stdout, "wrote    %s\n", result.ADRPath)
+		for _, moved := range result.Moved {
+			writef(c.app.Stdout, "moved    %s\n", moved)
+		}
 		writef(c.app.Stdout, "removed  %s\n", result.Removed)
 		closed = append(closed, slug)
 		if err := c.cleanupRun(dir, loaded.Config.Change.BranchPrefix, slug); err != nil {

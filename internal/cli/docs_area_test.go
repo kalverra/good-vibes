@@ -173,14 +173,28 @@ func TestDocsAreaSet(t *testing.T) {
 	h := newHarness(t)
 	writeAreaConfig(t, h)
 	writeAreaADRs(t, h)
+	writeTestFile(t, h.path("docs", "concepts", "live.md"), `---
+id: live
+title: Live
+type: concept
+summary: A living doc.
+---
+# Live
+
+Read [base](../decisions/base.md).
+`)
 
 	out := h.mustRun("docs", "area", "set", "runs", "adr-base")
 	assert.Contains(t, out, "updated docs/decisions/base.md")
+	assert.Contains(t, out, "moved docs/decisions/base.md -> docs/decisions/runs/replaced/base.md")
+	assert.NoFileExists(t, h.path("docs", "decisions", "base.md"))
 
-	content, err := os.ReadFile(h.path("docs", "decisions", "base.md"))
+	content, err := os.ReadFile(h.path("docs", "decisions", "runs", "replaced", "base.md"))
 	require.NoError(t, err)
 	assert.Contains(t, string(content), "area: runs")
 	assert.NotContains(t, string(content), "area: herdr")
+	assert.Contains(t, readFile(t, h.path("docs", "concepts", "live.md")),
+		"[base](../decisions/runs/replaced/base.md)")
 
 	out = h.mustRun("docs", "area", "set", "runs", "adr-base")
 	assert.Equal(t, "no changes\n", out)
@@ -208,8 +222,14 @@ func TestDocsAreaRename(t *testing.T) {
 	out := h.mustRun("docs", "area", "rename", "herdr", "runs")
 	assert.Contains(t, out, "updated docs/decisions/base.md")
 	assert.Contains(t, out, "updated docs/decisions/next.md")
+	assert.Contains(t, out, "moved docs/decisions/base.md -> docs/decisions/runs/replaced/base.md")
+	assert.Contains(t, out, "moved docs/decisions/next.md -> docs/decisions/runs/next.md")
 
-	for _, file := range []string{"base.md", "next.md", "run.md"} {
+	for _, file := range []string{
+		"runs/replaced/base.md",
+		"runs/next.md",
+		"run.md",
+	} {
 		content, err := os.ReadFile(h.path("docs", "decisions", file))
 		require.NoError(t, err)
 		assert.Contains(t, string(content), "area: runs", file)
@@ -225,7 +245,7 @@ func TestDocsAreaRename(t *testing.T) {
 	assert.Equal(t, string(before), string(after))
 
 	// Bodies stay byte for byte apart from the area line.
-	content, err := os.ReadFile(h.path("docs", "decisions", "base.md"))
+	content, err := os.ReadFile(h.path("docs", "decisions", "runs", "replaced", "base.md"))
 	require.NoError(t, err)
 	assert.Contains(t, string(content), "# Base\n")
 	assert.NotContains(t, string(content), "area: herdr")
@@ -285,6 +305,48 @@ Read [base](../decisions/base.md) and `+"`../decisions/base.md`"+`.
 
 	second := h.mustRun("docs", "area", "sync")
 	assert.Equal(t, "nothing to move\n", second)
+}
+
+func TestDoneRelocatesReplacedADR(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	writeAreaConfig(t, h)
+	writeAreaADRs(t, h)
+	writeTestFile(t, h.path("changes", "replace-base", "proposal.md"), `---
+slug: replace-base
+status: designed
+created: 2026-10-20
+area: runs
+replaces: [base]
+---
+# Replace base
+
+## Context
+
+The old base needs replacing.
+
+## Goals and non-goals
+
+Replace it.
+
+## Decision
+
+Replace it.
+`)
+	writeTestFile(t, h.path("changes", "replace-base", "design.md"),
+		"# Design\n\n## Context\n\nA.\n\n## Approach\n\nB.\n\n## Verification\n\nV.\n\n"+
+			"## Risks\n\nC.\n\n## TODO\n\n### Phase 1: One\n- [x] task\n- [x] Docs: none (n/a)\n")
+	writeTestFile(t, h.path("changes", "replace-base", "closeout.md"),
+		"# Close-out\n\n## Overview\n\n```mermaid\nflowchart LR\n  A --> B\n```\n\n"+
+			"## Consequences\n\nA.\n\n## Alternatives considered\n\nB.\n\n"+
+			"## Implementation notes\n\nC.\n\n## Follow-ups\n\nD.\n")
+
+	out := h.mustRun("done", "replace-base")
+	assert.Contains(t, out, "wrote    docs/decisions/runs/replace-base.md")
+	assert.Contains(t, out, "moved    docs/decisions/herdr/replaced/base.md")
+	assert.FileExists(t, h.path("docs", "decisions", "runs", "replace-base.md"))
+	assert.FileExists(t, h.path("docs", "decisions", "herdr", "replaced", "base.md"))
+	assert.NoFileExists(t, h.path("docs", "decisions", "base.md"))
 }
 
 func readFile(t *testing.T, path string) string {

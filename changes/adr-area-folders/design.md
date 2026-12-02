@@ -328,7 +328,7 @@ inside its existing rollback)
 Risk: medium (close runs at the end of every run, so a mover bug stops runs from closing; closing tests and the worktree
 rollback limit the damage)
 
-- [ ] Have `docs area set` and `rename` relocate the ADRs they rewrite, and have close relocate each ADR its `replaces`
+- [x] Have `docs area set` and `rename` relocate the ADRs they rewrite, and have close relocate each ADR its `replaces`
   names into `replaced/`, reporting moved paths in `closing.Result`, the `done` output, and the close commit body.
 - [ ] Add the `adr-folder` lint rule (error, names the expected path and `docs area sync`), so `check` fails when a
   folder and an `area` field disagree.

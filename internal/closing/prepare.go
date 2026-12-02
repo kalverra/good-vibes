@@ -7,6 +7,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -70,22 +71,25 @@ type Request struct {
 // loop uses it to snapshot the close checkpoint and materialize.
 type Record func(Result) error
 
-// Result reports what a close wrote and removed.
+// Result reports what a close wrote, moved, and removed.
 type Result struct {
-	ADRPath       string // project-relative slash path
-	Removed       string // project-relative slash path of the change folder
+	ADRPath       string   // project-relative slash path
+	Moved         []string // new project-relative slash paths of replaced ADRs
+	Removed       string   // project-relative slash path of the change folder
 	CommitSubject string
 	CommitBody    string
 }
 
 // Plan is a change that passed every check, with its ADR rendered and ready to
-// write. Apply writes it and deletes the change folder.
+// write. Apply writes it, files any replaced ADRs under replaced/, and deletes
+// the change folder.
 type Plan struct {
 	tree      Tree
 	slug      string
 	done      *change.DonePlan
 	adrRel    string
 	changeRel string
+	moves     []docs.Move
 }
 
 // Prepare runs every check a close needs and renders the ADR. It writes
@@ -110,6 +114,10 @@ func Prepare(tree Tree, req Request) (*Plan, error) {
 	}
 
 	adrPath := decisions.Place(req.Slug, proposal.Meta.Area, false)
+	moves, err := replacedMoves(scan, decisions, proposal.Meta.Replaces)
+	if err != nil {
+		return nil, err
+	}
 	plan, planErr := store.PlanDone(req.Slug, change.DoneOptions{
 		ADRPath:    adrPath,
 		Skips:      skipsFor(req.Force),
@@ -135,6 +143,7 @@ func Prepare(tree Tree, req Request) (*Plan, error) {
 		done:      plan,
 		adrRel:    relSlash(tree.Dir, adrPath),
 		changeRel: relSlash(tree.Dir, c.Dir),
+		moves:     moves,
 	}, nil
 }
 
@@ -162,6 +171,10 @@ func (p *Plan) Apply(record Record) (Result, error) {
 	if err := p.done.WriteADR(); err != nil {
 		return fail(err)
 	}
+	moved, err := p.relocateReplaced()
+	if err != nil {
+		return fail(err)
+	}
 	if err := refreshIndexes(p.tree); err != nil {
 		return fail(err)
 	}
@@ -171,9 +184,10 @@ func (p *Plan) Apply(record Record) (Result, error) {
 
 	result := Result{
 		ADRPath:       p.adrRel,
+		Moved:         moved,
 		Removed:       p.changeRel,
 		CommitSubject: "Close " + p.slug + " into ADR",
-		CommitBody:    CloseCommitBody(p.adrRel, p.changeRel),
+		CommitBody:    CloseCommitBody(p.adrRel, p.changeRel, moved),
 	}
 	if record != nil {
 		if err := record(result); err != nil {
@@ -181,6 +195,86 @@ func (p *Plan) Apply(record Record) (Result, error) {
 		}
 	}
 	return result, nil
+}
+
+// relocateReplaced files every ADR this close supersedes under its own area's
+// replaced folder. It rescans after the new ADR is written, so inbound links in
+// the new doc and the rest of the tree follow the move.
+func (p *Plan) relocateReplaced() ([]string, error) {
+	if len(p.moves) == 0 {
+		return nil, nil
+	}
+	tree := docs.NewTree(p.tree.Dir, p.tree.Config.Docs)
+	scan, err := tree.Scan()
+	if err != nil {
+		return nil, err
+	}
+	sources, err := scan.RelocateSources(p.tree.Config.ChangesDir(p.tree.Dir))
+	if err != nil {
+		return nil, err
+	}
+	if _, err := docs.Relocate(p.tree.Dir, sources, p.moves); err != nil {
+		return nil, err
+	}
+	moved := make([]string, 0, len(p.moves))
+	for _, move := range p.moves {
+		moved = append(moved, move.To)
+	}
+	sort.Strings(moved)
+	return moved, nil
+}
+
+// replacedMoves plans a move into replaced/ for each closed change the new ADR
+// names in replaces. A missing ADR is skipped: the close writes the record, and
+// check already reports a replaces entry with no ADR.
+func replacedMoves(scan docs.Scan, decisions docs.Decisions, replaces []string) ([]docs.Move, error) {
+	seen := make(map[string]bool, len(replaces))
+	moves := make([]docs.Move, 0, len(replaces))
+	for _, raw := range replaces {
+		slug := strings.TrimSpace(raw)
+		if slug == "" || seen[slug] {
+			continue
+		}
+		seen[slug] = true
+		target, err := decisionByID(scan, change.ADRID(slug))
+		if err != nil {
+			return nil, err
+		}
+		if target == nil {
+			continue
+		}
+		to := decisions.Place(slug, target.Meta.Area, true)
+		toRel := relSlash(scan.ProjectDir, to)
+		if toRel == "" || toRel == target.Rel {
+			continue
+		}
+		moves = append(moves, docs.Move{ID: target.Meta.ID, From: target.Rel, To: toRel})
+	}
+	return moves, nil
+}
+
+// decisionByID returns the one ADR with this id, nil when none has it, and an
+// error when more than one does.
+func decisionByID(scan docs.Scan, id string) (*docs.Doc, error) {
+	var found []*docs.Doc
+	for _, doc := range scan.Docs {
+		if docs.IsADR(doc) && doc.Meta.ID == id {
+			found = append(found, doc)
+		}
+	}
+	switch len(found) {
+	case 0:
+		return nil, nil
+	case 1:
+		return found[0], nil
+	default:
+		paths := make([]string, 0, len(found))
+		for _, doc := range found {
+			paths = append(paths, doc.Rel)
+		}
+		sort.Strings(paths)
+		return nil, fmt.Errorf("ADR id %q is used by %s", id, strings.Join(paths, ", "))
+	}
 }
 
 // ForcedSkips names the checks --force skips, in check order.
