@@ -202,19 +202,20 @@ Changes that were ready in a refused batch stay open too. A repeated slug is ref
 inside the batch. A ready batch closes in dependency order, so each change follows the changes it depends on, while
 unrelated changes keep the order you gave them. A dependency outside the batch never holds a close back.
 
-The ADR lands at `docs/decisions/<slug>.md` with id `adr-<slug>`, `closed` set to the UTC date of the close, `touched`
-set to the modified code directories (from the run diff or handoff `Files touched`), and `related` set to touched or
-checked living doc ids. `tickets` copies the proposal's ticket references, and `builds_on` names each `depends_on`
-change whose ADR already exists. The summary is the proposal's `summary` when it sets one, otherwise the first sentence
-of the `## Decision` section. A proposal's `area` carries over unchanged, and each `replaces` slug becomes an ADR id
-such as `adr-<slug>`. Every other `##` proposal section follows the three standard ones into the ADR, so a lens section
-survives `done`. Each close refreshes an existing docs index (`docs/llms.txt`, any `own_map` type map, and the
-configured nav) with the project name, so `check` reports no stale index. After each close, `done` removes any leftover
-run worktree and any leftover lane worktrees and branches (`<slug>-p<n>`), deletes the `refs/good-vibes/<slug>/*`
-checkpoint refs, and deletes the local change branch when it is already merged into `HEAD`. A write failure halfway
-through a batch stops it and the error names what closed and what did not; the dependency order keeps the closed changes
-a consistent prefix. A cleanup failure does not undo a close: the rest of the batch still closes and the command exits
-non-zero with the list.
+The ADR lands at its area path — `docs/decisions/<slug>.md` with no declared areas, otherwise `<area>/<slug>.md` — with
+id `adr-<slug>`, `closed` set to the UTC date of the close, `touched` set to the modified code directories (from the run
+diff or handoff `Files touched`), and `related` set to touched or checked living doc ids. `tickets` copies the
+proposal's ticket references, and `builds_on` names each `depends_on` change whose ADR already exists. The summary is
+the proposal's `summary` when it sets one, otherwise the first sentence of the `## Decision` section. A proposal's
+`area` carries over unchanged, and each `replaces` slug becomes an ADR id such as `adr-<slug>`; `done` moves each
+replaced ADR into its area's `replaced/` folder and prints a `moved <path>` line for each. Every other `##` proposal
+section follows the three standard ones into the ADR, so a lens section survives `done`. Each close refreshes an
+existing docs index (`docs/llms.txt`, any `own_map` type map, and the configured nav) with the project name, so `check`
+reports no stale index. After each close, `done` removes any leftover run worktree and any leftover lane worktrees and
+branches (`<slug>-p<n>`), deletes the `refs/good-vibes/<slug>/*` checkpoint refs, and deletes the local change branch
+when it is already merged into `HEAD`. A write failure halfway through a batch stops it and the error names what closed
+and what did not; the dependency order keeps the closed changes a consistent prefix. A cleanup failure does not undo a
+close: the rest of the batch still closes and the command exits non-zero with the list.
 
 `check` reports a `depends` error when `depends_on` names an invalid slug, repeats an entry, names the change itself, or
 points at a missing or rejected change. It also reports a cycle across active changes, such as `a -> b -> a`. An open
@@ -741,9 +742,10 @@ combines, so `--since 2026-01-01 --ticket PLAT-123` lists decisions that satisfy
 agent.
 
 `docs area set <area> <adr-id>...` moves the named ADRs into a declared area, and `docs area rename <old> <new>` moves
-every ADR whose area is `<old>`. Both check the area and every id before writing, rewrite only the `area` line, leave
-every other key and the body alone, and refuse an undeclared target. Renaming onto an area ADRs already use merges them;
-`set` moves only some. Neither rewrites the generated maps, so run `docs index` after them.
+every ADR whose area is `<old>`. Both check the area and every id before writing, rewrite the `area` line, leave every
+other key and the body alone, and refuse an undeclared target. Each rewritten ADR then moves to its new area folder and
+the relative links that follow it are rewritten. Renaming onto an area ADRs already use merges them; `set` moves only
+some. When the project keeps a docs index, both rewrite it as `sync` does.
 
 `docs area sync` files every ADR under the folder its `area` and `replaces` fields call for. With areas declared, a live
 ADR lives at `docs/decisions/<area>/<slug>.md`, an ADR that another one replaces at `<area>/replaced/<slug>.md`, and one

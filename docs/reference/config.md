@@ -626,11 +626,13 @@ closeout = ""
 
 `enabled = false` writes no state and starts no turn. `worker` names the role that writes it: harness, harness:tier, or
 harness@model. Empty uses the final gate's worker, then the last phase's worker when the run has no final gate; the run
-saves the resolved role. `auto_close = true` (default) folds a written close-out into `docs/decisions/<slug>.md`,
-refreshes any existing docs indexes, deletes `changes/<slug>/`, and records a `close` checkpoint before shipping;
-`auto_close = false` leaves `good-vibes done <slug>` for after shipping. `implement.prompts.closeout` replaces the
-close-out template, receiving `.Slug`, `.Proposal`, `.Design` without its TODO, `.Handoffs`, `.Intent`, `.Good`,
-`.GoodList`, `.OutputPath`, and `.Guide`. An override must write the four sections or the turn fails.
+saves the resolved role. `auto_close = true` (default) folds a written close-out into its decision ADR under
+`docs/decisions/` (`<slug>.md` with no declared areas, or `<area>/<slug>.md` once areas are declared), moves each
+replaced ADR into its own area's `replaced/` folder, refreshes any existing docs indexes, deletes `changes/<slug>/`, and
+records a `close` checkpoint before shipping; `auto_close = false` leaves `good-vibes done <slug>` for after shipping.
+`implement.prompts.closeout` replaces the close-out template, receiving `.Slug`, `.Proposal`, `.Design` without its
+TODO, `.Handoffs`, `.Intent`, `.Good`, `.GoodList`, `.OutputPath`, and `.Guide`. An override must write the four
+sections or the turn fails.
 
 The turn fails softly: a turn error, timeout, missing file, or invalid file after one repair turn leaves the run `done`
 with `close-out: not written (<reason>)` and skips auto-close so `gv-close` and `good-vibes done` still work. An

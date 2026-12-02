@@ -191,6 +191,9 @@ valid before a project turns a check on.
 - only decision docs carry `area`, `replaces`, `closed`, `tickets`, and `builds_on`
 - every decision doc carries `closed`, a `YYYY-MM-DD` date
 - every `replaces` id resolves to another decision doc, so an ADR never replaces itself or a living doc
+- a decision doc sits where its `area` and `replaces` fields put it (`adr-folder`); a wrong folder is an error that
+  names the expected path and `good-vibes docs area sync`, while a flat ADR in a repo with declared areas reports at the
+  existing level until a sync files it
 - every `builds_on` id resolves to another decision doc, so an ADR never builds on itself or a living doc
 - no declared area holds more live ADRs than `docs.lint.area_max_live` (`area-size`; 25 by default, and `0` turns the
   cap off)

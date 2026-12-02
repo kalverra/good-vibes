@@ -333,7 +333,7 @@ rollback limit the damage)
   names into `replaced/`, reporting moved paths in `closing.Result`, the `done` output, and the close commit body.
 - [x] Add the `adr-folder` lint rule (error, names the expected path and `docs area sync`), so `check` fails when a
   folder and an `area` field disagree.
-- [ ] Docs: update `docs/concepts/change-lifecycle.md`, `docs/concepts/orchestrated-runs.md`, `docs/reference/config.md`
+- [x] Docs: update `docs/concepts/change-lifecycle.md`, `docs/concepts/orchestrated-runs.md`, `docs/reference/config.md`
       (`auto_close`), and `docs/reference/commands.md` (`done`) where they say the ADR lands at
       `docs/decisions/<slug>.md`, and add `adr-folder` to the lint rules in `docs/reference/doc-front-matter.md`.
 

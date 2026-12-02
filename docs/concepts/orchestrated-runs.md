@@ -1209,12 +1209,12 @@ the `gv-close` skill still works. A hosted turn that blocks stops the run, and t
 
 The step is saved at run start. A stop during the turn leaves it `pending`, so the next pass writes again from a fresh
 conversation, while `written` and `failed` are never retried. When `implement.closeout.auto_close` is `true` (default),
-a written close-out triggers auto-close after `summary.md` is written: it folds the change into
-`docs/decisions/<slug>.md`, refreshes existing docs indexes using the project name, deletes `changes/<slug>/`, snapshots
-a `close` checkpoint (and materializes it in real-commit modes), and updates `.good-vibes/runs/<id>/summary.md`.
-Auto-close failures are soft: the worktree resets to the pre-close tree so `good-vibes done` still works, and a settled
-close (`closed`, `skipped`, `failed`) never repeats on resume. The close-out turn's spend joins the run totals and
-per-model rows.
+a written close-out triggers auto-close after `summary.md` is written: it folds it into the decision ADR at
+`docs/decisions/<slug>.md`, or `<area>/<slug>.md` once areas are declared, and moves each replaced ADR into
+`<area>/replaced/`. It then refreshes existing docs indexes, deletes `changes/<slug>/`, snapshots a `close` checkpoint
+(and materializes it in real-commit modes), and updates `.good-vibes/runs/<id>/summary.md`. Auto-close failures are
+soft: the worktree resets to the pre-close tree so `good-vibes done` still works, and a settled close never repeats on
+resume. The close-out turn's spend joins the run totals and per-model rows.
 
 ## Run summary
 
