@@ -8,10 +8,14 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/kalverra/good-vibes/internal/change"
+	"github.com/kalverra/good-vibes/internal/docs"
 	"github.com/kalverra/good-vibes/internal/provenance"
 )
 
-var prbodyLayout = change.Layout{ChangesDir: "changes", DecisionsDir: "docs/decisions"}
+var prbodyLayout = change.Layout{
+	ChangesDir: "changes",
+	Decisions:  docs.Decisions{Root: "docs/decisions"},
+}
 
 // readPRRecord reads the record for one renderer fixture from memory.
 func readPRRecord(t *testing.T, slug string, files change.MemSource) change.Record {

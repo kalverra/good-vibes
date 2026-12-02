@@ -65,7 +65,9 @@ func (r *runner) autoClose() error {
 }
 
 // recordClose writes the close checkpoint through the module. It runs inside
-// Plan.Apply, which resets the worktree when the checkpoint fails.
+// Plan.Apply, which resets the worktree when the checkpoint fails. The run
+// keeps the path the close actually wrote, so later commit trailers name the
+// real ADR rather than the predicted one.
 func (r *runner) recordClose(result closing.Result, todo *change.Todo) error {
 	_, err := r.lane().checkpoint(checkpointWrite{
 		Kind:    kindClose,
@@ -74,7 +76,11 @@ func (r *runner) recordClose(result closing.Result, todo *change.Todo) error {
 		Subject: result.CommitSubject,
 		Body:    result.CommitBody,
 	})
-	return err
+	if err != nil {
+		return err
+	}
+	r.run.ADRPath = result.ADRPath
+	return nil
 }
 
 // skipAutoClose records a skipped close outcome and updates the run-folder

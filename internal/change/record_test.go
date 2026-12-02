@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/kalverra/good-vibes/internal/change"
+	"github.com/kalverra/good-vibes/internal/docs"
 )
 
 const recordSlug = "rate-limit-api"
@@ -104,7 +105,10 @@ Add per-key limits.
 Limits are per key.
 `
 
-var recordLayout = change.Layout{ChangesDir: "changes", DecisionsDir: "docs/decisions"}
+var recordLayout = change.Layout{
+	ChangesDir: "changes",
+	Decisions:  docs.Decisions{Root: "docs/decisions"},
+}
 
 func activeRecordSource() change.MemSource {
 	return change.MemSource{
@@ -194,6 +198,39 @@ func TestReadRecord(t *testing.T) {
 		assert.Equal(t, "Limits are per key.", rec.Consequences)
 	})
 
+	t.Run("nested ADR keeps its path in the record", func(t *testing.T) {
+		t.Parallel()
+		src := change.MemSource{"docs/decisions/docs/rate-limit-api.md": recordADR}
+		rec, err := change.ReadRecord(src, recordLayout, recordSlug)
+		require.NoError(t, err)
+
+		assert.True(t, rec.Closed)
+		assert.Equal(t, "docs/decisions/docs/rate-limit-api.md", rec.Paths.ADR,
+			"the link follows the ADR into its folder")
+	})
+
+	t.Run("one slug in two folders fails", func(t *testing.T) {
+		t.Parallel()
+		src := change.MemSource{
+			"docs/decisions/rate-limit-api.md":      recordADR,
+			"docs/decisions/docs/rate-limit-api.md": recordADR,
+		}
+		_, err := change.ReadRecord(src, recordLayout, recordSlug)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "more than one place")
+	})
+
+	t.Run("missing ADR falls back to the predicted place", func(t *testing.T) {
+		t.Parallel()
+		rec, err := change.ReadRecord(change.MemSource{
+			"changes/rate-limit-api/proposal.md": recordProposal,
+		}, recordLayout, recordSlug)
+		require.NoError(t, err)
+
+		assert.False(t, rec.Closed)
+		assert.Equal(t, "docs/decisions/rate-limit-api.md", rec.Paths.ADR)
+	})
+
 	t.Run("proposal Goals alias still reads the record", func(t *testing.T) {
 		t.Parallel()
 		proposal := strings.Replace(recordProposal, "## Goals and non-goals", "## Goals", 1)
@@ -221,10 +258,19 @@ func TestReadRecord(t *testing.T) {
 		assert.Contains(t, err.Error(), "must be lowercase")
 	})
 
-	t.Run("read error from the source", func(t *testing.T) {
+	t.Run("list error from the source", func(t *testing.T) {
 		t.Parallel()
 		boom := errors.New("disk on fire")
 		_, err := change.ReadRecord(errorSource{err: boom}, recordLayout, recordSlug)
+		require.Error(t, err)
+		require.ErrorIs(t, err, boom)
+		assert.Contains(t, err.Error(), "list ADRs under docs/decisions")
+	})
+
+	t.Run("read error from the source", func(t *testing.T) {
+		t.Parallel()
+		boom := errors.New("disk on fire")
+		_, err := change.ReadRecord(listThenFailSource{err: boom}, recordLayout, recordSlug)
 		require.Error(t, err)
 		require.ErrorIs(t, err, boom)
 		assert.Contains(t, err.Error(), "read ADR docs/decisions/rate-limit-api.md")
@@ -273,14 +319,78 @@ func TestDirSourceReadFile(t *testing.T) {
 	})
 }
 
+// TestDirSourceList pins that a working-tree listing is recursive, sorted, and
+// empty rather than an error for a missing folder.
+func TestDirSourceList(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "docs", "decisions", "api"), 0o750))
+	require.NoError(t, os.WriteFile(
+		filepath.Join(root, "docs", "decisions", "api", "rate-limit-api.md"),
+		[]byte(recordADR),
+		0o600,
+	))
+	require.NoError(t, os.WriteFile(
+		filepath.Join(root, "docs", "decisions", "llms.txt"),
+		[]byte("index\n"),
+		0o600,
+	))
+	src := change.DirSource(root)
+
+	files, err := src.List("docs/decisions")
+	require.NoError(t, err)
+	assert.Equal(t, []string{
+		"docs/decisions/api/rate-limit-api.md",
+		"docs/decisions/llms.txt",
+	}, files)
+
+	files, err = src.List("docs/missing")
+	require.NoError(t, err)
+	assert.Empty(t, files)
+}
+
+// TestMemSourceList pins the in-memory double's prefix match.
+func TestMemSourceList(t *testing.T) {
+	t.Parallel()
+
+	src := change.MemSource{
+		"docs/decisions/api/rate-limit-api.md": recordADR,
+		"docs/decisions/llms.txt":              "index\n",
+		"docs/other.md":                        "other\n",
+	}
+	files, err := src.List("docs/decisions")
+	require.NoError(t, err)
+	assert.Equal(t, []string{
+		"docs/decisions/api/rate-limit-api.md",
+		"docs/decisions/llms.txt",
+	}, files)
+}
+
 // errorSource fails every read, so a test can tell a read error from a missing
-// file.
 type errorSource struct {
 	err error
 }
 
 func (s errorSource) ReadFile(string) ([]byte, bool, error) {
 	return nil, false, s.err
+}
+
+func (s errorSource) List(string) ([]string, error) {
+	return nil, s.err
+}
+
+// listThenFailSource lists one ADR so the read is attempted, then fails it.
+type listThenFailSource struct {
+	err error
+}
+
+func (s listThenFailSource) ReadFile(string) ([]byte, bool, error) {
+	return nil, false, s.err
+}
+
+func (s listThenFailSource) List(string) ([]string, error) {
+	return []string{"docs/decisions/rate-limit-api.md"}, nil
 }
 
 // TestReadRecordRoundTripsThroughADR renders an ADR from an active change and

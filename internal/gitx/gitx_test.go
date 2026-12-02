@@ -160,6 +160,46 @@ func TestFilesAtInProjectSubfolder(t *testing.T) {
 	assert.Equal(t, "proposal\n", string(content), "project-relative paths reach files under the project subfolder")
 }
 
+func TestFilesAtList(t *testing.T) {
+	t.Parallel()
+	dir := newRepo(t)
+	write(t, filepath.Join(dir, "docs", "decisions", "api", "rate-limit-api.md"), "adr\n")
+	write(t, filepath.Join(dir, "docs", "decisions", "llms.txt"), "index\n")
+	write(t, filepath.Join(dir, "other.md"), "other\n")
+	commitAll(t, dir, "2026-10-01T12:00:00Z", "first")
+	rev, err := gitx.New(dir).Head()
+	require.NoError(t, err)
+	write(t, filepath.Join(dir, "docs", "decisions", "api", "new.md"), "new\n")
+
+	files := gitx.New(dir).FilesAt(rev)
+	listed, err := files.List("docs/decisions")
+	require.NoError(t, err)
+	assert.Equal(t, []string{
+		"docs/decisions/api/rate-limit-api.md",
+		"docs/decisions/llms.txt",
+	}, listed, "lists the revision, not the worktree")
+
+	listed, err = files.List("docs/missing")
+	require.NoError(t, err)
+	assert.Empty(t, listed)
+}
+
+func TestFilesAtListInProjectSubfolder(t *testing.T) {
+	t.Parallel()
+	root := newRepo(t)
+	project := filepath.Join(root, "proj")
+	write(t, filepath.Join(project, "docs", "decisions", "ann.md"), "adr\n")
+	write(t, filepath.Join(root, "outside.md"), "outside\n")
+	commitAll(t, root, "2026-10-01T12:00:00Z", "first")
+	rev, err := gitx.New(project).Head()
+	require.NoError(t, err)
+
+	listed, err := gitx.New(project).FilesAt(rev).List("docs/decisions")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"docs/decisions/ann.md"}, listed,
+		"paths stay project-relative inside a project subfolder")
+}
+
 func TestChangedFiles(t *testing.T) {
 	t.Parallel()
 	dir := newRepo(t)

@@ -49,6 +49,8 @@ title: Architecture
 	require.NotNil(t, run.Close)
 	assert.Equal(t, closing.CloseDone, run.Close.Status)
 	assert.Equal(t, "docs/decisions/rate-limit-api.md", run.Close.ADRPath)
+	assert.Equal(t, "docs/decisions/rate-limit-api.md", run.ADRPath,
+		"the run keeps the path the close wrote")
 
 	wt := runWorktree(t, dir)
 	_, err = os.Stat(filepath.Join(wt, "changes", runSlug))

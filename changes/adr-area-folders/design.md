@@ -294,7 +294,7 @@ compile errors, and existing close, check, and depends tests cover the rest)
       `change.ADRFile`, and switch `closing.Prepare`, `change.Dependencies` (`resolve`, `Problems`), and every
       `NewDependencies` caller (`check`, `cli/check`, `cli/change_cmds`, `feed`, `implement`) to it, with tests for
       nested and duplicate ADRs.
-- [ ] Give `change.FileSource` a `List`, implement it on `DirSource` and `gitx.RevFiles` (`git ls-tree`), make
+- [x] Give `change.FileSource` a `List`, implement it on `DirSource` and `gitx.RevFiles` (`git ls-tree`), make
       `change.Layout` carry `docs.Decisions`, and resolve the ADR in `ReadRecord` and `recordPaths`. Switch
       `cli/prbody`, `cli/publish`, and `orchestrate.snapshotRunMetadata` to it, and have `autoClose` store the path the
       close wrote.

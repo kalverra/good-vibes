@@ -255,6 +255,38 @@ func (f RevFiles) ReadFile(rel string) ([]byte, bool, error) {
 	return data, true, nil
 }
 
+// List returns every file under dirRel at the adapter's revision, as sorted
+// project-relative slash paths. A folder missing from the revision lists
+// nothing.
+func (f RevFiles) List(dirRel string) ([]string, error) {
+	prefix, err := f.repo.projectPrefix()
+	if err != nil {
+		return nil, err
+	}
+	// A pathspec is relative to the project directory, so ask for the
+	// project-relative folder and let --full-name report repo-root paths.
+	spec := strings.Trim(dirRel, "/")
+	args := []string{"ls-tree", "-r", "--name-only", "--full-name", f.rev}
+	if spec != "" {
+		args = append(args, "--", spec)
+	}
+	out, err := f.repo.run(args...)
+	if err != nil {
+		return nil, err
+	}
+	var files []string
+	for line := range strings.SplitSeq(string(out), "\n") {
+		if line == "" {
+			continue
+		}
+		if rel, ok := trimPrefix(prefix, line); ok {
+			files = append(files, rel)
+		}
+	}
+	sort.Strings(files)
+	return files, nil
+}
+
 // ShowHead returns a project-relative file's contents at HEAD. A path that is
 // new at HEAD returns nil, so the caller can treat the whole file as an
 // addition.

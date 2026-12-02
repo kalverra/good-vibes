@@ -9,6 +9,7 @@ import (
 
 	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/config"
+	"github.com/kalverra/good-vibes/internal/docs"
 	"github.com/kalverra/good-vibes/internal/gitx"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
 	"github.com/kalverra/good-vibes/internal/provenance"
@@ -83,13 +84,17 @@ func prBodyTrailers(src change.FileSource, rec change.Record, run *orchestrate.R
 }
 
 // recordLayout says where a project keeps changes and ADRs, as project-relative
-// slash paths. DecisionsDir stays empty when no decision doc type is configured.
+// slash paths. Decisions has an empty root when no decision doc type is
+// configured.
 func recordLayout(cfg config.Config, dir string) change.Layout {
 	layout := change.Layout{
 		ChangesDir: filepath.ToSlash(relative(dir, cfg.ChangesDir(dir))),
 	}
-	if decisionsDir, ok := cfg.DecisionsDir(dir); ok {
-		layout.DecisionsDir = filepath.ToSlash(relative(dir, decisionsDir))
+	if decisions, ok := docs.DecisionsFor(cfg, dir); ok {
+		if rel, err := filepath.Rel(dir, decisions.Root); err == nil {
+			decisions.Root = filepath.ToSlash(rel)
+			layout.Decisions = decisions
+		}
 	}
 	return layout
 }

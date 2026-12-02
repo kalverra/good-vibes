@@ -7,6 +7,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/kalverra/good-vibes/internal/docs"
@@ -66,10 +67,13 @@ var recordFields = []recordField{
 	},
 }
 
-// FileSource reads a project-relative, slash-separated path. A missing file
-// returns ok == false and no error.
+// FileSource reads and lists project-relative, slash-separated paths. A
+// missing file returns ok == false and no error.
 type FileSource interface {
 	ReadFile(rel string) (data []byte, ok bool, err error)
+	// List returns every file under dirRel, recursively, as sorted
+	// project-relative slash paths. A missing folder lists nothing.
+	List(dirRel string) (files []string, err error)
 }
 
 // dirSource reads files from a project's working tree.
@@ -81,10 +85,10 @@ type dirSource struct {
 type MemSource map[string]string
 
 // Layout says where changes and ADRs live, as project-relative slash paths.
-// DecisionsDir is "" when no decision doc type is configured.
+// Decisions has an empty Root when no decision doc type is configured.
 type Layout struct {
-	ChangesDir   string
-	DecisionsDir string
+	ChangesDir string
+	Decisions  docs.Decisions
 }
 
 // RecordPaths are project-relative slash paths for links. ADR is "" without a
@@ -133,6 +137,52 @@ func (m MemSource) ReadFile(rel string) ([]byte, bool, error) {
 	return []byte(data), true, nil
 }
 
+// List returns the stored paths under dirRel, so a test source lists ADRs the
+// same way the working tree does.
+func (m MemSource) List(dirRel string) ([]string, error) {
+	prefix := path.Clean(dirRel)
+	if prefix == "." {
+		prefix = ""
+	}
+	files := make([]string, 0, len(m))
+	for file := range m {
+		if prefix != "" && !strings.HasPrefix(file, prefix+"/") {
+			continue
+		}
+		files = append(files, file)
+	}
+	sort.Strings(files)
+	return files, nil
+}
+
+// List walks the working tree under dirRel. A missing folder lists nothing.
+func (s dirSource) List(dirRel string) ([]string, error) {
+	root := filepath.Join(s.root, filepath.FromSlash(dirRel))
+	var files []string
+	err := filepath.WalkDir(root, func(p string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
+			return err
+		}
+		if entry.IsDir() {
+			return nil
+		}
+		rel, relErr := filepath.Rel(s.root, p)
+		if relErr != nil {
+			return relErr
+		}
+		files = append(files, filepath.ToSlash(rel))
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	sort.Strings(files)
+	return files, nil
+}
+
 // DirSource reads files from a project's working tree.
 func DirSource(projectDir string) FileSource {
 	return dirSource{root: projectDir}
@@ -145,13 +195,17 @@ func ReadRecord(src FileSource, layout Layout, slug string) (Record, error) {
 	if err := ValidateSlug(slug); err != nil {
 		return Record{}, err
 	}
-	rec := Record{Slug: slug, Paths: recordPaths(layout, slug)}
+	paths, err := recordPaths(src, layout, slug)
+	if err != nil {
+		return Record{}, err
+	}
+	rec := Record{Slug: slug, Paths: paths}
 
-	if layout.DecisionsDir != "" {
-		data, ok, err := src.ReadFile(rec.Paths.ADR)
+	if paths.ADR != "" {
+		data, ok, err := src.ReadFile(paths.ADR)
 		switch {
 		case err != nil:
-			return Record{}, fmt.Errorf("read ADR %s: %w", rec.Paths.ADR, err)
+			return Record{}, fmt.Errorf("read ADR %s: %w", paths.ADR, err)
 		case ok:
 			_, body, _ := frontmatter.Split(data)
 			rec.Closed = true
@@ -186,18 +240,31 @@ func ReadRecord(src FileSource, layout Layout, slug string) (Record, error) {
 	return rec, nil
 }
 
-// recordPaths returns the paths a record's links use, whether or not the files
-// exist.
-func recordPaths(layout Layout, slug string) RecordPaths {
+// recordPaths returns the paths a record's links use. The ADR path is the one
+// the source resolves to, so a nested ADR links to where it sits, and Place
+// predicts the path when the ADR does not exist yet.
+func recordPaths(src FileSource, layout Layout, slug string) (RecordPaths, error) {
 	changeDir := path.Join(layout.ChangesDir, slug)
 	paths := RecordPaths{
 		Proposal: path.Join(changeDir, ProposalFile),
 		Design:   path.Join(changeDir, DesignFile),
 	}
-	if layout.DecisionsDir != "" {
-		paths.ADR = filepath.ToSlash(docs.Decisions{Root: layout.DecisionsDir}.Place(slug))
+	if layout.Decisions.Root == "" {
+		return paths, nil
 	}
-	return paths
+	files, err := src.List(layout.Decisions.Root)
+	if err != nil {
+		return RecordPaths{}, fmt.Errorf("list ADRs under %s: %w", layout.Decisions.Root, err)
+	}
+	adr, ok, err := layout.Decisions.FindIn(files, slug)
+	if err != nil {
+		return RecordPaths{}, err
+	}
+	if !ok {
+		adr = layout.Decisions.Place(slug)
+	}
+	paths.ADR = filepath.ToSlash(adr)
+	return paths, nil
 }
 
 // readRecordFile reads one optional record file and calls apply with its body.

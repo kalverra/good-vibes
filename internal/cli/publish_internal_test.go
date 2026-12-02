@@ -13,6 +13,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/fsx"
+	"github.com/kalverra/good-vibes/internal/gitx"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
 )
 
@@ -155,4 +156,47 @@ Omit the Docs footer instead of emitting relative paths.
 	assert.NotContains(t, body, "[ADR](")
 	assert.True(t, strings.HasSuffix(body, "Change: no-gh\nADR: docs/decisions/no-gh.md\n"),
 		"the trailer block keeps the ADR path even without a GitHub URL:\n%s", body)
+}
+
+func TestReadRecordResolvesNestedADRFromWorktreeAndRevision(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	runGit(t, dir, "init")
+	runGit(t, dir, "config", "user.email", "test@example.com")
+	runGit(t, dir, "config", "user.name", "Test")
+	require.NoError(t, fsx.WriteFile(filepath.Join(dir, "README.md"), []byte("# Widget\n")))
+	runGit(t, dir, "add", ".")
+	runGit(t, dir, "commit", "-m", "Initial commit")
+
+	adrRel := "docs/decisions/api/rate-limit.md"
+	require.NoError(t, fsx.WriteFile(filepath.Join(dir, filepath.FromSlash(adrRel)), []byte(`---
+id: rate-limit
+title: Rate limit API
+type: decision
+---
+
+# Rate limit API
+
+## Context
+
+API endpoints lack throttling.
+`)))
+	runGit(t, dir, "add", "-A")
+	runGit(t, dir, "commit", "-m", "Add nested ADR")
+	rev := runGit(t, dir, "rev-parse", "HEAD")
+
+	loaded, err := config.Load(config.Options{Dir: dir})
+	require.NoError(t, err)
+	layout := recordLayout(loaded.Config, dir)
+
+	for name, src := range map[string]change.FileSource{
+		"working tree": change.DirSource(dir),
+		"revision":     gitx.New(dir).FilesAt(rev),
+	} {
+		rec, err := change.ReadRecord(src, layout, "rate-limit")
+		require.NoError(t, err, name)
+		assert.True(t, rec.Closed, name)
+		assert.Equal(t, adrRel, rec.Paths.ADR, "%s: the link follows the ADR's folder", name)
+	}
 }
