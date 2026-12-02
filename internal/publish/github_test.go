@@ -250,3 +250,55 @@ func TestGitHubProvider_UpdatePR(t *testing.T) {
 		}
 	})
 }
+
+func TestGitHubProvider_SquashSettings(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+
+	t.Run("reads the repository settings", func(t *testing.T) {
+		t.Parallel()
+		var gotArgs []string
+		prov := NewGitHubProviderWithExec(
+			func(_ context.Context, _, _, name string, args ...string) (string, string, error) {
+				if name != "gh" {
+					t.Fatalf("command = %q, want gh", name)
+				}
+				gotArgs = args
+				return `{"allow_squash_merge":true,"squash_merge_commit_title":"PR_TITLE",` +
+					`"squash_merge_commit_message":"PR_BODY"}`, "", nil
+			},
+		)
+
+		got, ok, err := prov.SquashSettings(ctx, "/repo")
+		if err != nil {
+			t.Fatalf("SquashSettings() error = %v", err)
+		}
+		if !ok {
+			t.Fatal("SquashSettings() ok = false, want true")
+		}
+		want := SquashSettings{AllowSquash: true, Title: "PR_TITLE", Message: "PR_BODY"}
+		if got != want {
+			t.Fatalf("SquashSettings() = %+v, want %+v", got, want)
+		}
+		if want := []string{"api", "repos/{owner}/{repo}"}; !reflect.DeepEqual(gotArgs, want) {
+			t.Fatalf("args = %v, want %v", gotArgs, want)
+		}
+	})
+
+	t.Run("a read error has no answer", func(t *testing.T) {
+		t.Parallel()
+		prov := NewGitHubProviderWithExec(
+			func(_ context.Context, _, _, _ string, _ ...string) (string, string, error) {
+				return "", "HTTP 403: Resource not accessible by integration", fakeExitErr(1)
+			},
+		)
+
+		_, ok, err := prov.SquashSettings(ctx, "/repo")
+		if err == nil || ok {
+			t.Fatalf("SquashSettings() = ok %v, err %v; want a silent failure", ok, err)
+		}
+		if !strings.Contains(err.Error(), "gh api repos/{owner}/{repo}") {
+			t.Fatalf("SquashSettings() error = %v, want the gh api operation", err)
+		}
+	})
+}

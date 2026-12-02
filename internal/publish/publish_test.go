@@ -272,3 +272,65 @@ func TestResolveBaseLocal(t *testing.T) {
 		t.Fatalf("ResolveBaseLocal(fallback) = %q, want develop", gotFallback)
 	}
 }
+
+func TestSquashWarning(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		settings SquashSettings
+		want     bool
+	}{
+		{
+			name:     "squash disabled",
+			settings: SquashSettings{AllowSquash: false, Title: "COMMIT_OR_PR_TITLE", Message: "COMMIT_MESSAGES"},
+		},
+		{
+			name:     "recommended settings",
+			settings: SquashSettings{AllowSquash: true, Title: "PR_TITLE", Message: "PR_BODY"},
+		},
+		{
+			name:     "default title and message",
+			settings: SquashSettings{AllowSquash: true, Title: "COMMIT_OR_PR_TITLE", Message: "COMMIT_MESSAGES"},
+			want:     true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got := SquashWarning(tt.settings)
+			if tt.want {
+				if !strings.Contains(got, SquashFixCommand) ||
+					!strings.Contains(got, "can drop the change record") {
+					t.Fatalf("SquashWarning() = %q, want the fix command and the risk", got)
+				}
+			} else if got != "" {
+				t.Fatalf("SquashWarning() = %q, want no warning", got)
+			}
+		})
+	}
+}
+
+func TestPublishWarnsOnceAboutSquashSettings(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	repo := newFakeGitRepo()
+	repo.refs["refs/heads/gv/a"] = "sha-a"
+	prov := newFakeProvider()
+	prov.squash = SquashSettings{AllowSquash: true, Title: "COMMIT_OR_PR_TITLE", Message: "COMMIT_MESSAGES"}
+	prov.squashOK = true
+
+	for range 2 {
+		res, err := Publish(ctx, repo, prov, []Candidate{{Slug: "a", Branch: "gv/a"}}, Options{
+			RenderPR: func(_ context.Context, item PlannedItem) (string, string, error) {
+				return "Title " + item.Slug, "Body " + item.Slug, nil
+			},
+		})
+		if err != nil {
+			t.Fatalf("Publish() error = %v", err)
+		}
+		if len(res.Warnings) != 1 {
+			t.Fatalf("Warnings = %v, want one warning per publish run", res.Warnings)
+		}
+	}
+}

@@ -106,7 +106,10 @@ type fakeProvider struct {
 		base string
 		prs  []PR
 	}
-	linkErr error
+	linkErr   error
+	squash    SquashSettings
+	squashOK  bool
+	squashErr error
 }
 
 func newFakeProvider() *fakeProvider {
@@ -177,6 +180,10 @@ func (p *fakeProvider) UpdatePR(_ context.Context, _ string, current PR, req PRR
 	}{number: current.Number, current: current, req: req})
 	copyPR := existing
 	return &copyPR, nil
+}
+
+func (p *fakeProvider) SquashSettings(context.Context, string) (SquashSettings, bool, error) {
+	return p.squash, p.squashOK, p.squashErr
 }
 
 func (p *fakeProvider) LinkStack(_ context.Context, _, base string, prs []PR) error {

@@ -68,6 +68,13 @@ func Publish(
 		Trunk: plan.Trunk,
 		Items: make([]PublishedItem, 0, len(plan.Items)),
 	}
+	if prov != nil && !opts.DryRun {
+		if settings, ok, err := prov.SquashSettings(ctx, opts.Dir); err == nil && ok {
+			if warning := SquashWarning(settings); warning != "" {
+				res.Warnings = append(res.Warnings, warning)
+			}
+		}
+	}
 
 	if opts.DryRun {
 		for _, item := range plan.Items {

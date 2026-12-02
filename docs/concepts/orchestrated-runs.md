@@ -26,10 +26,10 @@ covers:
   - internal/tui/styles.go
   - internal/watch
 budget:
-  max_lines: 1295
+  max_lines: 1299
   max_spans_per_100_lines: 70
   extra_fences: [toml, sh, markdown]
-  reason: The run loop has many knobs and no reference doc yet; the diff-packet layout, saved prompt, per-turn pre-check stop, recipe readiness checks, pair warnings, and the checkpoint kinds need describing here until a run-loop reference exists.
+  reason: The run loop has many knobs and no reference doc yet; the diff-packet layout, saved prompt, per-turn pre-check stop, recipe readiness checks, pair warnings, the publish-time squash settings, and the checkpoint kinds need describing here until a run-loop reference exists.
 ---
 
 # Orchestrated runs
@@ -940,7 +940,11 @@ the gate still replays, with a warning that the gate did not approve it.
 Every commit ends with `git interpret-trailers` lines separated from the body by one blank line: `Change: <slug>`,
 `ADR: <path>` (when configured), `Phase: <N> (<name>)` (omitted for `--per squash`, `final`, and `close`), one
 `Task: <N> (<first sentence>)` per task (capped at 60; none on `final`, `close`, or old checkpoints), one `Ticket` line.
-`pr-body` ends with the change-level block too, so a `PR_BODY` squash merge keeps the record without the task lines.
+`pr-body` ends with the change-level block too, so a `PR_BODY` squash merge keeps the record without the task lines. The
+recommended GitHub settings use the pull request for both the squash title and message
+(`squash_merge_commit_title = PR_TITLE`, `squash_merge_commit_message = PR_BODY`), and `pr` warns once with the
+`gh api -X PATCH` command that sets them when either is not the pull request. A merge commit or a rebase keeps every
+per-task commit and its `Task` trailer, so the full per-task history stays available between the code and the change.
 
 Checkpoints are hidden refs, so a walk-away run never needs a signing key. After the run:
 

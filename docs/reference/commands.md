@@ -688,6 +688,18 @@ checkpoint refs are removed while the local branch stays intact.
 via `ssh -G`, and `gh repo view` as a fallback, pointing each file to its last non-deleted commit. `pr-body` falls back
 to repo-relative paths offline, whereas `pr` omits the footer when no GitHub URL can be resolved.
 
+Set the repository's squash merge title and message to the pull request's, so the squash commit keeps that trailer
+block:
+
+```sh
+gh api -X PATCH repos/{owner}/{repo} \
+  -f squash_merge_commit_title=PR_TITLE -f squash_merge_commit_message=PR_BODY
+```
+
+`pr` reads those settings once per publish and prints one warning with this command when squash is allowed and either
+mode is not set to the pull request. A merge commit or a rebase keeps every per-task commit and its `Task` trailer, so
+the full history stays available between the code and the change.
+
 ## Docs
 
 <!-- good-vibes:generated commands-docs -->

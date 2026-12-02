@@ -40,6 +40,33 @@ type Links interface {
 	Permalink(base, sha, relPath string) string
 }
 
+// SquashSettings describes how a forge turns a squash merge into one commit.
+type SquashSettings struct {
+	AllowSquash bool
+	// Title and Message are the forge's squash commit title and message modes.
+	// GitHub spells them PR_TITLE and PR_BODY.
+	Title   string
+	Message string
+}
+
+// SquashFixCommand leaves a squash merge with the pull request title and body,
+// so the commit keeps the provenance block at the end of that body.
+const SquashFixCommand = "gh api -X PATCH repos/{owner}/{repo} " +
+	"-f squash_merge_commit_title=PR_TITLE -f squash_merge_commit_message=PR_BODY"
+
+// SquashWarning returns the warning to print when a forge allows squash merges
+// that would drop the pull request body, or "" when the settings keep it.
+func SquashWarning(s SquashSettings) string {
+	if !s.AllowSquash {
+		return ""
+	}
+	if s.Title == "PR_TITLE" && s.Message == "PR_BODY" {
+		return ""
+	}
+	return "squash merges will not use the pull request title and body and can drop the change record; " +
+		"keep it with: " + SquashFixCommand
+}
+
 // Provider creates, updates, and links pull requests on a remote forge.
 type Provider interface {
 	Links
@@ -52,6 +79,9 @@ type Provider interface {
 	// updates such as sending an unchanged base for a stacked pull request.
 	UpdatePR(ctx context.Context, dir string, current PR, req PRRequest) (*PR, error)
 	LinkStack(ctx context.Context, dir, base string, prs []PR) error
+	// SquashSettings reports the forge's squash merge settings. ok is false
+	// when the forge or caller cannot answer; a read error is not fatal.
+	SquashSettings(ctx context.Context, dir string) (settings SquashSettings, ok bool, err error)
 }
 
 // GitRepo is the subset of gitx.Repo needed by publish.

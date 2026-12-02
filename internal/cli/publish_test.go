@@ -29,6 +29,9 @@ type fakePublishProvider struct {
 	repoURL string
 	// repoURLCalls counts RepoURL questions, so a test can prove none ran.
 	repoURLCalls int
+	// squash and squashOK answer SquashSettings for the merge warning.
+	squash   publish.SquashSettings
+	squashOK bool
 }
 
 type stackLinkCall struct {
@@ -102,6 +105,10 @@ func (f *fakePublishProvider) UpdatePR(
 	f.updated = append(f.updated, req)
 	cp := *pr
 	return &cp, nil
+}
+
+func (f *fakePublishProvider) SquashSettings(context.Context, string) (publish.SquashSettings, bool, error) {
+	return f.squash, f.squashOK, nil
 }
 
 func (f *fakePublishProvider) LinkStack(_ context.Context, _, base string, prs []publish.PR) error {
@@ -500,4 +507,26 @@ func TestPRRefusesStoppedRunWithoutPushingOrDeletingCheckpoints(t *testing.T) {
 	assert.Empty(t, prov.created)
 	assert.NotEmpty(t, gitIn(t, h.dir, "for-each-ref", "refs/good-vibes/stopped-change/"))
 	assert.Empty(t, gitIn(t, bare, "for-each-ref", "refs/heads/gv/stopped-change"))
+}
+
+func TestPRWarnsWhenSquashDropsTheRecord(t *testing.T) {
+	t.Parallel()
+
+	h, _ := setupPublishRepo(t)
+	prov := newFakePublishProvider()
+	prov.squash = publish.SquashSettings{
+		AllowSquash: true,
+		Title:       "COMMIT_OR_PR_TITLE",
+		Message:     "COMMIT_MESSAGES",
+	}
+	prov.squashOK = true
+	h.publishProvider = func(config.PublishConfig) (publish.Provider, error) {
+		return prov, nil
+	}
+	createRunBranchWithADR(t, h, "rate-limit-api", "Rate limit API", "main", nil)
+
+	out := h.mustRun("pr", "rate-limit-api")
+	assert.Contains(t, out, "warning: squash merges will not use the pull request title and body")
+	assert.Contains(t, out, publish.SquashFixCommand)
+	assert.Equal(t, 1, strings.Count(out, "warning: squash merges"))
 }

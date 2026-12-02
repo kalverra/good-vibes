@@ -49,6 +49,10 @@ func (p *stubProvider) LinkStack(context.Context, string, string, []publish.PR) 
 	return nil
 }
 
+func (p *stubProvider) SquashSettings(context.Context, string) (publish.SquashSettings, bool, error) {
+	return publish.SquashSettings{}, false, nil
+}
+
 // startProviderRun starts or resumes a run with an injected publish provider.
 func startProviderRun(
 	t *testing.T,

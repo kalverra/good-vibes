@@ -62,6 +62,29 @@ func (p *GitHubProvider) EnsureReady(ctx context.Context, dir string) error {
 	return nil
 }
 
+// SquashSettings reads the repository's squash merge settings through gh api.
+// The {owner}/{repo} placeholder resolves against the current directory, so no
+// remote URL parsing is needed.
+func (p *GitHubProvider) SquashSettings(ctx context.Context, dir string) (SquashSettings, bool, error) {
+	stdout, stderr, err := p.run(ctx, dir, "", "api", "repos/{owner}/{repo}")
+	if err != nil {
+		return SquashSettings{}, false, formatGHError("gh api repos/{owner}/{repo}", stderr, err)
+	}
+	var item struct {
+		AllowSquashMerge         bool   `json:"allow_squash_merge"`
+		SquashMergeCommitTitle   string `json:"squash_merge_commit_title"`
+		SquashMergeCommitMessage string `json:"squash_merge_commit_message"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &item); err != nil {
+		return SquashSettings{}, false, fmt.Errorf("parse gh api repos/{owner}/{repo} output: %w", err)
+	}
+	return SquashSettings{
+		AllowSquash: item.AllowSquashMerge,
+		Title:       item.SquashMergeCommitTitle,
+		Message:     item.SquashMergeCommitMessage,
+	}, true, nil
+}
+
 // FindPR returns the open pull request whose head branch matches head, or nil
 // when none exists.
 func (p *GitHubProvider) FindPR(ctx context.Context, dir, head string) (*PR, error) {

@@ -297,7 +297,7 @@ Risk: medium (GitHub settings and `gh api` output are external; covered only by 
 
 - [x] End `RenderPRBody` output with a `provenance.Format` block filled from the run or the change record and proposal
   front matter, in both `pr-body` and `publish`.
-- [ ] Add `SquashSettings` to the publish provider, implement it for GitHub with `gh api`, and have `publish` warn once
+- [x] Add `SquashSettings` to the publish provider, implement it for GitHub with `gh api`, and have `publish` warn once
       with the fix command when squash is allowed and the title and message are not `PR_TITLE` and `PR_BODY`. Document
       the recommended settings, and that merge and rebase keep the full per-task history, in the publish section of
       `docs/reference/commands.md` and in `docs/concepts/orchestrated-runs.md`.
