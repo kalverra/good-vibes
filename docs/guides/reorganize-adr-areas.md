@@ -8,6 +8,7 @@ related: [living-docs, commands, config, doc-front-matter, agent-access]
 covers:
   - internal/docs/areaops.go
   - internal/docs/areas.go
+  - internal/docs/relocate.go
 ---
 
 # Reorganize ADR areas
@@ -90,7 +91,20 @@ Reworking the list changes every reader's map, so do it inside a change and let 
 
    An ADR is live while no other ADR lists it. Never edit the older ADR to mark it replaced.
 
-7. Rewrite the maps and check the tree:
+7. File the ADRs in area folders:
+
+   ```sh
+   good-vibes docs area sync --dry-run
+   good-vibes docs area sync
+   ```
+
+   `sync` moves each ADR to `docs/decisions/<area>/<slug>.md`, a replaced ADR to `<area>/replaced/`, and an ADR with no
+   declared area to `unsorted/`. It rewrites relative links in the docs tree, the changes folder, and root-level
+   Markdown, removes a folder a move emptied, and regenerates the maps. This is the migration from a flat decisions
+   folder and the repair after a hand move; a second run reports `nothing to move`. `--dry-run` prints the moves and
+   writes nothing.
+
+8. Rewrite the maps and check the tree:
 
    ```sh
    good-vibes docs index

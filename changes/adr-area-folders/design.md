@@ -316,7 +316,7 @@ reviewable git diff)
 - [x] Add `markdown.Links`, `Scan.PlanMoves`, and `docs.Relocate` (outbound and inbound link rewrite, write-then-remove,
       empty-folder cleanup), and expose them as `good-vibes docs area sync [--dry-run]`, which regenerates the indexes
       after moving.
-- [ ] Docs: document `docs area sync` and the folder layout in `docs/reference/commands.md`,
+- [x] Docs: document `docs area sync` and the folder layout in `docs/reference/commands.md`,
   `docs/reference/doc-front-matter.md`, and `docs/reference/config.md` (reserved area names), and add sync as the
   migration step in `docs/guides/reorganize-adr-areas.md`.
 

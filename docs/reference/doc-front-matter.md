@@ -60,6 +60,12 @@ Types live in `good-vibes.toml`. The defaults follow Diátaxis:
 | `reference` | `reference/` | none |
 | `decision` | `decisions/` | Context, Goals and non-goals, Decision |
 
+A decision doc sits directly in `decisions/` when the repo declares no areas. Once `docs.areas` declares areas, it lives
+in its area's folder at `decisions/<area>/<slug>.md`, and an ADR that another one replaces adds a `replaced/` level
+under that area. An ADR with no declared area goes under `decisions/unsorted/`, with the same optional `replaced/`
+level. `good-vibes docs area sync` moves each ADR to its folder and rewrites relative links to follow it. The type's
+folder rule admits these subfolders.
+
 The built-in budgets give each type a shape:
 
 | Type | Max lines | Spans per 100 | Allowed fences | Diagram sections |

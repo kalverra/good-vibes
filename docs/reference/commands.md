@@ -708,6 +708,7 @@ the full history stays available between the code and the change.
 | `good-vibes docs area [--json]` | Show ADR areas or move ADRs between them |
 | `good-vibes docs area rename <old> <new>` | Move every ADR from one area to another |
 | `good-vibes docs area set <area> <adr-id>...` | Move ADRs into a declared area |
+| `good-vibes docs area sync [--dry-run]` | File every ADR under its area folder and fix links |
 | `good-vibes docs coverage` | List code directories no doc covers |
 | `good-vibes docs dates [--check]` | Write a closed date on every ADR that has none |
 | `good-vibes docs fences` | Run configured checks on fenced code samples in docs |
@@ -743,6 +744,14 @@ agent.
 every ADR whose area is `<old>`. Both check the area and every id before writing, rewrite only the `area` line, leave
 every other key and the body alone, and refuse an undeclared target. Renaming onto an area ADRs already use merges them;
 `set` moves only some. Neither rewrites the generated maps, so run `docs index` after them.
+
+`docs area sync` files every ADR under the folder its `area` and `replaces` fields call for. With areas declared, a live
+ADR lives at `docs/decisions/<area>/<slug>.md`, an ADR that another one replaces at `<area>/replaced/<slug>.md`, and one
+with no declared area at `docs/decisions/unsorted/<slug>.md`; a repo with no declared areas keeps every ADR directly in
+`docs/decisions/`. The command rewrites every relative link that points at a moved ADR, in the docs tree, the changes
+folder, and root-level Markdown, removes a folder a move left empty, and regenerates the maps. It is the migration from
+a flat decisions folder and the repair after a hand move; a second sync prints `nothing to move`. `--dry-run` prints the
+planned moves and writes nothing.
 
 `docs dates` fills `closed` from the UTC author date of the commit that first added each undated decision doc, follows
 renames, and never rewrites a date. An ADR no commit adds is skipped and lint keeps naming it; `--check` prints the

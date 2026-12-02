@@ -854,6 +854,11 @@ Names use lowercase letters, digits, and hyphens. A summary follows the doc summ
 map stays flat. Once at least one area is declared, every decision doc needs a declared area and each `replaces` id must
 name another decision doc. See [doc front matter](doc-front-matter.md#fields).
 
+With areas declared, each ADR lives under its area folder at `docs/decisions/<area>/<slug>.md`. The folder layout uses
+three names itself: `areas/` holds the generated area maps, `replaced/` holds an ADR another ADR supersedes, and
+`unsorted/` holds an ADR with no declared area. Config rejects all three as area names, so a declared area cannot
+collide with the layout. Run `good-vibes docs area sync` to move ADRs into these folders and rewrite their links.
+
 `docs.lint.area_max_live` caps how many live ADRs one area should hold; the default is 25, and `0` turns the cap off.
 Lint warns once with an `area-size` finding anchored to `good-vibes.toml` when an area's live count exceeds the cap, and
 `docs area` flags it. The finding is always a warning: splitting an area is advice. See
