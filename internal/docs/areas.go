@@ -73,6 +73,9 @@ func (s Scan) lintADRFolders(cfg config.DocsConfig, opts LintOptions) []Finding 
 		// an error.
 		if len(opts.Decisions.Areas) > 0 && path.Dir(doc.Rel) == rootRel {
 			severity = lintSeverity(cfg.Lint.Existing)
+			if severity == SeverityOff {
+				continue
+			}
 		} else {
 			severity = SeverityError
 		}

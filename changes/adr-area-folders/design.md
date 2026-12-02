@@ -349,3 +349,7 @@ commands verify it, and git reverts it)
 - [x] Docs: amend the glossary entries **Area** (drop "a field, not a folder, so an ADR keeps one path") and **ADR** (an
       ADR lives in its area's folder under `docs/decisions/`), pending `amends: [glossary]` on the proposal, and update
       the `docs/guides/reorganize-adr-areas.md` steps to say `set` and `rename` move files.
+
+## Reviews
+
+- [x] Final review: claude@claude-opus-5-5

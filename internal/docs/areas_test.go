@@ -326,20 +326,36 @@ func TestLintADRFolderWrongFolderErrors(t *testing.T) {
 }
 
 // TestLintADRFolderOff checks that turning the existing level off silences the
-// folder rule too.
+// folder rule too, including for a changed flat ADR that uses the changed level
+// until the pre-migration exception lowers it.
 func TestLintADRFolderOff(t *testing.T) {
 	t.Parallel()
-	cfg := areaConfig()
-	cfg.Lint.Existing = "off"
-	root := newProject(t, map[string]string{
-		"docs/decisions/lone.md": adr("adr-lone", "area: runs\n"),
-	})
-	decisions, ok := docs.DecisionsFor(config.Config{Docs: cfg}, root)
-	require.True(t, ok)
+	tests := []struct {
+		name    string
+		changed map[string]bool
+	}{
+		{name: "unchanged", changed: nil},
+		{name: "changed", changed: map[string]bool{"docs/decisions/lone.md": true}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			cfg := areaConfig()
+			cfg.Lint.Existing = "off"
+			root := newProject(t, map[string]string{
+				"docs/decisions/lone.md": adr("adr-lone", "area: runs\n"),
+			})
+			decisions, ok := docs.DecisionsFor(config.Config{Docs: cfg}, root)
+			require.True(t, ok)
 
-	findings := scanWith(t, root, cfg).Lint(cfg, docs.LintOptions{Decisions: decisions})
-	for _, finding := range findings {
-		assert.NotEqual(t, "adr-folder", finding.Rule)
+			findings := scanWith(t, root, cfg).Lint(cfg, docs.LintOptions{
+				Decisions: decisions,
+				Changed:   tc.changed,
+			})
+			for _, finding := range findings {
+				assert.NotEqual(t, "adr-folder", finding.Rule)
+			}
+		})
 	}
 }
 
