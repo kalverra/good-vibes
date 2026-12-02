@@ -10,6 +10,7 @@ import (
 
 	"github.com/kalverra/good-vibes/internal/closing"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
+	"github.com/kalverra/good-vibes/internal/provenance"
 )
 
 // checkpointRun is a run with two phases and three tasks.
@@ -34,6 +35,7 @@ func TestCommitPlansPerTask(t *testing.T) {
 	assert.Contains(t, plans[0].Message, "Add the table")
 	assert.Contains(t, plans[0].Message, "Change: rate-limit-api")
 	assert.Contains(t, plans[0].Message, "Phase: 1 (Storage)")
+	assert.Contains(t, plans[0].Message, "Task: 1 (Add the table)")
 	assert.NotContains(t, plans[0].Message, "ADR:")
 	assert.NotContains(t, plans[0].Message, "Ticket:")
 }
@@ -50,9 +52,61 @@ func TestCommitPlansPerPhase(t *testing.T) {
 	assert.Contains(t, plans[0].Message, "- Add the table")
 	assert.Contains(t, plans[0].Message, "- Add the index")
 	assert.Contains(t, plans[0].Message, "Phase: 1 (Storage)")
+	assert.Contains(t, plans[0].Message, "Task: 1 (Add the table)\nTask: 2 (Add the index)")
 	assert.Equal(t, "API", strings.Split(plans[1].Message, "\n")[0])
 	assert.Contains(t, plans[1].Message, "- Add the handler")
 	assert.Contains(t, plans[1].Message, "Phase: 2 (API)")
+	assert.Contains(t, plans[1].Message, "Task: 3 (Add the handler)")
+}
+
+func TestCommitPlansTaskTrailers(t *testing.T) {
+	t.Parallel()
+	long := "Rewrite `internal/orchestrate/commit.go` so every task commit records the task text that produced it and stays readable in logs."
+	run := &orchestrate.Run{
+		Slug: "commit-provenance",
+		Checkpoints: []orchestrate.Checkpoint{
+			{Name: "task-1", Phase: 1, PhaseName: "Formatter", Task: 1, Tree: "t1", Message: long},
+			{
+				Name: "task-2", Phase: 1, PhaseName: "Formatter", Task: 2, Tree: "t2",
+				Message: "Add the table. Then relax the schema.",
+			},
+			{Name: "task-3", Phase: 1, PhaseName: "Formatter", Task: 0, Tree: "t3", Message: "Legacy task"},
+		},
+	}
+
+	taskPlans, err := orchestrate.CommitPlans(run, orchestrate.PerTask)
+	require.NoError(t, err)
+	require.Len(t, taskPlans, 3)
+
+	first := provenance.Parse(taskPlans[0].Message).Tasks
+	require.Len(t, first, 1)
+	assert.Equal(t, 1, first[0].Number)
+	assert.NotContains(t, first[0].Text, "`")
+	assert.LessOrEqual(t, utf8.RuneCountInString(first[0].Text), 60)
+	assert.True(t, strings.HasSuffix(first[0].Text, "..."))
+
+	second := provenance.Parse(taskPlans[1].Message).Tasks
+	require.Len(t, second, 1)
+	assert.Equal(t, provenance.Task{Number: 2, Text: "Add the table"}, second[0])
+
+	assert.Empty(t, provenance.Parse(taskPlans[2].Message).Tasks,
+		"a checkpoint without a task number writes no Task trailer")
+
+	phasePlans, err := orchestrate.CommitPlans(run, orchestrate.PerPhase)
+	require.NoError(t, err)
+	require.Len(t, phasePlans, 1)
+	assert.Equal(t,
+		[]provenance.Task{first[0], second[0]},
+		provenance.Parse(phasePlans[0].Message).Tasks,
+	)
+
+	squashPlans, err := orchestrate.CommitPlans(run, orchestrate.PerSquash)
+	require.NoError(t, err)
+	require.Len(t, squashPlans, 1)
+	assert.Equal(t,
+		[]provenance.Task{first[0], second[0]},
+		provenance.Parse(squashPlans[0].Message).Tasks,
+	)
 }
 
 // finalCheckpointRun adds the final gate's checkpoint to the sample run.
@@ -77,6 +131,7 @@ func TestCommitPlansFinalCheckpointPerTask(t *testing.T) {
 	assert.Contains(t, last.Message, "Change: rate-limit-api")
 	assert.NotContains(t, last.Message, "Phase:",
 		"the final gate is not a phase task")
+	assert.NotContains(t, last.Message, "Task:")
 }
 
 func TestCommitPlansFinalCheckpointPerPhase(t *testing.T) {
@@ -95,6 +150,7 @@ func TestCommitPlansFinalCheckpointPerPhase(t *testing.T) {
 	assert.Equal(t, "tf", last.Tree)
 	assert.Contains(t, last.Message, "Address final gate findings for rate-limit-api")
 	assert.NotContains(t, last.Message, "Phase:")
+	assert.NotContains(t, last.Message, "Task:")
 }
 
 func TestCommitPlansFinalCheckpointSquash(t *testing.T) {
@@ -118,6 +174,11 @@ func TestCommitPlansSquash(t *testing.T) {
 	assert.Contains(t, plans[0].Message, "Complete rate-limit-api")
 	assert.Contains(t, plans[0].Message, "Phase 1: Storage")
 	assert.Contains(t, plans[0].Message, "Phase 2: API")
+	assert.Contains(
+		t,
+		plans[0].Message,
+		"Task: 1 (Add the table)\nTask: 2 (Add the index)\nTask: 3 (Add the handler)",
+	)
 	assert.NotContains(t, plans[0].Message, "\nPhase:")
 }
 
@@ -355,7 +416,8 @@ func TestCommitPlansRichMetadataAcrossGroupings(t *testing.T) {
 	assert.Contains(
 		t,
 		squash[0].Message,
-		"Change: commit-messages\nADR: docs/decisions/commit-messages.md\nTicket: DX-100\nTicket: DX-200\n",
+		"Change: commit-messages\nADR: docs/decisions/commit-messages.md\n"+
+			"Task: 1 (Legacy task label)\nTask: 2 (Add trailer tests)\nTicket: DX-100\nTicket: DX-200\n",
 	)
 	assert.NotContains(t, squash[0].Message, "\nPhase:")
 }
@@ -458,6 +520,7 @@ func TestCommitPlansCloseCheckpoint(t *testing.T) {
 		assert.Contains(t, last.Message, "ADR: docs/decisions/rate-limit-api.md\n")
 		assert.Contains(t, last.Message, "Ticket: DX-100\nTicket: DX-200\n")
 		assert.NotContains(t, last.Message, "Phase:")
+		assert.NotContains(t, last.Message, "Task:")
 	})
 
 	t.Run("per phase", func(t *testing.T) {
@@ -477,6 +540,7 @@ func TestCommitPlansCloseCheckpoint(t *testing.T) {
 		assert.Contains(t, last.Message, "ADR: docs/decisions/rate-limit-api.md\n")
 		assert.Contains(t, last.Message, "Ticket: DX-100\nTicket: DX-200\n")
 		assert.NotContains(t, last.Message, "Phase:")
+		assert.NotContains(t, last.Message, "Task:")
 	})
 
 	t.Run("per squash", func(t *testing.T) {

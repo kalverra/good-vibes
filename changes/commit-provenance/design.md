@@ -258,7 +258,7 @@ history)
 - [x] Add `internal/provenance` with the trailer keys, `Format`, `Parse` (every line, list markers allowed, deduped),
   and `PRNumber`, and switch the orchestrate commit formatter to build `provenance.Trailers` and call `Format`, with
   byte-identical output for existing goldens.
-- [ ] Write a `Task: <n> (<first sentence>)` trailer on task commits, one per task on phase and squash commits, none on
+- [x] Write a `Task: <n> (<first sentence>)` trailer on task commits, one per task on phase and squash commits, none on
   final and close commits or when `Checkpoint.Task` is 0. Update the commit section of
   `docs/concepts/orchestrated-runs.md` and add a **Provenance trailers** term to `GLOSSARY.md`.
 

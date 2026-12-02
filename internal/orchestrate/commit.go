@@ -20,8 +20,9 @@ const (
 )
 
 const (
-	maxSubjectRunes = 72
-	bodyWrapWidth   = 72
+	maxSubjectRunes  = 72
+	maxTaskTextRunes = 60
+	bodyWrapWidth    = 72
 )
 
 var conventionalPrefixRe = regexp.MustCompile(`^[a-z][a-z0-9_-]*(?:\([^)]+\))?!?:(?:\s|$)`)
@@ -86,7 +87,7 @@ func taskCommitMessage(run *Run, checkpoint Checkpoint) string {
 	return assembleCommitMessage(
 		subject,
 		wrapBody(body),
-		formatTrailers(run, checkpoint.Phase, checkpoint.PhaseName),
+		formatTrailers(run, checkpoint.Phase, checkpoint.PhaseName, []Checkpoint{checkpoint}),
 	)
 }
 
@@ -99,7 +100,7 @@ func finalCommitMessage(run *Run, checkpoint Checkpoint) string {
 	return assembleCommitMessage(
 		subject,
 		wrapBody(checkpoint.CommitBody),
-		formatTrailers(run, 0, ""),
+		formatTrailers(run, 0, "", nil),
 	)
 }
 
@@ -112,7 +113,7 @@ func closeCommitMessage(run *Run, checkpoint Checkpoint) string {
 	return assembleCommitMessage(
 		subject,
 		wrapBody(checkpoint.CommitBody),
-		formatTrailers(run, 0, ""),
+		formatTrailers(run, 0, "", nil),
 	)
 }
 
@@ -139,7 +140,7 @@ func phasePlans(run *Run) ([]gitx.CommitPlan, error) {
 			Message: assembleCommitMessage(
 				subject,
 				wrapBody(strings.Join(bullets, "\n")),
-				formatTrailers(run, phase, name),
+				formatTrailers(run, phase, name, checkpoints),
 			),
 		})
 	}
@@ -249,7 +250,7 @@ func squashPlans(run *Run) []gitx.CommitPlan {
 		Message: assembleCommitMessage(
 			subject,
 			strings.Join(sections, "\n\n"),
-			formatTrailers(run, 0, ""),
+			formatTrailers(run, 0, "", run.Checkpoints),
 		),
 	}}
 }
@@ -577,11 +578,13 @@ func wrapTokens(text, firstPrefix, contPrefix string, width int) string {
 }
 
 // formatTrailers builds the change provenance git interpret-trailers reads.
-// Phase is omitted when phase <= 0 (squash and final-gate commits).
-func formatTrailers(run *Run, phase int, phaseName string) string {
+// Phase is omitted when phase <= 0 (squash and final-gate commits), and Tasks
+// holds one entry per constituent checkpoint with a task number.
+func formatTrailers(run *Run, phase int, phaseName string, checkpoints []Checkpoint) string {
 	trailers := provenance.Trailers{
 		Changes: []string{run.Slug},
 		ADRs:    []string{run.ADRPath},
+		Tasks:   taskTrailers(checkpoints),
 		Tickets: run.Tickets,
 	}
 	if phase > 0 {
@@ -593,6 +596,40 @@ func formatTrailers(run *Run, phase int, phaseName string) string {
 		}
 	}
 	return provenance.Format(trailers)
+}
+
+// taskTrailers lists the task checkpoints among checkpoints. The final gate and
+// auto-close write their own checkpoints with no task number, so they add none.
+func taskTrailers(checkpoints []Checkpoint) []provenance.Task {
+	tasks := make([]provenance.Task, 0, len(checkpoints))
+	for _, checkpoint := range checkpoints {
+		if checkpoint.Task <= 0 || checkpoint.Final || checkpoint.Close {
+			continue
+		}
+		tasks = append(tasks, provenance.Task{
+			Number: checkpoint.Task,
+			Text:   taskTrailerText(checkpoint.Message),
+		})
+	}
+	return tasks
+}
+
+// taskTrailerText turns task text into a short trailer value: one line, no
+// backticks, the first sentence only, capped at maxTaskTextRunes on a word
+// boundary so the task survives after the design is deleted.
+func taskTrailerText(message string) string {
+	cleaned := strings.ReplaceAll(message, "`", "")
+	cleaned = firstSentence(cleaned)
+	cleaned = strings.TrimRight(cleaned, " .;:")
+	runes := []rune(cleaned)
+	if len(runes) <= maxTaskTextRunes {
+		return cleaned
+	}
+	cut := maxTaskTextRunes - 3
+	if idx := lastSpaceAtOrBefore(runes, cut); idx > 0 {
+		cut = idx
+	}
+	return strings.TrimRight(string(runes[:cut]), " .,:;") + "..."
 }
 
 func assembleCommitMessage(subject, body, trailers string) string {

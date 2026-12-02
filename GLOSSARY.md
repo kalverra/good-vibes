@@ -287,6 +287,15 @@ The reason a checkpoint is written: `task`, `phase-fix`, `handoff`, `landing`, `
 or `summary`. The kind decides the record's name, ref, message, usage source, forecast refresh, and whether it commits
 at once.
 
+## Provenance trailers
+
+The keyed lines at the end of a run commit that tie it back to its change: `Change`, `ADR`, `Phase`, `Task`, and
+`Ticket`. A task commit carries one `Task: <N> (<first sentence>)` line; a phase commit carries one per task it folds
+in, and a squash commit carries every task. The text is the approved task text, shortened and capped so the task
+survives after the design is deleted. `internal/provenance` owns the keys and the shared writer and reader.
+
+_Avoid:_ commit metadata, git notes
+
 ## Materialize
 
 The one operation that writes a run's checkpoints to its branch: it groups the checkpoints, replays them, and saves the

@@ -580,6 +580,7 @@ func TestCommitTrailersParseWithGitInterpretTrailers(t *testing.T) {
 		"Change: rate-limit-api",
 		"ADR: docs/decisions/rate-limit-api.md",
 		"Phase: 2 (API)",
+		"Task: 2 (Add two)",
 		"Ticket: ENG-101",
 		"Ticket: ENG-102",
 	}, "\n"), parseTrailers(taskMsg))
@@ -590,6 +591,7 @@ func TestCommitTrailersParseWithGitInterpretTrailers(t *testing.T) {
 		"Change: rate-limit-api",
 		"ADR: docs/decisions/rate-limit-api.md",
 		"Phase: 1 (Storage)",
+		"Task: 1 (Add one)",
 		"Ticket: ENG-101",
 		"Ticket: ENG-102",
 	}, "\n"), parseTrailers(phaseMsg))
@@ -600,6 +602,8 @@ func TestCommitTrailersParseWithGitInterpretTrailers(t *testing.T) {
 	assert.Equal(t, strings.Join([]string{
 		"Change: rate-limit-api",
 		"ADR: docs/decisions/rate-limit-api.md",
+		"Task: 1 (Add one)",
+		"Task: 2 (Add two)",
 		"Ticket: ENG-101",
 		"Ticket: ENG-102",
 	}, "\n"), parseTrailers(squashMsg))

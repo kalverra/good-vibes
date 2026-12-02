@@ -938,9 +938,8 @@ its own commit (the `close` commit uses `Close <slug> into ADR` and leaves earli
 the gate still replays, with a warning that the gate did not approve it.
 
 Every commit ends with `git interpret-trailers` lines separated from the body by one blank line: `Change: <slug>`,
-`ADR: <path>` (when a decision doc type is configured), `Phase: <N> (<name>)` (or `Phase: <N>` when unnamed; omitted for
-`--per squash`, `final`, and `close` commits), and one `Ticket: <ticket>` line per unique ticket from proposal front
-matter.
+`ADR: <path>` (when configured), `Phase: <N> (<name>)` (omitted for `--per squash`, `final`, and `close`), one
+`Task: <N> (<first sentence>)` per task (capped at 60; none on `final`, `close`, or old checkpoints), one `Ticket` line.
 
 Checkpoints are hidden refs, so a walk-away run never needs a signing key. After the run:
 
