@@ -207,4 +207,4 @@ Risk: medium (a private OpenCode server may change ledger lookup or startup, whi
       `OPENCODE_CONFIG_CONTENT` to the external-directory allow, the main-tree edit deny, and the worktree edit allow.
       Test the argv and the JSON for both paths and the unchanged main-tree argv. Run one OpenCode batch turn by hand in
       a worktree, confirm the read works, a main-tree edit is refused, and `opencode_ledger` reports the turn's usage.
-- [ ] Docs: add OpenCode's form and its `--standalone` cost to `docs/concepts/implement-sessions.md`.
+- [x] Docs: add OpenCode's form and its `--standalone` cost to `docs/concepts/implement-sessions.md`.

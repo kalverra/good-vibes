@@ -158,12 +158,19 @@ builds the same argv as before.
 
 | Name | Form |
 |---|---|
-| `claude` | `--settings` with `permissions.allow: ["Read(//<main>/**)"]` |
-| `agy` | `--settings` with `permissions.allow: ["read_file(<main>)"]` beside `trustedWorkspaces` |
+| `claude` | `claude --settings` with `permissions.allow: ["Read(//<main>/**)"]` |
+| `opencode` | `opencode --standalone` with the rules in `OPENCODE_CONFIG_CONTENT` |
+| `agy` | `agy --settings` with `permissions.allow: ["read_file(<main>)"]` beside `trustedWorkspaces` |
 | `generic` | the same configured template; no grant |
 
-Claude's `Read` rule covers Read, Grep, and Glob. The adapter does not use `--add-dir`, which would also allow edits
-under the edit permission level.
+Claude's `Read` rule covers Read, Grep, and Glob. The adapter does not use the add-dir flag, which would also allow
+edits under the edit permission level.
+
+OpenCode has no folder flag, so the grant travels in `OPENCODE_CONFIG_CONTENT`: an `external_directory` allow for each
+main path, an `edit` deny for the main tree, then an `edit` allow for the worktree. Order matters because OpenCode takes
+the last matching rule, and the worktree sits inside the main tree. The session also adds `opencode --standalone`,
+because config is resolved on the server and the shared background service never sees the client's environment. That
+costs a private server start per session; the turn's usage still lands where `opencode_ledger` looks.
 
 ## Harnesses and models
 
