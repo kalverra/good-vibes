@@ -469,6 +469,112 @@ func TestAgyInteractiveYolo(t *testing.T) { //nolint:paralleltest // uses PATH
 	}, readArgs(t, binDir))
 }
 
+// TestAgyWorktreeReadsMainTree pins the read-only grant: a batch session in a
+// linked worktree may read the main tree, where the run record and change
+// folder live, and a main-tree session keeps the argv it had before.
+func TestAgyWorktreeReadsMainTree(t *testing.T) { //nolint:paralleltest // uses PATH
+	requireUnix(t)
+	main, worktree := newHarnessWorktree(t)
+	binDir := t.TempDir()
+	writeFake(t, binDir, "agy", `printf '%s' '{"conversation_id":"agy-3"}'`)
+	setPath(t, binDir)
+
+	adapter, err := harness.Lookup("agy", harness.Options{})
+	require.NoError(t, err)
+	_, err = adapter.Run(context.Background(), harness.Request{
+		Dir:         worktree,
+		Prompt:      "go",
+		Mode:        harness.Batch,
+		Permissions: harness.Edit,
+	})
+	require.NoError(t, err)
+	args := readArgs(t, binDir)
+	idx := argIndex(args, "--settings")
+	require.NotEqual(t, -1, idx, "a worktree session should carry --settings")
+	requireAgyReadGrant(t, args[idx+1], worktree, main)
+	assert.Equal(t, []string{
+		"--output-format", "stream-json",
+		"--settings", args[idx+1],
+		"--mode", "accept-edits",
+		"-p=go",
+	}, args)
+
+	_, err = adapter.Run(context.Background(), harness.Request{
+		Dir:         main,
+		Prompt:      "go",
+		Mode:        harness.Batch,
+		Permissions: harness.Edit,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []string{
+		"--output-format", "stream-json",
+		"--settings", agyExpectedSettings(main),
+		"--mode", "accept-edits",
+		"-p=go",
+	}, readArgs(t, binDir), "a main-tree session gets no grant")
+}
+
+func TestAgyStartWorktreeReadsMainTree(t *testing.T) {
+	t.Parallel()
+	main, worktree := newHarnessWorktree(t)
+
+	adapter, err := harness.Lookup("agy", harness.Options{})
+	require.NoError(t, err)
+	starter, ok := adapter.(harness.Starter)
+	require.True(t, ok)
+	got, err := starter.Start(harness.Request{Dir: worktree, Permissions: harness.Edit})
+	require.NoError(t, err)
+	assert.Equal(t, "agy", got.Bin)
+	idx := argIndex(got.Args, "--settings")
+	require.NotEqual(t, -1, idx, "a worktree session should carry --settings")
+	requireAgyReadGrant(t, got.Args[idx+1], worktree, main)
+	assert.Equal(t, []string{"--settings", got.Args[idx+1], "--mode", "accept-edits"}, got.Args)
+
+	got, err = starter.Start(harness.Request{Dir: main, Permissions: harness.Edit})
+	require.NoError(t, err)
+	assert.Equal(t, harness.Command{
+		Bin:  "agy",
+		Args: []string{"--settings", agyExpectedSettings(main), "--mode", "accept-edits"},
+	}, got)
+}
+
+// requireAgyReadGrant decodes an agy --settings payload and checks that the
+// worktree stays trusted and every allow rule reads the main tree, without a
+// wildcard or an edit rule.
+func requireAgyReadGrant(t *testing.T, payload, dir, main string) {
+	t.Helper()
+	var settings struct {
+		TrustedWorkspaces []string `json:"trustedWorkspaces"`
+		Permissions       struct {
+			Allow []string `json:"allow"`
+		} `json:"permissions"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(payload), &settings))
+
+	realDir, err := filepath.EvalSymlinks(dir)
+	require.NoError(t, err)
+	workspaces := make([]string, 0, len(settings.TrustedWorkspaces))
+	for _, workspace := range settings.TrustedWorkspaces {
+		realWorkspace, err := filepath.EvalSymlinks(workspace)
+		require.NoError(t, err, workspace)
+		workspaces = append(workspaces, realWorkspace)
+	}
+	assert.Contains(t, workspaces, realDir)
+
+	realMain, err := filepath.EvalSymlinks(main)
+	require.NoError(t, err)
+	require.NotEmpty(t, settings.Permissions.Allow)
+	for _, rule := range settings.Permissions.Allow {
+		path, ok := strings.CutPrefix(rule, "read_file(")
+		require.True(t, ok, "a grant should read, not edit: %s", rule)
+		path = strings.TrimSuffix(path, ")")
+		assert.NotContains(t, path, "*", "agy grants name a folder with no wildcard: %s", rule)
+		realPath, err := filepath.EvalSymlinks(path)
+		require.NoError(t, err, rule)
+		assert.Equal(t, realMain, realPath, rule)
+	}
+}
+
 func TestStartCommands(t *testing.T) {
 	t.Parallel()
 	const claudeDisallowed = "CronCreate,CronDelete,CronList,Monitor,ScheduleWakeup"

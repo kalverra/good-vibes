@@ -186,7 +186,7 @@ Risk: medium (argv tests pin the rules, but only a real harness run proves each 
 - [x] Add `mainTree` in `internal/harness/access.go` and the Claude grant: `claudeArgs` appends `--settings` with a
       `Read(//<main>/**)` allow rule for each path when `Dir` is a linked worktree. Test `mainTree` against real
       worktrees and the Claude argv for worktree and main-tree dirs in `Run` and `Start`.
-- [ ] Add the agy grant: `agySettings` puts `read_file(<main>)` allow rules beside `trustedWorkspaces`. Test both launch
+- [x] Add the agy grant: `agySettings` puts `read_file(<main>)` allow rules beside `trustedWorkspaces`. Test both launch
       paths. Run one agy batch turn by hand in a worktree, and note in the handoff whether the read rule alone held or
       the `trustedWorkspaces` fallback was needed.
 - [ ] Docs: in `docs/concepts/implement-sessions.md`, say that a session in a worktree gets read access to the main tree

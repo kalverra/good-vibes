@@ -93,7 +93,9 @@ func agyArgs(req Request, prompt string) []string {
 
 // agySettings builds a JSON payload for Antigravity's --settings flag.
 // Pre-trusting the requested working directory avoids interactive startup
-// dialogs in new or temporary git worktrees.
+// dialogs in new or temporary git worktrees. A session in a linked worktree
+// also gets a read_file rule for the main tree, where the run record and change
+// folder live, without gaining edits there.
 func agySettings(dir string) string {
 	if dir == "" {
 		return ""
@@ -106,9 +108,18 @@ func agySettings(dir string) string {
 	if realDir, err := filepath.EvalSymlinks(abs); err == nil && realDir != abs && realDir != "" {
 		workspaces = append(workspaces, realDir)
 	}
-	payload, err := json.Marshal(map[string]any{
+	settings := map[string]any{
 		"trustedWorkspaces": workspaces,
-	})
+	}
+	if paths := mainTree(dir); len(paths) > 0 {
+		allow := make([]string, 0, len(paths))
+		for _, path := range paths {
+			// agy's read rule names a folder, with no wildcard.
+			allow = append(allow, "read_file("+path+")")
+		}
+		settings["permissions"] = map[string]any{"allow": allow}
+	}
+	payload, err := json.Marshal(settings)
 	if err != nil {
 		return ""
 	}
