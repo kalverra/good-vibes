@@ -377,6 +377,119 @@ func TestOpencodeReadOnlyNeedsAgent(t *testing.T) { //nolint:paralleltest // use
 	}, readArgs(t, binDir))
 }
 
+// TestOpencodeWorktreeReadsMainTree pins the inline grant: a batch session in
+// a linked worktree runs standalone, may read the main tree, and may still
+// edit the worktree. A main-tree session keeps the argv it had before and
+// inherits the environment alone.
+func TestOpencodeWorktreeReadsMainTree(t *testing.T) {
+	requireUnix(t)
+	main, worktree := newHarnessWorktree(t)
+	binDir := t.TempDir()
+	writeFake(t, binDir, "opencode", `printf '%s' "$OPENCODE_CONFIG_CONTENT" > "$out/config"
+printf '%s\n' '{"sessionId":"oc-1"}'`)
+	setPath(t, binDir)
+	t.Setenv("OPENCODE_CONFIG_CONTENT", "")
+
+	adapter, err := harness.Lookup("opencode", harness.Options{})
+	require.NoError(t, err)
+	result, err := adapter.Run(context.Background(), harness.Request{
+		Dir:         worktree,
+		Prompt:      "go",
+		Mode:        harness.Batch,
+		Permissions: harness.Edit,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "oc-1", result.Session)
+	assert.Equal(t, []string{
+		"--standalone", "run", "--format", "json", "go",
+	}, readArgs(t, binDir))
+	requireOpencodeGrant(t, readFile(t, filepath.Join(binDir, "config")), worktree, main)
+
+	_, err = adapter.Run(context.Background(), harness.Request{
+		Dir:         main,
+		Prompt:      "go",
+		Mode:        harness.Batch,
+		Permissions: harness.Edit,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []string{
+		"run", "--format", "json", "go",
+	}, readArgs(t, binDir), "a main-tree session gets no grant")
+	assert.Empty(t, readFile(t, filepath.Join(binDir, "config")))
+}
+
+func TestOpencodeStartWorktreeReadsMainTree(t *testing.T) {
+	t.Parallel()
+	main, worktree := newHarnessWorktree(t)
+
+	adapter, err := harness.Lookup("opencode", harness.Options{})
+	require.NoError(t, err)
+	starter, ok := adapter.(harness.Starter)
+	require.True(t, ok)
+	got, err := starter.Start(harness.Request{Dir: worktree, Permissions: harness.Edit})
+	require.NoError(t, err)
+	assert.Equal(t, "opencode", got.Bin)
+	assert.Equal(t, []string{"--standalone"}, got.Args)
+	require.Len(t, got.Env, 1)
+	payload, ok := strings.CutPrefix(got.Env[0], "OPENCODE_CONFIG_CONTENT=")
+	require.True(t, ok, "the grant should travel in OPENCODE_CONFIG_CONTENT: %s", got.Env[0])
+	requireOpencodeGrant(t, payload, worktree, main)
+
+	got, err = starter.Start(harness.Request{Dir: main, Permissions: harness.Edit})
+	require.NoError(t, err)
+	assert.Equal(t, harness.Command{Bin: "opencode", Args: []string{}}, got)
+}
+
+// requireOpencodeGrant decodes an inline config and checks its ordered rules:
+// the main tree is readable and not editable, the worktree stays editable, and
+// the worktree allow comes last so it overrides the main-tree deny.
+func requireOpencodeGrant(t *testing.T, payload, dir, main string) {
+	t.Helper()
+	var config struct {
+		Permissions []struct {
+			Action   string `json:"action"`
+			Resource string `json:"resource"`
+			Effect   string `json:"effect"`
+		} `json:"permissions"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(payload), &config))
+	require.NotEmpty(t, config.Permissions)
+
+	realMain, err := filepath.EvalSymlinks(main)
+	require.NoError(t, err)
+	realDir, err := filepath.EvalSymlinks(dir)
+	require.NoError(t, err)
+
+	externalAllow := false
+	editDeny := false
+	editAllow := false
+	allowStarted := false
+	for _, rule := range config.Permissions {
+		path, ok := strings.CutSuffix(rule.Resource, "/**")
+		require.True(t, ok, "a rule should cover a folder: %s", rule.Resource)
+		realPath, err := filepath.EvalSymlinks(path)
+		require.NoError(t, err, rule.Resource)
+		switch {
+		case rule.Action == "external_directory" && rule.Effect == "allow":
+			assert.Equal(t, realMain, realPath)
+			externalAllow = true
+		case rule.Action == "edit" && rule.Effect == "deny":
+			assert.Equal(t, realMain, realPath)
+			assert.False(t, allowStarted, "a deny after an allow would override the worktree: %s", rule.Resource)
+			editDeny = true
+		case rule.Action == "edit" && rule.Effect == "allow":
+			assert.Equal(t, realDir, realPath)
+			editAllow = true
+			allowStarted = true
+		default:
+			t.Errorf("unexpected rule: %+v", rule)
+		}
+	}
+	assert.True(t, externalAllow, "the main tree should be readable")
+	assert.True(t, editDeny, "the main tree should not be editable")
+	assert.True(t, editAllow, "the worktree should stay editable")
+}
+
 func agyExpectedSettings(dir string) string {
 	abs, err := filepath.Abs(dir)
 	if err != nil {

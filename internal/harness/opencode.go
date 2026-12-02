@@ -2,9 +2,11 @@ package harness
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os/exec"
+	"path/filepath"
 	"strings"
 )
 
@@ -21,25 +23,30 @@ func (opencodeAdapter) Name() string {
 
 // Run starts an OpenCode session and waits for it to end.
 func (a opencodeAdapter) Run(ctx context.Context, req Request) (Result, error) {
-	args, warning, err := a.args(req, req.Prompt)
+	args, env, warning, err := a.args(req, req.Prompt)
 	if err != nil {
 		return Result{}, err
 	}
 	if warning != "" && req.Stderr != nil {
 		_, _ = fmt.Fprintf(req.Stderr, "warning: %s\n", warning)
 	}
-	return run(ctx, invocation{bin: "opencode", args: args, capture: req.Mode == Batch}, req)
+	return run(ctx, invocation{
+		bin:     "opencode",
+		args:    args,
+		env:     env,
+		capture: req.Mode == Batch,
+	}, req)
 }
 
 // Start builds the command for an interactive OpenCode session without a
 // prompt.
 func (a opencodeAdapter) Start(req Request) (Command, error) {
 	req.Mode = Interactive
-	args, warning, err := a.args(req, "")
+	args, env, warning, err := a.args(req, "")
 	if err != nil {
 		return Command{}, err
 	}
-	return Command{Bin: "opencode", Args: args, Warning: warning}, nil
+	return Command{Bin: "opencode", Args: args, Env: env, Warning: warning}, nil
 }
 
 // Models asks OpenCode for its model list. The output is one provider/model id
@@ -72,11 +79,17 @@ func parseModelLines(output string) []string {
 	return models
 }
 
-// args builds the argv for a session and reports a request setting the
-// interactive command cannot carry. An empty prompt opens the interactive UI
-// without submitting a turn.
-func (a opencodeAdapter) args(req Request, prompt string) ([]string, string, error) {
-	args := make([]string, 0, 10)
+// args builds the argv and extra environment for a session and reports a
+// request setting the interactive command cannot carry. An empty prompt opens
+// the interactive UI without submitting a turn.
+func (a opencodeAdapter) args(req Request, prompt string) ([]string, []string, string, error) {
+	env, standalone := opencodeGrant(req.Dir)
+	args := make([]string, 0, 11)
+	if standalone {
+		// A private server reads OPENCODE_CONFIG_CONTENT, which the shared
+		// background service never sees.
+		args = append(args, "--standalone")
+	}
 	if req.Mode == Batch {
 		args = append(args, "run", "--format", "json")
 	}
@@ -103,13 +116,13 @@ func (a opencodeAdapter) args(req Request, prompt string) ([]string, string, err
 		// OpenCode has no read-only flag. A reviewer needs an agent
 		// configured without write tools, or the run would let it edit.
 		if a.opts.ReadOnlyAgent == "" {
-			return nil, "", errors.New(
+			return nil, nil, "", errors.New(
 				"opencode needs harness.opencode.readonly_agent for a read-only reviewer; " +
 					"name an agent without write tools",
 			)
 		}
 		if req.Mode != Batch {
-			return nil, "", fmt.Errorf(
+			return nil, nil, "", fmt.Errorf(
 				"opencode's interactive command cannot select the read-only agent %q; "+
 					"run this role headless (implement.runner = \"headless\") or give it claude or agy",
 				a.opts.ReadOnlyAgent,
@@ -129,5 +142,67 @@ func (a opencodeAdapter) args(req Request, prompt string) ([]string, string, err
 		// to start in, so the prompt must go through --prompt.
 		args = append(args, "--prompt", prompt)
 	}
-	return args, warning, nil
+	return args, env, warning, nil
+}
+
+// opencodePermission is one entry in OpenCode's ordered permission list.
+type opencodePermission struct {
+	Action   string `json:"action"`
+	Resource string `json:"resource"`
+	Effect   string `json:"effect"`
+}
+
+// opencodeGrant builds the inline config that lets a session in a linked
+// worktree read the main tree without editing it. OpenCode checks
+// external_directory before read or edit, and the last matching rule wins, so
+// the main-tree edit deny comes before the worktree edit allow: the worktree
+// sits inside the main tree and must stay writable. A main-tree session gets no
+// grant.
+func opencodeGrant(dir string) ([]string, bool) {
+	mainPaths := mainTree(dir)
+	if len(mainPaths) == 0 {
+		return nil, false
+	}
+	rules := make([]opencodePermission, 0, len(mainPaths)*2+2)
+	for _, path := range mainPaths {
+		rules = append(rules,
+			opencodePermission{
+				Action:   "external_directory",
+				Resource: path + "/**",
+				Effect:   "allow",
+			},
+			opencodePermission{
+				Action:   "edit",
+				Resource: path + "/**",
+				Effect:   "deny",
+			},
+		)
+	}
+	for _, path := range opencodePathForms(dir) {
+		rules = append(rules, opencodePermission{
+			Action:   "edit",
+			Resource: path + "/**",
+			Effect:   "allow",
+		})
+	}
+	payload, err := json.Marshal(map[string]any{"permissions": rules})
+	if err != nil {
+		return nil, false
+	}
+	return []string{"OPENCODE_CONFIG_CONTENT=" + string(payload)}, true
+}
+
+// opencodePathForms returns the requested folder as an absolute path and, when
+// it differs, with symlinks resolved. macOS hides temporary folders behind
+// /private, and OpenCode may see either spelling.
+func opencodePathForms(dir string) []string {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		abs = dir
+	}
+	paths := []string{abs}
+	if realDir, err := filepath.EvalSymlinks(abs); err == nil && realDir != abs && realDir != "" {
+		paths = append(paths, realDir)
+	}
+	return paths
 }

@@ -203,7 +203,7 @@ Risk: medium (a private OpenCode server may change ledger lookup or startup, whi
 - [x] Add `Env` to `harness.Command` and the headless invocation; `run` appends it to the inherited environment,
       `runner/core.go` prefixes it as `env KEY=value`, the dashboard attach sets `cmd.Env`, and the spare spec compares
       it. Test the headless env, the `hc run` argv, and that a spare with another `Env` is not adopted.
-- [ ] Add the OpenCode grant: for a worktree `Dir`, both launch paths add `--standalone` and set
+- [x] Add the OpenCode grant: for a worktree `Dir`, both launch paths add `--standalone` and set
       `OPENCODE_CONFIG_CONTENT` to the external-directory allow, the main-tree edit deny, and the worktree edit allow.
       Test the argv and the JSON for both paths and the unchanged main-tree argv. Run one OpenCode batch turn by hand in
       a worktree, confirm the read works, a main-tree edit is refused, and `opencode_ledger` reports the turn's usage.
