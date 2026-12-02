@@ -189,7 +189,7 @@ Risk: medium (argv tests pin the rules, but only a real harness run proves each 
 - [x] Add the agy grant: `agySettings` puts `read_file(<main>)` allow rules beside `trustedWorkspaces`. Test both launch
       paths. Run one agy batch turn by hand in a worktree, and note in the handoff whether the read rule alone held or
       the `trustedWorkspaces` fallback was needed.
-- [ ] Docs: in `docs/concepts/implement-sessions.md`, say that a session in a worktree gets read access to the main tree
+- [x] Docs: in `docs/concepts/implement-sessions.md`, say that a session in a worktree gets read access to the main tree
       and show each harness's form; in `ARCHITECTURE.md`'s Harness adapters section, add folder access to what an
       adapter hides and that it is derived from the request's folder.
 

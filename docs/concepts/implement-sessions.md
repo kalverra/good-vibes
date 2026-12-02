@@ -148,6 +148,23 @@ or Antigravity. Batch mode passes both flags as before.
 The generic adapter runs `harness.generic.command`, an argv template with `{prompt}`, `{dir}`, `{model}`, `{session}`,
 `{permissions}`, and `{mode}`. It is the escape hatch for a harness good-vibes does not know.
 
+### Folder access
+
+A session whose directory is a linked worktree can read the main tree, where the run record and change folder live, and
+still cannot edit there. The adapter derives the main tree from the request's directory by reading the worktree's `.git`
+file, so both launch paths get the grant and no request field carries it. The main path and its symlink-resolved form
+are both named, because macOS hides `/tmp` and `/var` behind `/private`. A session in the main tree gets no grant and
+builds the same argv as before.
+
+| Name | Form |
+|---|---|
+| `claude` | `--settings` with `permissions.allow: ["Read(//<main>/**)"]` |
+| `agy` | `--settings` with `permissions.allow: ["read_file(<main>)"]` beside `trustedWorkspaces` |
+| `generic` | the same configured template; no grant |
+
+Claude's `Read` rule covers Read, Grep, and Glob. The adapter does not use `--add-dir`, which would also allow edits
+under the edit permission level.
+
 ## Harnesses and models
 
 Discovery decides what the picker offers. It checks `PATH` for each known harness binary and asks the installed ones for

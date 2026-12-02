@@ -190,7 +190,9 @@ flowchart LR
   GENERIC --> OUT
 ```
 
-One request shape; each adapter hides prompt, model, permission, and session flags.
+One request shape; each adapter hides prompt, model, permission, session, and folder-access flags. Folder access is
+derived from the request's directory, not carried in the request: when that directory is a linked worktree, the adapter
+reads its git metadata and grants read-only reach into the main tree.
 
 ### Git and worktree safety
 
