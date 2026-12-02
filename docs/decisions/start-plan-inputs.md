@@ -161,8 +161,8 @@ flowchart LR
 
 - **Easier:** One machine seam. A new harness or model fact extends `Machine` and `machineFacts`, and every reader picks
   it up; a caller that misses it fails to compile instead of silently getting nil facts.
-- **Easier:** The start screen, `--no-pick`, and `--print` render one `PreparedStart`. Whether the screen opens is decided
-  once, on `startInputs.opensScreen`, so profile loading and rendering cannot disagree.
+- **Easier:** The start screen, `--no-pick`, and `--print` render one `PreparedStart`. Whether the screen opens is
+  decided once, on `startInputs.opensScreen`, so profile loading and rendering cannot disagree.
 - **Easier:** Planning rules are plain values in the `PrepareStart` table over `fakeMachine`, with no terminal, no
   discovery, and no CLI harness.
 - **Easier:** Where a resume stopped is decoded once, by `Run.Position`, and `LoadResume` is the only loader. The resume
@@ -170,8 +170,8 @@ flowchart LR
 - **Easier:** `TestStartPlanCharacterization` fell from 1,120 to 537 lines. It now pins printed text plus preview
   agreement, and the `PrepareStart` table owns the per-choice matrix.
 - **Harder:** `PrepareStart` requires a non-nil `change.Store`. A caller that has only config and a directory builds one
-  with `change.NewStore(cfg.ChangesDir(dir))`, which is what `prepareStart` does today even though `RunE` already holds a
-  store for the same directory.
+  with `change.NewStore(cfg.ChangesDir(dir))`, which is what `prepareStart` does today even though `RunE` already holds
+  a store for the same directory.
 - **Harder:** A nil `Machine` is a real case, not an empty one: it trusts saved lineups and suggests nothing. Every new
   machine reader must go through `machineFacts` or it will drift from that behavior.
 - **Harder:** `PrepareStart` reads the change before the dependency note prints, and `prepareStart` loads profiles
@@ -181,8 +181,8 @@ flowchart LR
 
 ## Alternatives considered
 
-- **Add a fifth loose machine field to `StartInput`.** Rejected: the next machine fact would need the same treatment, and
-  both callers would keep assembling it. That is the duplication this change exists to remove.
+- **Add a fifth loose machine field to `StartInput`.** Rejected: the next machine fact would need the same treatment,
+  and both callers would keep assembling it. That is the duplication this change exists to remove.
 - **One `Prepare` function with a resume flag.** Rejected: start and resume share the machine and the renderings, not
   their steps. A mode flag would move the branch into `orchestrate` and leave each half-used input carrying the other
   path's fields.
@@ -203,17 +203,17 @@ flowchart LR
   `startInputs.opensScreen`; the two functions can no longer disagree.
 - The same round found `positionLabel` reading `run.Round` for the task form. `Run.Position` already carries that round,
   so the label now reads the decoded value and leaves `Run` only for phase and task.
-- `PreparedStart.Brief` stays full when `Flags.SetsRoles` is set. Only `StartInput.Brief` is dropped, because an explicit
-  lineup applies to every phase. The screen and the warning risk still need the ratings. Dropping the outer brief during
-  a cleanup would silently remove the rating roster and the high-risk warning.
+- `PreparedStart.Brief` stays full when `Flags.SetsRoles` is set. Only `StartInput.Brief` is dropped, because an
+  explicit lineup applies to every phase. The screen and the warning risk still need the ratings. Dropping the outer
+  brief during a cleanup would silently remove the rating roster and the high-risk warning.
 - Warnings derive a role's model from its candidate, not from `Machine.ModelFor`. `ModelFor` is planning-only; a warning
   that needs an exact model must add a machine fact rather than reach for that method, or its text will stop matching
   today's output.
 - `--print` on a new run now reads the brief through `InspectResume`, the same reader a resume uses, so it reads the
   latest handoff where the old hand-built brief did not. An unreadable handoff now fails `--print`. The brief is read
   once, and `Brief.Todo()` hands back the parsed TODO instead of validating the design again.
-- `AllowDone` only changes the brief source. The default `PrepareStart` still refuses a finished TODO with the same error
-  `implement.Inspect` gives, so the start path keeps refusing what `--print` accepts.
+- `AllowDone` only changes the brief source. The default `PrepareStart` still refuses a finished TODO with the same
+  error `implement.Inspect` gives, so the start path keeps refusing what `--print` accepts.
 - A finished or invalid change now fails in `prepareStart`, which runs before the Herdr setup offer. The ordering is in
   place but no test pins it.
 
@@ -230,7 +230,11 @@ flowchart LR
 
 ## Docs checked
 
-- docs/concepts/orchestrated-runs.md — still true: pair warning text, the `--print` resume wording (`final gate` and `integration` stages), and the catalog-with-no-data behavior are unchanged. (claude@claude-sonnet-5-5)
-- docs/guides/herdr.md — still true: it covers Herdr setup and run telemetry, and the finished-change refusal still comes before the Herdr offer. (claude@claude-sonnet-5-5)
-- docs/reference/commands.md — still true: flags, the dependency gate before the screen, and `--print` behavior are unchanged. (claude@claude-sonnet-5-5)
-- docs/reference/run-state.md — still true: saved run fields are unchanged. `Run.Position` only decodes fields the doc already describes. (claude@claude-sonnet-5-5)
+- docs/concepts/orchestrated-runs.md — still true: pair warning text, the `--print` resume wording (`final gate` and
+  `integration` stages), and the catalog-with-no-data behavior are unchanged. (claude@claude-sonnet-5-5)
+- docs/guides/herdr.md — still true: it covers Herdr setup and run telemetry, and the finished-change refusal still
+  comes before the Herdr offer. (claude@claude-sonnet-5-5)
+- docs/reference/commands.md — still true: flags, the dependency gate before the screen, and `--print` behavior are
+  unchanged. (claude@claude-sonnet-5-5)
+- docs/reference/run-state.md — still true: saved run fields are unchanged. `Run.Position` only decodes fields the doc
+  already describes. (claude@claude-sonnet-5-5)

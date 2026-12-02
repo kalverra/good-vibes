@@ -1,6 +1,6 @@
 ---
 slug: harness-folder-access
-status: designed
+status: implementing
 created: "2026-12-02"
 summary: Every session good-vibes opens in a run worktree gets read access to the main checkout from its launch flags, so no harness stalls on a folder prompt and no user config changes.
 accepted_by:

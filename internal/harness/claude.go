@@ -2,6 +2,7 @@ package harness
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
 	"strings"
 )
@@ -86,6 +87,9 @@ func claudeArgs(req Request, prompt string) []string {
 		args = append(args, "--resume", req.Session)
 	}
 	args = append(args, claudePermissionArgs(req.Permissions, req.Mode)...)
+	if settings := claudeSettings(req.Dir); settings != "" {
+		args = append(args, "--settings", settings)
+	}
 	if prompt != "" {
 		args = append(args, prompt)
 	}
@@ -106,4 +110,27 @@ func claudePermissionArgs(permissions Permissions, mode Mode) []string {
 		}
 		return nil
 	}
+}
+
+// claudeSettings builds a JSON payload for Claude Code's --settings flag. A
+// session in a linked worktree can read the main tree, where the run record and
+// change folder live, without gaining edits there: Read covers Read, Grep, and
+// Glob, while --add-dir would also allow edits.
+func claudeSettings(dir string) string {
+	paths := mainTree(dir)
+	if len(paths) == 0 {
+		return ""
+	}
+	allow := make([]string, 0, len(paths))
+	for _, path := range paths {
+		// Claude's absolute form is a path with two leading slashes.
+		allow = append(allow, "Read(/"+path+"/**)")
+	}
+	payload, err := json.Marshal(map[string]any{
+		"permissions": map[string]any{"allow": allow},
+	})
+	if err != nil {
+		return ""
+	}
+	return string(payload)
 }

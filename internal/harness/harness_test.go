@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -121,6 +122,142 @@ func TestClaudeBatchEditsAndYolo(t *testing.T) { //nolint:paralleltest // uses P
 			assert.Equal(t, test.want, readArgs(t, binDir))
 		})
 	}
+}
+
+// TestClaudeWorktreeReadsMainTree pins the read-only grant: a session in a
+// linked worktree may read the main tree, where the run record and change
+// folder live, and a main-tree session keeps the argv it had before.
+func TestClaudeWorktreeReadsMainTree(t *testing.T) { //nolint:paralleltest // uses PATH
+	requireUnix(t)
+	main, worktree := newHarnessWorktree(t)
+	binDir := t.TempDir()
+	writeFake(t, binDir, "claude", "")
+	setPath(t, binDir)
+
+	adapter, err := harness.Lookup("claude", harness.Options{})
+	require.NoError(t, err)
+	_, err = adapter.Run(context.Background(), harness.Request{
+		Dir:         worktree,
+		Prompt:      "go",
+		Mode:        harness.Batch,
+		Permissions: harness.Edit,
+	})
+	require.NoError(t, err)
+	args := readArgs(t, binDir)
+	idx := argIndex(args, "--settings")
+	require.NotEqual(t, -1, idx, "a worktree session should carry --settings")
+	requireClaudeReadGrant(t, args[idx+1], main)
+	assert.Equal(t, []string{
+		"-p", "--output-format", "stream-json", "--verbose",
+		"--permission-mode", "acceptEdits",
+		"--settings", args[idx+1],
+		"go",
+	}, args)
+
+	_, err = adapter.Run(context.Background(), harness.Request{
+		Dir:         main,
+		Prompt:      "go",
+		Mode:        harness.Batch,
+		Permissions: harness.Edit,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []string{
+		"-p", "--output-format", "stream-json", "--verbose",
+		"--permission-mode", "acceptEdits",
+		"go",
+	}, readArgs(t, binDir), "a main-tree session gets no grant")
+}
+
+func TestClaudeStartWorktreeReadsMainTree(t *testing.T) {
+	t.Parallel()
+	main, worktree := newHarnessWorktree(t)
+
+	adapter, err := harness.Lookup("claude", harness.Options{})
+	require.NoError(t, err)
+	starter, ok := adapter.(harness.Starter)
+	require.True(t, ok)
+	got, err := starter.Start(harness.Request{Dir: worktree, Permissions: harness.Edit})
+	require.NoError(t, err)
+	assert.Equal(t, "claude", got.Bin)
+	require.Len(t, got.Args, 2)
+	assert.Equal(t, "--settings", got.Args[0])
+	requireClaudeReadGrant(t, got.Args[1], main)
+
+	got, err = starter.Start(harness.Request{Dir: main, Permissions: harness.Edit})
+	require.NoError(t, err)
+	assert.Equal(t, harness.Command{Bin: "claude", Args: []string{}}, got)
+}
+
+// requireClaudeReadGrant decodes a --settings payload and checks that every
+// allow rule reads the main tree and nothing else.
+func requireClaudeReadGrant(t *testing.T, payload, main string) {
+	t.Helper()
+	var settings struct {
+		Permissions struct {
+			Allow []string `json:"allow"`
+		} `json:"permissions"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(payload), &settings))
+	require.NotEmpty(t, settings.Permissions.Allow)
+	realMain, err := filepath.EvalSymlinks(main)
+	require.NoError(t, err)
+	for _, rule := range settings.Permissions.Allow {
+		require.True(t, strings.HasPrefix(rule, "Read(//"), "a grant should read, not edit: %s", rule)
+		require.True(t, strings.HasSuffix(rule, "/**)"), "a grant should cover the folder: %s", rule)
+		path := strings.TrimSuffix(strings.TrimPrefix(rule, "Read(/"), "/**)")
+		realPath, err := filepath.EvalSymlinks(path)
+		require.NoError(t, err, rule)
+		assert.Equal(t, realMain, realPath, rule)
+	}
+}
+
+// argIndex returns the position of arg in args, or -1.
+func argIndex(args []string, arg string) int {
+	for i, got := range args {
+		if got == arg {
+			return i
+		}
+	}
+	return -1
+}
+
+// newHarnessWorktree returns a main tree with one commit and a linked worktree
+// inside it, where the orchestrator puts a run worktree.
+func newHarnessWorktree(t *testing.T) (main, worktree string) {
+	t.Helper()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	main = t.TempDir()
+	harnessGit(t, main, "init", "-q")
+	require.NoError(t, os.WriteFile(filepath.Join(main, "base.txt"), []byte("base\n"), 0o600))
+	harnessGit(t, main, "add", "-A")
+	harnessGit(
+		t,
+		main,
+		"-c",
+		"user.name=Test",
+		"-c",
+		"user.email=test@example.com",
+		"-c",
+		"commit.gpgsign=false",
+		"commit",
+		"-q",
+		"-m",
+		"base",
+	)
+	worktree = filepath.Join(main, ".good-vibes", "worktrees", "run")
+	harnessGit(t, main, "worktree", "add", "-q", "-b", "gv/run", worktree)
+	return main, worktree
+}
+
+// harnessGit runs one git command in dir, failing the test on error.
+func harnessGit(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), "git", args...) //nolint:gosec // test helper with fixed arguments
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	require.NoError(t, err, "git %s: %s", strings.Join(args, " "), out)
 }
 
 func TestOpencode(t *testing.T) { //nolint:paralleltest // uses PATH

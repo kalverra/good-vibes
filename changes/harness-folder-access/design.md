@@ -183,7 +183,7 @@ Complexity: medium (git worktree metadata parsing plus two harness rule formats 
 
 Risk: medium (argv tests pin the rules, but only a real harness run proves each one is honored and grants no edits)
 
-- [ ] Add `mainTree` in `internal/harness/access.go` and the Claude grant: `claudeArgs` appends `--settings` with a
+- [x] Add `mainTree` in `internal/harness/access.go` and the Claude grant: `claudeArgs` appends `--settings` with a
       `Read(//<main>/**)` allow rule for each path when `Dir` is a linked worktree. Test `mainTree` against real
       worktrees and the Claude argv for worktree and main-tree dirs in `Run` and `Start`.
 - [ ] Add the agy grant: `agySettings` puts `read_file(<main>)` allow rules beside `trustedWorkspaces`. Test both launch
