@@ -216,8 +216,9 @@ sequenceDiagram
 ### The check rule
 
 A new lint rule, `adr-folder`, runs inside `docs lint` and so inside `check`. For each ADR it compares `doc.Rel` with
-`Place(slug, area, replaced)` and reports `belongs at <path>; run good-vibes docs area sync`. It is an error, and it
-runs only when areas are declared. In a flat repo it checks the file sits directly under the root.
+`Place(slug, area, replaced)` and reports `belongs at <path>; run good-vibes docs area sync`. A wrong folder is an
+error. A flat ADR in a repo with declared areas is the pre-migration state, so it reports at the existing level until
+`docs area sync` files it. In a repo with no areas the rule checks the file sits directly under the root.
 
 ```mermaid
 flowchart TD
@@ -330,7 +331,7 @@ rollback limit the damage)
 
 - [x] Have `docs area set` and `rename` relocate the ADRs they rewrite, and have close relocate each ADR its `replaces`
   names into `replaced/`, reporting moved paths in `closing.Result`, the `done` output, and the close commit body.
-- [ ] Add the `adr-folder` lint rule (error, names the expected path and `docs area sync`), so `check` fails when a
+- [x] Add the `adr-folder` lint rule (error, names the expected path and `docs area sync`), so `check` fails when a
   folder and an `area` field disagree.
 - [ ] Docs: update `docs/concepts/change-lifecycle.md`, `docs/concepts/orchestrated-runs.md`, `docs/reference/config.md`
       (`auto_close`), and `docs/reference/commands.md` (`done`) where they say the ADR lands at

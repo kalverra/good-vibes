@@ -2,6 +2,7 @@ package docs
 
 import (
 	"fmt"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -38,6 +39,52 @@ func lintArea(doc *Doc, cfg config.DocsConfig, add func(rule, message string)) {
 	if problem := AreaProblem(doc.Meta.Area, cfg.AreaNames()); problem != "" {
 		add("area", problem)
 	}
+}
+
+// lintADRFolders reports each ADR whose file is not where its area and replaces
+// fields put it. The resolver comes from the caller so a trial-mode root keeps
+// working. A project with no decision type has no resolver and skips the rule.
+func (s Scan) lintADRFolders(cfg config.DocsConfig, opts LintOptions) []Finding {
+	if opts.Decisions.Root == "" {
+		return nil
+	}
+	rootRel, err := projectRel(s.ProjectDir, opts.Decisions.Root)
+	if err != nil {
+		return nil
+	}
+	replaced := s.ReplacedBy()
+	findings := make([]Finding, 0)
+	for _, doc := range s.ADRs() {
+		severity := severityFor(doc.Rel, cfg.Lint, opts.Changed)
+		if severity == SeverityOff {
+			continue
+		}
+		slug := strings.TrimSuffix(path.Base(doc.Rel), ".md")
+		if slug == "" {
+			continue
+		}
+		want, err := s.placeRel(opts.Decisions, slug, doc.Meta.Area, len(replaced[doc.Meta.ID]) > 0)
+		if err != nil || want == "" || doc.Rel == want {
+			continue
+		}
+		// A flat ADR in a repo with declared areas is the pre-migration state.
+		// Report it at the existing level so docs lint stays green until
+		// `docs area sync` files it. Once an ADR is in a folder, any mismatch is
+		// an error.
+		if len(opts.Decisions.Areas) > 0 && path.Dir(doc.Rel) == rootRel {
+			severity = lintSeverity(cfg.Lint.Existing)
+		} else {
+			severity = SeverityError
+		}
+		findings = append(findings, Finding{
+			Path:     doc.Path,
+			Rel:      doc.Rel,
+			Rule:     "adr-folder",
+			Severity: severity,
+			Message:  fmt.Sprintf("ADR %q belongs at %s; run good-vibes docs area sync", doc.Meta.ID, want),
+		})
+	}
+	return findings
 }
 
 // lintAreaSizes warns once for each declared area whose live count passes

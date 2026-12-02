@@ -428,6 +428,43 @@ func TestAll(t *testing.T) {
 	assert.Equal(t, check.Error, findings[0].Severity)
 }
 
+func TestDocsADRFolderRule(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	cfg := config.Config{Docs: config.DocsConfig{
+		Root:  "docs",
+		Types: map[string]config.DocType{"decision": {Dir: "decisions"}},
+		Areas: map[string]config.Area{
+			"herdr": {Summary: "The Herdr app."},
+			"runs":  {Summary: "Runs and their worktrees."},
+		},
+		Lint: config.LintConfig{Existing: "warn", Changed: "error"},
+	}}
+	adr := "---\nid: adr-one\ntitle: One\ntype: decision\nsummary: One call.\nclosed: 2026-11-25\n" +
+		"area: runs\n---\n# One\n"
+	require.NoError(t, fsx.WriteFile(filepath.Join(root, "docs", "decisions", "herdr", "one.md"), []byte(adr)))
+	opts := check.Options{
+		ProjectDir: root,
+		Config:     cfg,
+		Fast:       true,
+		Changed:    map[string]bool{"docs/decisions/herdr/one.md": true},
+	}
+
+	findings, err := check.Docs(opts)
+	require.NoError(t, err)
+	folder := findingsByRule(findings, "adr-folder")
+	require.Len(t, folder, 1)
+	assert.Equal(t, check.Error, folder[0].Severity)
+	assert.Contains(t, folder[0].Message, "docs/decisions/runs/one.md")
+	assert.Contains(t, folder[0].Message, "good-vibes docs area sync")
+
+	require.NoError(t, fsx.WriteFile(filepath.Join(root, "docs", "decisions", "runs", "one.md"), []byte(adr)))
+	require.NoError(t, os.Remove(filepath.Join(root, "docs", "decisions", "herdr", "one.md")))
+	findings, err = check.Docs(opts)
+	require.NoError(t, err)
+	assert.Empty(t, findingsByRule(findings, "adr-folder"))
+}
+
 func TestDocsFastSkipsIndex(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()

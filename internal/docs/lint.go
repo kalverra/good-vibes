@@ -65,6 +65,10 @@ type LintOptions struct {
 	// ChangeDir is the configured change folder. The path rule's default
 	// ignores cover it. Empty means "changes".
 	ChangeDir string
+	// Decisions locates the ADRs, so the folder rule can compare a file with
+	// the path its area and replaces fields call for. The zero value turns the
+	// rule off.
+	Decisions Decisions
 }
 
 // Lint checks every doc in the scan and every file that failed to parse.
@@ -118,6 +122,7 @@ func (s Scan) Lint(cfg config.DocsConfig, opts LintOptions) []Finding {
 	findings = append(findings, s.lintCoversOverlap(cfg)...)
 	findings = append(findings, s.lintRootDocs(cfg)...)
 	findings = append(findings, s.lintAreaSizes(cfg)...)
+	findings = append(findings, s.lintADRFolders(cfg, opts)...)
 	return findings
 }
 
