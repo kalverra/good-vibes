@@ -18,8 +18,9 @@ import (
 )
 
 const (
-	whyLabelWidth = 9
-	whyLineWidth  = 100
+	whyLabelWidth  = 9
+	whyLineWidth   = 100
+	whyFetchWindow = 50
 )
 
 var whyTrailerLineRe = regexp.MustCompile(
@@ -39,6 +40,17 @@ type whyResult struct {
 	Design     *whyDesign
 	Fallback   *docs.LookupResult
 	ReplacedBy map[string][]*docs.Doc
+	Fetch      *whyFetch
+}
+
+// whyFetch records what --fetch tried, so the answer can name the task commit
+// it reached or the reason the offline answer still stands.
+type whyFetch struct {
+	PR     int
+	Remote string
+	Commit string // FETCH_HEAD
+	Task   string // task commit the line resolved to
+	Reason string // why the offline answer stands
 }
 
 type whyCommit struct {
@@ -73,6 +85,7 @@ type whyJSONOutput struct {
 	ADRs     []whyJSONADR      `json:"adrs"`
 	Design   *whyJSONDesign    `json:"design,omitempty"`
 	Fallback *lookupJSONOutput `json:"fallback,omitempty"`
+	Fetch    *whyJSONFetch     `json:"fetch,omitempty"`
 }
 
 type whyJSONCommit struct {
@@ -99,8 +112,17 @@ type whyJSONDesign struct {
 	Path   string `json:"path"`
 }
 
+type whyJSONFetch struct {
+	PR     int    `json:"pr"`
+	Remote string `json:"remote"`
+	Commit string `json:"commit,omitempty"`
+	Task   string `json:"task,omitempty"`
+	Reason string `json:"reason,omitempty"`
+}
+
 func (c *command) docsWhyCmd() *cobra.Command {
-	var asJSON bool
+	var asJSON, fetch bool
+	var remote string
 	cmd := &cobra.Command{
 		Use:   "why <path>:<line>",
 		Short: "Explain the commit and change behind a line",
@@ -108,8 +130,11 @@ func (c *command) docsWhyCmd() *cobra.Command {
 			"provenance trailers that link it to a change, task, and ADR. A design\n" +
 			"line appears when the blamed commit or its first parent still holds the\n" +
 			"change folder. A commit with no change or ADR trailers falls back to the\n" +
-			"docs for matches for that path.",
+			"docs for matches for that path. With --fetch, a squash commit whose\n" +
+			"subject names a pull request is followed to the task commit behind it.\n" +
+			"On a miss or fetch error the answer says why and prints the offline one.",
 		Example: `good-vibes docs why internal/gitx/history.go:51
+good-vibes docs why internal/gitx/history.go:51 --fetch --remote origin
 good-vibes docs why internal/gitx/history.go:51 --json`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
@@ -143,43 +168,16 @@ good-vibes docs why internal/gitx/history.go:51 --json`,
 			if err != nil {
 				return fmt.Errorf("blame %s:%d: %w", relPath, line, err)
 			}
-			subject, body, err := repo.CommitMessage(hit.Commit)
-			if err != nil {
-				return fmt.Errorf("read commit %s: %w", hit.Commit, err)
-			}
-			trailers := provenance.Parse(subject + "\n\n" + body)
-
-			result := whyResult{
-				Path:    relPath,
-				Line:    line,
-				Commit:  whyCommit{Hash: hit.Commit, Subject: subject, Why: commitWhy(body)},
-				Changes: trailers.Changes,
-				Tasks:   whyTasks(trailers.Tasks),
-			}
-			slugs := whySlugs(trailers)
-			if len(slugs) > 0 {
-				var lookup docs.LookupResult
-				err = scan.AddHistoryMatches(&lookup, func([]string) ([]string, error) {
-					return slugs, nil
-				})
-				if err != nil {
-					return err
-				}
-				result.ReplacedBy = scan.ReplacedBy()
-				result.ADRs = whyADRs(lookup.Decisions, result.ReplacedBy)
-			}
-			if !hasDocTrailer(trailers) {
-				fallback := scan.ForPaths([]string{relPath})
-				result.Fallback = &fallback
-				result.ReplacedBy = scan.ReplacedBy()
-			}
 			changesRel := relSlash(dir, loaded.Config.ChangesDir(dir))
 			if changesRel == "" || changesRel == "." {
 				changesRel = "changes"
 			}
-			result.Design, err = designFor(repo, changesRel, hit.Commit, trailers.Changes)
+			result, err := whyResultFor(repo, scan, changesRel, relPath, line, hit.Commit)
 			if err != nil {
 				return err
+			}
+			if fetch {
+				result = followWhy(repo, scan, changesRel, relPath, line, hit, remote, result)
 			}
 
 			if asJSON {
@@ -189,7 +187,101 @@ good-vibes docs why internal/gitx/history.go:51 --json`,
 		},
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "output as JSON")
+	cmd.Flags().BoolVar(&fetch, "fetch", false,
+		"fetch the pull request head to follow a squash commit to its task")
+	cmd.Flags().StringVar(&remote, "remote", "",
+		"remote to fetch the pull request head from (default origin)")
 	return cmd
+}
+
+// whyResultFor reads one commit and the trailers it carries, then resolves them
+// against the docs scan. It reports the committed design folder when the commit
+// or its first parent still holds it.
+func whyResultFor(
+	repo *gitx.Repo, scan docs.Scan, changesRel, relPath string, line int, commit string,
+) (whyResult, error) {
+	subject, body, err := repo.CommitMessage(commit)
+	if err != nil {
+		return whyResult{}, fmt.Errorf("read commit %s: %w", commit, err)
+	}
+	trailers := provenance.Parse(subject + "\n\n" + body)
+
+	result := whyResult{
+		Path:    relPath,
+		Line:    line,
+		Commit:  whyCommit{Hash: commit, Subject: subject, Why: commitWhy(body)},
+		Changes: trailers.Changes,
+		Tasks:   whyTasks(trailers.Tasks),
+	}
+	slugs := whySlugs(trailers)
+	if len(slugs) > 0 {
+		var lookup docs.LookupResult
+		err = scan.AddHistoryMatches(&lookup, func([]string) ([]string, error) {
+			return slugs, nil
+		})
+		if err != nil {
+			return whyResult{}, err
+		}
+		result.ReplacedBy = scan.ReplacedBy()
+		result.ADRs = whyADRs(lookup.Decisions, result.ReplacedBy)
+	}
+	if !hasDocTrailer(trailers) {
+		fallback := scan.ForPaths([]string{relPath})
+		result.Fallback = &fallback
+		result.ReplacedBy = scan.ReplacedBy()
+	}
+	result.Design, err = designFor(repo, changesRel, commit, trailers.Changes)
+	if err != nil {
+		return whyResult{}, err
+	}
+	return result, nil
+}
+
+// followWhy follows a squash commit to the task commit behind its pull request.
+// It returns the offline result with Fetch carrying the reason when the commit
+// names no pull request, the fetch fails, or the line has no unique match.
+func followWhy(
+	repo *gitx.Repo, scan docs.Scan, changesRel, relPath string, line int,
+	hit gitx.BlameHit, remote string, offline whyResult,
+) whyResult {
+	if strings.TrimSpace(remote) == "" {
+		remote = "origin"
+	}
+	info := &whyFetch{Remote: remote}
+	offline.Fetch = info
+
+	pr, ok := provenance.PRNumber(offline.Commit.Subject)
+	if !ok {
+		info.Reason = "the blamed commit names no pull request"
+		return offline
+	}
+	info.PR = pr
+
+	head, err := repo.FetchRef(remote, fmt.Sprintf("refs/pull/%d/head", pr))
+	if err != nil {
+		info.Reason = err.Error()
+		return offline
+	}
+	info.Commit = head
+
+	base, err := repo.MergeBase(hit.Commit+"^", head)
+	if err != nil {
+		info.Reason = fmt.Sprintf("merge-base %s^ and the fetched head: %v", shortHash(hit.Commit), err)
+		return offline
+	}
+	task, err := repo.BlameNear(base, head, hit.Path, hit.Line, hit.Text, whyFetchWindow)
+	if err != nil {
+		info.Reason = err.Error()
+		return offline
+	}
+	followed, err := whyResultFor(repo, scan, changesRel, relPath, line, task.Commit)
+	if err != nil {
+		info.Reason = err.Error()
+		return offline
+	}
+	info.Task = task.Commit
+	followed.Fetch = info
+	return followed
 }
 
 // parseWhyTarget splits a <path>:<line> argument. The last colon wins so a
@@ -305,6 +397,9 @@ func commitWhy(body string) string {
 
 func writeWhyText(w io.Writer, result whyResult) error {
 	writef(w, "%s:%d\n", result.Path, result.Line)
+	if result.Fetch != nil && result.Fetch.Reason != "" {
+		writeWhyField(w, "fetch", result.Fetch.Reason)
+	}
 	commit := shortHash(result.Commit.Hash)
 	if result.Commit.Subject != "" {
 		commit += "  " + result.Commit.Subject
@@ -418,6 +513,15 @@ func writeWhyJSON(w io.Writer, result whyResult) error {
 	}
 	if result.Design != nil {
 		out.Design = &whyJSONDesign{Commit: result.Design.Commit, Path: result.Design.Path}
+	}
+	if result.Fetch != nil {
+		out.Fetch = &whyJSONFetch{
+			PR:     result.Fetch.PR,
+			Remote: result.Fetch.Remote,
+			Commit: result.Fetch.Commit,
+			Task:   result.Fetch.Task,
+			Reason: result.Fetch.Reason,
+		}
 	}
 	if result.Fallback != nil {
 		fallback := lookupJSONOutput{

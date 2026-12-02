@@ -2,6 +2,7 @@ package cli_test
 
 import (
 	"encoding/json"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -225,6 +226,208 @@ func TestDocsWhyDesignFromFirstParent(t *testing.T) {
 	require.NotNil(t, parsed.Design)
 	assert.Equal(t, parent, parsed.Design.Commit)
 	assert.Equal(t, "changes/gamma-change/design.md", parsed.Design.Path)
+}
+
+// squashFixture holds a project whose squash commit and pull request head hold
+// the same line at different numbers.
+type squashFixture struct {
+	h    *harness
+	task string
+}
+
+// newSquashFixture builds a base, a task commit pushed to refs/pull/7/head on a
+// local bare origin, a shifted base, and a squash commit with no trailers.
+func newSquashFixture(t *testing.T, prFile, squashParent, squashFile string) *squashFixture {
+	t.Helper()
+
+	h := newHarness(t)
+	h.mustRun("init")
+	h.git("init", "-q")
+	h.git("config", "user.email", "test@example.com")
+	h.git("config", "user.name", "Test")
+
+	writeTestFile(t, h.path("pkg", "alpha", "alpha.go"), "package alpha\n\nconst Answer = 1\n")
+	h.git("add", "-A")
+	h.git("commit", "-q", "-m", "Establish the base")
+	base := strings.TrimSpace(gitIn(t, h.dir, "rev-parse", "HEAD"))
+
+	writeTestFile(t, h.path("pkg", "alpha", "alpha.go"), prFile)
+	writeTestFile(t, h.path("changes", "line-change", "design.md"), "# Design\n\nThe parser needs one home.\n")
+	h.git("add", "-A")
+	h.git("commit", "-q", "-m", "Add the answer\n\n"+
+		"The parser needs one home.\n\n"+
+		"Change: line-change\nADR: docs/decisions/line-change.md\n"+
+		"Phase: 1 (Answer)\nTask: 4 (Read the line)\n")
+	task := strings.TrimSpace(gitIn(t, h.dir, "rev-parse", "HEAD"))
+
+	remote := filepath.Join(t.TempDir(), "remote.git")
+	h.git("init", "-q", "--bare", remote)
+	h.git("remote", "add", "origin", remote)
+	h.git("push", "-q", "origin", "HEAD:refs/pull/7/head")
+
+	// Move the base forward and squash the pull request onto it. The squash
+	// message keeps no trailers, like GitHub's default message.
+	h.git("reset", "--hard", base)
+	writeTestFile(t, h.path("pkg", "alpha", "alpha.go"), squashParent)
+	h.git("add", "-A")
+	h.git("commit", "-q", "-m", "Shift the base")
+
+	writeTestFile(t, h.path("pkg", "alpha", "alpha.go"), squashFile)
+	writeTestFile(t, h.path("changes", "line-change", "design.md"), "# Design\n\nThe parser needs one home.\n")
+	h.git("add", "-A")
+	h.git("commit", "-q", "-m", "Add the answer (#7)\n\nThe parser needs one home.\n")
+
+	writeTestFile(t, h.path("docs", "decisions", "line-change.md"), `---
+id: adr-line-change
+title: Line change
+type: decision
+summary: Chose the line change.
+closed: 2026-01-01
+touched:
+  - pkg/alpha
+---
+
+# Line change
+`)
+	h.git("add", "-A")
+	h.git("commit", "-q", "-m", "Close the line change")
+
+	return &squashFixture{h: h, task: task}
+}
+
+func TestDocsWhyFetchFollowsSquashToTask(t *testing.T) {
+	t.Parallel()
+
+	f := newSquashFixture(t,
+		"package alpha\n\nconst Answer = 42\n",
+		"package alpha\n\n// one\n// two\n// three\n// four\n\nconst Answer = 1\n",
+		"package alpha\n\n// one\n// two\n// three\n// four\n\nconst Answer = 42\n",
+	)
+
+	offline := f.h.mustRun("docs", "why", "pkg/alpha/alpha.go:8")
+	assert.Contains(t, offline, "Add the answer (#7)")
+	assert.NotContains(t, offline, "4 Read the line")
+
+	out := f.h.mustRun("docs", "why", "pkg/alpha/alpha.go:8", "--fetch", "--remote", "origin")
+	assert.NotContains(t, out, "Add the answer (#7)", "the task commit replaces the squash commit")
+	assert.Contains(t, out, "4 Read the line")
+	assert.Contains(t, out, "adr-line-change")
+	assert.Contains(t, out, "design   "+f.task[:7]+":changes/line-change/design.md")
+	assert.NotContains(t, out, "\nfetch    ")
+
+	// The fetch writes FETCH_HEAD only.
+	assert.Equal(t, f.task, gitIn(t, f.h.dir, "rev-parse", "FETCH_HEAD"))
+	assert.Empty(t, gitIn(t, f.h.dir, "for-each-ref", "refs/pull"))
+	assert.Empty(t, gitIn(t, f.h.dir, "for-each-ref", "refs/remotes/origin/pull"))
+
+	var parsed struct {
+		Commit struct {
+			Hash string `json:"hash"`
+		} `json:"commit"`
+		Tasks []struct {
+			Number int `json:"number"`
+		} `json:"tasks"`
+		Fetch struct {
+			PR     int    `json:"pr"`
+			Remote string `json:"remote"`
+			Commit string `json:"commit"`
+			Task   string `json:"task"`
+			Reason string `json:"reason"`
+		} `json:"fetch"`
+	}
+	jsonOut := f.h.mustRun("docs", "why", "pkg/alpha/alpha.go:8", "--fetch", "--json")
+	require.NoError(t, json.Unmarshal([]byte(jsonOut), &parsed))
+	assert.Equal(t, f.task, parsed.Commit.Hash)
+	require.Len(t, parsed.Tasks, 1)
+	assert.Equal(t, 4, parsed.Tasks[0].Number)
+	assert.Equal(t, 7, parsed.Fetch.PR)
+	assert.Equal(t, "origin", parsed.Fetch.Remote)
+	assert.Equal(t, f.task, parsed.Fetch.Commit)
+	assert.Equal(t, f.task, parsed.Fetch.Task)
+	assert.Empty(t, parsed.Fetch.Reason)
+}
+
+func TestDocsWhyFetchFallsBackWithReason(t *testing.T) {
+	t.Parallel()
+
+	shiftedParent := "package alpha\n\n// one\n// two\n// three\n// four\n\nconst Answer = 1\n"
+	shiftedFile := "package alpha\n\n// one\n// two\n// three\n// four\n\nconst Answer = 42\n"
+
+	var farParent, farFile strings.Builder
+	farParent.WriteString("package alpha\n\n")
+	farFile.WriteString("package alpha\n\n")
+	for range 58 {
+		farParent.WriteString("// note\n")
+		farFile.WriteString("// note\n")
+	}
+	farParent.WriteString("\nconst Answer = 1\n")
+	farFile.WriteString("\nconst Answer = 42\n")
+
+	tests := []struct {
+		name   string
+		prFile string
+		parent string
+		squash string
+		line   string
+		args   []string
+		reason string
+	}{
+		{
+			name:   "duplicated line",
+			prFile: "package alpha\n\nconst Answer = 42\nconst Answer = 42\n",
+			parent: shiftedParent,
+			squash: "package alpha\n\n// one\n// two\n// three\n// four\n\nconst Answer = 42\nconst Answer = 42\n",
+			line:   "pkg/alpha/alpha.go:8",
+			reason: "appears on 2 lines",
+		},
+		{
+			name:   "line moved past the window",
+			prFile: "package alpha\n\nconst Answer = 42\n",
+			parent: farParent.String(),
+			squash: farFile.String(),
+			line:   "pkg/alpha/alpha.go:62",
+			reason: "no line within 50 lines",
+		},
+		{
+			name:   "fetch failure",
+			prFile: "package alpha\n\nconst Answer = 42\n",
+			parent: shiftedParent,
+			squash: shiftedFile,
+			line:   "pkg/alpha/alpha.go:8",
+			args:   []string{"--remote", "missing"},
+			reason: "fetch missing refs/pull/7/head",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newSquashFixture(t, tt.prFile, tt.parent, tt.squash)
+			args := append([]string{"docs", "why", tt.line, "--fetch"}, tt.args...)
+			out := f.h.mustRun(args...)
+			assert.Contains(t, out, "fetch    ")
+			assert.Contains(t, out, tt.reason)
+			assert.Contains(t, out, "Add the answer (#7)", "the offline answer still prints")
+		})
+	}
+}
+
+func TestDocsWhyFetchWithoutPullRequest(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	h.mustRun("init")
+	writeTestFile(t, h.path("pkg", "alpha", "alpha.go"), "package alpha\n")
+	h.git("init", "-q")
+	h.git("config", "user.email", "test@example.com")
+	h.git("config", "user.name", "Test")
+	h.git("add", "-A")
+	h.git("commit", "-q", "-m", "Add alpha")
+
+	out := h.mustRun("docs", "why", "pkg/alpha/alpha.go:1", "--fetch")
+	assert.Contains(t, out, "fetch    the blamed commit names no pull request")
+	assert.Contains(t, out, "Add alpha")
 }
 
 func TestDocsWhyRejectsBadTarget(t *testing.T) {

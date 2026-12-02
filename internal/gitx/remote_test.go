@@ -61,6 +61,38 @@ func TestRemoteURL(t *testing.T) {
 	assert.Empty(t, got)
 }
 
+func TestFetchRefWritesOnlyFetchHead(t *testing.T) {
+	t.Parallel()
+
+	_, workDir := newBareRemote(t)
+	write(t, filepath.Join(workDir, "pr.txt"), "pull request\n")
+	commitAll(t, workDir, "2026-01-02T00:00:00Z", "Open the pull request")
+	repo := gitx.New(workDir)
+	prHash, err := repo.Head()
+	require.NoError(t, err)
+	git(t, workDir, "push", "-q", "origin", "HEAD:refs/pull/7/head")
+
+	commit, err := repo.FetchRef("origin", "refs/pull/7/head")
+	require.NoError(t, err)
+	assert.Equal(t, prHash, commit)
+
+	fetched, ok, err := repo.RefHash("FETCH_HEAD")
+	require.NoError(t, err)
+	require.True(t, ok)
+	assert.Equal(t, prHash, fetched)
+
+	// The fetch writes no local branch or remote-tracking ref.
+	_, ok, err = repo.RefHash("refs/pull/7/head")
+	require.NoError(t, err)
+	assert.False(t, ok)
+	_, ok, err = repo.RefHash("refs/remotes/origin/pull/7/head")
+	require.NoError(t, err)
+	assert.False(t, ok)
+
+	_, err = repo.FetchRef("origin", "refs/pull/99/head")
+	require.Error(t, err)
+}
+
 func TestRemoteBranchSHA(t *testing.T) {
 	t.Parallel()
 	_, workDir := newBareRemote(t)

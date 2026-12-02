@@ -308,7 +308,7 @@ Complexity: high (git range blame, line matching across a moved base, and networ
 
 Risk: medium (opt-in network fetch; a local bare remote in tests covers the happy and failure paths, not GitHub itself)
 
-- [ ] Add `--fetch` and `--remote` to `docs why`: when the blamed commit has a PR number, fetch `refs/pull/N/head` into
+- [x] Add `--fetch` and `--remote` to `docs why`: when the blamed commit has a PR number, fetch `refs/pull/N/head` into
       `FETCH_HEAD` only, blame the path over `merge-base..FETCH_HEAD`, match the line by text within 50 lines, and print
       the task commit's why, `Task`, and design; on any miss or fetch error, say why and print the offline answer.
       Document the flag in `docs/reference/commands.md`.

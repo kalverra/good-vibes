@@ -53,6 +53,57 @@ func TestBlameLine(t *testing.T) {
 	require.Error(t, err)
 }
 
+func TestBlameNear(t *testing.T) {
+	t.Parallel()
+
+	dir := newRepo(t)
+	repo := gitx.New(dir)
+	write(t, filepath.Join(dir, "pkg", "a.go"), "package pkg\n\nconst Answer = 1\n")
+	commitAll(t, dir, "2026-01-01T00:00:00Z", "Add the answer")
+	base, err := repo.Head()
+	require.NoError(t, err)
+
+	write(t, filepath.Join(dir, "pkg", "a.go"), "package pkg\n\nconst Answer = 42\n")
+	commitAll(t, dir, "2026-01-02T00:00:00Z", "Answer the question")
+	prHead, err := repo.Head()
+	require.NoError(t, err)
+
+	// The new base put five lines above the answer, so the squash commit holds
+	// the line at 8 while the pull request head holds it at 3.
+	write(
+		t,
+		filepath.Join(dir, "pkg", "a.go"),
+		"package pkg\n\n// The parser lives here.\n// It reads one line.\n// It answers.\n// A note.\n\nconst Answer = 1\n",
+	)
+	commitAll(t, dir, "2026-01-03T00:00:00Z", "Add parser notes")
+
+	hit, err := repo.BlameNear(base, prHead, "pkg/a.go", 8, "const Answer = 42", 50)
+	require.NoError(t, err)
+	assert.Equal(t, prHead, hit.Commit)
+	assert.Equal(t, 3, hit.Line)
+
+	// A line that still belongs to the base is outside the pull request range.
+	_, err = repo.BlameNear(base, prHead, "pkg/a.go", 3, "package pkg", 50)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "outside")
+
+	// Text that moved beyond the window is a miss.
+	_, err = repo.BlameNear(base, prHead, "pkg/a.go", 61, "const Answer = 42", 50)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "no line within")
+
+	// A repeated line is ambiguous, so the caller gets a miss rather than a
+	// guess.
+	write(t, filepath.Join(dir, "pkg", "b.go"), "package pkg\n\nconst Answer = 42\nconst Answer = 42\n")
+	commitAll(t, dir, "2026-01-04T00:00:00Z", "Repeat the answer")
+	dupHead, err := repo.Head()
+	require.NoError(t, err)
+
+	_, err = repo.BlameNear(base, dupHead, "pkg/b.go", 3, "const Answer = 42", 50)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "appears on 2 lines")
+}
+
 func TestCommitMessage(t *testing.T) {
 	t.Parallel()
 

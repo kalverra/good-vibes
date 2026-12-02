@@ -78,6 +78,73 @@ func (r *Repo) BlameLine(rev, relPath string, line int) (BlameHit, error) {
 	return hit, nil
 }
 
+// BlameNear finds the line in relPath at tip whose text equals text and whose
+// number is within window lines of line, then blames it. base bounds the pull
+// request range: a line that still belongs to base or to an earlier commit is
+// a miss, not a task commit. It reports a miss when the text is absent, appears
+// more than once in the window, or resolves outside (base, tip].
+func (r *Repo) BlameNear(base, tip, relPath string, line int, text string, window int) (BlameHit, error) {
+	if window < 0 {
+		return BlameHit{}, fmt.Errorf("blame near %s:%d: window %d is negative", relPath, line, window)
+	}
+	if strings.TrimSpace(text) == "" {
+		return BlameHit{}, fmt.Errorf("blame near %s:%d: the line text is empty", relPath, line)
+	}
+	data, err := r.ShowAt(tip, relPath)
+	if err != nil {
+		return BlameHit{}, err
+	}
+	if data == nil {
+		return BlameHit{}, fmt.Errorf("blame near %s:%d: the path is not in %s", relPath, line, tip)
+	}
+
+	lines := strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
+	low := max(1, line-window)
+	high := min(len(lines), line+window)
+	var matches []int
+	for n := low; n <= high; n++ {
+		if strings.TrimSuffix(lines[n-1], "\r") == text {
+			matches = append(matches, n)
+		}
+	}
+	switch len(matches) {
+	case 0:
+		return BlameHit{}, fmt.Errorf(
+			"blame near %s:%d: no line within %d lines matches %q", relPath, line, window, text,
+		)
+	case 1:
+	default:
+		return BlameHit{}, fmt.Errorf(
+			"blame near %s:%d: %q appears on %d lines within %d of line %d",
+			relPath, line, text, len(matches), window, line,
+		)
+	}
+
+	hit, err := r.BlameLine(tip, relPath, matches[0])
+	if err != nil {
+		return BlameHit{}, err
+	}
+	inRange, err := r.IsAncestor(base, hit.Commit)
+	if err != nil {
+		return BlameHit{}, err
+	}
+	if hit.Commit == base || !inRange {
+		return BlameHit{}, fmt.Errorf(
+			"blame near %s:%d: %q resolves to %s, outside %s..%s",
+			relPath, line, text, shortHash(hit.Commit), shortHash(base), shortHash(tip),
+		)
+	}
+	return hit, nil
+}
+
+// shortHash trims a commit hash to the seven characters most output shows.
+func shortHash(hash string) string {
+	if len(hash) > 7 {
+		return hash[:7]
+	}
+	return hash
+}
+
 // CommitMessage returns a commit's subject and body. The body excludes the
 // subject, so a caller can print the prose and parse the trailers separately.
 func (r *Repo) CommitMessage(hash string) (subject, body string, err error) {

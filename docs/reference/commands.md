@@ -9,10 +9,10 @@ covers:
   - internal/cli
   - internal/templates/templates.go
 budget:
-  max_lines: 740
+  max_lines: 760
   reason: Each section maps to one command group; splitting it would break the generated command tables and their
     anchors. The headroom covers 120-column reflow of the prose, the pair prose, the area and replaces fields, the
-    three docs area commands, and the docs why output fields.
+    three docs area commands, and the docs why fetch and output fields.
 ---
 
 # Commands
@@ -720,7 +720,7 @@ the full history stays available between the code and the change.
 | `good-vibes docs list [--area <name>] [--since <name>] [--tag <name>] [--ticket <name>] [--type <name>]` | List docs with id, path, and summary |
 | `good-vibes docs names` | Check names in code spans against configured vocabularies |
 | `good-vibes docs template <type> [--id <name>] [--title <name>]` | Print a starter doc |
-| `good-vibes docs why <path>:<line> [--json]` | Explain the commit and change behind a line |
+| `good-vibes docs why <path>:<line> [--fetch] [--json] [--remote <name>]` | Explain the commit and change behind a line |
 <!-- good-vibes:end commands-docs -->
 
 `docs lint` checks the front matter, the doc's configured type and folder, and required sections. It treats files
@@ -759,9 +759,16 @@ opening the ADR.
 `ADR` trailers it carries. Each ADR prints its path, id, summary, and `(replaced by adr-x)` when a newer ADR replaces
 it. A `design` line names `<hash>:changes/<slug>/design.md` when the blamed commit or its first parent still holds the
 change folder, which is true for merge and rebase runs and false after a squash. A commit with no `Change` or `ADR`
-trailer prints the `docs for` matches for the path instead, under a `fallback docs for` heading. `--json` prints the
-same fields as `path`, `line`, `commit` (`hash`, `short`, `subject`, `why`), `changes`, `tasks`, `adrs`, `design`, and
-`fallback`.
+trailer prints the `docs for` matches for the path instead, under a `fallback docs for` heading.
+
+With `--fetch`, a blame hit whose subject ends in a pull request number is followed to the task commit behind it. The
+command fetches `refs/pull/<n>/head` from `--remote` (default `origin`) into `FETCH_HEAD` only, never a branch or
+remote-tracking ref, and blames the same path at that head. A line matches when its text is unique within 50 lines of
+the squash line, and the blamed commit must fall between the merge base and the fetched head. A match prints the task
+commit's body, `Task`, ADR, and design. A missing or repeated line, a line that stays on the base, a fetch failure, and
+a commit with no pull request number each print a `fetch` line with the reason and the offline answer. `--json` adds
+`fetch` (`pr`, `remote`, `commit`, `task`, and `reason` on a fallback) to `path`, `line`, `commit` (`hash`, `short`,
+`subject`, `why`), `changes`, `tasks`, `adrs`, `design`, and `fallback`.
 
 `docs index` writes `docs/llms.txt`, one `<type dir>/llms.txt` for each type with `own_map` set, and, when `docs.nav` is
 set, the nav file. `docs template` needs `--id`; an omitted `--title` is derived from the id.

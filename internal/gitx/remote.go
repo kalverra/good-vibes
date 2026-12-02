@@ -42,6 +42,30 @@ func (r *Repo) Fetch(remote, branch string) (string, error) {
 	return ref, nil
 }
 
+// FetchRef fetches ref from remote into FETCH_HEAD and returns the fetched
+// commit. It writes no local ref, so following a pull request head once does
+// not leave a branch or remote-tracking ref behind.
+func (r *Repo) FetchRef(remote, ref string) (string, error) {
+	if remote == "" {
+		remote = "origin"
+	}
+	if strings.TrimSpace(ref) == "" {
+		return "", errors.New("fetch needs a ref")
+	}
+	if _, err := r.run("fetch", "--quiet", "--no-tags", remote, ref); err != nil {
+		return "", fmt.Errorf("fetch %s %s: %w", remote, ref, err)
+	}
+	out, err := r.run("rev-parse", "--verify", "FETCH_HEAD^{commit}")
+	if err != nil {
+		return "", fmt.Errorf("read FETCH_HEAD after fetching %s: %w", ref, err)
+	}
+	commit := strings.TrimSpace(string(out))
+	if commit == "" {
+		return "", fmt.Errorf("read FETCH_HEAD after fetching %s: empty commit", ref)
+	}
+	return commit, nil
+}
+
 // RemoteBranchSHA returns the commit SHA of branch on remote, reporting false
 // when the branch does not exist on the remote.
 func (r *Repo) RemoteBranchSHA(remote, branch string) (string, bool, error) {

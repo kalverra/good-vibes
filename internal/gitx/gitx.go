@@ -299,6 +299,23 @@ func (r *Repo) IsAncestor(commit, other string) (bool, error) {
 	return true, nil
 }
 
+// MergeBase returns the best common ancestor of two commits, which is where a
+// pull request branch left the base it was squashed onto.
+func (r *Repo) MergeBase(a, b string) (string, error) {
+	if strings.TrimSpace(a) == "" || strings.TrimSpace(b) == "" {
+		return "", errors.New("merge-base needs two commits")
+	}
+	out, err := r.run("merge-base", a, b)
+	if err != nil {
+		return "", err
+	}
+	base := strings.TrimSpace(string(out))
+	if base == "" {
+		return "", fmt.Errorf("merge-base %s %s: no common ancestor", a, b)
+	}
+	return base, nil
+}
+
 // projectPrefix returns the project path relative to the work tree root, in
 // slash form, or "" when they are the same directory.
 func (r *Repo) projectPrefix() (string, error) {
