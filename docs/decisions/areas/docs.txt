@@ -4,10 +4,10 @@
 
 ## Live
 
+- [File ADRs in area folders](../adr-area-folders.md) (2026-12-03): Add one ADR resolver that maps slugs to files by scanning the decisions tree, and route every command through it.
 - [Lead readers from code to the change behind it](../docs/commit-provenance.md) (2026-12-02): Make the change and ADR trailers good-vibes already writes survive squash merges and renames, and add a lookup that goes from any line of code to the change, ADR, and plan behind it.
 - [One decision-record module for ADR front matter](../docs/decision-record.md) (2026-12-01): Give the ADR's front matter one module in `docs` that owns its fields and every rule about them.
 - [Carry dates, tickets, and better summaries into ADRs](../docs/adr-front-matter.md) (2026-11-26): Close writes three things the binary already knows into the ADR: the date it closed, the proposal's tickets, and the ADRs the change built on.
-- [Group ADRs into areas with a bounded map](../docs/decision-areas.md) (2026-11-25): Give each ADR one **area**, a topic from a short list the project declares in config (for example `herdr`, `tui`, `runs`, `docs`, `changes`).
 - [Give the flow's document shape one leaf module](../docs/doc-shape.md) (2026-11-24): Add a small leaf module for the flow's document shape.
 - [Keep living docs concise and non-duplicative](../docs/concise-docs.md) (2026-11-19): Combine three lightweight layers so docs stay concise during a change and over time.
 - [Look up living docs and ADRs for any code path](../docs/docs-for-code.md) (2026-11-19): Look up living docs and ADRs for any code path
@@ -23,3 +23,7 @@
 - [Lint Markdown with rumdl](../docs/markdown-lint.md) (2026-11-01): Adopt rumdl as the Markdown linter with one shared config, a pinned tool, and a fixed corpus.
 - [Name llms.txt after the main project](../docs/docs-index-worktree.md) (2026-10-29): Derive the project name from the main git worktree, not from the current directory.
 - [Living docs and the change archive](../docs/living-docs.md) (2026-10-28): Add an `internal/docs` package that owns doc types, front matter, lint, list/get, the generated `llms.txt` map, and stale detection.
+
+## Replaced
+
+- [Group ADRs into areas with a bounded map](../docs/decision-areas.md) (2026-11-25): Give each ADR one **area**, a topic from a short list the project declares in config (for example `herdr`, `tui`, `runs`, `docs`, `changes`). Replaced by [File ADRs in area folders](../adr-area-folders.md).
