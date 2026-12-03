@@ -111,6 +111,7 @@ func TestStoreLoadsStateWithoutLedgerFields(t *testing.T) {
 	require.NotNil(t, run.InFlight)
 	assert.Zero(t, run.InFlight.VerifyMS)
 	assert.Empty(t, run.Commands)
+	assert.Empty(t, run.GateChecks)
 
 	require.NoError(t, store.Save(run))
 	out, err := os.ReadFile(store.Path(id))
@@ -118,6 +119,7 @@ func TestStoreLoadsStateWithoutLedgerFields(t *testing.T) {
 	assert.NotContains(t, string(out), "model_ms")
 	assert.NotContains(t, string(out), "command_ms")
 	assert.NotContains(t, string(out), "verify_ms")
+	assert.NotContains(t, string(out), "gate_checks")
 	assert.NotContains(t, string(out), "commands")
 }
 

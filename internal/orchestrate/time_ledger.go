@@ -28,8 +28,8 @@ type TimeBucket struct {
 
 // DuplicateWork is one command that matches a configured gate check by its
 // exact text. Runs and DurationMS come from the run's command log; GateRuns and
-// GateMS count the gate rows that ran the same check live, while GateReused
-// counts passes the gate took from the store instead.
+// GateMS count every gate that ran the same check over the whole run, while
+// GateReused counts passes the gate took from the store instead.
 type DuplicateWork struct {
 	Command    string
 	Check      string
@@ -56,9 +56,9 @@ type TimeLedger struct {
 }
 
 // BuildTimeLedger groups a usage rollup into display buckets and joins the run's
-// commands to the gate rows that ran the same configured check. It is pure, so
-// every view computes the same table from the same inputs.
-func BuildTimeLedger(usage Usage, commands []CommandStat, checks []CheckState) TimeLedger {
+// commands to the run's gate tally. It is pure, so every view computes the same
+// table from the same inputs.
+func BuildTimeLedger(usage Usage, commands []CommandStat, gates []CheckTally) TimeLedger {
 	worker := usage.Roles["worker"]
 	ledger := TimeLedger{HasSplit: worker.ModelMS > 0 || worker.CommandMS > 0}
 
@@ -99,7 +99,7 @@ func BuildTimeLedger(usage Usage, commands []CommandStat, checks []CheckState) T
 		}
 	}
 	ledger.Buckets = buckets
-	ledger.Duplicates = duplicateWork(commands, checks)
+	ledger.Duplicates = duplicateWork(commands, gates)
 	return ledger
 }
 
@@ -123,31 +123,15 @@ func bucketDuration(buckets []TimeBucket) int64 {
 	return total
 }
 
-// gateCheckRun counts how one check's rows ran or reused during the run.
-type gateCheckRun struct {
-	runs   int
-	reused int
-	ms     int64
-}
-
-// duplicateWork joins each command that repeats a configured check to the gate
-// rows that ran that check. The command order is the run's own order, slowest
-// first.
-func duplicateWork(commands []CommandStat, checks []CheckState) []DuplicateWork {
+// duplicateWork joins each command that repeats a configured check to every gate
+// run of that check. The command order is the run's own order, slowest first.
+func duplicateWork(commands []CommandStat, tallies []CheckTally) []DuplicateWork {
 	if len(commands) == 0 {
 		return nil
 	}
-	gate := make(map[string]gateCheckRun, len(checks))
-	for _, row := range checks {
-		run := gate[row.Name]
-		switch {
-		case row.Reused:
-			run.reused++
-		case row.State == CheckPassed || row.State == CheckFailed:
-			run.runs++
-			run.ms += max(row.DurationMS, 0)
-		}
-		gate[row.Name] = run
+	gate := make(map[string]CheckTally, len(tallies))
+	for _, tally := range tallies {
+		gate[tally.Name] = tally
 	}
 	var duplicates []DuplicateWork
 	for _, stat := range commands {
@@ -160,29 +144,14 @@ func duplicateWork(commands []CommandStat, checks []CheckState) []DuplicateWork 
 			Runs:       stat.Count,
 			DurationMS: stat.DurationMS,
 		}
-		if run, ok := gate[stat.Check]; ok {
-			duplicate.GateRuns = run.runs
-			duplicate.GateMS = run.ms
-			duplicate.GateReused = run.reused
+		if tally, ok := gate[stat.Check]; ok {
+			duplicate.GateRuns = tally.Runs
+			duplicate.GateMS = tally.DurationMS
+			duplicate.GateReused = tally.Reused
 		}
 		duplicates = append(duplicates, duplicate)
 	}
 	return duplicates
-}
-
-// CheckRows gathers the gate rows the run still holds: the sequential lane's
-// last verify, every parallel lane's last verify, and the final gate's.
-func (run *Run) CheckRows() []CheckState {
-	rows := append([]CheckState(nil), run.Checks...)
-	if run.Group != nil {
-		for _, lane := range run.Group.Lanes {
-			rows = append(rows, lane.Checks...)
-		}
-	}
-	if run.Gate != nil {
-		rows = append(rows, run.Gate.Checks...)
-	}
-	return rows
 }
 
 // timeBucketLine renders one bucket line for the summary, such as "Worker

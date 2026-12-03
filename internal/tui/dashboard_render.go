@@ -538,10 +538,10 @@ func (m *dashModel) renderUsage(width int) string {
 	}
 	if usage.HasLedger() {
 		var commands []orchestrate.CommandStat
-		var checks []orchestrate.CheckState
+		var checks []orchestrate.CheckTally
 		if m.runView.Run != nil {
 			commands = m.runView.Run.Commands
-			checks = m.runView.Run.CheckRows()
+			checks = m.runView.Run.GateChecks
 		}
 		ledger := orchestrate.BuildTimeLedger(usage, commands, checks)
 		if len(ledger.Buckets) > 0 {

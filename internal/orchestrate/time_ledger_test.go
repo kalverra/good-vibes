@@ -135,11 +135,9 @@ func TestBuildTimeLedgerJoinsDuplicateWork(t *testing.T) {
 		{Command: "go test -short ./...", Kind: "test", Check: "test", Count: 3, DurationMS: ledgerMS(3 * time.Minute)},
 		{Command: "go test ./internal/fix/", Kind: "test", Count: 2, DurationMS: ledgerMS(2 * time.Minute)},
 	}
-	checks := []orchestrate.CheckState{
-		{Name: "test", State: orchestrate.CheckPassed, DurationMS: ledgerMS(4 * time.Minute)},
-		{Name: "test", State: orchestrate.CheckPassed, DurationMS: ledgerMS(3 * time.Minute)},
-		{Name: "test", State: orchestrate.CheckPassed, Reused: true, ReusedFrom: "agent p1 t1"},
-		{Name: "lint", State: orchestrate.CheckPassed, DurationMS: ledgerMS(time.Minute)},
+	checks := []orchestrate.CheckTally{
+		{Name: "test", Runs: 2, Reused: 1, DurationMS: ledgerMS(7 * time.Minute)},
+		{Name: "lint", Runs: 1, DurationMS: ledgerMS(time.Minute)},
 	}
 
 	ledger := orchestrate.BuildTimeLedger(orchestrate.Usage{}, commands, checks)
@@ -155,25 +153,22 @@ func TestBuildTimeLedgerJoinsDuplicateWork(t *testing.T) {
 	}
 }
 
-func TestBuildTimeLedgerReadsGateRowsFromTheRun(t *testing.T) {
+func TestBuildTimeLedgerReadsGateTalliesFromTheRun(t *testing.T) {
 	t.Parallel()
 	run := summaryDoneRun()
 	run.Checkpoints[0].Usage.VerifyMS = ledgerMS(time.Minute)
 	run.Commands = []orchestrate.CommandStat{
 		{Command: "go test -short ./...", Kind: "test", Check: "test", Count: 2, DurationMS: ledgerMS(2 * time.Minute)},
 	}
-	run.Checks = []orchestrate.CheckState{
-		{Name: "test", State: orchestrate.CheckPassed, DurationMS: ledgerMS(4 * time.Minute)},
-	}
-	run.Gate.Checks = []orchestrate.CheckState{
-		{Name: "test", State: orchestrate.CheckPassed, Reused: true, ReusedFrom: "agent p1 t1"},
+	run.GateChecks = []orchestrate.CheckTally{
+		{Name: "test", Runs: 3, Reused: 1, DurationMS: ledgerMS(9 * time.Minute)},
 	}
 
 	summary := orchestrate.BuildSummary(run, summaryTodo(), summaryDoneHandoffs())
 
 	assert.Contains(t, summary, "## Where the time went")
 	assert.Contains(t, summary, "| `go test -short ./...` | test | 2 | 2m0s |")
-	assert.Contains(t, summary, "the gate ran `test` 1 time, 4m0s")
+	assert.Contains(t, summary, "the gate ran `test` 3 times, 9m0s")
 }
 
 func TestBuildSummaryWritesWhereTheTimeWent(t *testing.T) {

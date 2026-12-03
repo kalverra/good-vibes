@@ -233,7 +233,6 @@ func opencodeMessageSpend(message opencodeMessage) opencodeSpend {
 	providerID := message.ProviderID
 	cost := message.Cost
 	tokens := message.Tokens
-	parts := message.Content
 	time := message.Time
 	if info := message.Info; info != nil {
 		if kind == "" {
@@ -247,7 +246,6 @@ func opencodeMessageSpend(message opencodeMessage) opencodeSpend {
 		providerID = info.ProviderID
 		cost = info.Cost
 		tokens = info.Tokens
-		parts = info.Content
 		time = info.Time
 	}
 	if kind != "assistant" {
@@ -266,7 +264,7 @@ func opencodeMessageSpend(message opencodeMessage) opencodeSpend {
 		cost:      cost,
 		tokens:    tokens,
 		modelMS:   opencodeModelMS(time),
-		commandMS: opencodeCommandMS(parts),
+		commandMS: opencodeCommandMS(opencodeMessageParts(message)),
 	}
 }
 

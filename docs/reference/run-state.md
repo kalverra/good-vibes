@@ -55,6 +55,21 @@ Equal normalized commands merge, and the array keeps at most the 30 slowest by t
 log, a headless run, and a run saved before the field have no `commands` array, so an older record loads and renders
 unchanged.
 
+## Gate checks
+
+Every gate the run runs tallies its per-check outcome in a `gate_checks` array on the run record. The summary uses it to
+compare a turn's raw command with the gate's whole-run work, because the lane's `checks` rows keep only the last verify:
+
+| Field | Meaning |
+|---|---|
+| `name` | The configured check's name. |
+| `runs` | How many gates ran the check live. |
+| `reused` | How many gates took a saved pass instead of running it. |
+| `duration_ms` | Total live run time across those runs. |
+
+A skipped check adds nothing. A run saved before the field has no `gate_checks` array, so an older record loads and
+renders unchanged.
+
 ## The pair
 
 A new run can start from a **pair**: one worker and its reviewers for the whole run. The run saves the pair it used in a

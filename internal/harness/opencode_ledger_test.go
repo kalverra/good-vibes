@@ -121,6 +121,38 @@ func TestOpencodeSessionTimingAndCommands(t *testing.T) { //nolint:paralleltest 
 	}, commands, "only shell tools count, in message order")
 }
 
+// TestOpencodeMixedShapeCommandTimeAgreesWithCommands pins one nesting rule:
+// when an older message nests its info but keeps content at the top level, the
+// spend totals and the command log read the same parts.
+func TestOpencodeMixedShapeCommandTimeAgreesWithCommands(t *testing.T) { //nolint:paralleltest // uses PATH
+	requireUnix(t)
+	export := `{"messages": [
+		{"type": "assistant",
+		 "info": {"type": "assistant", "model": {"id": "m", "providerID": "p"},
+			"time": {"created": 1000, "streamed": 2000}},
+		 "content": [{"type": "tool", "name": "shell",
+			"state": {"input": {"command": "printf ok"}},
+			"time": {"ran": 2000, "completed": 4500}}]}
+	]}`
+	binDir := writeOpencodeLedgerFake(t, `[{"id":"ses-mixed"}]`, export)
+	setPath(t, binDir)
+
+	ledger := opencodeLedger(t)
+	totals, _, err := ledger.SessionUsage(t.TempDir(), "ignored-pin")
+	require.NoError(t, err)
+	usage := totals["p/m"]
+	assert.Equal(t, int64(1000), usage.ModelMS)
+	assert.Equal(t, int64(2500), usage.CommandMS)
+
+	commandLog, ok := ledger.(harness.CommandLog)
+	require.True(t, ok)
+	commands, err := commandLog.SessionCommands(t.TempDir(), "ignored-pin")
+	require.NoError(t, err)
+	assert.Equal(t, []harness.CommandRun{
+		{Command: "printf ok", DurationMS: 2500},
+	}, commands, "the command log reads the same parts as the totals")
+}
+
 // TestOpencodeSessionUsageEmptyList returns nothing to bill for a project with
 // no sessions, without running export.
 func TestOpencodeSessionUsageEmptyList(t *testing.T) { //nolint:paralleltest // uses PATH

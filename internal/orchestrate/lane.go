@@ -330,6 +330,11 @@ func (l *lane) addCommands(commands []harness.CommandRun) {
 	l.recorder().RecordCommands(commands)
 }
 
+// addCheckTally folds one gate's per-check results into the run's gate tally.
+func (l *lane) addCheckTally(checks []gate.CheckResult) {
+	l.recorder().RecordCheckTally(checks)
+}
+
 // agentRole names a role's Herdr agent. Every lane adds its phase so a new
 // phase gets its own agents.
 func (l *lane) agentRole(role string) string {
@@ -1757,6 +1762,7 @@ func (l *lane) verifyCommands(
 		Store:    store,
 	})
 	l.settleChecks(into)
+	l.addCheckTally(verification.Checks)
 	if verification.Passed() {
 		l.cur().Verify = "passed"
 	} else {

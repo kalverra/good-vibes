@@ -130,7 +130,7 @@ func writeSummaryTime(b *strings.Builder, run *Run) {
 	if !usage.HasLedger() {
 		return
 	}
-	ledger := BuildTimeLedger(usage, run.Commands, run.CheckRows())
+	ledger := BuildTimeLedger(usage, run.Commands, run.GateChecks)
 	b.WriteString("## Where the time went\n\n")
 	b.WriteString("| Bucket | Time | Share |\n")
 	b.WriteString("| --- | ---: | ---: |\n")

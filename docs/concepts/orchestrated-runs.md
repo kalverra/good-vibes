@@ -1264,8 +1264,8 @@ The summary covers:
   into worker model, worker commands, worker other, gate checks, review, and other, each with its share of the duration.
   A run whose harness reported no split shows one `Worker (split unknown)` row. Parallel lanes that overlap add an
   `Overlap` row naming the excess. After the table come up to five slowest commands, then one bullet per command that
-  repeated a full configured check, beside the gate's own runs of that check. The section is absent for a run that
-  recorded none of these fields, so older summaries keep their shape.
+  repeated a full configured check, beside every gate run of that check the run tallied. The section is absent for a run
+  that recorded none of these fields, so older summaries keep their shape.
 - **Phases**: each phase's tasks, totals, checkpoint names, review-fix and integration counts, and its handoff's `Done`
   text as written. A missing handoff or section says so; totals list input, output, cache-read, and cache-write tokens.
 - **Final gate**: review rounds and verify failures used, the final verify result, and the issues still open.

@@ -145,6 +145,11 @@ type Run struct {
 	// commandLimit entries, slowest first. It is empty for a harness with no
 	// command log and for a run saved before the field.
 	Commands []CommandStat `json:"commands,omitempty"`
+	// GateChecks tallies every gate the run ran, one entry per configured
+	// check. It counts live runs and reused passes across the whole run, so a
+	// duplicate-work line can compare a turn's raw command with all of the
+	// gate's work. It is empty for a run saved before the field.
+	GateChecks []CheckTally `json:"gate_checks,omitempty"`
 }
 
 // CommandStat is one shell command a turn ran, merged by normalized text. Kind
@@ -155,6 +160,16 @@ type CommandStat struct {
 	Kind       string `json:"kind,omitempty"`
 	Check      string `json:"check,omitempty"`
 	Count      int    `json:"count,omitempty"`
+	DurationMS int64  `json:"duration_ms,omitempty"`
+}
+
+// CheckTally is one configured check's gate work over a whole run. Runs counts
+// the gates that ran it live, Reused counts the gates that took a saved pass,
+// and DurationMS sums the live run time.
+type CheckTally struct {
+	Name       string `json:"name"`
+	Runs       int    `json:"runs,omitempty"`
+	Reused     int    `json:"reused,omitempty"`
 	DurationMS int64  `json:"duration_ms,omitempty"`
 }
 
