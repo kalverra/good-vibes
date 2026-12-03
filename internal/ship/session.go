@@ -768,7 +768,7 @@ func (s *session) grouping() string {
 
 // commits counts the commits the branch will hold at the current grouping.
 func (s *session) commits() int {
-	plans, err := orchestrate.CommitPlans(s.run, s.grouping())
+	plans, err := orchestrate.CommitPlans(s.run, s.grouping(), nil)
 	if err != nil {
 		return 0
 	}

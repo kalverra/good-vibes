@@ -26,19 +26,21 @@ const (
 
 // CommitPlans turns a run's checkpoints into the commits a replay should write.
 // The grouping is task (one per checkpoint), phase (one per phase, using the
-// last tree), or squash (one commit with the final tree).
-func CommitPlans(run *Run, per string) ([]gitx.CommitPlan, error) {
+// last tree), or squash (one commit with the final tree). A nil changed skips
+// path classification and leaves every commit to its note.
+func CommitPlans(run *Run, per string, changed ChangedPaths) ([]gitx.CommitPlan, error) {
 	if run == nil {
 		return nil, errors.New("build commit plans: nil run")
 	}
 	if len(run.Checkpoints) == 0 {
 		return nil, fmt.Errorf("run %s has no checkpoints", run.ID)
 	}
+	pathTypes := classifyCheckpoints(run, changed)
 	switch per {
 	case PerTask:
-		return taskPlans(run), nil
+		return taskPlans(run, pathTypes), nil
 	case PerPhase:
-		return phasePlans(run)
+		return phasePlans(run, pathTypes)
 	case PerSquash:
 		return squashPlans(run), nil
 	default:
@@ -52,19 +54,42 @@ func CommitPlans(run *Run, per string) ([]gitx.CommitPlan, error) {
 	}
 }
 
+// classifyCheckpoints returns the path type for each checkpoint, diffing each
+// tree against the one before it and starting from the run's base. A missing
+// tree or a diff error leaves that checkpoint without a path type, so a replay
+// never fails over classification.
+func classifyCheckpoints(run *Run, changed ChangedPaths) []CommitType {
+	types := make([]CommitType, len(run.Checkpoints))
+	if changed == nil {
+		return types
+	}
+	from := run.Base
+	for i, checkpoint := range run.Checkpoints {
+		if checkpoint.Tree == "" {
+			continue
+		}
+		paths, err := changed(from, checkpoint.Tree)
+		if err == nil {
+			types[i] = ClassifyPaths(paths)
+		}
+		from = checkpoint.Tree
+	}
+	return types
+}
+
 // taskPlans writes one commit per approved task. The final gate and auto-close
 // checkpoints each get their own commit without a Phase trailer.
-func taskPlans(run *Run) []gitx.CommitPlan {
+func taskPlans(run *Run, pathTypes []CommitType) []gitx.CommitPlan {
 	plans := make([]gitx.CommitPlan, 0, len(run.Checkpoints))
-	for _, checkpoint := range run.Checkpoints {
+	for i, checkpoint := range run.Checkpoints {
 		var message string
 		switch {
 		case checkpoint.Close:
-			message = closeCommitMessage(run, checkpoint)
+			message = closeCommitMessage(run, checkpoint, pathTypes[i])
 		case checkpoint.Final:
-			message = finalCommitMessage(run, checkpoint)
+			message = finalCommitMessage(run, checkpoint, pathTypes[i])
 		default:
-			message = taskCommitMessage(run, checkpoint)
+			message = taskCommitMessage(run, checkpoint, pathTypes[i])
 		}
 		plans = append(plans, gitx.CommitPlan{
 			Tree:    checkpoint.Tree,
@@ -75,8 +100,9 @@ func taskPlans(run *Run) []gitx.CommitPlan {
 	return plans
 }
 
-func taskCommitMessage(run *Run, checkpoint Checkpoint) string {
+func taskCommitMessage(run *Run, checkpoint Checkpoint, pathType CommitType) string {
 	subject, overflow := resolveSubject(checkpoint)
+	subject = applyTypeChoice(subject, pathType)
 	body := strings.TrimSpace(checkpoint.CommitBody)
 	if body == "" {
 		body = overflow
@@ -89,21 +115,50 @@ func taskCommitMessage(run *Run, checkpoint Checkpoint) string {
 }
 
 // finalCommitMessage formats the commit written for a final-gate checkpoint.
-func finalCommitMessage(run *Run, checkpoint Checkpoint) string {
+func finalCommitMessage(run *Run, checkpoint Checkpoint, pathType CommitType) string {
 	subject := normalizeSubject(checkpoint.CommitSubject)
 	if subject == "" {
 		subject = normalizeSubject("Address final gate findings for " + run.Slug)
 	}
+	subject = applyTypeChoice(subject, pathType)
 	return formattedCommit(subject, checkpoint.CommitBody, formatTrailers(run, 0, "", nil))
 }
 
 // closeCommitMessage formats the commit written for an auto-close checkpoint.
-func closeCommitMessage(run *Run, checkpoint Checkpoint) string {
+func closeCommitMessage(run *Run, checkpoint Checkpoint, pathType CommitType) string {
 	subject := normalizeSubject(checkpoint.CommitSubject)
 	if subject == "" {
 		subject = normalizeSubject("Close " + run.Slug + " into ADR")
 	}
+	subject = applyTypeChoice(subject, pathType)
 	return formattedCommit(subject, checkpoint.CommitBody, formatTrailers(run, 0, "", nil))
+}
+
+// applyTypeChoice gives a subject the type its diff or its note calls for. The
+// note's revert always wins, because a revert names intent that no path can
+// show. A path type otherwise wins over the note's type, and the note's type
+// stands when the paths do not settle on one.
+func applyTypeChoice(subject string, pathType CommitType) string {
+	header := ParseHeader(subject)
+	kind := chooseCommitType(header.Type, pathType)
+	if kind == header.Type {
+		return subject
+	}
+	header.Type = kind
+	header.Description = truncateDescription(header.Description, maxSubjectRunes-header.prefixRunes())
+	return header.String()
+}
+
+// chooseCommitType picks the commit type from the note's type and the type its
+// changed paths imply.
+func chooseCommitType(noteType, pathType CommitType) CommitType {
+	if noteType == CommitRevert {
+		return noteType
+	}
+	if pathType != "" {
+		return pathType
+	}
+	return noteType
 }
 
 // formattedCommit writes one checkpoint's commit, lifting any breaking-change
@@ -118,7 +173,7 @@ func formattedCommit(subject, body, trailers string) string {
 }
 
 // phasePlans writes one commit per phase, using that phase's last tree.
-func phasePlans(run *Run) ([]gitx.CommitPlan, error) {
+func phasePlans(run *Run, pathTypes []CommitType) ([]gitx.CommitPlan, error) {
 	var plans []gitx.CommitPlan
 	phase := 0
 	var checkpoints []Checkpoint
@@ -149,7 +204,7 @@ func phasePlans(run *Run) ([]gitx.CommitPlan, error) {
 			),
 		})
 	}
-	for _, checkpoint := range run.Checkpoints {
+	for i, checkpoint := range run.Checkpoints {
 		if checkpoint.Phase < phase {
 			return nil, fmt.Errorf(
 				"checkpoint %s is out of order: phase %d after phase %d",
@@ -162,9 +217,9 @@ func phasePlans(run *Run) ([]gitx.CommitPlan, error) {
 			// The gate fix and auto-close are not phase tasks, so each gets its
 			// own commit instead of folding into the last phase.
 			flush()
-			message := finalCommitMessage(run, checkpoint)
+			message := finalCommitMessage(run, checkpoint, pathTypes[i])
 			if checkpoint.Close {
-				message = closeCommitMessage(run, checkpoint)
+				message = closeCommitMessage(run, checkpoint, pathTypes[i])
 			}
 			plans = append(plans, gitx.CommitPlan{
 				Tree:    checkpoint.Tree,

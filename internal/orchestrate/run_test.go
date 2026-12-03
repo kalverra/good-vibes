@@ -4926,7 +4926,7 @@ func TestRunParallelGroupCommitPlans(t *testing.T) {
 	require.NoError(t, err, output)
 	require.Len(t, run.Checkpoints, 2)
 
-	plans, err := orchestrate.CommitPlans(run, orchestrate.PerTask)
+	plans, err := orchestrate.CommitPlans(run, orchestrate.PerTask, nil)
 	require.NoError(t, err)
 	require.Len(t, plans, 2, "a group lands as one commit per phase")
 
@@ -4939,7 +4939,7 @@ func TestRunParallelGroupCommitPlans(t *testing.T) {
 	assert.Contains(t, files, "lane-p1.txt")
 	assert.Contains(t, files, "lane-p2.txt")
 
-	perPhase, err := orchestrate.CommitPlans(run, orchestrate.PerPhase)
+	perPhase, err := orchestrate.CommitPlans(run, orchestrate.PerPhase, nil)
 	require.NoError(t, err)
 	require.Len(t, perPhase, 2)
 	assert.Equal(t, plans[1].Tree, perPhase[1].Tree)
@@ -6863,7 +6863,7 @@ func TestRunParallelGroupEarlyConflictThenCombinedVerifyFailure(t *testing.T) {
 	assert.Equal(t, []int{1, 2, 3, 3}, phases,
 		"an early conflict files under its own phase, so replay stays in design order")
 
-	plans, err := orchestrate.CommitPlans(run, orchestrate.PerPhase)
+	plans, err := orchestrate.CommitPlans(run, orchestrate.PerPhase, nil)
 	require.NoError(t, err)
 	require.Len(t, plans, 3, "one commit per group phase")
 	assert.Equal(t, "resolved\n", readDesign(t, filepath.Join(runWorktree(t, dir), "shared.txt")))

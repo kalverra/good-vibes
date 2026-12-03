@@ -104,7 +104,7 @@ func TestReplayedGroupingSurvivesResumeForRealCommits(t *testing.T) {
 	assert.NotContains(t, output, "the worker moved branch")
 	assert.Equal(
 		t,
-		"Second task\nFirst task",
+		"docs: Second task\nFirst task",
 		gitOutput(t, dir, "log", "--format=%s", resumed.Base+"..refs/heads/"+resumed.Branch),
 	)
 	assert.Equal(

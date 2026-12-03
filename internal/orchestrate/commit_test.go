@@ -27,7 +27,7 @@ func checkpointRun() *orchestrate.Run {
 
 func TestCommitPlansPerTask(t *testing.T) {
 	t.Parallel()
-	plans, err := orchestrate.CommitPlans(checkpointRun(), orchestrate.PerTask)
+	plans, err := orchestrate.CommitPlans(checkpointRun(), orchestrate.PerTask, nil)
 	require.NoError(t, err)
 	require.Len(t, plans, 3)
 
@@ -42,7 +42,7 @@ func TestCommitPlansPerTask(t *testing.T) {
 
 func TestCommitPlansPerPhase(t *testing.T) {
 	t.Parallel()
-	plans, err := orchestrate.CommitPlans(checkpointRun(), orchestrate.PerPhase)
+	plans, err := orchestrate.CommitPlans(checkpointRun(), orchestrate.PerPhase, nil)
 	require.NoError(t, err)
 	require.Len(t, plans, 2)
 
@@ -74,7 +74,7 @@ func TestCommitPlansTaskTrailers(t *testing.T) {
 		},
 	}
 
-	taskPlans, err := orchestrate.CommitPlans(run, orchestrate.PerTask)
+	taskPlans, err := orchestrate.CommitPlans(run, orchestrate.PerTask, nil)
 	require.NoError(t, err)
 	require.Len(t, taskPlans, 3)
 
@@ -92,7 +92,7 @@ func TestCommitPlansTaskTrailers(t *testing.T) {
 	assert.Empty(t, provenance.Parse(taskPlans[2].Message).Tasks,
 		"a checkpoint without a task number writes no Task trailer")
 
-	phasePlans, err := orchestrate.CommitPlans(run, orchestrate.PerPhase)
+	phasePlans, err := orchestrate.CommitPlans(run, orchestrate.PerPhase, nil)
 	require.NoError(t, err)
 	require.Len(t, phasePlans, 1)
 	assert.Equal(t,
@@ -100,7 +100,7 @@ func TestCommitPlansTaskTrailers(t *testing.T) {
 		provenance.Parse(phasePlans[0].Message).Tasks,
 	)
 
-	squashPlans, err := orchestrate.CommitPlans(run, orchestrate.PerSquash)
+	squashPlans, err := orchestrate.CommitPlans(run, orchestrate.PerSquash, nil)
 	require.NoError(t, err)
 	require.Len(t, squashPlans, 1)
 	assert.Equal(t,
@@ -121,7 +121,7 @@ func finalCheckpointRun() *orchestrate.Run {
 
 func TestCommitPlansFinalCheckpointPerTask(t *testing.T) {
 	t.Parallel()
-	plans, err := orchestrate.CommitPlans(finalCheckpointRun(), orchestrate.PerTask)
+	plans, err := orchestrate.CommitPlans(finalCheckpointRun(), orchestrate.PerTask, nil)
 	require.NoError(t, err)
 	require.Len(t, plans, 4)
 
@@ -136,7 +136,7 @@ func TestCommitPlansFinalCheckpointPerTask(t *testing.T) {
 
 func TestCommitPlansFinalCheckpointPerPhase(t *testing.T) {
 	t.Parallel()
-	plans, err := orchestrate.CommitPlans(finalCheckpointRun(), orchestrate.PerPhase)
+	plans, err := orchestrate.CommitPlans(finalCheckpointRun(), orchestrate.PerPhase, nil)
 	require.NoError(t, err)
 	require.Len(t, plans, 3)
 
@@ -155,7 +155,7 @@ func TestCommitPlansFinalCheckpointPerPhase(t *testing.T) {
 
 func TestCommitPlansFinalCheckpointSquash(t *testing.T) {
 	t.Parallel()
-	plans, err := orchestrate.CommitPlans(finalCheckpointRun(), orchestrate.PerSquash)
+	plans, err := orchestrate.CommitPlans(finalCheckpointRun(), orchestrate.PerSquash, nil)
 	require.NoError(t, err)
 	require.Len(t, plans, 1)
 
@@ -166,7 +166,7 @@ func TestCommitPlansFinalCheckpointSquash(t *testing.T) {
 
 func TestCommitPlansSquash(t *testing.T) {
 	t.Parallel()
-	plans, err := orchestrate.CommitPlans(checkpointRun(), orchestrate.PerSquash)
+	plans, err := orchestrate.CommitPlans(checkpointRun(), orchestrate.PerSquash, nil)
 	require.NoError(t, err)
 	require.Len(t, plans, 1)
 
@@ -184,20 +184,20 @@ func TestCommitPlansSquash(t *testing.T) {
 
 func TestCommitPlansErrors(t *testing.T) {
 	t.Parallel()
-	_, err := orchestrate.CommitPlans(nil, orchestrate.PerTask)
+	_, err := orchestrate.CommitPlans(nil, orchestrate.PerTask, nil)
 	require.Error(t, err)
 
-	_, err = orchestrate.CommitPlans(&orchestrate.Run{Slug: "x"}, orchestrate.PerTask)
+	_, err = orchestrate.CommitPlans(&orchestrate.Run{Slug: "x"}, orchestrate.PerTask, nil)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "no checkpoints")
 
-	_, err = orchestrate.CommitPlans(checkpointRun(), "weekly")
+	_, err = orchestrate.CommitPlans(checkpointRun(), "weekly", nil)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "unknown commit grouping")
 
 	outOfOrder := checkpointRun()
 	outOfOrder.Checkpoints[2].Phase = 0
-	_, err = orchestrate.CommitPlans(outOfOrder, orchestrate.PerPhase)
+	_, err = orchestrate.CommitPlans(outOfOrder, orchestrate.PerPhase, nil)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "out of order")
 }
@@ -265,7 +265,7 @@ func TestCommitPlansSubjectNormalizationAndWrapping(t *testing.T) {
 					CommitBody:    tc.body,
 				}},
 			}
-			plans, err := orchestrate.CommitPlans(run, orchestrate.PerTask)
+			plans, err := orchestrate.CommitPlans(run, orchestrate.PerTask, nil)
 			require.NoError(t, err)
 			require.Len(t, plans, 1)
 
@@ -297,7 +297,7 @@ func TestCommitPlansTypedSubjectCapsDescription(t *testing.T) {
 				"to every authenticated gateway endpoint in the service",
 		}},
 	}
-	plans, err := orchestrate.CommitPlans(run, orchestrate.PerTask)
+	plans, err := orchestrate.CommitPlans(run, orchestrate.PerTask, nil)
 	require.NoError(t, err)
 	require.Len(t, plans, 1)
 
@@ -307,6 +307,175 @@ func TestCommitPlansTypedSubjectCapsDescription(t *testing.T) {
 	assert.True(t, strings.HasSuffix(subject, "..."), subject)
 	assert.LessOrEqual(t, utf8.RuneCountInString(subject), 72)
 	assert.Greater(t, utf8.RuneCountInString(subject), len("feat(api)!: ..."))
+}
+
+func TestCommitPlansTaskTypeFromPaths(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name    string
+		subject string
+		paths   []string
+		err     error
+		want    string
+	}{
+		{
+			name:    "untyped note typed by its test diff",
+			subject: "Add the table",
+			paths:   []string{"internal/store/table_test.go"},
+			want:    "test: Add the table",
+		},
+		{
+			name:    "path wins over the note's type",
+			subject: "feat(api): add token bucket limiter",
+			paths:   []string{"docs/guide/rate-limits.md"},
+			want:    "docs(api): add token bucket limiter",
+		},
+		{
+			name:    "revert keeps the note's type",
+			subject: "revert: undo the cache removal",
+			paths:   []string{"docs/guide/rate-limits.md"},
+			want:    "revert: undo the cache removal",
+		},
+		{
+			name:    "mixed paths leave the note's type",
+			subject: "fix(api): handle the empty bucket",
+			paths:   []string{"internal/api/bucket.go", "README.md"},
+			want:    "fix(api): handle the empty bucket",
+		},
+		{
+			name:    "a diff error leaves the note's type",
+			subject: "fix(api): handle the empty bucket",
+			err:     assert.AnError,
+			want:    "fix(api): handle the empty bucket",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			run := &orchestrate.Run{
+				Slug: "rate-limit-api",
+				Base: "base",
+				Checkpoints: []orchestrate.Checkpoint{{
+					Name:          "task-1",
+					Phase:         1,
+					PhaseName:     "Storage",
+					Task:          1,
+					Tree:          "t1",
+					Message:       "fallback",
+					CommitSubject: tc.subject,
+				}},
+			}
+			plans, err := orchestrate.CommitPlans(run, orchestrate.PerTask, func(from, to string) ([]string, error) {
+				assert.Equal(t, "base", from)
+				assert.Equal(t, "t1", to)
+				return tc.paths, tc.err
+			})
+			require.NoError(t, err)
+			require.Len(t, plans, 1)
+			assert.Equal(t, tc.want, strings.Split(plans[0].Message, "\n")[0])
+		})
+	}
+}
+
+func TestCommitPlansPathsChainFromThePreviousCheckpoint(t *testing.T) {
+	t.Parallel()
+	run := checkpointRun()
+	run.Base = "base"
+	var calls [][2]string
+	_, err := orchestrate.CommitPlans(run, orchestrate.PerTask, func(from, to string) ([]string, error) {
+		calls = append(calls, [2]string{from, to})
+		return nil, nil
+	})
+	require.NoError(t, err)
+	assert.Equal(t, [][2]string{{"base", "t1"}, {"t1", "t2"}, {"t2", "t3"}}, calls)
+}
+
+func TestCommitPlansOneDiffErrorLeavesThatCommitUntyped(t *testing.T) {
+	t.Parallel()
+	run := checkpointRun()
+	run.Base = "base"
+	run.Checkpoints[0].CommitSubject = "Add the table"
+	run.Checkpoints[1].CommitSubject = "Add the index"
+	run.Checkpoints[2].CommitSubject = "Add the handler"
+
+	plans, err := orchestrate.CommitPlans(run, orchestrate.PerTask, func(_, to string) ([]string, error) {
+		if to == "t2" {
+			return nil, assert.AnError
+		}
+		return []string{"docs/guide.md"}, nil
+	})
+	require.NoError(t, err)
+	require.Len(t, plans, 3)
+	assert.Equal(t, "docs: Add the table", strings.Split(plans[0].Message, "\n")[0])
+	assert.Equal(t, "Add the index", strings.Split(plans[1].Message, "\n")[0])
+	assert.Equal(t, "docs: Add the handler", strings.Split(plans[2].Message, "\n")[0])
+}
+
+func TestCommitPlansCloseAndFinalTypeFromPaths(t *testing.T) {
+	t.Parallel()
+	run := finalCheckpointRun()
+	run.Base = "base"
+	run.Checkpoints = append(run.Checkpoints, orchestrate.Checkpoint{
+		Name:    "close",
+		Phase:   2,
+		Close:   true,
+		Tree:    "tc",
+		Message: "Close the change",
+	})
+
+	paths := map[string][]string{
+		"t1": {"internal/api/handler_test.go"},
+		"tf": {"internal/orchestrate/final_test.go"},
+		"tc": {"docs/decisions/rate-limit-api.md", "changes/rate-limit-api/closeout.md"},
+	}
+	changed := func(_, to string) ([]string, error) {
+		return paths[to], nil
+	}
+
+	taskPlans, err := orchestrate.CommitPlans(run, orchestrate.PerTask, changed)
+	require.NoError(t, err)
+	require.Len(t, taskPlans, 5)
+	assert.Equal(t, "test: Add the table", strings.Split(taskPlans[0].Message, "\n")[0])
+	assert.Equal(
+		t,
+		"test: Address final gate findings for rate-limit-api",
+		strings.Split(taskPlans[3].Message, "\n")[0],
+	)
+	assert.Equal(t, "docs: Close rate-limit-api into ADR", strings.Split(taskPlans[4].Message, "\n")[0])
+
+	phasePlans, err := orchestrate.CommitPlans(run, orchestrate.PerPhase, changed)
+	require.NoError(t, err)
+	require.Len(t, phasePlans, 4)
+	assert.Equal(t, "API", strings.Split(phasePlans[1].Message, "\n")[0])
+	assert.Equal(
+		t,
+		"test: Address final gate findings for rate-limit-api",
+		strings.Split(phasePlans[2].Message, "\n")[0],
+	)
+	assert.Equal(t, "docs: Close rate-limit-api into ADR", strings.Split(phasePlans[3].Message, "\n")[0])
+}
+
+func TestCommitPlansFinalAndCloseNoteTypeWithoutPathType(t *testing.T) {
+	t.Parallel()
+	run := finalCheckpointRun()
+	run.Base = "base"
+	run.Checkpoints[3].CommitSubject = "fix: correct the final migration"
+	run.Checkpoints = append(run.Checkpoints, orchestrate.Checkpoint{
+		Name:          "close",
+		Phase:         2,
+		Close:         true,
+		Tree:          "tc",
+		Message:       "Close the change",
+		CommitSubject: "chore: archive the change",
+	})
+
+	plans, err := orchestrate.CommitPlans(run, orchestrate.PerTask, func(_, _ string) ([]string, error) {
+		return []string{"internal/api/handler.go"}, nil
+	})
+	require.NoError(t, err)
+	require.Len(t, plans, 5)
+	assert.Equal(t, "fix: correct the final migration", strings.Split(plans[3].Message, "\n")[0])
+	assert.Equal(t, "chore: archive the change", strings.Split(plans[4].Message, "\n")[0])
 }
 
 func TestCommitPlansBreakingChangeFooter(t *testing.T) {
@@ -327,7 +496,7 @@ func TestCommitPlansBreakingChangeFooter(t *testing.T) {
 				"Clients should migrate before the next release.",
 		}},
 	}
-	plans, err := orchestrate.CommitPlans(run, orchestrate.PerTask)
+	plans, err := orchestrate.CommitPlans(run, orchestrate.PerTask, nil)
 	require.NoError(t, err)
 	require.Len(t, plans, 1)
 	msg := plans[0].Message
@@ -360,7 +529,7 @@ func TestCommitPlansBreakingChangeFooterUntypedSubject(t *testing.T) {
 			CommitBody:    "BREAKING CHANGE: /v1/batch is gone.",
 		}},
 	}
-	plans, err := orchestrate.CommitPlans(run, orchestrate.PerTask)
+	plans, err := orchestrate.CommitPlans(run, orchestrate.PerTask, nil)
 	require.NoError(t, err)
 	require.Len(t, plans, 1)
 
@@ -386,7 +555,7 @@ func TestCommitPlansBreakingChangeFootersDeduped(t *testing.T) {
 				"BREAKING CHANGE: the config key moved to `server.address` and the old key is ignored.",
 		}},
 	}
-	plans, err := orchestrate.CommitPlans(run, orchestrate.PerTask)
+	plans, err := orchestrate.CommitPlans(run, orchestrate.PerTask, nil)
 	require.NoError(t, err)
 	require.Len(t, plans, 1)
 	msg := plans[0].Message
@@ -417,7 +586,7 @@ func TestCommitPlansBreakingChangeRecapsDescription(t *testing.T) {
 			CommitBody: "BREAKING CHANGE: the limiter rejects bursts.",
 		}},
 	}
-	plans, err := orchestrate.CommitPlans(run, orchestrate.PerTask)
+	plans, err := orchestrate.CommitPlans(run, orchestrate.PerTask, nil)
 	require.NoError(t, err)
 	require.Len(t, plans, 1)
 
@@ -455,7 +624,7 @@ func TestCommitPlansPhaseBreakingChangesDeduped(t *testing.T) {
 			},
 		},
 	}
-	plans, err := orchestrate.CommitPlans(run, orchestrate.PerPhase)
+	plans, err := orchestrate.CommitPlans(run, orchestrate.PerPhase, nil)
 	require.NoError(t, err)
 	require.Len(t, plans, 1)
 	msg := plans[0].Message
@@ -508,7 +677,7 @@ func TestCommitPlansSquashBreakingChangesDeduped(t *testing.T) {
 			},
 		},
 	}
-	plans, err := orchestrate.CommitPlans(run, orchestrate.PerSquash)
+	plans, err := orchestrate.CommitPlans(run, orchestrate.PerSquash, nil)
 	require.NoError(t, err)
 	require.Len(t, plans, 1)
 	msg := plans[0].Message
@@ -538,7 +707,7 @@ func TestCommitPlansIgnoresBreakingTokenInCodeFence(t *testing.T) {
 				"Explains the footer token.",
 		}},
 	}
-	plans, err := orchestrate.CommitPlans(run, orchestrate.PerTask)
+	plans, err := orchestrate.CommitPlans(run, orchestrate.PerTask, nil)
 	require.NoError(t, err)
 	require.Len(t, plans, 1)
 	msg := plans[0].Message
@@ -577,7 +746,7 @@ func TestCommitPlansBodyWrapping(t *testing.T) {
 			CommitBody:    body,
 		}},
 	}
-	plans, err := orchestrate.CommitPlans(run, orchestrate.PerTask)
+	plans, err := orchestrate.CommitPlans(run, orchestrate.PerTask, nil)
 	require.NoError(t, err)
 	require.Len(t, plans, 1)
 
@@ -621,7 +790,7 @@ func TestCommitPlansFallbackOnLongMultiSentenceTodo(t *testing.T) {
 			Message:   rawTodo,
 		}},
 	}
-	plans, err := orchestrate.CommitPlans(run, orchestrate.PerTask)
+	plans, err := orchestrate.CommitPlans(run, orchestrate.PerTask, nil)
 	require.NoError(t, err)
 	require.Len(t, plans, 1)
 
@@ -673,7 +842,7 @@ func TestCommitPlansRichMetadataAcrossGroupings(t *testing.T) {
 		},
 	}
 
-	phasePlans, err := orchestrate.CommitPlans(run, orchestrate.PerPhase)
+	phasePlans, err := orchestrate.CommitPlans(run, orchestrate.PerPhase, nil)
 	require.NoError(t, err)
 	require.Len(t, phasePlans, 2)
 
@@ -688,7 +857,7 @@ func TestCommitPlansRichMetadataAcrossGroupings(t *testing.T) {
 	assert.Contains(t, phasePlans[1].Message, "Satisfies staticcheck without altering trailer output.")
 	assert.NotContains(t, phasePlans[1].Message, "Phase:")
 
-	squash, err := orchestrate.CommitPlans(run, orchestrate.PerSquash)
+	squash, err := orchestrate.CommitPlans(run, orchestrate.PerSquash, nil)
 	require.NoError(t, err)
 	require.Len(t, squash, 1)
 
@@ -734,14 +903,14 @@ func TestCommitPlansParallelLaneCheckpoints(t *testing.T) {
 		},
 	}
 
-	taskPlans, err := orchestrate.CommitPlans(run, orchestrate.PerTask)
+	taskPlans, err := orchestrate.CommitPlans(run, orchestrate.PerTask, nil)
 	require.NoError(t, err)
 	require.Len(t, taskPlans, 2)
 	assert.Equal(t, "Storage", strings.Split(taskPlans[0].Message, "\n")[0])
 	assert.Contains(t, taskPlans[0].Message, "- Add bucket schema: Needed for durable quota tracking")
 	assert.Contains(t, taskPlans[0].Message, "- Add store queries: Supports atomic token updates")
 
-	phasePlans, err := orchestrate.CommitPlans(run, orchestrate.PerPhase)
+	phasePlans, err := orchestrate.CommitPlans(run, orchestrate.PerPhase, nil)
 	require.NoError(t, err)
 	require.Len(t, phasePlans, 2)
 	assert.Equal(t, "Storage", strings.Split(phasePlans[0].Message, "\n")[0])
@@ -749,7 +918,7 @@ func TestCommitPlansParallelLaneCheckpoints(t *testing.T) {
 	assert.Contains(t, phasePlans[0].Message, "- Add store queries: Supports atomic token updates")
 	assert.NotContains(t, phasePlans[0].Message, "- Storage:")
 
-	squashPlans, err := orchestrate.CommitPlans(run, orchestrate.PerSquash)
+	squashPlans, err := orchestrate.CommitPlans(run, orchestrate.PerSquash, nil)
 	require.NoError(t, err)
 	require.Len(t, squashPlans, 1)
 	assert.Equal(t, "Add rate limiting to the public API", strings.Split(squashPlans[0].Message, "\n")[0])
@@ -790,7 +959,7 @@ func TestCommitPlansCloseCheckpoint(t *testing.T) {
 
 	t.Run("per task", func(t *testing.T) {
 		t.Parallel()
-		plans, err := orchestrate.CommitPlans(closeCheckpointRun(), orchestrate.PerTask)
+		plans, err := orchestrate.CommitPlans(closeCheckpointRun(), orchestrate.PerTask, nil)
 		require.NoError(t, err)
 		require.Len(t, plans, 5)
 
@@ -807,7 +976,7 @@ func TestCommitPlansCloseCheckpoint(t *testing.T) {
 
 	t.Run("per phase", func(t *testing.T) {
 		t.Parallel()
-		plans, err := orchestrate.CommitPlans(closeCheckpointRun(), orchestrate.PerPhase)
+		plans, err := orchestrate.CommitPlans(closeCheckpointRun(), orchestrate.PerPhase, nil)
 		require.NoError(t, err)
 		require.Len(t, plans, 4)
 
@@ -827,7 +996,7 @@ func TestCommitPlansCloseCheckpoint(t *testing.T) {
 
 	t.Run("per squash", func(t *testing.T) {
 		t.Parallel()
-		plans, err := orchestrate.CommitPlans(closeCheckpointRun(), orchestrate.PerSquash)
+		plans, err := orchestrate.CommitPlans(closeCheckpointRun(), orchestrate.PerSquash, nil)
 		require.NoError(t, err)
 		require.Len(t, plans, 1)
 
@@ -858,7 +1027,7 @@ func TestCommitPlansAutoClosePreCloseTreesRetainChangeFiles(t *testing.T) {
 
 	wt := runWorktree(t, dir)
 	for _, grouping := range []string{orchestrate.PerTask, orchestrate.PerPhase} {
-		plans, err := orchestrate.CommitPlans(run, grouping)
+		plans, err := orchestrate.CommitPlans(run, grouping, nil)
 		require.NoError(t, err)
 		require.GreaterOrEqual(t, len(plans), 2)
 
@@ -876,7 +1045,7 @@ func TestCommitPlansAutoClosePreCloseTreesRetainChangeFiles(t *testing.T) {
 		assert.NotContains(t, closeTree, "changes/rate-limit-api/design.md", "grouping %s close plan", grouping)
 	}
 
-	squash, err := orchestrate.CommitPlans(run, orchestrate.PerSquash)
+	squash, err := orchestrate.CommitPlans(run, orchestrate.PerSquash, nil)
 	require.NoError(t, err)
 	require.Len(t, squash, 1)
 	squashTree := gitOutput(t, wt, "ls-tree", "-r", "--name-only", squash[0].Tree)

@@ -203,7 +203,7 @@ Complexity: medium (threads a diff seam through the pure planner, its two caller
 
 Risk: low (the planner stays deterministic and table-tested; a diff error only leaves a commit untyped)
 
-- [ ] Add `ClassifyPaths`, `gitx.ChangedPaths` on `Repo` and `Worktree`, and the `ChangedPaths` input to `CommitPlans`,
+- [x] Add `ClassifyPaths`, `gitx.ChangedPaths` on `Repo` and `Worktree`, and the `ChangedPaths` input to `CommitPlans`,
       wired from `Materialize` and passed nil from the ship commit count; type task, close, and final commits by path,
       then by note, with `revert` kept from the note.
 - [ ] Aggregate phase and squash types when every constituent is typed, keeping a shared scope and any breaking flag,

@@ -554,6 +554,13 @@ func (w *Worktree) DiffStatBetweenTrees(from, to string) ([]FileStat, error) {
 	return stats, nil
 }
 
+// ChangedPaths returns the paths that differ between two trees through the
+// worktree's repo. It ignores renames and leaves paths raw, so it never touches
+// the index or working tree.
+func (w *Worktree) ChangedPaths(from, to string) ([]string, error) {
+	return w.localRepo().ChangedPaths(from, to)
+}
+
 // ChangedBetweenTrees returns the paths that differ between two trees. It reads
 // the trees directly, so it never touches the index or working tree. The NUL
 // form keeps paths raw, so they match DiffStatBetweenTrees paths exactly.

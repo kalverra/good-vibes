@@ -2221,7 +2221,7 @@ func TestDoneCleansUpRunState(t *testing.T) {
 	h := newHarness(t)
 	_, run := finishedWorktreeRun(t, h)
 
-	plans, err := orchestrate.CommitPlans(run, orchestrate.PerTask)
+	plans, err := orchestrate.CommitPlans(run, orchestrate.PerTask, nil)
 	require.NoError(t, err)
 	_, err = gitx.New(h.dir).Replay(run.Branch, run.Base, plans, false)
 	require.NoError(t, err)
@@ -2258,7 +2258,7 @@ func TestDoneCleansUpLaneWorktreesAndBranches(t *testing.T) {
 	_, err := gitx.New(h.dir).EnsureWorktree(laneDir, laneBranch, base)
 	require.NoError(t, err)
 
-	plans, err := orchestrate.CommitPlans(run, orchestrate.PerTask)
+	plans, err := orchestrate.CommitPlans(run, orchestrate.PerTask, nil)
 	require.NoError(t, err)
 	_, err = gitx.New(h.dir).Replay(run.Branch, run.Base, plans, false)
 	require.NoError(t, err)

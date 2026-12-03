@@ -15,6 +15,23 @@ type CommitPlan struct {
 	Date    string
 }
 
+// ChangedPaths returns the paths that differ between two trees, reading the
+// trees directly. It ignores renames, so both the old and the new name of a moved
+// file appear as ordinary changes. The NUL form keeps paths raw and unquoted.
+func (r *Repo) ChangedPaths(from, to string) ([]string, error) {
+	out, err := r.run("diff-tree", "-r", "--name-only", "--no-renames", "-z", from, to)
+	if err != nil {
+		return nil, err
+	}
+	var paths []string
+	for path := range strings.SplitSeq(string(out), "\x00") {
+		if path != "" {
+			paths = append(paths, path)
+		}
+	}
+	return paths, nil
+}
+
 // Replay builds a linear history from base using the plan trees and points
 // branch at the last commit. It creates commit objects only and never touches
 // the index or a checkout. Running it again rebuilds the same history, so it

@@ -33,6 +33,12 @@ type Replayer interface {
 	Replay(branch, base string, plans []gitx.CommitPlan, sign bool) (string, error)
 }
 
+// ChangeReader lists the paths that differ between two trees. *gitx.Repo and
+// *gitx.Worktree satisfy it. A replayer without it replays untyped commits.
+type ChangeReader interface {
+	ChangedPaths(from, to string) ([]string, error)
+}
+
 // Materialize replays run's checkpoints onto run.Branch from run.Base and sets
 // Run.CommitPer and Run.BranchHead. It never saves or touches a worktree.
 func Materialize(repo Replayer, run *Run, opts MaterializeOptions) (Materialized, error) {
@@ -49,7 +55,11 @@ func Materialize(repo Replayer, run *Run, opts MaterializeOptions) (Materialized
 	if per == "" {
 		per = PerTask
 	}
-	plans, err := CommitPlans(run, per)
+	var changed ChangedPaths
+	if reader, ok := repo.(ChangeReader); ok {
+		changed = reader.ChangedPaths
+	}
+	plans, err := CommitPlans(run, per, changed)
 	if err != nil {
 		return Materialized{}, err
 	}

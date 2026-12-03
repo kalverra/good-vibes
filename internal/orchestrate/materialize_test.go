@@ -108,6 +108,34 @@ func TestMaterializeGrouping(t *testing.T) {
 	}
 }
 
+// changeReplayer records the path diffs a replay asks for.
+type changeReplayer struct {
+	recordingReplayer
+	changed func(from, to string) ([]string, error)
+}
+
+func (r *changeReplayer) ChangedPaths(from, to string) ([]string, error) {
+	return r.changed(from, to)
+}
+
+func TestMaterializePassesChangedPaths(t *testing.T) {
+	t.Parallel()
+	run := materializeFixture()
+	repo := &changeReplayer{
+		changed: func(_, _ string) ([]string, error) {
+			return []string{"docs/guide.md"}, nil
+		},
+	}
+	repo.head = "typed-head"
+
+	_, err := orchestrate.Materialize(repo, run, orchestrate.MaterializeOptions{Per: orchestrate.PerTask})
+	require.NoError(t, err)
+	require.Len(t, repo.plans, 3)
+	for i, plan := range repo.plans {
+		assert.Equal(t, "docs", strings.Split(plan.Message, ":")[0], "plan %d", i)
+	}
+}
+
 func TestMaterializePassesSign(t *testing.T) {
 	t.Parallel()
 	run := materializeFixture()
