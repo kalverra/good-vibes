@@ -5,6 +5,7 @@
 ## Live
 
 - [End agent turns on a done file](../done-file-turns.md) (2026-12-03): A hosted agent's turn ends when the agent writes its done file and stops working, not when the runner guesses from processes and quiet timers.
+- [Give each task worker the context it keeps re-reading](../orchestration/worker-task-context.md) (2026-12-03): A task worker's first prompt carries the phase's full task list and the files the phase has changed so far, with the parts that stay fixed for the run placed first so they cache.
 - [One Checkpoint writer](../orchestration/checkpoint-writer.md) (2026-11-30): Give the lane one Checkpoint module that every checkpoint write goes through, so callers name the kind and the facts and the module owns the rest.
 - [One module runs a role's turn and guards what it may change](../orchestration/role-turn.md) (2026-11-30): Give orchestration one Turn module that runs a role's turn end to end and enforces what that turn may change.
 - [Make blocked runs easy to clear](../orchestration/implement-blockers.md) (2026-11-25): ### Before ### After Add one blocker path through orchestration for both a harness-reported block and an agent's explicit request for help.
