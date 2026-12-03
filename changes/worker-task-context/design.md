@@ -237,6 +237,6 @@ Complexity: low (wording in one skill, one scaffold, and two docs, following the
 
 Risk: low (guidance and template text; golden tests and `check` cover the scaffold and grammar)
 
-- [ ] Change the `gv-design` skill source and its installed copy so docs go in the task that changes the behavior and a
+- [x] Change the `gv-design` skill source and its installed copy so docs go in the task that changes the behavior and a
   separate `Docs:` task is only for a large rewrite. Drop the `Docs:` line from the design scaffold and update its
   comment and goldens. Update `docs/reference/change-files.md` and `docs/concepts/change-lifecycle.md` to match.

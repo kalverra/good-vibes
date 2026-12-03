@@ -899,11 +899,11 @@ func TestStatus(t *testing.T) {
 	assert.Contains(t, out, "SLUG")
 	assert.Contains(t, out, "rate-limit-api")
 	assert.Contains(t, out, "proposed")
-	assert.Contains(t, out, "0/2")
+	assert.Contains(t, out, "0/1")
 
 	out = h.mustRun("status", "rate-limit-api")
 	assert.Contains(t, out, "rate-limit-api: proposed")
-	assert.Contains(t, out, "1 phases, 0/2 tasks done")
+	assert.Contains(t, out, "1 phases, 0/1 tasks done")
 	assert.Contains(t, out, "next: Phase 1")
 }
 

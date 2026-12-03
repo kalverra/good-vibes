@@ -134,9 +134,10 @@ in order, and each phase should leave the repo green.
 Give each phase 1–3 vertical tasks. A task is a working slice: behavior and its tests land together. Do not write
 standalone "add tests" tasks or split one feature into horizontal layers like types, helpers, wiring, and tests.
 
-A Docs task is optional. Put doc updates in the task that changes the behavior. When doc work spans the whole phase, end
-the phase with one Docs task naming the docs it updates. `Docs: none (reason)` is still valid and the binary approves it
-without an agent turn, but a phase with no doc work can leave the task out.
+A Docs task is optional. Put doc updates in the task that changes the behavior, including glossary and architecture
+edits. Add a separate Docs task only when the rewrite is large enough to need its own session, such as restructuring a
+concept doc. `Docs: none (reason)` is still valid and the binary approves it without an agent turn, but a phase with no
+doc work can leave the task out.
 
 An optional `## Reviews` section after `## TODO` holds binary-owned checkboxes for phase and final reviews
 (`- [ ] Phase <N> review: <reviewer>` and `- [ ] Final review: <reviewer>`). The binary seeds and ticks them during

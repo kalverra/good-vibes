@@ -179,17 +179,21 @@ under one. Phases run in order, and each phase should leave the repo green. Pros
 Give each phase one to three vertical tasks. A task is a working slice: behavior and its tests land together. Do not
 write standalone "add tests" tasks or split one feature into horizontal layers like types, helpers, wiring, and tests.
 
-A `Docs:` task is optional. Put doc updates in the task that changes the behavior. When doc work spans the whole phase,
-end the phase with one `Docs:` task naming the docs it updates.
+A `Docs:` task is optional. Put doc updates in the task that changes the behavior, including glossary and architecture
+edits. Add a separate `Docs:` task only when the rewrite is large enough to need its own session, such as restructuring
+a concept doc.
 
 ```markdown
 ## TODO
 
 ### Phase 1: Storage
 
-- [ ] Add the rate_limits migration with its migration test
+- [ ] Add the rate_limits migration with its migration test and update docs/reference/schema.md
 - [ ] Add the rate limit store and test its window trimming
-- [ ] Docs: update docs/reference/schema.md
+
+### Phase 2: Rework the storage concept doc
+
+- [ ] Docs: restructure docs/concepts/storage.md around the new store
 ```
 
 `good-vibes check` enforces this grammar, and `good-vibes done` refuses to close a change while any task is unchecked
