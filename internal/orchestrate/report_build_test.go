@@ -80,6 +80,57 @@ func TestBuildReportCarriesSpendPerModel(t *testing.T) {
 	assert.Equal(t, 950, report.Models[0].Tokens)
 }
 
+func TestBuildReportCarriesWhereTheTimeWent(t *testing.T) {
+	t.Parallel()
+	run := &Run{Slug: "demo", Status: Done}
+	run.Checkpoints = []Checkpoint{{Usage: Usage{
+		DurationMS: 120_000,
+		VerifyMS:   10_000,
+		Roles: map[string]Usage{
+			"worker": {DurationMS: 90_000, ModelMS: 60_000, CommandMS: 20_000},
+		},
+	}}}
+
+	report := BuildReport(run, ReportCounts{})
+
+	require.NotNil(t, report.Time)
+	assert.True(t, report.Time.HasSplit)
+	assert.InDelta(t, 1.0, bucketShare(report.Time), 0.0001)
+	assert.Equal(t, []string{
+		"Worker model",
+		"Worker commands",
+		"Worker other",
+		"Gate checks",
+		"Other",
+	}, bucketLabels(report.Time))
+}
+
+func TestBuildReportWithoutALedgerHasNoTime(t *testing.T) {
+	t.Parallel()
+	run := &Run{Slug: "demo", Status: Done}
+	run.Checkpoints = []Checkpoint{{Usage: Usage{DurationMS: 90_000}}}
+
+	assert.Nil(t, BuildReport(run, ReportCounts{}).Time, "an older run keeps the short report")
+}
+
+// bucketLabels names each bucket in order.
+func bucketLabels(ledger *TimeLedger) []string {
+	labels := make([]string, 0, len(ledger.Buckets))
+	for _, bucket := range ledger.Buckets {
+		labels = append(labels, bucket.Label)
+	}
+	return labels
+}
+
+// bucketShare adds up the bucket shares a reader reconciles with the duration.
+func bucketShare(ledger *TimeLedger) float64 {
+	var total float64
+	for _, bucket := range ledger.Buckets {
+		total += bucket.Share
+	}
+	return total
+}
+
 func TestBuildReportOfAStoppedRunKeepsItsReason(t *testing.T) {
 	t.Parallel()
 	run := &Run{

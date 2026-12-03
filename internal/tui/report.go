@@ -49,6 +49,7 @@ func RenderRunReport(w io.Writer, r orchestrate.Report, details string) {
 	}
 	lines = append(lines, "")
 	lines = append(lines, reportRows(r, details)...)
+	lines = append(lines, reportTime(r)...)
 	lines = append(lines, reportModels(r)...)
 	lines = append(lines, reportIssues(r)...)
 	_, _ = lipgloss.Fprint(w, strings.Join(lines, "\n")+"\n")
@@ -193,6 +194,36 @@ func reportTokens(r orchestrate.Report) string {
 		formatTokens(r.Tokens.Output) + " out",
 	}
 	return strings.Join(parts, subtleStyle.Render(" · "))
+}
+
+// reportTime draws where the run's active time went, with each bucket's time
+// and share of the run. It writes nothing when the run recorded no ledger.
+func reportTime(r orchestrate.Report) []string {
+	if r.Time == nil || len(r.Time.Buckets) == 0 {
+		return nil
+	}
+	labelWidth, durationWidth := 0, 0
+	for _, bucket := range r.Time.Buckets {
+		labelWidth = max(labelWidth, len(bucket.Label))
+		durationWidth = max(durationWidth, len(reportDuration(time.Duration(bucket.DurationMS)*time.Millisecond)))
+	}
+	lines := []string{"", "  " + subtleStyle.Render("where the time went")}
+	for _, bucket := range r.Time.Buckets {
+		lines = append(lines, fmt.Sprintf("    %-*s  %s  %s  %s",
+			labelWidth,
+			bucket.Label,
+			subtleStyle.Render(fmt.Sprintf("%*s",
+				durationWidth,
+				reportDuration(time.Duration(bucket.DurationMS)*time.Millisecond),
+			)),
+			subtleStyle.Render(fmt.Sprintf("%3.0f%%", bucket.Share*100)),
+			reportBar(bucket.Share),
+		))
+	}
+	if r.Time.OverlapMS > 0 {
+		lines = append(lines, "    "+subtleStyle.Render("buckets overlap because lanes ran in parallel"))
+	}
+	return lines
 }
 
 // reportModels draws spend per model with a bar for each model's share. The

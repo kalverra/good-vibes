@@ -149,6 +149,37 @@ func TestRenderRunReportCapsIssuesAndModels(t *testing.T) {
 	assert.Contains(t, text, "$—", "unpriced models show a dash")
 }
 
+func TestRenderRunReportShowsWhereTheTimeWent(t *testing.T) {
+	t.Parallel()
+	report := doneReport()
+	report.Time = &orchestrate.TimeLedger{
+		HasSplit: true,
+		Buckets: []orchestrate.TimeBucket{
+			{Label: "Worker model", DurationMS: 246_000, Share: 0.34},
+			{Label: "Worker commands", DurationMS: 154_000, Share: 0.21},
+			{Label: "Gate checks", DurationMS: 169_000, Share: 0.23},
+			{Label: "Review", DurationMS: 87_000, Share: 0.12},
+			{Label: "Other", DurationMS: 1_000, Share: 0},
+		},
+	}
+	var out bytes.Buffer
+
+	RenderRunReport(&out, report, "")
+
+	text := out.String()
+	assert.Contains(t, text, "where the time went")
+	assert.Contains(t, text, "Worker model")
+	assert.Contains(t, text, "4m6s")
+	assert.Contains(t, text, "34%")
+	assert.Contains(t, text, "███░░░░░░░", "the bar draws the share")
+	assert.NotContains(t, text, "buckets overlap")
+
+	report.Time.OverlapMS = 1_000
+	out.Reset()
+	RenderRunReport(&out, report, "")
+	assert.Contains(t, out.String(), "buckets overlap because lanes ran in parallel")
+}
+
 func TestRenderRunReportWithoutAGateOrModels(t *testing.T) {
 	t.Parallel()
 	var out bytes.Buffer
@@ -158,6 +189,7 @@ func TestRenderRunReportWithoutAGateOrModels(t *testing.T) {
 	text := out.String()
 	assert.Contains(t, text, "review   none")
 	assert.NotContains(t, text, "spend by model")
+	assert.NotContains(t, text, "where the time went")
 	assert.NotContains(t, text, "docs ")
 }
 

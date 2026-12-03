@@ -42,6 +42,10 @@ type Report struct {
 	// recorded no model.
 	Models []ReportModel
 
+	// Time is where the run's active time went. It is nil when no harness
+	// recorded a field the ledger can split.
+	Time *TimeLedger
+
 	// Review is nil when no final review ran.
 	Review *ReportReview
 	// Issues are every open issue from the last final review.
@@ -127,6 +131,10 @@ func BuildReport(run *Run, counts ReportCounts) Report {
 		report.StopReason = run.StopReason
 	}
 	report.CacheHit, report.HasCacheHit = usage.CacheHitRate()
+	if usage.HasLedger() {
+		ledger := BuildTimeLedger(usage, run.Commands, run.GateChecks)
+		report.Time = &ledger
+	}
 	for _, model := range usage.ModelsByCost() {
 		report.Models = append(report.Models, ReportModel{
 			Name:    model.Model,

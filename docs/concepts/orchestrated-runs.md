@@ -1281,10 +1281,10 @@ outcome `stopped` and the open issues.
 
 `good-vibes done` appends the `Docs checked` section to the ADR, so the doc verdicts outlive the change folder.
 
-`implement` prints one short colored report after the ship recipe finishes, not the summary: stats, the final review,
-the base sync, commits and signature state, spend per model, open issues, what the recipe did, the summary path, and the
-resume, `land:`, or `pr:` commands. A pipe or `NO_COLOR` gets plain text. `status <slug>` prints the gate stage, the
-close-out state, and the summary path.
+`implement` prints one short colored report after the ship recipe finishes, not the summary: stats, where the time went
+when a hosted harness recorded a split, the final review, the base sync, commits and signature state, spend per model,
+open issues, what the recipe did, the summary path, and the resume, `land:`, or `pr:` commands. A pipe or `NO_COLOR`
+gets plain text. `status <slug>` prints the gate stage, the close-out state, and the summary path.
 
 ## Stopping and observing
 
