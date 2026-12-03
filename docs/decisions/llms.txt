@@ -11,5 +11,5 @@
 - [Orchestration](areas/orchestration.txt): The implement loop, its phases, lanes, teams, and guards. 22 live.
 - [Release](areas/release.txt): PRs, CI, hooks, releases, and site starters. 9 live.
 - [Review](areas/review.txt): Review cadence, reviewers, the final gate, checks, and ratings. 17 live.
-- [Runs](areas/runs.txt): Run state, resume, shipping, landing, and the worktree a run uses. 23 live.
+- [Runs](areas/runs.txt): Run state, resume, shipping, landing, and the worktree a run uses. 24 live.
 - [Tui](areas/tui.txt): The terminal views for watching and inspecting a run. 9 live.
