@@ -1,6 +1,7 @@
 package orchestrate
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/docs"
 	"github.com/kalverra/good-vibes/internal/fsx"
 	"github.com/kalverra/good-vibes/internal/gate"
+	"github.com/kalverra/good-vibes/internal/gitx"
 )
 
 func writeTestFile(t *testing.T, path, content string) string {
@@ -746,6 +748,68 @@ func TestRenderWorkerMarksSiblingPhasesOffLimits(t *testing.T) {
 	assert.Contains(t, worker, "their tasks are off-limits")
 	assert.Contains(t, worker, "### Phase 2: API\n\n(runs in another lane, off-limits)")
 	assert.NotContains(t, worker, "Sibling task")
+}
+
+func TestWorkingSetSection(t *testing.T) {
+	t.Parallel()
+	stats := []gitx.FileStat{
+		{Path: "internal/docs/lint.go", Added: 64, Removed: 3},
+		{Path: "changes/rate-limit-api/design.md", Added: 10},
+		{Path: "internal/docs/decisions.go", Added: 182},
+		{Path: "assets/logo.bin", Binary: true},
+	}
+	section := workingSetSection(stats, []string{
+		"internal/docs/lint.go",
+		"internal/docs/decisions.go",
+	}, "changes/rate-limit-api")
+	assert.Contains(t, section, "## Working set")
+	assert.Contains(t, section, "Files this run has changed so far.")
+	assert.Contains(t, section, "- internal/docs/decisions.go (+182 −0, this phase)")
+	assert.Contains(t, section, "- internal/docs/lint.go (+64 −3, this phase)")
+	assert.Contains(t, section, "- assets/logo.bin (bin)")
+	assert.NotContains(t, section, "changes/rate-limit-api", "the change folder stays out")
+	assert.Less(t,
+		strings.Index(section, "decisions.go"),
+		strings.Index(section, "logo.bin"),
+		"files from this phase come first, each group by path")
+
+	assert.Empty(t, workingSetSection(nil, nil, "changes/rate-limit-api"))
+	assert.Empty(t, workingSetSection([]gitx.FileStat{
+		{Path: "changes/rate-limit-api/design.md"},
+	}, nil, "changes/rate-limit-api"), "a change folder alone leaves no section")
+
+	wide := make([]gitx.FileStat, 45)
+	for i := range wide {
+		wide[i] = gitx.FileStat{Path: fmt.Sprintf("file-%02d.txt", i), Added: 1}
+	}
+	capped := workingSetSection(wide, nil, "changes/rate-limit-api")
+	assert.Contains(t, capped, "- file-39.txt (+1 −0)")
+	assert.NotContains(t, capped, "- file-40.txt")
+	assert.Contains(t, capped, "- … and 5 more")
+}
+
+func TestRenderWorkerPlacesWorkingSetBeforeFeedback(t *testing.T) {
+	t.Parallel()
+	worker := renderWorker(workerPrompt{
+		Slug:       "rate-limit-api",
+		Todo:       []change.Phase{phaseOne()},
+		Task:       taskOne(),
+		Global:     1,
+		Earlier:    "## Earlier tasks in this phase\n\n- note",
+		WorkingSet: "## Working set\n\n- main.go (+1 −0, this phase)",
+		Feedback:   "fix the test",
+		DesignPath: "changes/rate-limit-api/design.md",
+		NotePath:   "changes/rate-limit-api/handoffs/notes/task-1.md",
+	})
+	earlier := strings.Index(worker, "## Earlier tasks in this phase")
+	working := strings.Index(worker, "## Working set")
+	feedback := strings.Index(worker, "## Feedback from the last attempt")
+	require.Positive(t, earlier)
+	require.Positive(t, working)
+	require.Positive(t, feedback)
+	assert.Less(t, earlier, working)
+	assert.Less(t, working, feedback)
+	assert.Contains(t, worker[working:feedback], "- main.go (+1 −0, this phase)")
 }
 
 func TestRenderPhaseFixRules(t *testing.T) {

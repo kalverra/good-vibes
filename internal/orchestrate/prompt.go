@@ -2,12 +2,15 @@ package orchestrate
 
 import (
 	"fmt"
+	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/docs"
 	"github.com/kalverra/good-vibes/internal/docshape"
+	"github.com/kalverra/good-vibes/internal/gitx"
 )
 
 // workerPrompt is the context for one worker turn.
@@ -28,6 +31,9 @@ type workerPrompt struct {
 	// Earlier is the capped brief of earlier tasks' notes in this phase. It
 	// stays empty when the session continues, which already holds it.
 	Earlier string
+	// WorkingSet lists the files the run has changed so far. It stays empty
+	// when the session continues, which already holds it.
+	WorkingSet string
 	// Siblings are the other phases in this phase's parallel group. Their
 	// tasks run elsewhere and are off-limits.
 	Siblings []change.Phase
@@ -70,6 +76,7 @@ func renderWorker(p workerPrompt) string {
 		b.WriteString(renderTodo(p.Todo, p.Siblings, p.Global))
 	}
 	writeEarlierTasks(&b, p.Earlier)
+	writeWorkingSet(&b, p.WorkingSet)
 	writeFeedback(&b, "Feedback from the last attempt", p.Feedback, false)
 	writeCurrentTask(&b, p.Global, p.Task.Text, p.NotePath)
 	return b.String()
@@ -205,6 +212,82 @@ func writeEarlierTasks(b *strings.Builder, brief string) {
 	b.WriteString("\n")
 	b.WriteString(brief)
 	b.WriteString("\n")
+}
+
+// writeWorkingSet appends the working set section, or nothing when the run has
+// no checkpoints yet or the git call failed.
+func writeWorkingSet(b *strings.Builder, section string) {
+	section = strings.TrimSpace(section)
+	if section == "" {
+		return
+	}
+	b.WriteString("\n")
+	b.WriteString(section)
+	b.WriteString("\n")
+}
+
+// workingSetLimit caps the files a working set lists, so a long run cannot
+// flood a fresh prompt.
+const workingSetLimit = 40
+
+// workingSetSection lists the files the run has changed through its last
+// checkpoint. Files changed in this phase come first and are marked, because
+// the worker is picking up where the phase left off. The change folder stays
+// out, since the prompt already carries the design and notes.
+func workingSetSection(stats []gitx.FileStat, phasePaths []string, changeDir string) string {
+	phase := make(map[string]bool, len(phasePaths))
+	for _, path := range phasePaths {
+		phase[filepath.ToSlash(path)] = true
+	}
+	changeDir = strings.TrimSuffix(filepath.ToSlash(changeDir), "/")
+
+	var thisPhase, other []gitx.FileStat
+	for _, stat := range stats {
+		path := filepath.ToSlash(stat.Path)
+		if path == changeDir || strings.HasPrefix(path, changeDir+"/") {
+			continue
+		}
+		if phase[path] {
+			thisPhase = append(thisPhase, stat)
+			continue
+		}
+		other = append(other, stat)
+	}
+	byPath := func(a, b gitx.FileStat) int { return strings.Compare(a.Path, b.Path) }
+	slices.SortFunc(thisPhase, byPath)
+	slices.SortFunc(other, byPath)
+	all := make([]gitx.FileStat, 0, len(thisPhase)+len(other))
+	all = append(all, thisPhase...)
+	all = append(all, other...)
+	if len(all) == 0 {
+		return ""
+	}
+
+	var b strings.Builder
+	b.WriteString("## Working set\n\n")
+	b.WriteString(
+		"Files this run has changed so far. Read these first; earlier task notes say what changed in them.\n\n",
+	)
+	more := 0
+	if len(all) > workingSetLimit {
+		more = len(all) - workingSetLimit
+		all = all[:workingSetLimit]
+	}
+	for _, stat := range all {
+		mark := ""
+		if phase[filepath.ToSlash(stat.Path)] {
+			mark = ", this phase"
+		}
+		if stat.Binary {
+			fmt.Fprintf(&b, "- %s (bin%s)\n", stat.Path, mark)
+			continue
+		}
+		fmt.Fprintf(&b, "- %s (+%d −%d%s)\n", stat.Path, stat.Added, stat.Removed, mark)
+	}
+	if more > 0 {
+		fmt.Fprintf(&b, "- … and %d more\n", more)
+	}
+	return b.String()
 }
 
 // renderPlaceholderNote is the note the binary writes when a worker never

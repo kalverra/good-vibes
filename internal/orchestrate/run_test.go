@@ -986,12 +986,16 @@ func TestRunBriefsFreshTaskWithEarlierNotes(t *testing.T) {
 	require.NotEmpty(t, byTask[1])
 	assert.NotContains(t, byTask[1][0].Prompt, "## Earlier tasks in this phase",
 		"the first task in the phase has no earlier task")
+	assert.NotContains(t, byTask[1][0].Prompt, "## Working set",
+		"no checkpoint exists before the first task")
 
 	require.Len(t, byTask[3], 2, "the second task ran a fresh turn and a review fix round")
 	assert.Empty(t, byTask[3][0].Session, "the second task starts a fresh session")
 	assert.Equal(t, "worker-session", byTask[3][1].Session, "the fix round keeps the session")
 	assert.NotContains(t, byTask[3][1].Prompt, "## Earlier tasks in this phase",
 		"a fix round leaves the brief out; its session already holds it")
+	assert.NotContains(t, byTask[3][1].Prompt, "## Working set",
+		"a fix round leaves the working set out; its session already holds it")
 
 	fresh := byTask[3][0].Prompt
 	assert.Contains(t, fresh, "## Earlier tasks in this phase")
@@ -1001,6 +1005,11 @@ func TestRunBriefsFreshTaskWithEarlierNotes(t *testing.T) {
 	assert.Contains(t, earlier, "Work landed for Task 1.")
 	assert.Contains(t, earlier, "Build on the work.")
 	assert.NotContains(t, earlier, "Docs: none", "the Docs: none task has no note to brief")
+
+	working, ok := markdown.Section(fresh, "Working set")
+	require.True(t, ok, fresh)
+	assert.Contains(t, working, "- work.txt (+1 −0, this phase)")
+	assert.NotContains(t, working, "changes/", "the change folder stays out")
 }
 
 // runLogNames lists the files in a run's folder.

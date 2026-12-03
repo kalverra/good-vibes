@@ -494,6 +494,54 @@ func (w *Worktree) ChangedSince(base string) ([]string, error) {
 	return strings.Split(out, "\n"), nil
 }
 
+// FileStat is one file's line counts between two trees. Binary is true when
+// git reports no counts, as it does for a binary file.
+type FileStat struct {
+	Path    string
+	Added   int
+	Removed int
+	Binary  bool
+}
+
+// DiffStatBetweenTrees returns each changed file's line counts between two
+// trees. It detects renames and reads the trees directly, so it never touches
+// the index or working tree.
+func (w *Worktree) DiffStatBetweenTrees(from, to string) ([]FileStat, error) {
+	out, err := w.localRepo().trimmed("diff-tree", "-r", "--numstat", "-M", from, to)
+	if err != nil {
+		return nil, err
+	}
+	if out == "" {
+		return nil, nil
+	}
+	var stats []FileStat
+	for line := range strings.SplitSeq(out, "\n") {
+		added, rest, ok := strings.Cut(line, "\t")
+		if !ok {
+			continue
+		}
+		removed, path, ok := strings.Cut(rest, "\t")
+		if !ok || path == "" {
+			continue
+		}
+		stat := FileStat{Path: path}
+		if added == "-" || removed == "-" {
+			stat.Binary = true
+		} else {
+			stat.Added, err = strconv.Atoi(added)
+			if err != nil {
+				return nil, fmt.Errorf("parse added lines for %s: %w", path, err)
+			}
+			stat.Removed, err = strconv.Atoi(removed)
+			if err != nil {
+				return nil, fmt.Errorf("parse removed lines for %s: %w", path, err)
+			}
+		}
+		stats = append(stats, stat)
+	}
+	return stats, nil
+}
+
 // ChangedBetweenTrees returns the paths that differ between two trees. It reads
 // the trees directly, so it never touches the index or working tree.
 func (w *Worktree) ChangedBetweenTrees(from, to string) ([]string, error) {

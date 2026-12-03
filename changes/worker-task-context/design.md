@@ -224,7 +224,7 @@ task)
 
 Risk: low (a failed read only drops the section; fixture-repo tests check the list against git)
 
-- [ ] Add `gitx.Worktree.DiffStatBetweenTrees` and a `## Working set` section on fresh worker sessions: files from the
+- [x] Add `gitx.Worktree.DiffStatBetweenTrees` and a `## Working set` section on fresh worker sessions: files from the
       lane base to the last checkpoint, with line counts, this phase's files first and marked, the change folder left
       out, capped at 40 lines, and a warning instead of a stop on error. Add `Working set` to `GLOSSARY.md` and describe
       the section in `docs/concepts/orchestrated-runs.md`.

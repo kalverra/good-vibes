@@ -200,6 +200,43 @@ func TestDiffAndChangedSince(t *testing.T) {
 	assert.NotContains(t, diff, "+new")
 }
 
+func TestDiffStatBetweenTrees(t *testing.T) {
+	t.Parallel()
+	root, dir := newWorktreeRepo(t)
+	worktree, err := gitx.New(root).EnsureWorktree(dir, "gv/x", "")
+	require.NoError(t, err)
+	base, err := worktree.Head()
+	require.NoError(t, err)
+
+	write(t, filepath.Join(dir, "base.txt"), "one\ntwo\nthree\n")
+	write(t, filepath.Join(dir, "new.txt"), "new\n")
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "blob.bin"), []byte{0, 1, 2}, 0o600))
+	commitAll(t, dir, "2026-10-02T12:00:00Z", "second")
+
+	// A dirty worktree and a staged file must survive the read.
+	write(t, filepath.Join(dir, "dirty.txt"), "dirty\n")
+	write(t, filepath.Join(dir, "staged.txt"), "staged\n")
+	git(t, dir, "add", "staged.txt")
+	status := gitOutput(t, dir, "status", "--porcelain")
+	staged := gitOutput(t, dir, "diff", "--cached", "--name-only")
+
+	stats, err := worktree.DiffStatBetweenTrees(base, "HEAD")
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []gitx.FileStat{
+		{Path: "base.txt", Added: 3, Removed: 1},
+		{Path: "blob.bin", Binary: true},
+		{Path: "new.txt", Added: 1},
+	}, stats)
+	assert.Equal(t, status, gitOutput(t, dir, "status", "--porcelain"),
+		"reading two trees leaves the worktree alone")
+	assert.Equal(t, staged, gitOutput(t, dir, "diff", "--cached", "--name-only"),
+		"reading two trees leaves the index alone")
+
+	empty, err := worktree.DiffStatBetweenTrees("HEAD", "HEAD")
+	require.NoError(t, err)
+	assert.Empty(t, empty)
+}
+
 func TestAttributesReadsGitAttributeSources(t *testing.T) {
 	t.Parallel()
 	root, dir := newWorktreeRepo(t)

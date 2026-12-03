@@ -386,6 +386,29 @@ func (l *lane) phaseStartBase(phase int) string {
 	return base
 }
 
+// workingSet lists the files changed through the last checkpoint, marking the
+// ones this phase changed. It returns "" before the first checkpoint or when a
+// git read fails; a failed read reports a warning and never stops the turn.
+func (l *lane) workingSet(phase int) string {
+	checkpoints := l.cur().Checkpoints
+	if len(checkpoints) == 0 {
+		return ""
+	}
+	last := checkpoints[len(checkpoints)-1].Commit
+	stats, err := l.worktree.DiffStatBetweenTrees(l.taskBase(), last)
+	if err != nil {
+		l.r.report("warning: working set: %v", err)
+		return ""
+	}
+	phasePaths, err := l.worktree.ChangedBetweenTrees(l.phaseStartBase(phase), last)
+	if err != nil {
+		l.r.report("warning: working set: %v", err)
+		return ""
+	}
+	changeDir := filepath.Join(l.r.opts.Config.Change.Dir, l.r.opts.Slug)
+	return workingSetSection(stats, phasePaths, changeDir)
+}
+
 // cadence is the current phase's review cadence. A lineup saved before
 // per-phase cadence has none and uses the run setting.
 func (l *lane) cadence() string {
@@ -1253,6 +1276,7 @@ func (l *lane) workerTurn(
 		docs := l.promptDocs("worker", designBody, l.latestHandoff)
 		var todo []change.Phase
 		earlier := ""
+		workingSet := ""
 		if docs.Fresh {
 			// Re-read the design so the TODO's ticks are current, and give the
 			// whole plan to the fresh session only; a fix round already holds it.
@@ -1262,6 +1286,7 @@ func (l *lane) workerTurn(
 			}
 			todo = loaded.Phases
 			earlier = change.EarlierTasksBrief(l.earlierTaskNotes(phase, global))
+			workingSet = l.workingSet(phase.Number)
 		}
 		prompt = renderWorker(workerPrompt{
 			Slug:       l.r.opts.Slug,
@@ -1276,6 +1301,7 @@ func (l *lane) workerTurn(
 			DesignPath: designPath,
 			NotePath:   notePath,
 			Earlier:    earlier,
+			WorkingSet: workingSet,
 			Siblings:   siblings,
 		})
 	}

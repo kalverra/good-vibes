@@ -26,10 +26,10 @@ covers:
   - internal/tui/styles.go
   - internal/watch
 budget:
-  max_lines: 1295
+  max_lines: 1305
   max_spans_per_100_lines: 70
   extra_fences: [toml, sh, markdown]
-  reason: The run loop has many knobs and no reference doc yet; the diff-packet layout, saved prompt, per-turn pre-check stop, recipe readiness checks, pair warnings, and the checkpoint kinds need describing here until a run-loop reference exists.
+  reason: The run loop has many knobs and no reference doc yet; the diff-packet layout, saved prompt, worker working set, per-turn pre-check stop, recipe readiness checks, pair warnings, and the checkpoint kinds need describing here until a run-loop reference exists.
 ---
 
 # Orchestrated runs
@@ -446,6 +446,12 @@ The first turn of a session carries the static documents once:
   and forward sections. `Docs: none` tasks and placeholder notes are left out. The section is capped at 6 KB, dropping
   the oldest tasks' `Done` first and then the oldest tasks. A fix round that continues the live session leaves it out,
   because the conversation already holds it.
+- The files the run has changed through its last checkpoint, under `## Working set`: each path with its added and
+  removed line counts, or `bin` for a binary file. Files changed in the current phase come first and are marked
+  `this phase`, so the worker picks up where the phase left off. The change folder stays out, because the prompt already
+  carries the design and notes. The list caps at 40 files and names the rest in a `… and N more` line. Before the first
+  checkpoint there is no section. A failed git read reports a warning and leaves the section out; it never stops the
+  turn. A fix round that continues the live session leaves the section out, because the conversation already holds it.
 
 The worker prompt carries a checks section built from `implement.verify`. It lists every configured check with its
 `quick` form, marks the fixing checks, and says they run first, one at a time in config order, and may rewrite files. It

@@ -342,6 +342,13 @@ A slot in a run: the worker, or reviewer N. Each role runs one harness agent.
 
 The role that writes code for a task.
 
+## Working set
+
+The files a run has changed through its last checkpoint, with added and removed line counts. A fresh worker session
+lists them under `## Working set`, with files changed in the current phase first and marked `this phase`. The list
+leaves out the change folder and caps at 40 files, naming the rest in a `… and N more` line. A failed git read reports a
+warning and leaves the section out.
+
 ## Reviewer
 
 A role that reviews a task or phase and writes a verdict.
