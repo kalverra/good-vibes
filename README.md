@@ -1,7 +1,7 @@
 # good-vibes
 
 A structured change and documentation flow for repositories where AI agents write code:
-**Propose → Accept → Design → Implement + Document → Done (ADR)**.
+**Propose → Design → Implement + Document → ADR**.
 
 `good-vibes` is one Go binary with no runtime dependencies. It runs the deterministic parts of the workflow —
 scaffolding, TODO validation, worktrees, verification gates, checkpoints, and doc checks — while agents write the prose
@@ -11,12 +11,16 @@ and code, and humans decide what to build.
 
 Every participant does the work it is best at.
 
-- **Humans decide *what* and *why*.** A person writes or accepts a proposal before an agent plans or writes code.
+- **Humans decide *what* and *why*.** A person/team coordinates with agents to decide *what* to build and *why*.
 - **Agents reason through *how*.** Agents draft designs, implement vertical slices of code and tests, review diffs, and
   update the docs their changes invalidate.
 - **Code enforces the contract.** The binary parses the design's `## TODO`, orchestrates agent implementation, manages
   git worktrees, runs linters and tests, blocks agents from ticking their own checkboxes or committing, and verifies
   that documentation matches the codebase.
+
+And it does all this on a budget. Orchestrators that have agents spawn armies of other agents look impressive, but
+mostly [they](https://arxiv.org/abs/2611.33893) [burn](https://www.vals.ai/blogs/multi-agent-vibe-code-bench)
+[tokens](https://arxiv.org/abs/2601.13295). `good-vibes` focuses on quality and efficiency.
 
 ## How It Works
 
@@ -35,6 +39,16 @@ Active work lives in `changes/<slug>/`. It separates intent from mechanics:
    proposal, the close-out lessons (`closeout.md`), and the doc verdicts into one permanent Architecture Decision Record
    (`docs/decisions/<slug>.md`), then **deletes `changes/<slug>/`**.
 
+### Implementation
+
+Once a design is written, you can use `good-vibes implement` for an orchestrated implementation flow. This is setup to
+use best principles of context management and hands-off agent development. So humans can spend their days proposing and
+designing, and agents spend the night implementing.
+
+1. **Choose the worker and reviewer agents**: Pick an agent to do the work, pick another to review the work.
+2. **Choose the gates**: If a worker wants to declare a task done, it needs to pass through automated checks that you
+   define, like linting and tests.
+
 ### Docs
 
 `docs/` describes the system **as it is today**, not a changelog of how it got there:
@@ -48,64 +62,6 @@ Active work lives in `changes/<slug>/`. It separates intent from mechanics:
 - **Updated in the same commit.** Every doc carries strict YAML front matter (`id`, `title`, `type`, one-sentence
   `summary`, and optional `covers` paths). `good-vibes docs index` builds `docs/llms.txt`, which agents read first so
   they can rewrite any doc their change invalidates.
-
-### Implementation
-
-Once a design is written, you can use `good-vibes implement` for an orchestrated implementation flow. This is setup to
-use best principles of context management and hands-off agent development. So humans can spend their days proposing and
-designing, and agents spend the night implementing.
-
-1. **Choose the worker and reviewer agents**: Pick an agent to do the work, pick another to review the work.
-2. **Choose the gates**: If a worker wants to declare a task done, it needs to pass through automated checks that you
-   define, like linting and tests.
-
-## Why good-vibes?
-
-`good-vibes` was mainly inspired after working with Spec-Driven-Development (SDD) tools like
-[OpenSpec](https://openspec.dev). I found them helpful for planning and design, but very heavy handed. Specs end up
-being so close to code they practically duplicate it, and docs are nowhere to be found.
-
-| Area | OpenSpec & prompt-only spec flows | good-vibes |
-|---|---|---|
-| **Change artifacts** | Writes `ADDED / MODIFIED / REMOVED` delta specs per change and archives old change folders forever. | `changes/<slug>/` is temporary scaffolding. `good-vibes done` folds the proposal and close-out into one ADR in `docs/decisions/` that has a compact history what we did and why. |
-| **Documentation** | Maintains a parallel spec tree that mirrors what the code does and drifts silently. | Keeps concise Diátaxis living docs plus diagram-first `ARCHITECTURE.md` and `GLOSSARY.md` that explain what code *cannot*. |
-| **Doc verification** | Relies on the agent remembering to update specs. | Enforces doc truth in code with linters and standards |
-| **Execution loop** | Hands a `tasks.md` checklist to one chat session and trusts the agent to follow instructions. | Supports single interactive sessions *or* binary-orchestrated multi-agent runs in isolated git worktrees where only the binary ticks checkboxes, runs verify gates, dispatches reviewer agents, and writes checkpoints. |
-| **Repo footprint** | Requires initializing and committing framework files into the repository. | `init` is optional. Run `good-vibes skills install` once to use the full flow in any repo via `good-vibes guide`, or run `good-vibes init` to share config and checks with your team. |
-
-## Key features
-
-- **Orchestrated multi-agent runs (`--style orchestrated`).** Runs a worker and one or more reviewers through the design
-  in `.good-vibes/worktrees/<slug>`. Any agent edit to checkboxes or git history is reset by the binary. Review cadence
-  is configurable per phase (`change` reviews once at the final gate by default; `phase` reviews after each phase;
-  `task` reviews after every task).
-- **Rating-based model & review routing & live model catalog.** Rate a proposal or each design phase on two axes —
-  `complexity` (`low`, `medium`, `high`) for agent failure modes and `risk` (`low`, `medium`, `high`) for blast radius
-  and verification coverage. `implement.complexity` selects the worker and round budget, while `implement.risk` selects
-  reviewers, review cadence, and final-gate overrides. The interactive start screen discovers installed harnesses
-  (`claude`, `opencode`, `agy`, or custom `generic`) and displays per-provider token prices from `models.dev` plus
-  optional Artificial Analysis intelligence and speed scores.
-- **Parallel phase groups.** Mark independent adjacent phases with `Parallel: <group>` and set `implement.teams = 2` (or
-  `--teams <n>`). Each phase runs in its own lane worktree at the same time, lands in design order via 3-way merge, and
-  automatically runs an integration fix round if the combined tree conflicts or fails verify.
-- **Fast per-turn verify + thorough final gate.** `[implement.verify]` runs after every worker turn: fixing checks
-  (`fix = true`, such as formatters or autofix linters) run first in order, then reading checks run in parallel,
-  filtered by `paths` globs. Passing check results are content-addressed and reused when covered files have not moved.
-  `[implement.final.verify]` runs slow suites (like `go test -race` or full doc checks) once before the final whole-diff
-  review.
-- **Doc-impact verdicts at the final gate.** Final reviewers receive the list of docs whose `covers:` paths were touched
-  by the diff without the doc being edited. Every listed doc requires an explicit `still true: <why>` or `stale: <fix>`
-  verdict; a stale verdict triggers a fix round, and the final verdicts are recorded in the ADR.
-- **Review history analysis.** `good-vibes analyze` reads finished run folders into one digest: recurring findings
-  clustered across runs, where verify and task time went, speed levers with their evidence, and the guards the repo
-  already has. The `gv-analyze` skill turns the digest into a report of guards and lens suggestions at
-  `.good-vibes/analysis/`, so a repeated review catch can become a rule that prevents the next one.
-- **Live TUI dashboard & guided landing.** Watch active lanes, verify check timings, token cache hit rates, and spend by
-  model and role in a master-detail terminal UI (or attach to a live agent session with `a`). When a run finishes, an
-  interactive landing screen replays checkpoints into commits (`--per task|phase|squash`), signs them on request, checks
-  for dirty files, and merges or checks out the branch.
-- **Native Herdr integration.** Inside the Herdr desktop app, `good-vibes` reports live progress, installs a dedicated
-  side panel, and runs the worker and reviewers as interactive agents in a steady grid of panes beside the dashboard.
 
 ## Quickstart
 
