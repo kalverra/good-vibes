@@ -10,6 +10,7 @@ import (
 
 	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/config"
+	"github.com/kalverra/good-vibes/internal/fix"
 	"github.com/kalverra/good-vibes/internal/gitx"
 	"github.com/kalverra/good-vibes/internal/harness"
 )
@@ -166,20 +167,40 @@ func (r *runner) syncBase(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	written := false
 	if len(merged.Conflicts) > 0 {
-		return r.beginSyncConflict(ctx, old, target, merged, outcome)
+		rest, derived := splitConflicts(r.opts.Config.Docs, merged.Conflicts)
+		if len(rest) > 0 {
+			merged.Conflicts = rest
+			return r.beginSyncConflict(ctx, old, target, merged, derived, outcome)
+		}
+		// Every conflict is a whole file the index writes, so the merged docs
+		// are enough to regenerate them. This stays on the clean path, without
+		// a worker turn.
+		if err := r.worktree.ResetToTree(merged.Tree); err != nil {
+			return fmt.Errorf("write the synced tree: %w", err)
+		}
+		if _, err := fix.Derived(ctx, r.worktree.Dir, r.opts.Config); err != nil {
+			return fmt.Errorf("regenerate derived docs after syncing the base: %w", err)
+		}
+		r.report("regenerated %d derived file(s) syncing the base", len(derived))
+		written = true
 	}
 	if len(outcome.Conflicts) > 0 {
 		// The run head merged cleanly; only an intermediate checkpoint could
 		// not rebase. Fold it into a sync checkpoint without a worker turn.
-		if err := r.worktree.ResetToTree(merged.Tree); err != nil {
-			return fmt.Errorf("write the synced tree: %w", err)
+		if !written {
+			if err := r.worktree.ResetToTree(merged.Tree); err != nil {
+				return fmt.Errorf("write the synced tree: %w", err)
+			}
 		}
 		return r.finishSync(old, target, outcome, nil, Usage{})
 	}
 
-	if err := r.worktree.ResetToTree(merged.Tree); err != nil {
-		return fmt.Errorf("write the synced tree: %w", err)
+	if !written {
+		if err := r.worktree.ResetToTree(merged.Tree); err != nil {
+			return fmt.Errorf("write the synced tree: %w", err)
+		}
 	}
 	r.run.Checkpoints = outcome.Checkpoints
 	r.run.Base = target
@@ -206,22 +227,28 @@ func (r *runner) syncBase(ctx context.Context) error {
 }
 
 // beginSyncConflict writes the conflicted tree into the run worktree, saves the
-// sync as the integration round's problem, and starts that round.
+// sync as the integration round's problem, and starts that round. Merged holds
+// only the paths a worker must resolve; derived names the files the binary
+// regenerates, so the prompt can tell the worker to leave them alone.
 func (r *runner) beginSyncConflict(
 	ctx context.Context,
 	old, target string,
 	merged gitx.MergeResult,
+	derived []string,
 	outcome RebaseOutcome,
 ) error {
 	if err := r.worktree.ResetToTree(merged.Tree); err != nil {
 		return fmt.Errorf("write the conflicted base tree: %w", err)
 	}
 	r.run.Sync = &SyncState{
-		From:    old,
-		To:      target,
-		At:      r.opts.Now().UTC().Format(time.RFC3339),
-		Folded:  outcome.Folded,
-		Problem: &IntegrationProblem{Conflicts: merged.Conflicts},
+		From:   old,
+		To:     target,
+		At:     r.opts.Now().UTC().Format(time.RFC3339),
+		Folded: outcome.Folded,
+		Problem: &IntegrationProblem{
+			Conflicts: merged.Conflicts,
+			Derived:   derived,
+		},
 	}
 	if err := r.save(); err != nil {
 		return err

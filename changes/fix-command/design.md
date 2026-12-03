@@ -326,6 +326,6 @@ and the final gate)
       tree, regenerates, and lands with no round, while a mixed merge saves only the non-derived paths and adds the
       derived-files line to the integration prompt. Tests use two lanes that each add a doc, and one that also conflicts
       in a Go file. Docs: the lane-landing paragraph of `docs/concepts/orchestrated-runs.md`.
-- [ ] Apply the same split in `syncBase` and drop derived paths from the forecast's `Conflicts`, with tests for a base
+- [x] Apply the same split in `syncBase` and drop derived paths from the forecast's `Conflicts`, with tests for a base
       that adds a doc and for a forecast that shows only a real conflict. Docs: the base-sync paragraph of
       `docs/concepts/orchestrated-runs.md` and the `Conflict forecast` glossary entry.

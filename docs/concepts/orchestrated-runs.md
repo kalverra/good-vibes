@@ -650,6 +650,11 @@ the run worktree, but the round skips review because the final reviewers see the
 rebases the clean checkpoints, folds the rest into one `sync` checkpoint, moves the run base, and replays a real-commit
 branch from it; the verification summary names the sync and the files it resolved. A resume continues the saved round.
 
+A sync split derived files from hand-written ones the same way a landing does. When every conflicted path is a file the
+docs index writes, the binary writes the merged tree, regenerates the index from the merged docs, moves the run base,
+and spends no round. A mixed conflict saves only the hand-written paths in the problem, and the prompt says the gate
+rewrites the derived files.
+
 Each lane still lands as one checkpoint per phase. The integration checkpoint is additional only when the combination
 needed a fix.
 

@@ -163,6 +163,100 @@ func TestRunSyncsBaseBeforeFinalGate(t *testing.T) {
 	assert.Equal(t, orchestrate.GateStageApproved, run.Gate.Stage)
 }
 
+func TestRunSyncRegeneratesDerivedConflictWithoutRound(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProjectWithDesign(t, runOnePhaseDesign)
+	cfg.Implement.Commit = config.CommitUnsigned
+	cfg.Implement.Final.Verify = gateConfig("true")
+	require.NoError(t, fsx.WriteFile(filepath.Join(dir, "docs", "base.md"), []byte(`---
+id: base
+title: Base
+type: concept
+summary: A doc the base already had.
+---
+
+# Base
+
+Body.
+`)))
+	require.NoError(t, fsx.WriteFile(
+		filepath.Join(dir, "docs", "llms.txt"),
+		[]byte("# rate-limit-api\n\n- [Base](base.md)\n"),
+	))
+	gitRun(t, dir, "add", "-A")
+	gitRun(t, dir, "commit", "-q", "-m", "seed docs")
+
+	moved := false
+	fake := &fakeHarness{skipWorkWrite: true}
+	fake.onWorker = func(_ *fakeHarness, req harness.Request) error {
+		if req.Step.Kind != orchestrate.StepTask {
+			return nil
+		}
+		if err := fsx.WriteFile(filepath.Join(req.Dir, "docs", "run.md"), []byte(`---
+id: run
+title: Run
+type: concept
+summary: A doc the run added.
+---
+
+# Run
+
+Body.
+`)); err != nil {
+			return err
+		}
+		if err := fsx.WriteFile(
+			filepath.Join(req.Dir, "docs", "llms.txt"),
+			[]byte("# rate-limit-api\n\n- [Run](run.md)\n"),
+		); err != nil {
+			return err
+		}
+		if moved {
+			return nil
+		}
+		moved = true
+		// The base adds its own doc and rewrites the same index, so the sync
+		// conflicts only in the derived file.
+		if err := fsx.WriteFile(filepath.Join(dir, "docs", "other.md"), []byte(`---
+id: other
+title: Other
+type: concept
+summary: A doc the base added.
+---
+
+# Other
+
+Body.
+`)); err != nil {
+			return err
+		}
+		if err := fsx.WriteFile(
+			filepath.Join(dir, "docs", "llms.txt"),
+			[]byte("# rate-limit-api\n\n- [Other](other.md)\n"),
+		); err != nil {
+			return err
+		}
+		gitRun(t, dir, "add", "docs")
+		gitRun(t, dir, "commit", "-q", "-m", "advance base with a doc")
+		return nil
+	}
+
+	run, out, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, out)
+	require.Equal(t, orchestrate.Done, run.Status)
+
+	require.NotNil(t, run.Sync)
+	assert.Nil(t, run.Sync.Problem, "a derived-only sync needs no integration round")
+	assert.Equal(t, 1, fake.workerCount(), "only the task ran")
+	assert.Equal(t, gitOutput(t, dir, "rev-parse", run.BaseBranch), run.Base)
+
+	index := gitOutput(t, dir, "show", run.Branch+":docs/llms.txt")
+	assert.Contains(t, index, "[Base](base.md)")
+	assert.Contains(t, index, "[Run](run.md)")
+	assert.Contains(t, index, "[Other](other.md)", "the regenerated map lists both sides")
+	assert.NotContains(t, index, "<<<<<<<", "the derived file holds no marker")
+}
+
 func TestRunSkipsSyncWhenBaseDidNotMove(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProjectWithDesign(t, runOnePhaseDesign)

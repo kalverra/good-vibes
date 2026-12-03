@@ -218,10 +218,11 @@ The base's changes are already reviewed, so the round keeps both sides' intent a
 ## Conflict forecast
 
 The files a checkpoint would conflict in if the run landed on the base branch's current local tip. After each checkpoint
-the runner three-way merges the checkpoint tree with that tip and saves `forecast` in `state.json`. A clean forecast
-says nothing; a conflict forecast reads `⚠ conflicts with main in 2 files: a.go, b.go` in `status`, `watch`, the feed,
-and the panel's run card. The forecast reads local refs and writes no worktree; the base sync does the real merge before
-the final gate.
+the runner three-way merges the checkpoint tree with that tip and saves `forecast` in `state.json`. A derived file that
+would conflict is left out, because the binary regenerates it without a worker turn, so a forecast that finds only
+derived paths stays clean. A clean forecast says nothing; a conflict forecast reads
+`⚠ conflicts with main in 2 files: a.go, b.go` in `status`, `watch`, the feed, and the panel's run card. The forecast
+reads local refs and writes no worktree; the base sync does the real merge before the final gate.
 
 _Avoid:_ merge warning, conflict predictor
 

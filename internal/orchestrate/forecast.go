@@ -3,6 +3,8 @@ package orchestrate
 import (
 	"strings"
 	"time"
+
+	"github.com/kalverra/good-vibes/internal/fix"
 )
 
 // refreshForecast records whether the newest checkpoint tree would conflict
@@ -47,6 +49,13 @@ func (r *runner) forecastFor(tip, tree string) *Forecast {
 	if err != nil {
 		return nil
 	}
-	forecast.Conflicts = merged.Conflicts
+	// The binary regenerates a derived file a merge conflicts in, so a warning
+	// about it would name work no worker has to do.
+	for _, path := range merged.Conflicts {
+		if fix.IsDerived(r.opts.Config.Docs, path) {
+			continue
+		}
+		forecast.Conflicts = append(forecast.Conflicts, path)
+	}
 	return forecast
 }

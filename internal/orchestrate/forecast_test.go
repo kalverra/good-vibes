@@ -37,6 +37,88 @@ func TestRunForecastSavesConflictsWithMovedBase(t *testing.T) {
 	assert.Equal(t, gitOutput(t, dir, "rev-parse", "--abbrev-ref", "HEAD"), run.BaseBranch)
 }
 
+func TestRunForecastDropsDerivedConflict(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	require.NoError(t, fsx.WriteFile(
+		filepath.Join(dir, "docs", "llms.txt"),
+		[]byte("# rate-limit-api\n\n- base\n"),
+	))
+	gitRun(t, dir, "add", "-A")
+	gitRun(t, dir, "commit", "-q", "-m", "seed docs")
+
+	fake := &fakeHarness{blockWorkerCall: 2}
+	fake.onWorker = func(f *fakeHarness, req harness.Request) error {
+		if f.workerCount() != 1 {
+			return nil
+		}
+		// The run and the base each rewrite the derived index, so the merge
+		// conflicts in it as well as in the hand-written work.txt.
+		if err := fsx.WriteFile(
+			filepath.Join(req.Dir, "docs", "llms.txt"),
+			[]byte("# rate-limit-api\n\n- run\n"),
+		); err != nil {
+			return err
+		}
+		if err := fsx.WriteFile(
+			filepath.Join(dir, "docs", "llms.txt"),
+			[]byte("# rate-limit-api\n\n- base two\n"),
+		); err != nil {
+			return err
+		}
+		if err := fsx.WriteFile(filepath.Join(dir, "work.txt"), []byte("base change\n")); err != nil {
+			return err
+		}
+		gitRun(t, dir, "add", "-A")
+		gitRun(t, dir, "commit", "-q", "-m", "advance base")
+		return nil
+	}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.ErrorIs(t, err, orchestrate.ErrStopped, output)
+	require.NotNil(t, run.Forecast)
+	assert.Equal(t, []string{"work.txt"}, run.Forecast.Conflicts,
+		"the derived index is regenerated, so only the hand-written conflict shows")
+}
+
+func TestRunForecastIsCleanWhenOnlyDerivedFilesConflict(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	require.NoError(t, fsx.WriteFile(
+		filepath.Join(dir, "docs", "llms.txt"),
+		[]byte("# rate-limit-api\n\n- base\n"),
+	))
+	gitRun(t, dir, "add", "-A")
+	gitRun(t, dir, "commit", "-q", "-m", "seed docs")
+
+	fake := &fakeHarness{blockWorkerCall: 2}
+	fake.onWorker = func(f *fakeHarness, req harness.Request) error {
+		if f.workerCount() != 1 {
+			return nil
+		}
+		if err := fsx.WriteFile(
+			filepath.Join(req.Dir, "docs", "llms.txt"),
+			[]byte("# rate-limit-api\n\n- run\n"),
+		); err != nil {
+			return err
+		}
+		if err := fsx.WriteFile(
+			filepath.Join(dir, "docs", "llms.txt"),
+			[]byte("# rate-limit-api\n\n- base two\n"),
+		); err != nil {
+			return err
+		}
+		gitRun(t, dir, "add", "-A")
+		gitRun(t, dir, "commit", "-q", "-m", "advance base")
+		return nil
+	}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.ErrorIs(t, err, orchestrate.ErrStopped, output)
+	require.NotNil(t, run.Forecast)
+	assert.Empty(t, run.Forecast.Conflicts, "a derived-only forecast draws no warning")
+}
+
 func TestRunForecastIsCleanWhenBaseIsUnchanged(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProject(t)
