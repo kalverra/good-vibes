@@ -147,7 +147,7 @@ Complexity: medium (link resolution spans local refs, the remote default branch,
 Risk: medium (a resolver mistake changes every published PR description, and live links depend on refs that only
 integration tests model)
 
-- [ ] Add live-ref resolution to `resolvePRBodyLinksAt`: prefer `ShowAt(liveRef, path)` when the local default branch is
+- [x] Add live-ref resolution to `resolvePRBodyLinksAt`: prefer `ShowAt(liveRef, path)` when the local default branch is
   known, fall back to the remote default only for publish, then to `LastCommitWithPath`; add unit tests for live,
   pinned, relative, absolute-missing, and slash-branch cases.
 - [ ] Add end-to-end `pr-body` and `pr` tests against a bare remote with `refs/remotes/origin/HEAD` set, covering a live

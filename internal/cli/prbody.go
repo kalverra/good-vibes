@@ -101,7 +101,9 @@ func recordLayout(cfg config.Config, dir string) change.Layout {
 
 // resolvePRBodyLinksAt resolves PR body links through links. A nil links value
 // or a non-repo dir means no forge URL, so links fall back to repo-relative
-// paths unless requireAbsolute asks for none.
+// paths unless requireAbsolute asks for none. A forge link points at the live
+// default branch when that branch holds the file, so later edits keep the link
+// current, and at the file's pinned revision otherwise.
 func resolvePRBodyLinksAt(
 	ctx context.Context,
 	links publish.Links,
@@ -123,12 +125,21 @@ func resolvePRBodyLinksAt(
 	if linkRev == "" {
 		linkRev = "HEAD"
 	}
+	var liveRef string
+	if hasGitHub {
+		liveRef = resolveLiveRef(repo, remote, requireAbsolute)
+	}
 
 	resolve := func(relPath string) string {
 		if relPath == "" {
 			return ""
 		}
 		if hasGitHub {
+			if liveRef != "" {
+				if data, err := repo.ShowAt(liveRef, relPath); err == nil && data != nil {
+					return links.Permalink(baseURL, liveRef, relPath)
+				}
+			}
 			sha, ok, err := repo.LastCommitWithPath(linkRev, relPath)
 			if err == nil && ok {
 				return links.Permalink(baseURL, sha, relPath)
@@ -153,4 +164,22 @@ func resolvePRBodyLinksAt(
 		Design:   resolve(paths.Design),
 		ADR:      resolve(paths.ADR),
 	}
+}
+
+// resolveLiveRef returns the branch that holds the newest readable copy of a
+// document. pr-body may only use the locally cached default branch, so it stays
+// offline. Publish may also ask the remote, since it already needs the network
+// to push and open the pull request.
+func resolveLiveRef(repo *gitx.Repo, remote string, allowRemote bool) string {
+	if branch, ok, err := repo.LocalDefaultBranch(remote); err == nil && ok {
+		return branch
+	}
+	if !allowRemote {
+		return ""
+	}
+	branch, err := repo.DefaultBranch(remote)
+	if err != nil {
+		return ""
+	}
+	return branch
 }

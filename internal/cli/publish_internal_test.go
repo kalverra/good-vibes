@@ -35,6 +35,9 @@ func TestRenderPRForRevisionWithGitHubPermalinksWhileOnMain(t *testing.T) {
 	runGit(t, dir, "config", "user.name", "Test")
 	runGit(t, dir, "branch", "-M", "main")
 	runGit(t, dir, "remote", "add", "origin", "https://github.com/acme/widget.git")
+	// Cache the default branch so publish does not run ls-remote against the
+	// fabricated GitHub URL.
+	runGit(t, dir, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
 
 	require.NoError(t, fsx.WriteFile(filepath.Join(dir, "README.md"), []byte("# Widget\n")))
 	runGit(t, dir, "add", ".")
