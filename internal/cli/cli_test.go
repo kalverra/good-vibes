@@ -1992,6 +1992,39 @@ stale
 	assert.NotContains(t, out, "wrote ")
 }
 
+func TestFixStageStagesDerivedFileAndLeavesUnstagedEdit(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.git("init", "-q")
+	h.git("config", "user.email", "test@example.com")
+	h.git("config", "user.name", "Test")
+	require.NoError(t, fsx.WriteFile(h.path("good-vibes.toml"), []byte(`
+[docs.generated.one]
+run = ["sh", "-c", "echo fresh"]
+`)))
+	doc := cliDoc + `
+<!-- good-vibes:generated one -->
+stale
+<!-- good-vibes:end one -->
+`
+	require.NoError(t, fsx.WriteFile(h.path("docs/concepts/flow.md"), []byte(doc)))
+	require.NoError(t, fsx.WriteFile(h.path("docs/llms.txt"), []byte("stale index\n")))
+	h.git("add", "-A")
+	h.git("commit", "-q", "-m", "base")
+	// The doc's hand edit is unstaged, so the fix must not sweep it into the
+	// index; the derived index file is always safe to stage.
+	require.NoError(t, fsx.WriteFile(h.path("docs/concepts/flow.md"), []byte(doc+"\nA hand edit.\n")))
+
+	out := h.mustRun("fix", "--stage")
+	assert.Contains(t, out, "wrote docs/concepts/flow.md")
+	assert.Contains(t, out, "wrote docs/llms.txt")
+	assert.Contains(t, out, "left unstaged: docs/concepts/flow.md")
+
+	staged := h.gitOutput("diff", "--cached", "--name-only")
+	assert.Contains(t, staged, "docs/llms.txt")
+	assert.NotContains(t, staged, "docs/concepts/flow.md")
+}
+
 func TestDocsGenerateWritesOtherRegionsWhenAGeneratorFails(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -2110,11 +2143,19 @@ type: concept
 // git runs a git command in the harness project.
 func (h *harness) git(args ...string) {
 	h.t.Helper()
+	h.gitOutput(args...)
+}
+
+// gitOutput runs a git command in the harness project and returns its trimmed
+// output.
+func (h *harness) gitOutput(args ...string) string {
+	h.t.Helper()
 	//nolint:gosec // test helper with fixed arguments
 	cmd := exec.CommandContext(h.t.Context(), "git", args...)
 	cmd.Dir = h.dir
 	out, err := cmd.CombinedOutput()
 	require.NoError(h.t, err, "git %s: %s", strings.Join(args, " "), out)
+	return strings.TrimSpace(string(out))
 }
 
 func TestDone(t *testing.T) {
@@ -2677,6 +2718,7 @@ func TestHooksPrintManagers(t *testing.T) {
 			t.Parallel()
 			h := newHarness(t)
 			out := h.mustRun("hooks", "print", name)
+			assert.Contains(t, out, "good-vibes fix --fast --stage")
 			assert.Contains(t, out, "good-vibes check --fast")
 			assert.Contains(t, out, "good-vibes check")
 			assert.Contains(t, out, marker)

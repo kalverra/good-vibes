@@ -14,7 +14,7 @@ import (
 // index. It is the one command that writes those files; check only reports
 // them.
 func (c *command) fixCmd() *cobra.Command {
-	var fast, noChecks bool
+	var fast, noChecks, stage bool
 	cmd := &cobra.Command{
 		Use:   "fix",
 		Short: "Rewrite mechanical drift in docs and generated files",
@@ -25,17 +25,28 @@ func (c *command) fixCmd() *cobra.Command {
 			"checks, regenerates marked doc regions, and refreshes the docs index. It\n" +
 			"writes only when the bytes differ, so a second run prints ok. --fast skips\n" +
 			"generated regions, whose commands may compile code. --no-checks leaves the\n" +
-			"configured fixers to a caller that runs them already.",
+			"configured fixers to a caller that runs them already. --stage adds each\n" +
+			"write to the index when the path was already staged or clean, and scopes\n" +
+			"the Markdown and check steps to the staged set; a path with an unstaged\n" +
+			"edit is left alone and listed.",
 		Example: `good-vibes fix
 good-vibes fix --fast
-good-vibes fix --no-checks`,
+good-vibes fix --no-checks
+good-vibes fix --fast --stage`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			loaded, dir, err := c.load()
 			if err != nil {
 				return err
 			}
-			changed, err := changedPaths(dir)
+			var stager *fix.Stager
+			if stage {
+				stager, err = fix.NewStager(dir)
+				if err != nil {
+					return err
+				}
+			}
+			changed, err := changedPaths(dir, stage)
 			if err != nil {
 				return err
 			}
@@ -56,6 +67,15 @@ good-vibes fix --no-checks`,
 					writef(c.app.Stderr, "note: %s: %s\n", step.Name, step.Note)
 				}
 			}
+			if stager != nil {
+				left, stageErr := stager.Stage(steps)
+				for _, path := range left {
+					writef(c.app.Stdout, "left unstaged: %s\n", path)
+				}
+				if runErr == nil {
+					runErr = stageErr
+				}
+			}
 			if wrote == 0 && runErr == nil {
 				writef(c.app.Stdout, "ok\n")
 			}
@@ -64,16 +84,21 @@ good-vibes fix --no-checks`,
 	}
 	cmd.Flags().BoolVar(&fast, "fast", false, "skip generated doc regions")
 	cmd.Flags().BoolVar(&noChecks, "no-checks", false, "skip the project's fix = true checks")
+	cmd.Flags().BoolVar(&stage, "stage", false, "stage the writes a hook may take, and scope steps to the staged set")
 	return cmd
 }
 
-// changedPaths lists the project-relative paths git reports as changed. It is
-// the set that scopes the Markdown and configured-check steps; a project that
-// is not a git repository passes no filter.
-func changedPaths(dir string) ([]string, error) {
+// changedPaths lists the project-relative paths that scope the Markdown and
+// configured-check steps. A staged run reads the index set, so a hook fixes what
+// the commit holds and not a separate partial stage; any other run reads every
+// changed path. A project that is not a git repository passes no filter.
+func changedPaths(dir string, staged bool) ([]string, error) {
 	repo := gitx.New(dir)
 	if !repo.IsRepo() {
 		return nil, nil
+	}
+	if staged {
+		return repo.StagedFiles()
 	}
 	files, err := repo.ChangedFiles()
 	if err != nil {

@@ -304,7 +304,7 @@ Risk: medium (every run's gate changes, and tests model the `PATH` binary and th
       template that names the step and the key. Docs: the gate paragraph of `docs/concepts/orchestrated-runs.md`, the
       key through `defaults.toml` comments and `good-vibes docs generate`, and a line in the `Gate` glossary entry that
       the binary may prepend a built-in fixing check.
-- [ ] Add `--stage` and change the three hook snippets to run `good-vibes fix --fast --stage` before
+- [x] Add `--stage` and change the three hook snippets to run `good-vibes fix --fast --stage` before
       `good-vibes check --fast`, with tests for the restage rule, including a moved ADR, and the snippet templates.
       Docs: `What runs when` and the Markdown paragraph in `docs/guides/git-hooks.md`.
 - [ ] Make `update` print the hook notice for a manager file that runs `good-vibes check` without `good-vibes fix`, and

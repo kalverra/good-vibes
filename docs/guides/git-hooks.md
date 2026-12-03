@@ -45,17 +45,20 @@ anyone remembering. `good-vibes hooks print` writes the snippet for the manager 
 
 ## What runs when
 
-- **pre-commit** runs `good-vibes check --fast`. That checks proposals, designs, the TODO grammar, the `Docs:` rule, and
-  doc lint, including the fast `fence-marker` lint. It skips the `llms.txt` freshness warning, the generated doc
-  regions, and the `fences-<lang>` checks.
+- **pre-commit** runs `good-vibes fix --fast --stage` and then `good-vibes check --fast`. The fix step reflows the
+  staged Markdown, repairs summaries, dates, and ADR folders, and stages what it wrote, so the check reads the fixed
+  tree. It scopes itself to the staged set and skips generated regions, whose commands may compile code. The check
+  checks proposals, designs, the TODO grammar, the `Docs:` rule, and doc lint, including the fast `fence-marker` lint.
+  It skips the `llms.txt` freshness warning, the generated doc regions, and the `fences-<lang>` checks.
 - **pre-push** runs the full `good-vibes check`, including the generated index and nav, the generated doc regions, and
   the `fences-<lang>` checks. It also lints each change's `proposal.md` and `design.md` with rumdl when the tool and a
   `rumdl.toml` are present.
 
 The split keeps a commit quick and still catches drift before the branch leaves the machine.
 
-The snippets also run `rumdl check --fix` on Markdown files, so the standard in [the Markdown guide](markdown.md) holds
-before a commit lands.
+The pre-commit fix step runs `rumdl check --fix` on the staged Markdown files and stages the rewrite, so the standard in
+[the Markdown guide](markdown.md) holds before a commit lands. A path with an unstaged edit is left out and printed as
+`left unstaged`, so a partial `git add -p` never enters the commit.
 
 ## Bypass and CI
 

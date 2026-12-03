@@ -115,6 +115,74 @@ func (r *Repo) ChangedFiles() (map[string]bool, error) {
 	return changed, nil
 }
 
+// StagedFiles returns sorted project-relative slash paths whose index entry
+// differs from HEAD, including additions and removals. A repository with no
+// commit yet compares the index with the empty tree.
+func (r *Repo) StagedFiles() ([]string, error) {
+	if !r.IsRepo() {
+		return nil, fmt.Errorf("not a git repository: %s", r.Dir)
+	}
+	prefix, err := r.projectPrefix()
+	if err != nil {
+		return nil, err
+	}
+	// GIT_OPTIONAL_LOCKS=0 keeps git from refreshing and rewriting the index
+	// while it answers, so a person's checkout is unchanged by a query.
+	out, err := r.runEnv([]string{"GIT_OPTIONAL_LOCKS=0"}, "diff", "--cached", "--name-only", "-z")
+	if err != nil {
+		return nil, err
+	}
+	var files []string
+	for field := range strings.SplitSeq(string(out), "\x00") {
+		if field == "" {
+			continue
+		}
+		if rel, ok := trimPrefix(prefix, field); ok {
+			files = append(files, rel)
+		}
+	}
+	sort.Strings(files)
+	return files, nil
+}
+
+// UnstagedFiles returns project-relative slash paths with worktree edits that
+// are not in the index. An untracked file has no index entry to compare, so it
+// is not in the set.
+func (r *Repo) UnstagedFiles() (map[string]bool, error) {
+	unstaged := map[string]bool{}
+	if !r.IsRepo() {
+		return unstaged, fmt.Errorf("not a git repository: %s", r.Dir)
+	}
+	prefix, err := r.projectPrefix()
+	if err != nil {
+		return unstaged, err
+	}
+	out, err := r.runEnv([]string{"GIT_OPTIONAL_LOCKS=0"}, "diff", "--name-only", "-z")
+	if err != nil {
+		return unstaged, err
+	}
+	for field := range strings.SplitSeq(string(out), "\x00") {
+		if field == "" {
+			continue
+		}
+		if rel, ok := trimPrefix(prefix, field); ok {
+			unstaged[rel] = true
+		}
+	}
+	return unstaged, nil
+}
+
+// StagePaths adds the given project-relative paths to the index. A missing
+// tracked path stages its removal, as git add does.
+func (r *Repo) StagePaths(paths []string) error {
+	if len(paths) == 0 {
+		return nil
+	}
+	args := append([]string{"add", "--"}, paths...)
+	_, err := r.run(args...)
+	return err
+}
+
 // ChangedFrom returns sorted project-relative slash paths that differ from
 // base, including staged, unstaged, and untracked files. An empty base compares
 // the working tree with HEAD. It never stages anything, so it is safe in a

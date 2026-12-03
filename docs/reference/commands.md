@@ -117,7 +117,7 @@ user config. See [configuration](config.md#herdr-app).
 | `good-vibes commit <slug> [--checkout] [--merge] [--per <name>] [--sign]` | Turn run checkpoints into commits |
 | `good-vibes design <slug>` | Scaffold or validate a design |
 | `good-vibes done <slug>... [--force]` | Close changes and write their ADRs |
-| `good-vibes fix [--fast] [--no-checks]` | Rewrite mechanical drift in docs and generated files |
+| `good-vibes fix [--fast] [--no-checks] [--stage]` | Rewrite mechanical drift in docs and generated files |
 | `good-vibes guide [skill]` | Print the flow, or the rules for one skill |
 | `good-vibes implement <slug> [--harness <name>] [--max-rounds <n>] [--no-pick] [--no-reviewers] [--pair <name>] [--pick-phases] [--print] [--profile <name>] [--resume] [--reviewer <name>] [--run <name>] [--style <name>] [--teams <n>] [--ui <name>] [--worker <name>]` | Start a session or an orchestrated run |
 | `good-vibes pr [slug...] [--all] [--base <name>] [--current] [--draft] [--dry-run] [--ready] [--remote <name>]` | Push finished change branches and open or update pull requests |
@@ -257,7 +257,10 @@ Markdown with `rumdl check --fix` when the project has the tool and its config, 
 regenerates marked doc regions, and refreshes the docs index, type maps, and nav file a project keeps. The Markdown step
 sees the changed paths plus every change document, and the configured fixers see the changed paths. It writes only when
 the bytes differ, so a second run prints `ok`; `--fast` skips generated regions, and `--no-checks` leaves the configured
-fixers to a caller that runs them already. `check` stays read-only; `fix` is the one command that writes these files.
+fixers to a caller that runs them already. `--stage` scopes the Markdown and fixer steps to the staged set, then adds
+each write to the index when the path was already staged or had no unstaged edit, or when it is a derived file; a path
+with an unstaged edit is left alone and printed as `left unstaged`. `check` stays read-only; `fix` is the one command
+that writes these files.
 
 `verify` runs the configured checks the way the gate does. Inside a run it finds the run that owns the current worktree,
 from the run worktree or any lane worktree and from a subdirectory of either, and runs the named checks, or every
@@ -827,9 +830,10 @@ skipped. It always exits `0`: a gap is advice, not a failing check. See
 <!-- good-vibes:end commands-hooks -->
 
 `hooks print` takes `lefthook`, `pre-commit`, or `husky`; with no manager it prints all three. The snippet runs
-`check --fast` on commit and the full `check` before push. `--fast` skips the generated index, doc generator checks, and
-vocabulary checks, so it stays quick; structure, the `Docs:` rule, and doc lint still run. The command only prints text
-and never writes a hook file or a hook manager's config. See [git hooks](../guides/git-hooks.md).
+`fix --fast --stage` and then `check --fast` on commit, and the full `check` before push. `--fast` skips the generated
+index, doc generator checks, and vocabulary checks, so it stays quick; structure, the `Docs:` rule, and doc lint still
+run. The command only prints text and never writes a hook file or a hook manager's config. See
+[git hooks](../guides/git-hooks.md).
 
 ## Exit codes
 

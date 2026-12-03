@@ -170,6 +170,27 @@ func TestEmbeddedSkillsCarryPrefix(t *testing.T) {
 	}
 }
 
+func TestHookSnippetsFixBeforeCheck(t *testing.T) {
+	t.Parallel()
+	for _, name := range templates.HookNames() {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			file, ok := templates.HookFile(name)
+			require.True(t, ok)
+			content, err := templates.Render(file, templates.Data{})
+			require.NoError(t, err)
+			text := string(content)
+
+			fixAt := strings.Index(text, "good-vibes fix --fast --stage")
+			checkAt := strings.Index(text, "good-vibes check --fast")
+			require.NotEqual(t, -1, fixAt, "the snippet runs fix before the fast check")
+			require.NotEqual(t, -1, checkAt, "the snippet keeps the fast check")
+			assert.Less(t, fixAt, checkAt, "fix runs first")
+			assert.NotContains(t, text, "rumdl check --fix", "fix owns the Markdown rewrite")
+		})
+	}
+}
+
 func TestConfigureSkillGuidesProjectConfig(t *testing.T) {
 	t.Parallel()
 	body, err := templates.SkillBody("configure")
