@@ -131,6 +131,14 @@ Markers inside a code fence or an indented block are examples, not regions.
 
 _Avoid:_ generated block, magic block
 
+## Derived file
+
+A whole file the docs index writes from the docs tree: `<docs root>/llms.txt`, any `llms.txt` under it, any
+`areas/*.txt` under it, and the path in `docs.nav`. `good-vibes fix` regenerates one, so a merge conflict in it costs no
+integration round.
+
+_Avoid:_ generated doc, index file
+
 ## Generated file
 
 A changed file whose content a tool produces instead of a person: a lockfile, a vendored or build artifact, or a file
@@ -280,6 +288,14 @@ the same. The run uses it to count identical gate failures and to tell the worke
 A check configured with `fix = true`. The gate runs it before the reading checks, one at a time in config order. It may
 rewrite files, and its exit status still passes or fails the gate. Its `paths` must cover every file it reads and
 writes, because its pass is recorded against the tree it leaves.
+
+## Fix
+
+`good-vibes fix`, and the step of the same name. It rewrites the drift that has one right answer: ADR folders, ADR
+summaries, closed dates, generated doc regions, and the docs index. It is idempotent, and it is the one command that
+writes these files; `check` only reports them.
+
+_Avoid:_ autoformat, repair
 
 ## Final gate
 

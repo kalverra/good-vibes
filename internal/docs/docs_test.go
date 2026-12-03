@@ -1424,6 +1424,29 @@ summary: How a change moves through good-vibes.
 	assert.FileExists(t, filepath.Join(root, "docs", "nav.json"))
 }
 
+func TestWriteIndexReportsOnlyChangedFiles(t *testing.T) {
+	t.Parallel()
+	root := newProject(t, map[string]string{
+		"docs/concepts/flow.md": `---
+id: flow
+title: The flow
+type: concept
+summary: A flow.
+---
+# The flow
+`,
+	})
+	tree := docs.NewTree(root, testConfig())
+
+	written, err := tree.WriteIndex("demo", "")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"docs/llms.txt"}, written)
+
+	written, err = tree.WriteIndex("demo", "")
+	require.NoError(t, err)
+	assert.Empty(t, written, "a second run writes nothing")
+}
+
 // assertGolden compares output with a file under testdata.
 func assertGolden(t *testing.T, name string, got []byte) {
 	t.Helper()

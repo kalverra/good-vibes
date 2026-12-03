@@ -7,12 +7,13 @@ tags: [cli]
 covers:
   - cmd/good-vibes
   - internal/cli
+  - internal/fix
   - internal/templates/templates.go
 budget:
-  max_lines: 760
+  max_lines: 775
   reason: Each section maps to one command group; splitting it would break the generated command tables and their
     anchors. The headroom covers 120-column reflow of the prose, the pair prose, the area and replaces fields, the
-    three docs area commands, and the docs why fetch and output fields.
+    three docs area commands, the docs why fetch and output fields, and the fix command paragraph.
 ---
 
 # Commands
@@ -116,6 +117,7 @@ user config. See [configuration](config.md#herdr-app).
 | `good-vibes commit <slug> [--checkout] [--merge] [--per <name>] [--sign]` | Turn run checkpoints into commits |
 | `good-vibes design <slug>` | Scaffold or validate a design |
 | `good-vibes done <slug>... [--force]` | Close changes and write their ADRs |
+| `good-vibes fix [--fast]` | Rewrite mechanical drift in docs and generated files |
 | `good-vibes guide [skill]` | Print the flow, or the rules for one skill |
 | `good-vibes implement <slug> [--harness <name>] [--max-rounds <n>] [--no-pick] [--no-reviewers] [--pair <name>] [--pick-phases] [--print] [--profile <name>] [--resume] [--reviewer <name>] [--run <name>] [--style <name>] [--teams <n>] [--ui <name>] [--worker <name>]` | Start a session or an orchestrated run |
 | `good-vibes pr [slug...] [--all] [--base <name>] [--current] [--draft] [--dry-run] [--ready] [--remote <name>]` | Push finished change branches and open or update pull requests |
@@ -248,6 +250,12 @@ reason or has no fence below it. The rule runs under `--fast` too, because it re
 
 `check` also validates `## Reviews` syntax when the section is present, errors when `status: done` leaves any `## TODO`
 or `## Reviews` checkbox unchecked, and warns when all tasks are checked while `## Reviews` boxes remain open.
+
+`fix` rewrites the mechanical drift `check` reports. It files each ADR under its area folder and fixes links, rewrites
+an ADR summary that is not one plain sentence, writes a missing closed date from git history, regenerates marked doc
+regions, and refreshes the docs index, type maps, and nav file a project keeps. It writes only when the bytes differ, so
+a second run prints `ok`, and `--fast` skips generated regions. `check` stays read-only; `fix` is the one command that
+writes these files.
 
 `verify` runs the configured checks the way the gate does. Inside a run it finds the run that owns the current worktree,
 from the run worktree or any lane worktree and from a subdirectory of either, and runs the named checks, or every

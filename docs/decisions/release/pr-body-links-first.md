@@ -122,8 +122,8 @@ flowchart LR
   end
 ```
 
-`change.RenderPRBody` seeds the body with the bare link line, then Intent, Changes, Notes, and the provenance
-trailers. `buildPRLinks` returns no link for an empty field and no line at all when every field is empty.
+`change.RenderPRBody` seeds the body with the bare link line, then Intent, Changes, Notes, and the provenance trailers.
+`buildPRLinks` returns no link for an empty field and no line at all when every field is empty.
 `cli.resolvePRBodyLinksAt` computes one live ref — the locally cached default branch, or for publish the remote default
 when the local symref is missing — and links a document there when the remote-tracking ref holds it, otherwise to the
 last commit that contained it. `pr-body` stays offline; only publish may fall back to `ls-remote`.
@@ -141,7 +141,7 @@ last commit that contained it. `pr-body` stays offline; only publish may fall ba
   link that 404s until the next fetch.
 - **Revisit:** Whether a render should refresh refs, or whether relying on the next publish after a fetch is enough.
 
-## Alternatives considered
+## Alternatives considered later
 
 - **Link every document to the PR head ref.** Follows edits while the branch lives, but 404s after branch deletion and
   can orphan commits under a squash merge. Rejected for live default-branch links plus pinned historical copies.
@@ -162,8 +162,8 @@ last commit that contained it. `pr-body` stays offline; only publish may fall ba
 - Rendering costs up to one `ShowAt` read per document before the pinned `LastCommitWithPath` call, so a body render
   does more small git reads than before. Each is cheaper than the log walk it precedes.
 - The end-to-end `pr` test publishes a branch already merged into the default branch, so it models a republish after
-  landing. A first publish, where the ADR exists only on the branch, is covered only at the resolver level with a
-  pinned link.
+  landing. A first publish, where the ADR exists only on the branch, is covered only at the resolver level with a pinned
+  link.
 - `docs/concepts/change-lifecycle.md` and `docs/reference/commands.md` now say the body opens with live-or-pinned links.
   Older ADRs keep their "footer" wording as history.
 

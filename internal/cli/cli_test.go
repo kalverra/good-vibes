@@ -1964,6 +1964,34 @@ stale
 	assert.NotContains(t, out, "wrote ")
 }
 
+func TestFixWritesGeneratedRegionAndIndex(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	require.NoError(t, fsx.WriteFile(h.path("good-vibes.toml"), []byte(`
+[docs.generated.one]
+run = ["sh", "-c", "echo fresh"]
+`)))
+	doc := cliDoc + `
+<!-- good-vibes:generated one -->
+stale
+<!-- good-vibes:end one -->
+`
+	require.NoError(t, fsx.WriteFile(h.path("docs/concepts/flow.md"), []byte(doc)))
+	require.NoError(t, fsx.WriteFile(h.path("docs/llms.txt"), []byte("stale index\n")))
+
+	out := h.mustRun("fix")
+	assert.Contains(t, out, "wrote docs/concepts/flow.md")
+	assert.Contains(t, out, "wrote docs/llms.txt")
+	generated, err := os.ReadFile(h.path("docs/concepts/flow.md"))
+	require.NoError(t, err)
+	assert.Contains(t, string(generated), "fresh")
+	assert.NotContains(t, string(generated), "stale")
+
+	out = h.mustRun("fix")
+	assert.Contains(t, out, "ok")
+	assert.NotContains(t, out, "wrote ")
+}
+
 func TestDocsGenerateWritesOtherRegionsWhenAGeneratorFails(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

@@ -1,0 +1,244 @@
+package fix_test
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/kalverra/good-vibes/internal/config"
+	"github.com/kalverra/good-vibes/internal/docs"
+	"github.com/kalverra/good-vibes/internal/fix"
+	"github.com/kalverra/good-vibes/internal/fsx"
+)
+
+// fixConfig is a project with a decision type, an area, and one generator.
+func fixConfig() config.Config {
+	return config.Config{
+		Change: config.ChangeConfig{Dir: "changes"},
+		Docs: config.DocsConfig{
+			Root: "docs",
+			Lint: config.LintConfig{SummaryMax: docs.DefaultSummaryMax},
+			Types: map[string]config.DocType{
+				"concept":  {Dir: "concepts"},
+				"decision": {Dir: "decisions"},
+			},
+			Areas: map[string]config.Area{
+				"runs": {Summary: "Run state and recovery."},
+			},
+			Generated: map[string]config.Generated{
+				"sample": {Run: []string{"sh", "-c", "printf 'generated body\\n'"}},
+			},
+		},
+	}
+}
+
+const datedADR = `---
+id: adr-dated
+title: Dated ADR
+type: decision
+summary: A dated ADR with no closed field yet.
+area: runs
+---
+
+# Dated ADR
+
+## Decision
+
+Keep the date from git history.
+`
+
+const misfiledADR = `---
+id: adr-misfiled
+title: Misfiled ADR
+type: decision
+summary: "A summary that ends with a colon:"
+area: runs
+closed: "2026-01-05"
+---
+
+# Misfiled ADR
+
+## Decision
+
+File this ADR under its declared area.
+`
+
+const regionDoc = `---
+id: region
+title: Region
+type: concept
+summary: A doc with a generated region.
+---
+
+# Region
+
+<!-- good-vibes:generated sample -->
+stale body
+<!-- good-vibes:end sample -->
+`
+
+// git runs one command in dir, failing the test on error.
+func git(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	//nolint:gosec // test helper with fixed arguments
+	cmd := exec.CommandContext(t.Context(), "git", args...)
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	require.NoError(t, err, "git %s: %s", strings.Join(args, " "), out)
+}
+
+// commitAll commits the tree with a fixed author and committer date.
+func commitAll(t *testing.T, dir string) {
+	t.Helper()
+	git(t, dir, "add", "-A")
+
+	cmd := exec.CommandContext(t.Context(), "git", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "fixture")
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GIT_AUTHOR_DATE=2026-01-02T00:00:00Z", "GIT_COMMITTER_DATE=2026-01-02T00:00:00Z")
+	out, err := cmd.CombinedOutput()
+	require.NoError(t, err, "git commit: %s", out)
+}
+
+// writeFiles writes a fixture's files.
+func writeFiles(t *testing.T, root string, files map[string]string) {
+	t.Helper()
+	for rel, content := range files {
+		require.NoError(t, fsx.WriteFile(filepath.Join(root, rel), []byte(content)))
+	}
+}
+
+// stepped returns the step with this name.
+func stepped(t *testing.T, steps []fix.Step, name string) fix.Step {
+	t.Helper()
+	for _, step := range steps {
+		if step.Name == name {
+			return step
+		}
+	}
+	require.Failf(t, "missing step", "no step named %q in %+v", name, steps)
+	return fix.Step{}
+}
+
+func TestRunFixesDriftAndIsIdempotent(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	git(t, root, "init", "-q")
+	git(t, root, "config", "user.email", "test@example.com")
+	git(t, root, "config", "user.name", "Test")
+	writeFiles(t, root, map[string]string{
+		"docs/decisions/runs/adr-dated.md":        datedADR,
+		"docs/decisions/unsorted/adr-misfiled.md": misfiledADR,
+		"docs/concepts/region.md":                 regionDoc,
+		"docs/llms.txt":                           "stale index\n",
+	})
+	commitAll(t, root)
+
+	cfg := fixConfig()
+	before, err := docs.NewTree(root, cfg.Docs).Scan()
+	require.NoError(t, err)
+	decisions, ok := docs.DecisionsFor(cfg, root)
+	require.True(t, ok)
+	moves := before.PlanMoves(decisions, nil)
+	require.Len(t, moves, 1)
+	assert.Equal(t, "docs/decisions/unsorted/adr-misfiled.md", moves[0].From)
+	assert.Equal(t, "docs/decisions/runs/adr-misfiled.md", moves[0].To)
+
+	steps, err := fix.Run(t.Context(), fix.Options{ProjectDir: root, Config: cfg})
+	require.NoError(t, err)
+
+	names := make([]string, 0, len(steps))
+	for _, step := range steps {
+		names = append(names, step.Name)
+	}
+	assert.Equal(t, []string{"adr-folders", "adr-summary", "adr-dates", "generated", "index"}, names)
+
+	folders := stepped(t, steps, "adr-folders")
+	assert.Contains(t, folders.Wrote, moves[0].To)
+	assert.Contains(t, folders.Wrote, moves[0].From)
+	_, statErr := os.Stat(filepath.Join(root, moves[0].From))
+	require.ErrorIs(t, statErr, os.ErrNotExist)
+	_, statErr = os.Stat(filepath.Join(root, moves[0].To))
+	require.NoError(t, statErr)
+
+	summary := stepped(t, steps, "adr-summary")
+	assert.Contains(t, summary.Wrote, moves[0].To)
+	moved := readFile(t, filepath.Join(root, moves[0].To))
+	assert.Contains(t, moved, "File this ADR under its declared area.")
+	assert.Contains(t, moved, `closed: "2026-01-05"`)
+
+	dates := stepped(t, steps, "adr-dates")
+	assert.Contains(t, dates.Wrote, "docs/decisions/runs/adr-dated.md")
+	assert.Contains(t, readFile(t, filepath.Join(root, "docs/decisions/runs/adr-dated.md")), `closed: "2026-01-02"`)
+
+	regions := stepped(t, steps, "generated")
+	assert.Contains(t, regions.Wrote, "docs/concepts/region.md")
+	assert.Contains(t, readFile(t, filepath.Join(root, "docs/concepts/region.md")), "generated body")
+
+	index := stepped(t, steps, "index")
+	assert.Contains(t, index.Wrote, "docs/llms.txt")
+	assert.NotContains(t, readFile(t, filepath.Join(root, "docs/llms.txt")), "stale index")
+
+	second, err := fix.Run(t.Context(), fix.Options{ProjectDir: root, Config: cfg})
+	require.NoError(t, err)
+	for _, step := range second {
+		assert.Empty(t, step.Wrote, "step %q wrote on a second run", step.Name)
+	}
+}
+
+func TestRunFastSkipsGeneratedRegions(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	cfg := fixConfig()
+	writeFiles(t, root, map[string]string{
+		"docs/concepts/region.md": regionDoc,
+	})
+
+	steps, err := fix.Run(t.Context(), fix.Options{ProjectDir: root, Config: cfg, Fast: true})
+	require.NoError(t, err)
+	assert.Equal(t, "skipped by --fast", stepped(t, steps, "generated").Note)
+	assert.Contains(t, readFile(t, filepath.Join(root, "docs/concepts/region.md")), "stale body")
+}
+
+func TestRunDoesNotMoveADRsWithoutAreas(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	cfg := fixConfig()
+	cfg.Docs.Areas = nil
+	writeFiles(t, root, map[string]string{
+		"docs/decisions/old/adr-nested.md": datedADR,
+	})
+
+	steps, err := fix.Run(t.Context(), fix.Options{ProjectDir: root, Config: cfg})
+	require.NoError(t, err)
+	assert.Equal(t, "no docs areas declared", stepped(t, steps, "adr-folders").Note)
+	assert.FileExists(t, filepath.Join(root, "docs/decisions/old/adr-nested.md"))
+	assert.NoFileExists(t, filepath.Join(root, "docs/decisions/adr-nested.md"))
+}
+
+func TestRunDoesNotCreateAnIndex(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	cfg := fixConfig()
+	writeFiles(t, root, map[string]string{
+		"docs/concepts/region.md": regionDoc,
+	})
+
+	steps, err := fix.Run(t.Context(), fix.Options{ProjectDir: root, Config: cfg})
+	require.NoError(t, err)
+	assert.Equal(t, "no docs index", stepped(t, steps, "index").Note)
+	_, statErr := os.Stat(filepath.Join(root, "docs/llms.txt"))
+	require.ErrorIs(t, statErr, os.ErrNotExist)
+}
+
+// readFile returns a file's content.
+func readFile(t *testing.T, path string) string {
+	t.Helper()
+	content, err := os.ReadFile(path) //nolint:gosec // path is a test fixture
+	require.NoError(t, err)
+	return string(content)
+}

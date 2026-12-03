@@ -72,16 +72,16 @@ func setupPRLinkRepoOnBranch(t *testing.T, remoteURL, branch string) (dir, chang
 	return dir, changeSHA, adrSHA
 }
 
-func setLocalDefaultBranch(t *testing.T, dir, remote, branch string) {
+func setLocalDefaultBranch(t *testing.T, dir, branch string) {
 	t.Helper()
-	runGit(t, dir, "symbolic-ref", "refs/remotes/"+remote+"/HEAD", "refs/remotes/"+remote+"/"+branch)
+	runGit(t, dir, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/"+branch)
 }
 
 func TestResolvePRBodyLinksAt_LiveBranchWins(t *testing.T) {
 	t.Parallel()
 
 	dir, changeSHA, _ := setupPRLinkRepoOnBranch(t, "https://example.com/acme/widget.git", "main")
-	setLocalDefaultBranch(t, dir, "origin", "main")
+	setLocalDefaultBranch(t, dir, "main")
 	paths := change.RecordPaths{
 		Proposal: "changes/feat/proposal.md",
 		Design:   "changes/feat/design.md",
@@ -112,7 +112,7 @@ func TestResolvePRBodyLinksAt_LiveRefReadsRemoteTrackingBranch(t *testing.T) {
 	// feature commit. The live link must come from origin/main.
 	runGit(t, dir, "update-ref", "refs/remotes/origin/main", adrSHA)
 	runGit(t, dir, "reset", "--hard", changeSHA)
-	setLocalDefaultBranch(t, dir, "origin", "main")
+	setLocalDefaultBranch(t, dir, "main")
 	paths := change.RecordPaths{
 		Proposal: "changes/feat/proposal.md",
 		ADR:      "docs/decisions/feat.md",
@@ -132,7 +132,7 @@ func TestResolvePRBodyLinksAt_LocalOnlyDefaultStaysPinned(t *testing.T) {
 	// Only the local main holds the ADR. The remote-tracking branch is behind,
 	// so a live link would 404 and the resolver keeps the pinned commit.
 	runGit(t, dir, "update-ref", "refs/remotes/origin/main", changeSHA)
-	setLocalDefaultBranch(t, dir, "origin", "main")
+	setLocalDefaultBranch(t, dir, "main")
 	paths := change.RecordPaths{ADR: "docs/decisions/feat.md"}
 	links := &fakeLinks{baseURL: "https://github.com/acme/widget", ok: true}
 
@@ -190,7 +190,7 @@ func TestResolvePRBodyLinksAt_SlashDefaultBranch(t *testing.T) {
 	t.Parallel()
 
 	dir, changeSHA, _ := setupPRLinkRepoOnBranch(t, "https://example.com/acme/widget.git", "release/v1")
-	setLocalDefaultBranch(t, dir, "origin", "release/v1")
+	setLocalDefaultBranch(t, dir, "release/v1")
 	paths := change.RecordPaths{
 		Proposal: "changes/feat/proposal.md",
 		ADR:      "docs/decisions/feat.md",
@@ -207,7 +207,7 @@ func TestResolvePRBodyLinksAt_AbsoluteMissingPath(t *testing.T) {
 	t.Parallel()
 
 	dir, _, _ := setupPRLinkRepoOnBranch(t, "https://example.com/acme/widget.git", "main")
-	setLocalDefaultBranch(t, dir, "origin", "main")
+	setLocalDefaultBranch(t, dir, "main")
 	paths := change.RecordPaths{ADR: "docs/decisions/missing.md"}
 	links := &fakeLinks{baseURL: "https://github.com/acme/widget", ok: true}
 

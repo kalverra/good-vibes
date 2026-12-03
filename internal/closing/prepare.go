@@ -3,8 +3,6 @@ package closing
 import (
 	"errors"
 	"fmt"
-	"io/fs"
-	"os"
 	"path"
 	"path/filepath"
 	"sort"
@@ -409,15 +407,10 @@ func changedPaths(tree Tree, run *RunFacts) ([]string, bool) {
 }
 
 // refreshIndexes updates docs/llms.txt, type maps, and nav.json only when the
-// repository already maintains them, matching docs.Tree.StaleIndexes.
+// repository already maintains them.
 func refreshIndexes(tree Tree) error {
 	docsTree := docs.NewTree(tree.Dir, tree.Config.Docs)
-	_, statErr := os.Stat(filepath.Join(docsTree.Root, docs.IndexFile))
-	if statErr != nil && !errors.Is(statErr, fs.ErrNotExist) {
-		return fmt.Errorf("stat docs index: %w", statErr)
-	}
-	hasIndex := statErr == nil
-	if !hasIndex && tree.Config.Docs.Nav == "" {
+	if !docsTree.KeepsIndex(tree.Config.Docs.Nav) {
 		return nil
 	}
 	if _, err := docsTree.WriteIndex(gitx.New(tree.Dir).ProjectName(), tree.Config.Docs.Nav); err != nil {

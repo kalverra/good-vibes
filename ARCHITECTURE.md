@@ -40,6 +40,7 @@ flowchart TD
   TUI[tui: drafts, dashboard, and ship's landing screen] --> SHIP
   CLI --> FLOW[change: lifecycle and TODO grammar]
   CLI --> CHECK[check: flow rules and doc guards]
+  CLI --> FIX[fix: mechanical and derived rewrites]
   CLI --> IMPL[implement: session prompt and pre-checks]
   CLI --> ORCH[orchestrate: plans and run loop]
   CLI --> CLOSING[closing: close checks, ADR, close state]
@@ -47,14 +48,17 @@ flowchart TD
   TPL[templates: embedded files and skills] --> CLI
   CHECK --> DOCS[docs: tree, lint, index, and the ADR record]
   CHECK --> GENR[docs/generated: marked regions]
+  FIX --> DOCS
+  FIX --> GENR
   GENR --> DOCS
   IMPL --> FLOW
   CLOSING --> FLOW
   CLOSING --> DOCS
 ```
 
-`cli` parses arguments, calls one package, and prints; `check` and `implement` hold shared judgments; `orchestrate` owns
-start and resume plans; `publish` pushes branches and opens pull requests, and answers forge link questions (repo URL,
+`cli` parses arguments, calls one package, and prints; `check` and `implement` hold shared judgments; `check` reports
+and stays read-only while `fix` is the one command that rewrites derived and mechanical files; `orchestrate` owns start
+and resume plans; `publish` pushes branches and opens pull requests, and answers forge link questions (repo URL,
 permalinks). `ship` owns the Ship recipe and the landing: it resyncs a done run with its base, replays the branch, runs
 the policy recipe, lands a branch by hand for `commit --merge` and `--checkout`, recovers from a stale change, a dirty
 tree, or a merge conflict, and saves the run's ship state. `tui` renders the landing screen over the model `ship`

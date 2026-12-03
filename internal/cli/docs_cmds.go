@@ -408,11 +408,7 @@ func relocateAreaWrites(
 // maintainsMaps reports whether the repo already keeps generated docs maps, so
 // a move refreshes them without creating an index a project never asked for.
 func maintainsMaps(tree *docs.Tree, nav string) bool {
-	if nav != "" {
-		return true
-	}
-	_, err := os.Stat(filepath.Join(tree.Root, docs.IndexFile))
-	return err == nil
+	return tree.KeepsIndex(nav)
 }
 
 // writeRelocatedUpdates prints the files Link rewrite touched, leaving out the

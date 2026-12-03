@@ -438,7 +438,7 @@ func (s Scan) NavJSON() ([]byte, error) {
 // WriteIndex writes every docs map and, when navPath is set, the nav file. It
 // deletes area maps no longer in the set, so a removed or renamed area leaves
 // nothing behind. Paths are relative to the project root. It returns the files
-// it wrote.
+// it changed, so a second run on the same tree reports nothing.
 func (t *Tree) WriteIndex(projectName, navPath string) ([]string, error) {
 	scan, err := t.Scan()
 	if err != nil {
@@ -449,20 +449,25 @@ func (t *Tree) WriteIndex(projectName, navPath string) ([]string, error) {
 	written := make([]string, 0, len(maps))
 	for _, docMap := range maps {
 		indexPath := filepath.Join(t.Root, filepath.FromSlash(docMap.Rel))
-		if err := fsx.WriteFile(indexPath, docMap.Body); err != nil {
+		wrote, err := writeIndexFile(indexPath, docMap.Body)
+		if err != nil {
 			return nil, fmt.Errorf("write %s: %w", indexPath, err)
 		}
 		wanted[docMap.Rel] = true
-		written = append(written, indexPath)
+		if wrote {
+			written = append(written, indexPath)
+		}
 	}
 	orphans, err := t.orphanAreaMaps(scan, wanted)
 	if err != nil {
 		return nil, err
 	}
 	for _, rel := range orphans {
-		if err := os.Remove(filepath.Join(t.Root, filepath.FromSlash(rel))); err != nil {
+		orphanPath := filepath.Join(t.Root, filepath.FromSlash(rel))
+		if err := os.Remove(orphanPath); err != nil {
 			return nil, fmt.Errorf("remove orphan map %s: %w", rel, err)
 		}
+		written = append(written, orphanPath)
 	}
 	if navPath != "" {
 		nav, err := scan.NavJSON()
@@ -470,10 +475,13 @@ func (t *Tree) WriteIndex(projectName, navPath string) ([]string, error) {
 			return nil, err
 		}
 		navFile := filepath.Join(t.ProjectDir, navPath)
-		if err := fsx.WriteFile(navFile, nav); err != nil {
+		wrote, err := writeIndexFile(navFile, nav)
+		if err != nil {
 			return nil, fmt.Errorf("write %s: %w", navFile, err)
 		}
-		written = append(written, navFile)
+		if wrote {
+			written = append(written, navFile)
+		}
 	}
 	rels := make([]string, 0, len(written))
 	for _, path := range written {
@@ -484,6 +492,24 @@ func (t *Tree) WriteIndex(projectName, navPath string) ([]string, error) {
 		rels = append(rels, rel)
 	}
 	return rels, nil
+}
+
+// writeIndexFile writes body only when path does not already hold it. A
+// generated map that matches leaves its bytes and mtime alone, so a repeated
+// index refresh writes nothing.
+func writeIndexFile(path string, body []byte) (bool, error) {
+	have, err := os.ReadFile(path) //nolint:gosec // path is a generated map under the docs root
+	if err == nil {
+		if bytes.Equal(have, body) {
+			return false, nil
+		}
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return false, err
+	}
+	if err := fsx.WriteFile(path, body); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // orphanAreaMaps returns every generated area map on disk that the current scan
@@ -519,14 +545,30 @@ func (t *Tree) orphanAreaMaps(scan Scan, wanted map[string]bool) ([]string, erro
 	return orphans, nil
 }
 
+// KeepsIndex reports whether a project maintains generated docs maps: it has
+// the main index on disk or it configures a nav file. A writer must not add an
+// index a project never kept, and a reader must not report one.
+func (t *Tree) KeepsIndex(navPath string) bool {
+	return navPath != "" || t.mainIndexExists()
+}
+
+// mainIndexExists reports whether the main docs map is on disk.
+func (t *Tree) mainIndexExists() bool {
+	_, err := os.Stat(filepath.Join(t.Root, IndexFile))
+	return err == nil
+}
+
 // StaleIndexes returns the generated files that are missing or differ,
 // relative to the project root. An orphan area map comes first. A missing main
 // map means the project opted out of generated maps, so no map is reported. A
 // missing own map is reported when the main map exists, because the main map
 // links it. A configured nav file is always reported when missing.
 func (t *Tree) StaleIndexes(scan Scan, projectName, navPath string) []string {
+	if !t.KeepsIndex(navPath) {
+		return nil
+	}
 	var stale []string
-	if _, err := os.Stat(filepath.Join(t.Root, IndexFile)); err == nil {
+	if t.mainIndexExists() {
 		maps := scan.Maps(projectName)
 		wanted := make(map[string]bool, len(maps))
 		for _, docMap := range maps {
