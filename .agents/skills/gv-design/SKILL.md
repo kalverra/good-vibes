@@ -60,7 +60,7 @@ The design says how the change works. The TODO section says what to do, in order
      - Phrase every `<reason>` in terms of reasoning/context demands (`Complexity`) or blast radius and verification
        coverage (`Risk`).
 6. Run `good-vibes design <slug>` again. It validates the TODO grammar and moves the status to `designed`.
-7. Run `good-vibes check <slug>`.
+7. Run `good-vibes fix` before `good-vibes check <slug>`. Leave `docs/llms.txt` to `fix`.
 
 ## Rules
 

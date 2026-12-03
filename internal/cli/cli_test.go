@@ -145,6 +145,7 @@ func TestInitCreatesProject(t *testing.T) {
 	assert.Contains(t, out, "created  .agents/skills/gv-configure/SKILL.md")
 	assert.Contains(t, out, "linked   .claude/skills/gv-propose")
 	assert.Contains(t, out, "linked   .claude/skills/gv-configure")
+	assert.Contains(t, out, "Optional: good-vibes hooks print")
 	assert.FileExists(t, h.path("good-vibes.toml"))
 	assert.FileExists(t, h.path("rumdl.toml"))
 	assert.FileExists(t, h.path("AGENTS.md"))

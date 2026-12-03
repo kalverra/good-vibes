@@ -74,7 +74,9 @@ func (c *command) updateCmd() *cobra.Command {
 			"older bare skill folder is migrated first. Hand edits to repo skills are\n" +
 			"overwritten; text outside the AGENTS.md managed block is kept.\n" +
 			"Project-owned files are never touched: good-vibes.toml, rumdl.toml, the\n" +
-			"high-level docs, site files, and folders all stay as they are.",
+			"high-level docs, site files, and folders all stay as they are. A hook file\n" +
+			"that runs good-vibes check without good-vibes fix gets one notice, never an\n" +
+			"edit.",
 		Example: `good-vibes update
 good-vibes update --harness claude`,
 		Args: cobra.NoArgs,
@@ -117,6 +119,13 @@ func (c *command) runUpdate(harnesses []string) error {
 		}
 	}
 
+	notices := hookNotices(dir)
+	if len(notices) > 0 {
+		writef(w.out, "\n")
+		for _, notice := range notices {
+			writef(w.out, "%s\n", notice)
+		}
+	}
 	writef(w.out, "\ngood-vibes is up to date.\n")
 	return nil
 }
@@ -182,6 +191,7 @@ func (c *command) runInit(harnesses []string, site string, force bool) error {
 	}
 
 	writef(w.out, "\ngood-vibes is set up. Next: good-vibes propose <slug>\n")
+	writef(w.out, "Optional: good-vibes hooks print\n")
 	return nil
 }
 

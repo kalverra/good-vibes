@@ -191,6 +191,30 @@ func TestHookSnippetsFixBeforeCheck(t *testing.T) {
 	}
 }
 
+func TestSkillsRunFixBeforeCheckAndLeaveTheIndex(t *testing.T) {
+	t.Parallel()
+	for _, skill := range []string{"implement", "docs", "propose", "design"} {
+		t.Run(skill, func(t *testing.T) {
+			t.Parallel()
+			body, err := templates.SkillBody(skill)
+			require.NoError(t, err)
+			text := string(body)
+			fixAt := strings.Index(text, "good-vibes fix")
+			checkAt := strings.Index(text, "good-vibes check <slug>")
+			require.NotEqual(t, -1, fixAt, "the skill runs fix")
+			require.NotEqual(t, -1, checkAt, "the skill still runs check")
+			assert.Less(t, fixAt, checkAt, "fix runs before check")
+			assert.Contains(t, text, "llms.txt", "the skill leaves the index to fix")
+		})
+	}
+
+	body, err := templates.SkillBody("configure")
+	require.NoError(t, err)
+	text := string(body)
+	assert.Contains(t, text, "gv-fix")
+	assert.Contains(t, text, "second docs-index or Markdown fixer")
+}
+
 func TestConfigureSkillGuidesProjectConfig(t *testing.T) {
 	t.Parallel()
 	body, err := templates.SkillBody("configure")

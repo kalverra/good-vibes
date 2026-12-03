@@ -307,7 +307,7 @@ Risk: medium (every run's gate changes, and tests model the `PATH` binary and th
 - [x] Add `--stage` and change the three hook snippets to run `good-vibes fix --fast --stage` before
       `good-vibes check --fast`, with tests for the restage rule, including a moved ADR, and the snippet templates.
       Docs: `What runs when` and the Markdown paragraph in `docs/guides/git-hooks.md`.
-- [ ] Make `update` print the hook notice for a manager file that runs `good-vibes check` without `good-vibes fix`, and
+- [x] Make `update` print the hook notice for a manager file that runs `good-vibes check` without `good-vibes fix`, and
       end `init` with the `hooks print` pointer, with tests for each file format, a file that already runs `fix`, a repo
       with no manager file, and `update` leaving every project-owned file byte for byte. Update the implement, docs,
       propose, design, and configure skills in `internal/templates/files/skills/`: run `good-vibes fix` before

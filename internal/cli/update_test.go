@@ -36,6 +36,7 @@ func TestUpdateRefreshesOnlyManagedFiles(t *testing.T) {
 		"docs/notes.md":   "our notes\n",
 		"custom.txt":      "our scratch file\n",
 		".gitignore":      "our ignore rules\n",
+		"lefthook.yml":    "pre-commit:\n  commands:\n    good-vibes:\n      run: good-vibes check --fast\n",
 	}
 	for path, content := range owned {
 		require.NoError(t, fsx.WriteFile(h.path(path), []byte(content)))
@@ -80,6 +81,111 @@ func TestUpdateRefreshesOnlyManagedFiles(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, renderedSkill(t, step), string(got), "update replaces the edited skill")
 	}
+}
+
+// TestUpdatePrintsHookNoticeForFilesWithoutFix checks each manager file that
+// runs the check but not the fix gets one line, and the file stays as it was.
+func TestUpdatePrintsHookNoticeForFilesWithoutFix(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name    string
+		path    string
+		manager string
+		content string
+	}{
+		{
+			name:    "lefthook",
+			path:    "lefthook.yml",
+			manager: templates.HookLefthook,
+			content: "pre-commit:\n  commands:\n    good-vibes:\n      run: good-vibes check --fast\n",
+		},
+		{
+			name:    "dot lefthook",
+			path:    ".lefthook.yml",
+			manager: templates.HookLefthook,
+			content: "pre-commit:\n  commands:\n    good-vibes:\n      run: good-vibes check --fast\n",
+		},
+		{
+			name:    "pre-commit",
+			path:    ".pre-commit-config.yaml",
+			manager: templates.HookPreCommit,
+			content: "repos:\n  - repo: local\n    hooks:\n" +
+				"      - id: good-vibes-fast\n        entry: good-vibes check --fast\n",
+		},
+		{
+			name:    "husky",
+			path:    ".husky/pre-commit",
+			manager: templates.HookHusky,
+			content: "good-vibes check --fast\n",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h := newHarness(t)
+			h.mustRun("init")
+			require.NoError(t, fsx.WriteFile(h.path(tc.path), []byte(tc.content)))
+
+			out := h.mustRun("update")
+
+			want := tc.path + " runs good-vibes check but not good-vibes fix; " +
+				"run good-vibes hooks print " + tc.manager + " and merge the new snippet"
+			assert.Contains(t, out, want)
+			got, err := os.ReadFile(h.path(tc.path))
+			require.NoError(t, err)
+			assert.Equal(t, tc.content, string(got), "update leaves the hook file alone")
+		})
+	}
+}
+
+// TestUpdateSkipsHookNoticeWhenFixIsPresent checks a managed hook file needs no
+// notice and no edit.
+func TestUpdateSkipsHookNoticeWhenFixIsPresent(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	file, ok := templates.HookFile(templates.HookLefthook)
+	require.True(t, ok)
+	content, err := templates.Render(file, templates.Data{})
+	require.NoError(t, err)
+	require.NoError(t, fsx.WriteFile(h.path("lefthook.yml"), content))
+
+	out := h.mustRun("update")
+
+	assert.NotContains(t, out, "runs good-vibes check but not good-vibes fix")
+	got, err := os.ReadFile(h.path("lefthook.yml"))
+	require.NoError(t, err)
+	assert.Equal(t, string(content), string(got))
+}
+
+// TestUpdateSkipsHookNoticeWithoutManagerFile checks a repo with no hook file
+// gets no notice.
+func TestUpdateSkipsHookNoticeWithoutManagerFile(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+
+	out := h.mustRun("update")
+
+	assert.NotContains(t, out, "runs good-vibes check but not good-vibes fix")
+	assert.NotContains(t, out, "good-vibes hooks print")
+}
+
+// TestUpdateSkipsHookNoticeForForeignManagerFile checks a hook file that never
+// mentions good-vibes gets no notice and no edit.
+func TestUpdateSkipsHookNoticeForForeignManagerFile(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	content := "pre-commit:\n  commands:\n    test:\n      run: go test ./...\n"
+	require.NoError(t, fsx.WriteFile(h.path("lefthook.yml"), []byte(content)))
+
+	out := h.mustRun("update")
+
+	assert.NotContains(t, out, "runs good-vibes check but not good-vibes fix")
+	got, err := os.ReadFile(h.path("lefthook.yml"))
+	require.NoError(t, err)
+	assert.Equal(t, content, string(got))
 }
 
 // TestUpdateMigratesLegacySkillsToLatest checks an old bare skill is moved and

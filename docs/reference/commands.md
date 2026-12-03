@@ -41,7 +41,8 @@ full text. `good-vibes --version` prints the build version, which the release st
 `init` writes `good-vibes.toml`, `AGENTS.md`, the `.agents/skills/gv-*/` skills, the `changes/` and `docs/` folders, and
 each configured high-level doc. The skills include `gv-configure` (project checks), `gv-docs-prune` (doc compaction),
 `gv-areas` (ADR area reorganization), and `gv-analyze` (review history); none is a lifecycle step, and the `AGENTS.md`
-flow names `gv-analyze` as a utility skill.
+flow names `gv-analyze` as a utility skill. `init` ends with `Optional: good-vibes hooks print`, because a hook file
+belongs to a third-party manager and `init` never writes one.
 
 On a repo set up by an older release, `init` moves `.agents/skills/<step>` to `.agents/skills/gv-<step>` when the
 folder's front matter names that step, rewrites only the `name:` value so every hand edit survives, and prints `moved`.
@@ -69,8 +70,10 @@ place instead of gaining a duplicate copy.
 the skill text from the installed release; text outside the `AGENTS.md` block is kept. An older bare skill folder is
 migrated to its `gv-` name first, then replaced by the refresh. Every other file stays byte for byte: `good-vibes.toml`,
 `rumdl.toml`, the high-level docs, site files, and the `changes/` and `docs/` folders. With `--harness claude`, update
-relinks `.claude/skills/gv-*` to the refreshed folders; without the flag, harness folders stay as they are. Run it after
-upgrading the binary.
+relinks `.claude/skills/gv-*` to the refreshed folders; without the flag, harness folders stay as they are. When a hook
+manager file runs `good-vibes check` without `good-vibes fix`, update prints one line naming the file and
+`good-vibes hooks print <manager>`, and never edits that file. It reads `lefthook.yml`, `.lefthook.yml`,
+`.pre-commit-config.yaml`, and `.husky/pre-commit`. Run it after upgrading the binary.
 
 `skills install` writes a `gv-<skill>/SKILL.md` stub for every embedded skill into a harness's user-level skills folder,
 so agents can find the flow in repos that never ran `init`. The set covers the five lifecycle steps plus `gv-configure`
