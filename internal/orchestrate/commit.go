@@ -3,7 +3,6 @@ package orchestrate
 import (
 	"errors"
 	"fmt"
-	"regexp"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -24,8 +23,6 @@ const (
 	maxTaskTextRunes = 60
 	bodyWrapWidth    = 72
 )
-
-var conventionalPrefixRe = regexp.MustCompile(`^[a-z][a-z0-9_-]*(?:\([^)]+\))?!?:(?:\s|$)`)
 
 // CommitPlans turns a run's checkpoints into the commits a replay should write.
 // The grouping is task (one per checkpoint), phase (one per phase, using the
@@ -331,19 +328,48 @@ func cleanPhaseName(phase int, name string) string {
 	return s
 }
 
-// normalizeSubject turns raw subject text into a single-line imperative
-// subject: no backticks, no trailing punctuation, capitalized unless it starts
-// with a Conventional Commits prefix, and capped at 72 runes.
+// normalizeSubject turns raw subject text into a single-line subject: no
+// backticks, no trailing punctuation, a normalized Conventional Commits header
+// when the text carries one, a capitalized description otherwise, and a
+// description capped so the whole subject fits in 72 runes.
 func normalizeSubject(raw string) string {
-	s := normalizeSubjectUnbounded(raw)
-	if s == "" {
-		return ""
+	header := normalizedHeader(raw)
+	header.Description = truncateDescription(header.Description, maxSubjectRunes-header.prefixRunes())
+	return header.String()
+}
+
+func normalizedHeader(raw string) Header {
+	s := strings.ReplaceAll(raw, "`", "")
+	s = strings.Join(strings.Fields(s), " ")
+	s = strings.TrimRight(s, ".;:")
+	s = strings.TrimSpace(s)
+	header := ParseHeader(s)
+	if header.Type == "" {
+		header.Description = capitalizeFirst(header.Description)
 	}
-	runes := []rune(s)
-	if len(runes) <= maxSubjectRunes {
+	return header
+}
+
+func capitalizeFirst(s string) string {
+	if s == "" || s[0] < 'a' || s[0] > 'z' {
 		return s
 	}
-	cut := maxSubjectRunes - 3
+	return strings.ToUpper(s[:1]) + s[1:]
+}
+
+// truncateDescription caps the description on a word boundary so the header and
+// description together fit budget runes, ending a cut description with "...".
+// The header is never cut, so a budget too small for a stub leaves the
+// description whole.
+func truncateDescription(desc string, budget int) string {
+	runes := []rune(desc)
+	if len(runes) <= budget {
+		return desc
+	}
+	if budget < 4 {
+		return desc
+	}
+	cut := budget - 3
 	if idx := lastSpaceAtOrBefore(runes, cut); idx > 0 {
 		cut = idx
 	}
@@ -351,17 +377,7 @@ func normalizeSubject(raw string) string {
 }
 
 func normalizeSubjectUnbounded(raw string) string {
-	s := strings.ReplaceAll(raw, "`", "")
-	s = strings.Join(strings.Fields(s), " ")
-	s = strings.TrimRight(s, ".;:")
-	s = strings.TrimSpace(s)
-	if s == "" {
-		return ""
-	}
-	if !conventionalPrefixRe.MatchString(s) && s[0] >= 'a' && s[0] <= 'z' {
-		s = strings.ToUpper(s[:1]) + s[1:]
-	}
-	return s
+	return normalizedHeader(raw).String()
 }
 
 func lastSpaceAtOrBefore(runes []rune, limit int) int {

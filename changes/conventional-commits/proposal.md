@@ -1,6 +1,6 @@
 ---
 slug: conventional-commits
-status: designed
+status: implementing
 created: "2026-12-02"
 summary: Give run commits and the pull request titles good-vibes writes a best-effort Conventional Commits header, so a reader of history, including a squash-merged main branch, sees what kind of change landed.
 accepted_by:

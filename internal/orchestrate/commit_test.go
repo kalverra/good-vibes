@@ -221,6 +221,21 @@ func TestCommitPlansSubjectNormalizationAndWrapping(t *testing.T) {
 			wantSubject: "feat(api): add token bucket limiter",
 		},
 		{
+			name:        "normalizes type case and keeps description case",
+			subject:     "Feat(api): Add token bucket limiter.",
+			wantSubject: "feat(api): Add token bucket limiter",
+		},
+		{
+			name:        "keeps a breaking marker",
+			subject:     "fix(api)!: drop the legacy endpoint",
+			wantSubject: "fix(api)!: drop the legacy endpoint",
+		},
+		{
+			name:        "unknown prefix is capitalized prose",
+			subject:     "wip: add token bucket limiter",
+			wantSubject: "Wip: add token bucket limiter",
+		},
+		{
 			name:        "truncates long subject at word boundary <= 72 runes",
 			subject:     "Implement per-key sliding window rate limiting across all authenticated HTTP endpoints in the gateway",
 			wantSubject: "Implement per-key sliding window rate limiting across all...",
@@ -265,6 +280,33 @@ func TestCommitPlansSubjectNormalizationAndWrapping(t *testing.T) {
 			assert.Equal(t, 1, strings.Count(plans[0].Message, "Ticket: OPS-7\n"))
 		})
 	}
+}
+
+func TestCommitPlansTypedSubjectCapsDescription(t *testing.T) {
+	t.Parallel()
+	run := &orchestrate.Run{
+		Slug: "rate-limit-api",
+		Checkpoints: []orchestrate.Checkpoint{{
+			Name:      "task-1",
+			Phase:     1,
+			PhaseName: "Storage",
+			Task:      1,
+			Tree:      "t1",
+			Message:   "fallback",
+			CommitSubject: "feat(api)!: add a per-key sliding window rate limiter " +
+				"to every authenticated gateway endpoint in the service",
+		}},
+	}
+	plans, err := orchestrate.CommitPlans(run, orchestrate.PerTask)
+	require.NoError(t, err)
+	require.Len(t, plans, 1)
+
+	subject, _, _ := strings.Cut(plans[0].Message, "\n")
+	assert.True(t, strings.HasPrefix(subject, "feat(api)!: "), subject)
+	assert.Equal(t, 1, strings.Count(subject, "feat(api)!:"))
+	assert.True(t, strings.HasSuffix(subject, "..."), subject)
+	assert.LessOrEqual(t, utf8.RuneCountInString(subject), 72)
+	assert.Greater(t, utf8.RuneCountInString(subject), len("feat(api)!: ..."))
 }
 
 func TestCommitPlansBodyWrapping(t *testing.T) {

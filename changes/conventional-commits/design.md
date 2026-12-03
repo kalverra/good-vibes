@@ -189,7 +189,7 @@ Complexity: medium (replaces the subject normalizer and body wrapper rules that 
 
 Risk: low (pure functions under table and golden tests; a mistake fails loudly in unit tests)
 
-- [ ] Add the `Header` model with `ParseHeader` and `String`, limited to the ten types, and make `normalizeSubject`
+- [x] Add the `Header` model with `ParseHeader` and `String`, limited to the ten types, and make `normalizeSubject`
       normalize type case, treat an unknown prefix as prose, and cap only the description; remove
       `conventionalPrefixRe`.
 - [ ] Lift `BREAKING CHANGE:` paragraphs out of the body into a footer before the provenance trailers and set `!` on the
