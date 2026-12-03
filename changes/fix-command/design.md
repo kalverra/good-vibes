@@ -286,7 +286,7 @@ one file, while fixture tests cover idempotence, order, and the same moves `docs
       paragraph in its Changes section, the `fix` node and the line that `check` reports and stays read-only while `fix`
       is the one command that rewrites derived and mechanical files to `ARCHITECTURE.md` (the Code map diagram and the
       paragraph under it), and the glossary terms `Derived file` and `Fix`.
-- [ ] Add the markdown step and the configured-fixer step with `--no-checks`, scoped by the changed set, with tests for
+- [x] Add the markdown step and the configured-fixer step with `--no-checks`, scoped by the changed set, with tests for
       a missing `rumdl`, a failing fixer that still lets the derived files write, and a configured fixer whose output
       the index step then reads. Docs: extend the `fix` paragraph and `docs/guides/markdown.md` with the new steps.
 

@@ -57,6 +57,8 @@ staging.
 
 - `good-vibes check` lints a change's `proposal.md` and `design.md` with rumdl when rumdl is on `PATH` and the project
   has a `rumdl.toml`. A project without either skips the lint, so the binary does not require rumdl.
+- `good-vibes fix` reflows the changed Markdown files and every change document with `rumdl check --fix`, under the same
+  optional-tool gate. A project without rumdl or its config gets a note, not a failure.
 - `check --fast` leaves the lint to the pre-commit hook, which already runs rumdl on the staged Markdown files.
 - The pre-commit hook runs `rumdl check --fix` on staged Markdown files and stages the fixes.
 - The implement verify gate runs `rumdl check --fix .` as its Markdown fixer, so a worker turn leaves the tree clean.

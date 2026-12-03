@@ -155,7 +155,10 @@ func TestRunFixesDriftAndIsIdempotent(t *testing.T) {
 	for _, step := range steps {
 		names = append(names, step.Name)
 	}
-	assert.Equal(t, []string{"adr-folders", "adr-summary", "adr-dates", "generated", "index"}, names)
+	assert.Equal(t,
+		[]string{"adr-folders", "adr-summary", "adr-dates", "markdown", "checks", "generated", "index"},
+		names,
+	)
 
 	folders := stepped(t, steps, "adr-folders")
 	assert.Contains(t, folders.Wrote, moves[0].To)
@@ -233,6 +236,117 @@ func TestRunDoesNotCreateAnIndex(t *testing.T) {
 	assert.Equal(t, "no docs index", stepped(t, steps, "index").Note)
 	_, statErr := os.Stat(filepath.Join(root, "docs/llms.txt"))
 	require.ErrorIs(t, statErr, os.ErrNotExist)
+}
+
+func TestRunMarkdownNotesMissingTooling(t *testing.T) {
+	root := t.TempDir()
+	cfg := fixConfig()
+	writeFiles(t, root, map[string]string{
+		"notes.md": "An unreflowed note.\n",
+	})
+
+	steps, err := fix.Run(t.Context(), fix.Options{
+		ProjectDir: root,
+		Config:     cfg,
+		Fast:       true,
+		Changed:    []string{"notes.md"},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "no rumdl.toml", stepped(t, steps, "markdown").Note)
+
+	writeFiles(t, root, map[string]string{
+		"rumdl.toml": "[MD013]\nline-length = 120\n",
+	})
+	t.Setenv("PATH", t.TempDir())
+	steps, err = fix.Run(t.Context(), fix.Options{
+		ProjectDir: root,
+		Config:     cfg,
+		Fast:       true,
+		Changed:    []string{"notes.md"},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "rumdl not installed", stepped(t, steps, "markdown").Note)
+	assert.Equal(t, "An unreflowed note.\n", readFile(t, filepath.Join(root, "notes.md")))
+}
+
+func TestRunFailingFixerStillWritesDerivedFiles(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	cfg := fixConfig()
+	cfg.Implement.Verify.Checks = []config.CheckConfig{{
+		Name: "broken",
+		Run:  "exit 1",
+		Fix:  true,
+	}}
+	writeFiles(t, root, map[string]string{
+		"docs/concepts/region.md": regionDoc,
+	})
+
+	steps, err := fix.Run(t.Context(), fix.Options{ProjectDir: root, Config: cfg})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "broken")
+
+	checks := stepped(t, steps, "checks")
+	assert.Contains(t, checks.Note, "broken")
+	assert.Contains(t, stepped(t, steps, "generated").Wrote, "docs/concepts/region.md")
+	assert.Contains(t, readFile(t, filepath.Join(root, "docs/concepts/region.md")), "generated body")
+}
+
+func TestRunIndexReadsConfiguredFixerOutput(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	git(t, root, "init", "-q")
+	git(t, root, "config", "user.email", "test@example.com")
+	git(t, root, "config", "user.name", "Test")
+	writeFiles(t, root, map[string]string{
+		"docs/concepts/alpha.md": `---
+id: alpha
+title: Old Title
+type: concept
+summary: An old summary for the index.
+---
+
+# Old Title
+
+Body.
+`,
+		"fixture/alpha.md": `---
+id: alpha
+title: Alpha Fixed
+type: concept
+summary: A fixed summary for the index.
+---
+
+# Alpha Fixed
+
+Body.
+`,
+		"docs/llms.txt": "stale index\n",
+	})
+	commitAll(t, root)
+
+	cfg := fixConfig()
+	cfg.Implement.Verify.Checks = []config.CheckConfig{{
+		Name:  "rewrite",
+		Run:   "cp fixture/alpha.md docs/concepts/alpha.md",
+		Fix:   true,
+		Paths: []string{"docs/concepts/alpha.md"},
+	}}
+
+	steps, err := fix.Run(t.Context(), fix.Options{
+		ProjectDir: root,
+		Config:     cfg,
+		Fast:       true,
+		Changed:    []string{"docs/concepts/alpha.md"},
+	})
+	require.NoError(t, err)
+
+	assert.Contains(t, stepped(t, steps, "checks").Wrote, "docs/concepts/alpha.md")
+	index := stepped(t, steps, "index")
+	assert.Contains(t, index.Wrote, "docs/llms.txt")
+	content := readFile(t, filepath.Join(root, "docs/llms.txt"))
+	assert.Contains(t, content, "Alpha Fixed")
+	assert.NotContains(t, content, "stale index")
 }
 
 // readFile returns a file's content.
