@@ -177,12 +177,12 @@ flowchart LR
   live, and `analyze` splits worker time into model, commands, and other.
 - **Easier:** Reusing gate work. The worker prompt names each check beside its exact command, so a full run is recorded
   through the binary and the gate takes the pass instead of repeating it.
-- **Easier:** Judging whether that prompt works. Duplicate rows compare the worker's raw command time with every gate run
-  of the same check over the whole run, not just the last surviving verify rows.
-- **Harder:** Adding a harness. A harness that wants a split must implement the optional command log and report model and
-  command time; otherwise its runs show one unsplit worker row.
-- **Harder:** Reading the table with parallel lanes. Buckets sum past the duration and an `Overlap` row names the excess,
-  so a reader reconciles `Duration = sum(buckets) - Overlap` instead of reading a simple total.
+- **Easier:** Judging whether that prompt works. Duplicate rows compare the worker's raw command time with every gate
+  run of the same check over the whole run, not just the last surviving verify rows.
+- **Harder:** Adding a harness. A harness that wants a split must implement the optional command log and report model
+  and command time; otherwise its runs show one unsplit worker row.
+- **Harder:** Reading the table with parallel lanes. Buckets sum past the duration and an `Overlap` row names the
+  excess, so a reader reconciles `Duration = sum(buckets) - Overlap` instead of reading a simple total.
 - **Harder:** Widening duplicate detection. It depends on normalized text matching a configured `run` exactly, so a flag
   variant is silently not a duplicate.
 - **Revisit:** `Run.Commands` is run-wide and includes reviewer and close-out turns, so a reviewer's full check also
@@ -194,11 +194,12 @@ flowchart LR
 
 ## Alternatives considered
 
-- **Extend `analyze` alone.** It reads finished runs, so it cannot show a run in flight, and the saved state had no model
-  or command split to read.
+- **Extend `analyze` alone.** It reads finished runs, so it cannot show a run in flight, and the saved state had no
+  model or command split to read.
 - **Add a separate ledger struct beside `Usage`.** It would have to copy the rollup rules for unlanded lanes, in-flight
   windows, and landing. Riding on `Usage` keeps one rollup.
-- **Parse the worker's pane log.** It is a truncated scrape with no timestamps, so it cannot yield model or command time.
+- **Parse the worker's pane log.** It is a truncated scrape with no timestamps, so it cannot yield model or command
+  time.
 - **Read `opencode.db` with SQLite.** The binary has no database driver, and adding one changes how it builds and ships.
   A captured `opencode session export` carries the timing instead.
 - **Intercept or rewrite the worker's shell commands.** It needs a hook in every harness, and a pass the binary did not
@@ -250,6 +251,12 @@ flowchart LR
 
 ## Docs checked
 
-- docs/concepts/implement-sessions.md — still true: it covers the OpenCode grant and sessions, and "the turn's usage still lands where `opencode_ledger` looks" still holds. The shared pending export changes no behavior it states. (claude@claude-sonnet-5-5)
-- docs/guides/analyze-reviews.md — still true: the text view still prints coverage, clusters, verify time, one task-time line, and levers. The split is an optional detail of that line, documented in commands.md, and the guide's digest advice stays valid. (claude@claude-sonnet-5-5)
-- docs/guides/herdr.md — still true: the runner still reads the harness store after each turn and reports deltas, and the unreadable-store warning is unchanged. The model and command split and the `u` Time block are described in orchestrated-runs.md, which owns them. (claude@claude-sonnet-5-5)
+- docs/concepts/implement-sessions.md — still true: it covers the OpenCode grant and sessions, and "the turn's usage
+  still lands where `opencode_ledger` looks" still holds. The shared pending export changes no behavior it states.
+  (claude@claude-sonnet-5-5)
+- docs/guides/analyze-reviews.md — still true: the text view still prints coverage, clusters, verify time, one task-time
+  line, and levers. The split is an optional detail of that line, documented in commands.md, and the guide's digest
+  advice stays valid. (claude@claude-sonnet-5-5)
+- docs/guides/herdr.md — still true: the runner still reads the harness store after each turn and reports deltas, and
+  the unreadable-store warning is unchanged. The model and command split and the `u` Time block are described in
+  orchestrated-runs.md, which owns them. (claude@claude-sonnet-5-5)

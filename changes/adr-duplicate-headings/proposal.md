@@ -1,6 +1,6 @@
 ---
 slug: adr-duplicate-headings
-status: designed
+status: implementing
 created: "2026-12-03"
 summary: Close folds a proposal section into the close-out section of the same name, so an ADR never carries a duplicate heading.
 accepted_by:

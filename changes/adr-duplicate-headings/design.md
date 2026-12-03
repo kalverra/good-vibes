@@ -139,7 +139,7 @@ Complexity: low (one function in one package, a clear existing pattern, no cross
 
 Risk: low (the output is one generated document that git can revert, and tests over rendered ADR text pin each case)
 
-- [ ] Hold back a proposal section that a later close step writes, merge it into the close-out or `Docs checked` section
+- [x] Hold back a proposal section that a later close step writes, merge it into the close-out or `Docs checked` section
       of the same name with the proposal text first, and fail the close with an error that names the heading and
       `proposal.md` when any other heading repeats, ignoring case. Tests cover the merge, a case-only difference, a
       `Docs checked` collision, a `--force` close that keeps the proposal's section, an unmerged duplicate, an

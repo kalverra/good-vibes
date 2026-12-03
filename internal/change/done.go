@@ -363,7 +363,12 @@ func renderADR(
 		sections = append(sections, docs.Section{Heading: name, Body: docshape.StripHints(body)})
 	}
 	// Keep a repo's own proposal sections, such as a lens, in the lasting
-	// record. They follow the standard ones in document order.
+	// record. They follow the standard ones in document order. A section whose
+	// heading a later step writes is held back and merged there, so the ADR
+	// never carries one heading twice.
+	closeoutHeadings := docshape.CloseoutSections()
+	later := laterHeadings(closeoutHeadings, len(closeout), docsChecked != "")
+	held := make(map[string]string, len(later))
 	for _, name := range markdown.Sections(proposal.Body) {
 		if docshape.IsStandardProposal(name) {
 			continue
@@ -372,14 +377,27 @@ func renderADR(
 		if !ok {
 			continue
 		}
+		key := strings.ToLower(name)
+		if later[key] {
+			if _, dup := held[key]; dup {
+				return nil, duplicateHeadingError(c, name)
+			}
+			held[key] = docshape.StripHints(body)
+			continue
+		}
 		sections = append(sections, docs.Section{Heading: name, Body: docshape.StripHints(body)})
 	}
-	closeoutHeadings := docshape.CloseoutSections()
 	for i, body := range closeout {
-		sections = append(sections, docs.Section{Heading: closeoutHeadings[i], Body: body})
+		heading := closeoutHeadings[i]
+		body = mergeHeld(held[strings.ToLower(heading)], body)
+		sections = append(sections, docs.Section{Heading: heading, Body: body})
 	}
 	if docsChecked != "" {
-		sections = append(sections, docs.Section{Heading: docshape.SummaryDocsChecked, Body: docsChecked})
+		body := mergeHeld(held[strings.ToLower(docshape.SummaryDocsChecked)], docsChecked)
+		sections = append(sections, docs.Section{Heading: docshape.SummaryDocsChecked, Body: body})
+	}
+	if dup := duplicateHeading(sections); dup != "" {
+		return nil, duplicateHeadingError(c, dup)
 	}
 	return docs.RenderDecision(docs.Decision{
 		ID:       ADRID(c.Slug),
@@ -394,6 +412,54 @@ func renderADR(
 		BuildsOn: provenance.BuildsOn,
 		Sections: sections,
 	})
+}
+
+// laterHeadings returns the headings the close-out and the summary will write,
+// by lowercase text, so a proposal section with the same heading can be held
+// back and merged instead of repeated.
+func laterHeadings(closeoutHeadings []string, supplied int, docsChecked bool) map[string]bool {
+	later := make(map[string]bool, supplied+1)
+	for _, heading := range closeoutHeadings[:supplied] {
+		later[strings.ToLower(heading)] = true
+	}
+	if docsChecked {
+		later[strings.ToLower(docshape.SummaryDocsChecked)] = true
+	}
+	return later
+}
+
+// mergeHeld joins a held proposal section to the section that takes its place.
+// The proposal text comes first; an empty held body leaves the section alone.
+func mergeHeld(held, body string) string {
+	held = strings.TrimSpace(held)
+	if held == "" {
+		return body
+	}
+	end := strings.TrimSpace(body)
+	if end == "" {
+		return held
+	}
+	return held + "\n\n" + end
+}
+
+// duplicateHeading returns the first heading that appears twice in sections,
+// ignoring case, or an empty string when every heading is unique.
+func duplicateHeading(sections []docs.Section) string {
+	seen := make(map[string]bool, len(sections))
+	for _, section := range sections {
+		key := strings.ToLower(section.Heading)
+		if seen[key] {
+			return section.Heading
+		}
+		seen[key] = true
+	}
+	return ""
+}
+
+// duplicateHeadingError names the repeated heading and the proposal that
+// supplies it.
+func duplicateHeadingError(c *Change, heading string) error {
+	return fmt.Errorf("%s: the ADR would have two %q sections; rename one", c.ProposalPath(), heading)
 }
 
 // adrIDs converts replaces slugs into the doc ids an ADR carries.

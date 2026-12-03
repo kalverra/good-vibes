@@ -547,6 +547,179 @@ func TestDoneStripsHintsFromCopiedProposalSections(t *testing.T) {
 	assert.Equal(t, "A stolen key reaches one tenant.", lens)
 }
 
+func TestDoneMergesAProposalSectionIntoItsCloseoutSection(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name    string
+		heading string
+		body    string
+		want    string
+	}{
+		{
+			name:    "same heading",
+			heading: "Alternatives considered",
+			body:    "A token bucket.",
+			want:    "A token bucket.\n\nA global limit.",
+		},
+		{
+			name:    "case-only difference",
+			heading: "Alternatives Considered",
+			body:    "A token bucket.",
+			want:    "A token bucket.\n\nA global limit.",
+		},
+		{
+			name:    "comments only",
+			heading: "Alternatives considered",
+			body:    "<!-- hint -->",
+			want:    "A global limit.",
+		},
+	}
+	for _, tt := range cases {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			store, c, adrPath := doneFixture(t, finishedDesign)
+			proposal, err := c.LoadProposal()
+			require.NoError(t, err)
+			proposal.Body = strings.Replace(
+				proposal.Body,
+				"## Decision",
+				"## "+tt.heading+"\n\n"+tt.body+"\n\n## Decision",
+				1,
+			)
+			require.NoError(t, proposal.Save())
+
+			_, err = store.Done("rate-limit-api", change.DoneOptions{ADRPath: adrPath})
+			require.NoError(t, err)
+
+			doc, err := docs.Load(adrPath)
+			require.NoError(t, err)
+			assert.Equal(t, []string{
+				"Context",
+				"Goals and non-goals",
+				"Decision",
+				"Overview",
+				"Consequences",
+				"Alternatives considered",
+				"Implementation notes",
+				"Follow-ups",
+			}, markdown.Sections(doc.Body), "the merged section sits at the close-out's position")
+			body, ok := markdown.SectionBody(doc.Body, "Alternatives considered")
+			require.True(t, ok)
+			assert.Equal(t, tt.want, body, "the proposal's text comes first")
+		})
+	}
+}
+
+func TestDoneMergesAProposalSectionIntoDocsChecked(t *testing.T) {
+	t.Parallel()
+	store, c, adrPath := doneFixture(t, finishedDesign)
+	proposal, err := c.LoadProposal()
+	require.NoError(t, err)
+	proposal.Body = strings.Replace(
+		proposal.Body,
+		"## Decision",
+		"## Docs checked\n\n- docs/concepts/proposal.md — read\n\n## Decision",
+		1,
+	)
+	require.NoError(t, proposal.Save())
+	writeFile(t, c.SummaryPath(), "---\nslug: rate-limit-api\noutcome: done\n---\n\n# Run summary\n\n"+
+		"## Docs checked\n\n- docs/concepts/living-docs.md — updated\n")
+
+	_, err = store.Done("rate-limit-api", change.DoneOptions{ADRPath: adrPath})
+	require.NoError(t, err)
+
+	doc, err := docs.Load(adrPath)
+	require.NoError(t, err)
+	assert.Equal(t, []string{
+		"Context",
+		"Goals and non-goals",
+		"Decision",
+		"Overview",
+		"Consequences",
+		"Alternatives considered",
+		"Implementation notes",
+		"Follow-ups",
+		"Docs checked",
+	}, markdown.Sections(doc.Body))
+	body, ok := markdown.SectionBody(doc.Body, "Docs checked")
+	require.True(t, ok)
+	assert.Equal(t, "- docs/concepts/proposal.md — read\n\n- docs/concepts/living-docs.md — updated", body)
+}
+
+func TestDoneForceWithoutCloseoutKeepsAProposalSection(t *testing.T) {
+	t.Parallel()
+	store, c, adrPath := doneFixture(t, finishedDesign)
+	require.NoError(t, os.Remove(c.CloseoutPath()))
+	proposal, err := c.LoadProposal()
+	require.NoError(t, err)
+	proposal.Body = strings.Replace(
+		proposal.Body,
+		"## Decision",
+		"## Alternatives considered\n\nA token bucket.\n\n## Decision",
+		1,
+	)
+	require.NoError(t, proposal.Save())
+
+	_, err = store.Done("rate-limit-api", change.DoneOptions{ADRPath: adrPath, Skips: forceSkips})
+	require.NoError(t, err)
+
+	doc, err := docs.Load(adrPath)
+	require.NoError(t, err)
+	assert.Equal(t, []string{
+		"Context",
+		"Goals and non-goals",
+		"Decision",
+		"Alternatives considered",
+	}, markdown.Sections(doc.Body), "a proposal section no later step writes stays put")
+	body, ok := markdown.SectionBody(doc.Body, "Alternatives considered")
+	require.True(t, ok)
+	assert.Equal(t, "A token bucket.", body)
+}
+
+func TestDoneRefusesARepeatedProposalHeading(t *testing.T) {
+	t.Parallel()
+	store, c, adrPath := doneFixture(t, finishedDesign)
+	proposal, err := c.LoadProposal()
+	require.NoError(t, err)
+	proposal.Body = strings.Replace(
+		proposal.Body,
+		"## Decision",
+		"## Threat model\n\nA stolen key reaches one tenant.\n\n"+
+			"## Threat model\n\nA stolen key reaches another.\n\n## Decision",
+		1,
+	)
+	require.NoError(t, proposal.Save())
+
+	_, err = store.Done("rate-limit-api", change.DoneOptions{ADRPath: adrPath})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `the ADR would have two "Threat model" sections`)
+	assert.Contains(t, err.Error(), c.ProposalPath())
+	assert.DirExists(t, c.Dir, "a refused close deletes nothing")
+	assert.NoFileExists(t, adrPath, "a refused close writes no ADR")
+}
+
+func TestDoneRefusesARepeatedSectionThatWouldMerge(t *testing.T) {
+	t.Parallel()
+	store, c, adrPath := doneFixture(t, finishedDesign)
+	proposal, err := c.LoadProposal()
+	require.NoError(t, err)
+	proposal.Body = strings.Replace(
+		proposal.Body,
+		"## Decision",
+		"## Alternatives considered\n\nA token bucket.\n\n"+
+			"## Alternatives Considered\n\nA leaky bucket.\n\n## Decision",
+		1,
+	)
+	require.NoError(t, proposal.Save())
+
+	_, err = store.Done("rate-limit-api", change.DoneOptions{ADRPath: adrPath})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "would have two")
+	assert.Contains(t, err.Error(), c.ProposalPath())
+	assert.DirExists(t, c.Dir)
+	assert.NoFileExists(t, adrPath)
+}
+
 func TestDoneRefusesOpenReviews(t *testing.T) {
 	t.Parallel()
 	design := finishedDesign + "\n## Reviews\n\n- [x] Phase 1 review: opencode\n- [ ] Final review: claude\n"

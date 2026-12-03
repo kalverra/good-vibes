@@ -171,19 +171,22 @@ See [change files](../reference/change-files.md#complexity-and-risk-ratings) for
 
 `done` copies the proposal's Context, Goals and non-goals, and Decision sections into the ADR, plus any other proposal
 section such as a lens after them in document order, so the decision record never drifts from what was agreed. It drops
-HTML hint comments from every copied proposal section, so scaffold and lens guidance never reaches the record. It then
-appends the close-out's sections: Overview, Consequences, Alternatives considered, Implementation notes, and Follow-ups.
-These carry what the work taught, which the proposal could not know. Overview must include a Mermaid diagram showing
-what shipped; the remaining sections must exist and have content, where "None." is enough. A run summary ending in
-`## Docs checked` adds that section last, so the ADR keeps what the final gate judged about the docs the change touched.
-`done` refuses to close without a close-out unless `--force` is passed, and then writes only the proposal's sections.
-The ADR's summary is the proposal's [`summary`](../reference/change-files.md#summary) when set, else the first sentence
-of Decision. Its doc id is `adr-<slug>`, so it cannot collide with a doc named after the change; `done` refuses to run
-when that id is already taken. `done` also stamps `closed` with the UTC close date, copies the proposal's `tickets`, and
-sets `builds_on` from the `depends_on` changes whose ADRs already exist. It stamps `touched` with the code directories
-the change modified (from the latest run's diff, falling back to handoff `Files touched` bullets) and `related` with the
-ids of touched or checked living docs. It copies the proposal's area onto the ADR and turns each `replaces` slug into
-the `adr-<slug>` id of the ADR it supersedes.
+HTML hint comments from every copied proposal section, so scaffold and lens guidance never reaches the record. When a
+proposal section's heading matches one the close-out or run summary will write, the close merges them into one section
+at that later position, with the proposal's text first; a heading that repeats any other way fails the close with an
+error naming the heading and the proposal file. It then appends the close-out's sections: Overview, Consequences,
+Alternatives considered, Implementation notes, and Follow-ups. These carry what the work taught, which the proposal
+could not know. Overview must include a Mermaid diagram showing what shipped; the remaining sections must exist and have
+content, where "None." is enough. A run summary ending in `## Docs checked` adds that section last, so the ADR keeps
+what the final gate judged about the docs the change touched. `done` refuses to close without a close-out unless
+`--force` is passed, and then writes only the proposal's sections. The ADR's summary is the proposal's
+[`summary`](../reference/change-files.md#summary) when set, else the first sentence of Decision. Its doc id is
+`adr-<slug>`, so it cannot collide with a doc named after the change; `done` refuses to run when that id is already
+taken. `done` also stamps `closed` with the UTC close date, copies the proposal's `tickets`, and sets `builds_on` from
+the `depends_on` changes whose ADRs already exist. It stamps `touched` with the code directories the change modified
+(from the latest run's diff, falling back to handoff `Files touched` bullets) and `related` with the ids of touched or
+checked living docs. It copies the proposal's area onto the ADR and turns each `replaces` slug into the `adr-<slug>` id
+of the ADR it supersedes.
 
 ## Drafting a PR body
 
