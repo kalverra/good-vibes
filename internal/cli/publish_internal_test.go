@@ -42,6 +42,9 @@ func TestRenderPRForRevisionWithGitHubPermalinksWhileOnMain(t *testing.T) {
 	require.NoError(t, fsx.WriteFile(filepath.Join(dir, "README.md"), []byte("# Widget\n")))
 	runGit(t, dir, "add", ".")
 	runGit(t, dir, "commit", "-m", "Initial commit")
+	// The remote-tracking branch mirrors main, which does not hold the ADR, so
+	// the resolver must keep pinned links.
+	runGit(t, dir, "update-ref", "refs/remotes/origin/main", "main")
 
 	runGit(t, dir, "checkout", "-b", "gv/rate-limit", "main")
 	require.NoError(

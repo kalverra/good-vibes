@@ -129,6 +129,13 @@ func resolvePRBodyLinksAt(
 	if hasGitHub {
 		liveRef = resolveLiveRef(repo, remote, requireAbsolute)
 	}
+	// The URL names a branch on the remote, so test the remote-tracking ref.
+	// A local branch of the same name can be stale or absent in a feature
+	// checkout, which would hide a merged document or link a missing one.
+	trackingRemote := remote
+	if trackingRemote == "" {
+		trackingRemote = "origin"
+	}
 
 	resolve := func(relPath string) string {
 		if relPath == "" {
@@ -136,7 +143,7 @@ func resolvePRBodyLinksAt(
 		}
 		if hasGitHub {
 			if liveRef != "" {
-				if data, err := repo.ShowAt(liveRef, relPath); err == nil && data != nil {
+				if data, err := repo.ShowAt(trackingRemote+"/"+liveRef, relPath); err == nil && data != nil {
 					return links.Permalink(baseURL, liveRef, relPath)
 				}
 			}

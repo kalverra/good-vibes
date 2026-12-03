@@ -153,3 +153,7 @@ integration tests model)
 - [x] Add end-to-end `pr-body` and `pr` tests against a bare remote with `refs/remotes/origin/HEAD` set, covering a live
   ADR link and pinned Proposal and Design links after close, then update the permalink wording in
   `docs/concepts/change-lifecycle.md` and `docs/reference/commands.md`.
+
+## Reviews
+
+- [x] Final review: claude@claude-sonnet-5-5

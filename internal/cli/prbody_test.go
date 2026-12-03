@@ -179,9 +179,11 @@ Link only files present on disk.
 }
 
 // setOriginsDefaultBranch caches the remote's default branch so link
-// resolution can read it without a network request.
+// resolution can read it without a network request. The remote-tracking ref
+// points at HEAD, which holds the ADR these tests just landed.
 func setOriginsDefaultBranch(t *testing.T, dir, branch string) {
 	t.Helper()
+	gitIn(t, dir, "update-ref", "refs/remotes/origin/"+branch, "HEAD")
 	gitIn(t, dir, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/"+branch)
 }
 

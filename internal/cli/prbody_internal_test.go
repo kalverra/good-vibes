@@ -65,6 +65,10 @@ func setupPRLinkRepoOnBranch(t *testing.T, remoteURL, branch string) (dir, chang
 	runGit(t, dir, "add", "-A")
 	runGit(t, dir, "commit", "-m", "Close feat")
 	adrSHA = runGit(t, dir, "rev-parse", "HEAD")
+	if remoteURL != "" {
+		branchName := runGit(t, dir, "symbolic-ref", "--short", "HEAD")
+		runGit(t, dir, "update-ref", "refs/remotes/origin/"+branchName, adrSHA)
+	}
 	return dir, changeSHA, adrSHA
 }
 
@@ -98,6 +102,43 @@ func TestResolvePRBodyLinksAt_LiveBranchWins(t *testing.T) {
 
 	// pr-body resolves the same live copy without contacting the network.
 	assert.Equal(t, got, resolvePRBodyLinksAt(t.Context(), links, dir, "origin", "", paths, false))
+}
+
+func TestResolvePRBodyLinksAt_LiveRefReadsRemoteTrackingBranch(t *testing.T) {
+	t.Parallel()
+
+	dir, changeSHA, adrSHA := setupPRLinkRepoOnBranch(t, "https://example.com/acme/widget.git", "main")
+	// The ADR merged on the remote, but the local main still sits on the
+	// feature commit. The live link must come from origin/main.
+	runGit(t, dir, "update-ref", "refs/remotes/origin/main", adrSHA)
+	runGit(t, dir, "reset", "--hard", changeSHA)
+	setLocalDefaultBranch(t, dir, "origin", "main")
+	paths := change.RecordPaths{
+		Proposal: "changes/feat/proposal.md",
+		ADR:      "docs/decisions/feat.md",
+	}
+	links := &fakeLinks{baseURL: "https://github.com/acme/widget", ok: true}
+
+	got := resolvePRBodyLinksAt(t.Context(), links, dir, "origin", "", paths, false)
+
+	assert.Equal(t, "https://github.com/acme/widget/blob/main/docs/decisions/feat.md", got.ADR)
+	assert.Equal(t, "https://github.com/acme/widget/blob/"+changeSHA+"/changes/feat/proposal.md", got.Proposal)
+}
+
+func TestResolvePRBodyLinksAt_LocalOnlyDefaultStaysPinned(t *testing.T) {
+	t.Parallel()
+
+	dir, changeSHA, adrSHA := setupPRLinkRepoOnBranch(t, "https://example.com/acme/widget.git", "main")
+	// Only the local main holds the ADR. The remote-tracking branch is behind,
+	// so a live link would 404 and the resolver keeps the pinned commit.
+	runGit(t, dir, "update-ref", "refs/remotes/origin/main", changeSHA)
+	setLocalDefaultBranch(t, dir, "origin", "main")
+	paths := change.RecordPaths{ADR: "docs/decisions/feat.md"}
+	links := &fakeLinks{baseURL: "https://github.com/acme/widget", ok: true}
+
+	got := resolvePRBodyLinksAt(t.Context(), links, dir, "origin", "", paths, false)
+
+	assert.Equal(t, "https://github.com/acme/widget/blob/"+adrSHA+"/docs/decisions/feat.md", got.ADR)
 }
 
 func TestResolvePRBodyLinksAt_PinnedWithoutLocalDefault(t *testing.T) {
