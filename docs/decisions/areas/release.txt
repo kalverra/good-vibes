@@ -4,6 +4,7 @@
 
 ## Live
 
+- [Put PR body links first and keep them current](../release/pr-body-links-first.md) (2026-12-03): Lead the description with one compact line of Proposal, Design, and ADR links, then keep the existing Intent, Changes, Notes, and provenance layout.
 - [Put GitHub repo URL and permalink lookup behind the forge provider](../release/github-host-port.md) (2026-11-25): Grow the forge provider into the one port for forge questions.
 - [Make PR bodies visual, concise, and link cleanly on GitHub](../release/pr-body-quality.md) (2026-11-20): Require a Mermaid overview diagram in close-out (informed by the proposal's diagram when one exists), carry it into the ADR, and feature it first in `## Changes`.
 - [Draft a concise PR body from a change's ADR](../release/pr-body.md) (2026-11-19): Add a deterministic renderer that reads a change's ADR (or its active proposal and close-out/summary before close) and formats it into the compact `## Intent`, `## Changes`, `## Notes` PR template, exposed through a thin CLI command.
