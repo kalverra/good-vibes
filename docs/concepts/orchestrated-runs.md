@@ -966,13 +966,24 @@ prefix is prose (`wip: x` becomes `Wip: x`). The cap cuts only the description, 
 body prose and lists at 72 columns, leaving fenced or indented code and long tokens intact. A `BREAKING CHANGE:` or
 `BREAKING-CHANGE:` paragraph moves out of the body into one deduped footer line directly above the provenance trailers
 in the same final block, and a phase or squash collects every constituent's footers; a footer sets `!`, while a `!` with
-no footer stays a `!` only. Without a `## Commit` note, each grouping falls back: `--per task` takes the task's first
-sentence (extra or truncated text moves into the body), `--per phase` uses the cleaned phase name (stripping repeated
-`Phase <N>:` prefixes, or `Phase <N> of <slug>`) with a bullet per task, and `--per squash` uses the proposal H1 title
-(or `Complete <slug>`) with per-phase task sections. `final` and `close` are not tasks: `--per task` and `--per phase`
-write each as its own commit (the `close` commit uses `Close <slug> into ADR`, leaving earlier commits with
-`proposal.md` and `design.md` for `pr-body` permalinks), and `--per squash` folds them into the single commit. A run
-that stopped inside the gate still replays, warning that the gate did not approve it.
+no footer stays a `!` only.
+
+A commit's type comes from its changed paths first, then its note: a diff of only tests, only CI files, only build
+files, or only docs types the commit as `test`, `ci`, `build`, or `docs`, and a note's `revert` always wins because no
+path can show intent. A phase or squash aggregates its constituents' types only when every one is typed: it takes the
+most significant type (`feat`, `fix`, `perf`, `refactor`, `revert`, `build`, `ci`, `test`, `docs`, then `chore`), keeps
+a scope only when every constituent shares it, and sets `!` when any constituent breaks. One untyped task leaves the
+aggregate untyped, because it could be the feature the rest hide. A squash aggregates its tasks and final gate but not
+the close, which is always docs. A phase whose tasks are all `feat(storage)` therefore reads
+`feat(storage): <phase name>`.
+
+Without a `## Commit` note, each grouping falls back: `--per task` takes the task's first sentence (extra or truncated
+text moves into the body), `--per phase` uses the cleaned phase name (stripping repeated `Phase <N>:` prefixes, or
+`Phase <N> of <slug>`) with a bullet per task, and `--per squash` uses the proposal H1 title (or `Complete <slug>`) with
+per-phase task sections. `final` and `close` are not tasks: `--per task` and `--per phase` write each as its own commit
+(the `close` default is `docs: close <slug> into ADR`, leaving earlier commits with `proposal.md` and `design.md` for
+`pr-body` permalinks), and `--per squash` folds them into the single commit. A run that stopped inside the gate still
+replays, warning that the gate did not approve it.
 
 Every commit ends with a trailer block after a blank line: `Change: <slug>`, `ADR: <path>` when a decision doc type is
 set, `Phase: <N> (<name>)` (or `Phase: <N>` when unnamed; omitted on `--per squash`, `final`, and `close`), one

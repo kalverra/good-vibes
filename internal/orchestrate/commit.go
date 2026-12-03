@@ -42,7 +42,7 @@ func CommitPlans(run *Run, per string, changed ChangedPaths) ([]gitx.CommitPlan,
 	case PerPhase:
 		return phasePlans(run, pathTypes)
 	case PerSquash:
-		return squashPlans(run), nil
+		return squashPlans(run, pathTypes), nil
 	default:
 		return nil, fmt.Errorf(
 			"unknown commit grouping %q: use %s, %s, or %s",
@@ -128,7 +128,7 @@ func finalCommitMessage(run *Run, checkpoint Checkpoint, pathType CommitType) st
 func closeCommitMessage(run *Run, checkpoint Checkpoint, pathType CommitType) string {
 	subject := normalizeSubject(checkpoint.CommitSubject)
 	if subject == "" {
-		subject = normalizeSubject("Close " + run.Slug + " into ADR")
+		subject = normalizeSubject("docs: close " + run.Slug + " into ADR")
 	}
 	subject = applyTypeChoice(subject, pathType)
 	return formattedCommit(subject, checkpoint.CommitBody, formatTrailers(run, 0, "", nil))
@@ -161,6 +161,84 @@ func chooseCommitType(noteType, pathType CommitType) CommitType {
 	return noteType
 }
 
+// effectiveHeaders returns each checkpoint's header with its path type applied,
+// so a phase or squash aggregate can read the type a commit will actually carry.
+func effectiveHeaders(run *Run, pathTypes []CommitType) []Header {
+	headers := make([]Header, len(run.Checkpoints))
+	for i, checkpoint := range run.Checkpoints {
+		subject, _ := resolveSubject(checkpoint)
+		header := ParseHeader(subject)
+		if i < len(pathTypes) {
+			header.Type = chooseCommitType(header.Type, pathTypes[i])
+		}
+		headers[i] = header
+	}
+	return headers
+}
+
+// typeSignificance ranks the commit types from most to least significant for an
+// aggregate. A higher rank wins when constituents disagree.
+var typeSignificance = map[CommitType]int{
+	CommitFeat:     10,
+	CommitFix:      9,
+	CommitPerf:     8,
+	CommitRefactor: 7,
+	CommitRevert:   6,
+	CommitBuild:    5,
+	CommitCI:       4,
+	CommitTest:     3,
+	CommitDocs:     2,
+	CommitChore:    1,
+}
+
+// aggregateHeader combines the headers of one commit's constituents. It returns
+// the most significant type, the scope every constituent shares, and breaking
+// when any constituent breaks. One untyped constituent leaves the whole
+// aggregate untyped, because it could be the feature the others hide.
+func aggregateHeader(headers []Header, breaking bool) Header {
+	aggregate := Header{Breaking: breaking}
+	if len(headers) == 0 {
+		return Header{}
+	}
+	scope := ""
+	scopeShared := true
+	for i, header := range headers {
+		if header.Type == "" {
+			return Header{}
+		}
+		if aggregate.Type == "" || typeSignificance[header.Type] > typeSignificance[aggregate.Type] {
+			aggregate.Type = header.Type
+		}
+		aggregate.Breaking = aggregate.Breaking || header.Breaking
+		if i == 0 {
+			scope = header.Scope
+			scopeShared = scope != ""
+			continue
+		}
+		if header.Scope != scope || header.Scope == "" {
+			scopeShared = false
+		}
+	}
+	if scopeShared {
+		aggregate.Scope = scope
+	}
+	return aggregate
+}
+
+// applyAggregate gives a synthesized subject the aggregate type, scope, and
+// breaking marker while keeping the subject's own description.
+func applyAggregate(subject string, aggregate Header) string {
+	if aggregate.Type == "" {
+		return subject
+	}
+	header := ParseHeader(subject)
+	header.Type = aggregate.Type
+	header.Scope = aggregate.Scope
+	header.Breaking = header.Breaking || aggregate.Breaking
+	header.Description = truncateDescription(header.Description, maxSubjectRunes-header.prefixRunes())
+	return header.String()
+}
+
 // formattedCommit writes one checkpoint's commit, lifting any breaking-change
 // paragraphs out of its body into the footer block above the provenance
 // trailers and marking the header when one is present.
@@ -174,9 +252,11 @@ func formattedCommit(subject, body, trailers string) string {
 
 // phasePlans writes one commit per phase, using that phase's last tree.
 func phasePlans(run *Run, pathTypes []CommitType) ([]gitx.CommitPlan, error) {
+	effective := effectiveHeaders(run, pathTypes)
 	var plans []gitx.CommitPlan
 	phase := 0
 	var checkpoints []Checkpoint
+	var headers []Header
 	var tree string
 	var name string
 	var date string
@@ -189,7 +269,9 @@ func phasePlans(run *Run, pathTypes []CommitType) ([]gitx.CommitPlan, error) {
 		if subject == "" {
 			subject = normalizeSubject(fmt.Sprintf("Phase %d of %s", phase, run.Slug))
 		}
-		if len(breaking) > 0 || hasBreakingSubject(checkpoints) {
+		aggregate := aggregateHeader(headers, len(breaking) > 0)
+		subject = applyAggregate(subject, aggregate)
+		if aggregate.Type == "" && (len(breaking) > 0 || hasBreakingSubject(checkpoints)) {
 			subject = markBreaking(subject)
 		}
 		bullets := phaseBullets(cleaned)
@@ -229,6 +311,7 @@ func phasePlans(run *Run, pathTypes []CommitType) ([]gitx.CommitPlan, error) {
 			phase = 0
 			name = ""
 			checkpoints = nil
+			headers = nil
 			tree = ""
 			date = ""
 			continue
@@ -238,8 +321,10 @@ func phasePlans(run *Run, pathTypes []CommitType) ([]gitx.CommitPlan, error) {
 			phase = checkpoint.Phase
 			name = checkpoint.PhaseName
 			checkpoints = nil
+			headers = nil
 		}
 		checkpoints = append(checkpoints, checkpoint)
+		headers = append(headers, effective[i])
 		tree = checkpoint.Tree
 		date = checkpoint.At
 	}
@@ -247,15 +332,26 @@ func phasePlans(run *Run, pathTypes []CommitType) ([]gitx.CommitPlan, error) {
 	return plans, nil
 }
 
-// squashPlans writes one commit for the whole run.
-func squashPlans(run *Run) []gitx.CommitPlan {
+// squashPlans writes one commit for the whole run. Its type comes from every
+// checkpoint except the close, which is always docs and never raises the result.
+func squashPlans(run *Run, pathTypes []CommitType) []gitx.CommitPlan {
 	last := run.Checkpoints[len(run.Checkpoints)-1]
 	cleaned, breaking := liftBreakingChanges(run.Checkpoints)
 	subject := normalizeSubject(run.Title)
 	if subject == "" {
 		subject = normalizeSubject("Complete " + run.Slug)
 	}
-	if len(breaking) > 0 || hasBreakingSubject(run.Checkpoints) {
+	effective := effectiveHeaders(run, pathTypes)
+	headers := make([]Header, 0, len(effective))
+	for i, checkpoint := range run.Checkpoints {
+		if checkpoint.Close {
+			continue
+		}
+		headers = append(headers, effective[i])
+	}
+	aggregate := aggregateHeader(headers, len(breaking) > 0)
+	subject = applyAggregate(subject, aggregate)
+	if aggregate.Type == "" && (len(breaking) > 0 || hasBreakingSubject(run.Checkpoints)) {
 		subject = markBreaking(subject)
 	}
 

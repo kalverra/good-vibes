@@ -1,6 +1,7 @@
 package orchestrate_test
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -441,7 +442,7 @@ func TestCommitPlansCloseAndFinalTypeFromPaths(t *testing.T) {
 		"test: Address final gate findings for rate-limit-api",
 		strings.Split(taskPlans[3].Message, "\n")[0],
 	)
-	assert.Equal(t, "docs: Close rate-limit-api into ADR", strings.Split(taskPlans[4].Message, "\n")[0])
+	assert.Equal(t, "docs: close rate-limit-api into ADR", strings.Split(taskPlans[4].Message, "\n")[0])
 
 	phasePlans, err := orchestrate.CommitPlans(run, orchestrate.PerPhase, changed)
 	require.NoError(t, err)
@@ -452,7 +453,7 @@ func TestCommitPlansCloseAndFinalTypeFromPaths(t *testing.T) {
 		"test: Address final gate findings for rate-limit-api",
 		strings.Split(phasePlans[2].Message, "\n")[0],
 	)
-	assert.Equal(t, "docs: Close rate-limit-api into ADR", strings.Split(phasePlans[3].Message, "\n")[0])
+	assert.Equal(t, "docs: close rate-limit-api into ADR", strings.Split(phasePlans[3].Message, "\n")[0])
 }
 
 func TestCommitPlansFinalAndCloseNoteTypeWithoutPathType(t *testing.T) {
@@ -476,6 +477,171 @@ func TestCommitPlansFinalAndCloseNoteTypeWithoutPathType(t *testing.T) {
 	require.Len(t, plans, 5)
 	assert.Equal(t, "fix: correct the final migration", strings.Split(plans[3].Message, "\n")[0])
 	assert.Equal(t, "chore: archive the change", strings.Split(plans[4].Message, "\n")[0])
+}
+
+func TestCommitPlansPhaseAggregatesTypes(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name     string
+		subjects []string
+		bodies   []string
+		paths    map[string][]string
+		want     string
+	}{
+		{
+			name:     "most significant type and shared scope",
+			subjects: []string{"docs(storage): document the table", "feat(storage): add the counters table"},
+			want:     "feat(storage): Storage",
+		},
+		{
+			name:     "mixed scopes are dropped",
+			subjects: []string{"fix(storage): correct the index", "feat(api): add the counters table"},
+			want:     "feat: Storage",
+		},
+		{
+			name:     "one untyped task leaves the phase untyped",
+			subjects: []string{"feat(storage): add the counters table", "Add the index"},
+			want:     "Storage",
+		},
+		{
+			name:     "a breaking constituent marks the phase",
+			subjects: []string{"feat(storage): add the counters table", "fix(storage): correct the index"},
+			bodies:   []string{"", "BREAKING CHANGE: the old table is gone."},
+			want:     "feat(storage)!: Storage",
+		},
+		{
+			name:     "path types feed the aggregate",
+			subjects: []string{"Add the table", "Add the index"},
+			paths: map[string][]string{
+				"t1": {"internal/store/table_test.go"},
+				"t2": {"internal/store/index_test.go"},
+			},
+			want: "test: Storage",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			run := &orchestrate.Run{Slug: "rate-limit-api", Base: "base"}
+			for i, subject := range tc.subjects {
+				body := ""
+				if i < len(tc.bodies) {
+					body = tc.bodies[i]
+				}
+				run.Checkpoints = append(run.Checkpoints, orchestrate.Checkpoint{
+					Name:          "task-" + strconv.Itoa(i+1),
+					Phase:         1,
+					PhaseName:     "Storage",
+					Task:          i + 1,
+					Tree:          "t" + strconv.Itoa(i+1),
+					Message:       "fallback",
+					CommitSubject: subject,
+					CommitBody:    body,
+				})
+			}
+			var changed orchestrate.ChangedPaths
+			if tc.paths != nil {
+				changed = func(_, to string) ([]string, error) {
+					return tc.paths[to], nil
+				}
+			}
+			plans, err := orchestrate.CommitPlans(run, orchestrate.PerPhase, changed)
+			require.NoError(t, err)
+			require.Len(t, plans, 1)
+			assert.Equal(t, tc.want, strings.Split(plans[0].Message, "\n")[0])
+		})
+	}
+}
+
+func TestCommitPlansSquashAggregatesTasksAndFinalButNotClose(t *testing.T) {
+	t.Parallel()
+	t.Run("tasks and final aggregate", func(t *testing.T) {
+		t.Parallel()
+		run := &orchestrate.Run{
+			Slug:  "rate-limit-api",
+			Title: "add rate limiting to the public API",
+			Checkpoints: []orchestrate.Checkpoint{
+				{
+					Name: "task-1", Phase: 1, PhaseName: "Storage", Task: 1, Tree: "t1",
+					Message: "Add the table", CommitSubject: "docs(storage): document the table",
+				},
+				{
+					Name: "final", Phase: 1, PhaseName: "Storage", Final: true, Tree: "tf",
+					Message: "Final gate fixes", CommitSubject: "feat(storage): add the limiter",
+				},
+				{
+					Name: "close", Phase: 1, PhaseName: "Storage", Close: true, Tree: "tc",
+					Message: "Close the change", CommitSubject: "chore: archive the change",
+				},
+			},
+		}
+		plans, err := orchestrate.CommitPlans(run, orchestrate.PerSquash, nil)
+		require.NoError(t, err)
+		require.Len(t, plans, 1)
+		assert.Equal(t, "feat(storage): Add rate limiting to the public API", strings.Split(plans[0].Message, "\n")[0])
+	})
+
+	t.Run("close does not raise the aggregate", func(t *testing.T) {
+		t.Parallel()
+		run := &orchestrate.Run{
+			Slug:  "rate-limit-api",
+			Title: "write the decision record",
+			Checkpoints: []orchestrate.Checkpoint{
+				{
+					Name: "task-1", Phase: 1, PhaseName: "Docs", Task: 1, Tree: "t1",
+					Message: "Write the doc", CommitSubject: "docs: write the decision record",
+				},
+				{
+					Name: "close", Phase: 1, PhaseName: "Docs", Close: true, Tree: "tc",
+					Message: "Close the change", CommitSubject: "feat: archive the change",
+				},
+			},
+		}
+		plans, err := orchestrate.CommitPlans(run, orchestrate.PerSquash, nil)
+		require.NoError(t, err)
+		require.Len(t, plans, 1)
+		assert.Equal(t, "docs: Write the decision record", strings.Split(plans[0].Message, "\n")[0])
+	})
+
+	t.Run("one untyped task leaves the squash untyped", func(t *testing.T) {
+		t.Parallel()
+		run := &orchestrate.Run{
+			Slug:  "rate-limit-api",
+			Title: "add rate limiting to the public API",
+			Checkpoints: []orchestrate.Checkpoint{
+				{
+					Name: "task-1", Phase: 1, PhaseName: "Storage", Task: 1, Tree: "t1",
+					Message: "Add the table", CommitSubject: "feat(storage): add the table",
+				},
+				{
+					Name: "task-2", Phase: 1, PhaseName: "Storage", Task: 2, Tree: "t2",
+					Message: "Add the index", CommitSubject: "Add the index",
+				},
+			},
+		}
+		plans, err := orchestrate.CommitPlans(run, orchestrate.PerSquash, nil)
+		require.NoError(t, err)
+		require.Len(t, plans, 1)
+		assert.Equal(t, "Add rate limiting to the public API", strings.Split(plans[0].Message, "\n")[0])
+	})
+}
+
+func TestCommitPlansCloseDefaultIsDocs(t *testing.T) {
+	t.Parallel()
+	run := &orchestrate.Run{
+		Slug: "rate-limit-api",
+		Checkpoints: []orchestrate.Checkpoint{{
+			Name:    "close",
+			Phase:   1,
+			Close:   true,
+			Tree:    "tc",
+			Message: "Close the change",
+		}},
+	}
+	plans, err := orchestrate.CommitPlans(run, orchestrate.PerTask, nil)
+	require.NoError(t, err)
+	require.Len(t, plans, 1)
+	assert.Equal(t, "docs: close rate-limit-api into ADR", strings.Split(plans[0].Message, "\n")[0])
 }
 
 func TestCommitPlansBreakingChangeFooter(t *testing.T) {

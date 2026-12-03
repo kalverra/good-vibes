@@ -206,7 +206,7 @@ Risk: low (the planner stays deterministic and table-tested; a diff error only l
 - [x] Add `ClassifyPaths`, `gitx.ChangedPaths` on `Repo` and `Worktree`, and the `ChangedPaths` input to `CommitPlans`,
       wired from `Materialize` and passed nil from the ship commit count; type task, close, and final commits by path,
       then by note, with `revert` kept from the note.
-- [ ] Aggregate phase and squash types when every constituent is typed, keeping a shared scope and any breaking flag,
+- [x] Aggregate phase and squash types when every constituent is typed, keeping a shared scope and any breaking flag,
   and change the close default subject to `docs: close <slug> into ADR`. Update the commit section of
   `docs/concepts/orchestrated-runs.md`.
 
