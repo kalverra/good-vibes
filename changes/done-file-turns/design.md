@@ -143,9 +143,11 @@ flowchart TD
   T -->|yes, nudges = max| E[errNoDoneFile]
 ```
 
-The one extra poll after the done file appears replaces the quiet window: it catches an agent that wrote the file and
-then woke, at the cost of one second. The idle clock restarts whenever the agent works, so an agent woken by its own
-finished background job is never nudged in the middle of real work.
+The one extra poll after the done file appears replaces the quiet window, at the cost of one second. It catches a quick
+wake, but the live checks found OpenCode reports idle after writing the file and then working while it writes its final
+message, which the poll misses, so the lane's finish step sees a working agent and fails the turn. The idle clock
+restarts whenever the agent works, so an agent woken by its own finished background job is never nudged in the middle of
+real work.
 
 A nudge is an ordinary turn sent through `sendTurn`, so the existing lost-prompt resend applies. Its text names the done
 file and says: if something you started is still running, check it, and end your turn again if it is; otherwise write
@@ -217,11 +219,18 @@ the person's running core:
 3. The same with OpenCode. Record whether OpenCode wakes the agent itself or the nudge brings it back.
 4. An agent told not to write the file fails after the nudge cap with `errNoDoneFile`, and verify does not run.
 
+Checks 1 and 3 failed against OpenCode v2.4.4 for the status reasons in Risks; checks 2 and 4 passed.
+
 ## Risks
 
 - **An agent writes the done file too early.** Verify can then race its background work, which the process guard only
-  partly prevented. The prompt says to write it last; the confirming poll catches an immediate wake. Live check 2
-  watches this in a real harness.
+  partly prevented. The prompt says to write it last; the confirming poll catches an immediate wake, but not one that
+  starts after the poll. Live check 2 watches this in a real harness.
+- **OpenCode's status is not a reliable turn-end signal.** Live check 1 saw OpenCode report `blocked` while a normal
+  shell tool ran, so the loop returned a blocked turn before the done file. Live check 3 saw OpenCode wake itself when
+  its background job finished, write the done file, report idle, and then report working while it wrote its final
+  message; the one confirming poll missed that, so the lane's finish step failed the turn. A longer confirmation, or
+  treating a working agent after the done file as the same turn, would cover it. Neither is in this change.
 - **An agent never writes the file.** It costs nudges and then a failed turn instead of a silent pass. The warning lines
   and the error name the file, so the cause is visible. If a model ignores the instruction often, `MaxNudges` turns that
   into a loud failure rather than slow runs.
@@ -254,6 +263,6 @@ agents' compliance need live checks.)
 - [x] Add nudges: after `NudgeAfter` of continuous idle without either file, send the nudge as a turn, warn once per
       nudge, and return `errNoDoneFile` at `MaxNudges`. Cover the idle-clock reset, background wake, cap, lost nudge,
       and no-verify failure cases, and document nudges and the failure in both docs.
-- [ ] Remove `claudeSelfWakeTools` and `Request.Hosted`, update the Claude start tests, and drop the self-wake row from
+- [x] Remove `claudeSelfWakeTools` and `Request.Hosted`, update the Claude start tests, and drop the self-wake row from
       `docs/concepts/orchestrated-runs.md`. Run the four live checks in an isolated Herdr core and record the OpenCode
       wake result in the phase handoff.

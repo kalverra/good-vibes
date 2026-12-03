@@ -105,11 +105,7 @@ type Request struct {
 	ResumePending bool
 	// Turn names the files a hosted turn writes to end. Headless adapters ignore
 	// it, and a host that does not support done files leaves the prompt alone.
-	Turn TurnFiles
-	// Hosted reports that an orchestrated runner hosts the session and waits on
-	// its turn end. A person opening a session is not hosted, so Start keeps the
-	// tools they may want to schedule or monitor with.
-	Hosted bool
+	Turn   TurnFiles
 	Stdin  io.Reader
 	Stdout io.Writer
 	Stderr io.Writer

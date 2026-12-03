@@ -204,8 +204,6 @@ type fakeAdapter struct {
 	sessions *[]string
 	// pins, when set, records the SessionPin of every Start request.
 	pins *[]string
-	// hosted, when set, records the Hosted flag of every Start request.
-	hosted *[]bool
 }
 
 func (f fakeAdapter) Name() string { return f.name }
@@ -220,9 +218,6 @@ func (f fakeAdapter) Start(req harness.Request) (harness.Command, error) {
 	}
 	if f.pins != nil {
 		*f.pins = append(*f.pins, req.SessionPin)
-	}
-	if f.hosted != nil {
-		*f.hosted = append(*f.hosted, req.Hosted)
 	}
 	return harness.Command{Bin: f.name, Args: f.args, Env: f.env, Warning: f.warning}, f.startErr
 }
@@ -462,29 +457,6 @@ func TestStarterNeverGetsSession(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assert.Equal(t, []string{"", ""}, sessions, "a token is never a harness session ID")
-}
-
-func TestHostedStartsAreMarked(t *testing.T) {
-	t.Parallel()
-	fake := newFakeHerdr()
-	runner := newTestRunner(t, fake, nil)
-	var hosted []bool
-	adapter, err := runner.Wrap(fakeAdapter{name: "claude", hosted: &hosted}, "worker")
-	require.NoError(t, err)
-
-	_, err = adapter.Run(context.Background(), harness.Request{Dir: runner.worktree, Prompt: "go"})
-	require.NoError(t, err)
-	assert.Equal(t, []bool{true}, hosted, "an orchestrated start is hosted")
-
-	spec, _, err := specFor(
-		fakeAdapter{name: "claude"},
-		fakeAdapter{name: "claude", hosted: &hosted},
-		harness.Request{Dir: runner.worktree, Prompt: "go"},
-		"pin",
-	)
-	require.NoError(t, err)
-	assert.Equal(t, "claude", spec.harness)
-	assert.Equal(t, []bool{true, true}, hosted, "a warm spare start is hosted too")
 }
 
 // TestLegacyHostIgnoresTurnFiles pins that the multiplexer keeps its prompt:

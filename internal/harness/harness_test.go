@@ -690,7 +690,6 @@ func requireAgyReadGrant(t *testing.T, payload, dir, main string) {
 
 func TestStartCommands(t *testing.T) {
 	t.Parallel()
-	const claudeDisallowed = "CronCreate,CronDelete,CronList,Monitor,ScheduleWakeup"
 	tests := []struct {
 		name   string
 		lookup string
@@ -703,45 +702,37 @@ func TestStartCommands(t *testing.T) {
 			lookup: "claude",
 			req: harness.Request{
 				Mode: harness.Batch, Model: "top", Session: "old", Permissions: harness.ReadOnly,
-				Hosted: true,
 			},
 			want: harness.Command{
 				Bin: "claude",
 				Args: []string{
 					"--model", "top", "--resume", "old", "--permission-mode", "plan",
-					"--disallowedTools", claudeDisallowed,
 				},
 			},
 		},
 		{
 			name:   "claude yolo",
 			lookup: "claude",
-			req:    harness.Request{Permissions: harness.Yolo, Hosted: true},
+			req:    harness.Request{Permissions: harness.Yolo},
 			want: harness.Command{
 				Bin:  "claude",
-				Args: []string{"--dangerously-skip-permissions", "--disallowedTools", claudeDisallowed},
+				Args: []string{"--dangerously-skip-permissions"},
 			},
 		},
 		{
 			name:   "claude edit has no permission flag",
 			lookup: "claude",
-			req:    harness.Request{Permissions: harness.Edit, Hosted: true},
-			want:   harness.Command{Bin: "claude", Args: []string{"--disallowedTools", claudeDisallowed}},
+			req:    harness.Request{Permissions: harness.Edit},
+			want:   harness.Command{Bin: "claude", Args: []string{}},
 		},
 		{
 			name:   "claude session pin",
 			lookup: "claude",
-			req:    harness.Request{Permissions: harness.Edit, SessionPin: "session-pin", Hosted: true},
+			req:    harness.Request{Permissions: harness.Edit, SessionPin: "session-pin"},
 			want: harness.Command{
 				Bin:  "claude",
-				Args: []string{"--session-id", "session-pin", "--disallowedTools", claudeDisallowed},
+				Args: []string{"--session-id", "session-pin"},
 			},
-		},
-		{
-			name:   "claude human session keeps self-wake tools",
-			lookup: "claude",
-			req:    harness.Request{Permissions: harness.Edit},
-			want:   harness.Command{Bin: "claude", Args: []string{}},
 		},
 		{
 			name:   "opencode skips the model flag",

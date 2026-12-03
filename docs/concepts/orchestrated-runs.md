@@ -697,9 +697,6 @@ the turn and the run stops as blocked.
 An agent idle without either file for 3 minutes is nudged with a turn naming the done file. Each nudge warns once with
 the agent and count; after five the turn fails with a no-done-file error naming the role, agent, and file.
 
-An orchestrated Claude start also loses the tools that could wake the agent without a new process: `CronCreate`,
-`CronDelete`, `CronList`, `Monitor`, and `ScheduleWakeup`.
-
 The multiplexer does not read turn files.
 
 After a worker turn settles and was not blocked, the desktop-app runner starts the agent the next fresh session will
