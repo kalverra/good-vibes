@@ -6,6 +6,10 @@ output:
 pre-commit:
   parallel: true
   commands:
+    gv-fix:
+      tags: lint
+      run: go run ./cmd/good-vibes fix --fast --no-checks
+
     betterleaks:
       tags: security
       run: betterleaks git . --pre-commit --staged
