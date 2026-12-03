@@ -682,12 +682,12 @@ proposal H1, and bodies come from `pr-body` evaluated at the pushed branch. Depe
 call `gh stack link` (warning and keeping chained-base PRs if GitHub Stacks is unavailable). After publishing, local
 checkpoint refs are removed while the local branch stays intact.
 
-`pr-body` drafts `## Intent`, `## Changes` (up to two Mermaid diagrams from `Overview` or `Decision`, then
-`Consequences` bullets or collapsed details without `"Touched areas"`), `## Notes`, and a footer listing the `Proposal`,
-`Design`, and `ADR` links. The body closes with the provenance trailer block (`Change`, `ADR`, and `Ticket`), so a
-`PR_BODY` squash merge carries the change's record. Permalinks resolve literal `github.com` remotes, SSH host aliases
-via `ssh -G`, and `gh repo view` as a fallback, pointing each file to its last non-deleted commit. `pr-body` falls back
-to repo-relative paths offline, whereas `pr` omits the footer when no GitHub URL can be resolved.
+`pr-body` opens the body with a line of `Proposal`, `Design`, and `ADR` links, then drafts `## Intent`, `## Changes` (up
+to two Mermaid diagrams from `Overview` or `Decision`, then `Consequences` bullets or collapsed details without
+`"Touched areas"`), and `## Notes`. The body closes with the provenance trailer block (`Change`, `ADR`, and `Ticket`),
+so a `PR_BODY` squash merge carries the change's record. Permalinks resolve literal `github.com` remotes, SSH host
+aliases via `ssh -G`, and `gh repo view` as a fallback, pointing each file to its last non-deleted commit. `pr-body`
+falls back to repo-relative paths offline, whereas `pr` omits the links when no GitHub URL can be resolved.
 
 Set the repository's squash merge title and message to the pull request's, so the squash commit keeps that trailer
 block:

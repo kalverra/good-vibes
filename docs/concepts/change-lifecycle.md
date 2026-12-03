@@ -189,11 +189,11 @@ the `adr-<slug>` id of the ADR it supersedes.
 
 `good-vibes pr-body <slug>` writes a concise Markdown PR body to stdout, and `good-vibes pr` renders the same body for
 the pushed branch. Both read one change record: a closed change's record comes from its ADR, and an active change's
-comes from the proposal, plus the close-out and run summary when they exist. The output distills the intent, leads the
-Changes section with up to two Mermaid diagrams from Overview (falling back to Decision when Overview has none) followed
-by concise bullets or collapsed detail blocks from Consequences (without a Touched areas block), lists trade-offs in
-Notes when present, ends with links to the proposal, design, and ADR, and closes with the provenance trailer block
-(`Change`, `ADR`, and `Ticket`) that a `PR_BODY` squash merge writes into the commit message.
+comes from the proposal, plus the close-out and run summary when they exist. The output opens with a line of links to
+the proposal, design, and ADR, then distills the intent, leads the Changes section with up to two Mermaid diagrams from
+Overview (falling back to Decision when Overview has none) followed by concise bullets or collapsed detail blocks from
+Consequences (without a Touched areas block), lists trade-offs in Notes when present, and closes with the provenance
+trailer block (`Change`, `ADR`, and `Ticket`) that a `PR_BODY` squash merge writes into the commit message.
 
 When a GitHub repository URL is resolved—directly from the configured remote (defaulting to origin, override with
 `--remote`), by resolving an SSH host alias via `ssh -G`, or via `gh repo view`—each link is a permalink to the last

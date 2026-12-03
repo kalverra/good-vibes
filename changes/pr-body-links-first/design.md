@@ -137,7 +137,7 @@ Risk: low (unit tests and the rendered text catch a wrong order or a duplicated 
 
 - [x] Change `RenderPRBody` to prepend the Proposal, Design, and ADR line, make `buildPRLinks` return the bare line
   without a separator, and update the renderer tests for placement, empty links, and the trailing provenance block.
-- [ ] Update `docs/concepts/change-lifecycle.md` and `docs/reference/commands.md` to say the body opens with the links,
+- [x] Update `docs/concepts/change-lifecycle.md` and `docs/reference/commands.md` to say the body opens with the links,
   not ends with them.
 
 ### Phase 2: Resolve each link to the newest copy
