@@ -329,3 +329,7 @@ and the final gate)
 - [x] Apply the same split in `syncBase` and drop derived paths from the forecast's `Conflicts`, with tests for a base
       that adds a doc and for a forecast that shows only a real conflict. Docs: the base-sync paragraph of
       `docs/concepts/orchestrated-runs.md` and the `Conflict forecast` glossary entry.
+
+## Reviews
+
+- [x] Final review: claude@claude-sonnet-5-5

@@ -3,8 +3,10 @@ pre-commit:
   commands:
     good-vibes-fix:
       run: good-vibes fix --fast --stage
+      priority: 1
     good-vibes-check:
       run: good-vibes check --fast
+      priority: 2
 
 pre-push:
   commands:

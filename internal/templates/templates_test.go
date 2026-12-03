@@ -187,6 +187,25 @@ func TestHookSnippetsFixBeforeCheck(t *testing.T) {
 			require.NotEqual(t, -1, checkAt, "the snippet keeps the fast check")
 			assert.Less(t, fixAt, checkAt, "fix runs first")
 			assert.NotContains(t, text, "rumdl check --fix", "fix owns the Markdown rewrite")
+
+			if name == templates.HookLefthook {
+				var parsed struct {
+					PreCommit struct {
+						Commands map[string]struct {
+							Run      string `yaml:"run"`
+							Priority int    `yaml:"priority"`
+						} `yaml:"commands"`
+					} `yaml:"pre-commit"`
+				}
+				require.NoError(t, yaml.Unmarshal(content, &parsed))
+				fix, ok := parsed.PreCommit.Commands["good-vibes-fix"]
+				require.True(t, ok)
+				check, ok := parsed.PreCommit.Commands["good-vibes-check"]
+				require.True(t, ok)
+				assert.Greater(t, fix.Priority, 0)
+				assert.Less(t, fix.Priority, check.Priority,
+					"lefthook sorts commands by name unless priority orders fix before check")
+			}
 		})
 	}
 }

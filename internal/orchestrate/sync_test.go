@@ -257,6 +257,118 @@ Body.
 	assert.NotContains(t, index, "<<<<<<<", "the derived file holds no marker")
 }
 
+func TestRunSyncRegeneratesDerivedAfterMixedConflict(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProjectWithDesign(t, runOnePhaseDesign)
+	cfg.Implement.Commit = config.CommitUnsigned
+	cfg.Implement.Final.Verify = gateConfig("true")
+	cfg.Implement.Verify.Checks = append(cfg.Implement.Verify.Checks, projectFixCheck(t))
+	require.NoError(t, fsx.WriteFile(filepath.Join(dir, "docs", "base.md"), []byte(`---
+id: base
+title: Base
+type: concept
+summary: A doc the base already had.
+---
+
+# Base
+
+Body.
+`)))
+	require.NoError(t, fsx.WriteFile(
+		filepath.Join(dir, "docs", "llms.txt"),
+		[]byte("# rate-limit-api\n\n- [Base](base.md)\n"),
+	))
+	gitRun(t, dir, "add", "-A")
+	gitRun(t, dir, "commit", "-q", "-m", "seed docs")
+
+	moved := false
+	var savedProblem orchestrate.IntegrationProblem
+	fake := &fakeHarness{skipWorkWrite: true}
+	fake.onWorker = func(_ *fakeHarness, req harness.Request) error {
+		switch req.Step.Kind {
+		case orchestrate.StepTask:
+			if err := fsx.WriteFile(filepath.Join(req.Dir, "docs", "run.md"), []byte(`---
+id: run
+title: Run
+type: concept
+summary: A doc the run added.
+---
+
+# Run
+
+Body.
+`)); err != nil {
+				return err
+			}
+			if err := fsx.WriteFile(
+				filepath.Join(req.Dir, "docs", "llms.txt"),
+				[]byte("# rate-limit-api\n\n- [Run](run.md)\n"),
+			); err != nil {
+				return err
+			}
+			if err := fsx.WriteFile(filepath.Join(req.Dir, "work.txt"), []byte("run\n")); err != nil {
+				return err
+			}
+			if moved {
+				return nil
+			}
+			moved = true
+			// The base changes the same file the run does and adds its own doc,
+			// so the sync conflicts in a hand-written file and the index.
+			if err := fsx.WriteFile(filepath.Join(dir, "docs", "other.md"), []byte(`---
+id: other
+title: Other
+type: concept
+summary: A doc the base added.
+---
+
+# Other
+
+Body.
+`)); err != nil {
+				return err
+			}
+			if err := fsx.WriteFile(
+				filepath.Join(dir, "docs", "llms.txt"),
+				[]byte("# rate-limit-api\n\n- [Other](other.md)\n"),
+			); err != nil {
+				return err
+			}
+			if err := fsx.WriteFile(filepath.Join(dir, "work.txt"), []byte("base\n")); err != nil {
+				return err
+			}
+			gitRun(t, dir, "add", "-A")
+			gitRun(t, dir, "commit", "-q", "-m", "advance base")
+			return nil
+		case orchestrate.StepIntegrate:
+			if saved, err := orchestrate.NewStore(dir).Latest(runSlug); err == nil &&
+				saved.Sync != nil && saved.Sync.Problem != nil {
+				savedProblem = *saved.Sync.Problem
+			}
+			return fsx.WriteFile(filepath.Join(req.Dir, "work.txt"), []byte("resolved\n"))
+		default:
+			return nil
+		}
+	}
+
+	run, out, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, out)
+	require.Equal(t, orchestrate.Done, run.Status)
+
+	require.NotNil(t, run.Sync)
+	assert.Nil(t, run.Sync.Problem, "the resolved sync clears its problem")
+	assert.Equal(t, []string{"work.txt"}, savedProblem.Conflicts,
+		"the saved problem names only the file a worker must resolve")
+	assert.Equal(t, []string{"docs/llms.txt"}, savedProblem.Derived)
+
+	index := gitOutput(t, dir, "show", run.Branch+":docs/llms.txt")
+	assert.Contains(t, index, "[Base](base.md)")
+	assert.Contains(t, index, "[Run](run.md)",
+		"the gate's fix step regenerates the index after the worker resolves the rest")
+	assert.Contains(t, index, "[Other](other.md)")
+	assert.NotContains(t, index, "<<<<<<<", "the regenerated file holds no marker")
+}
+
 func TestRunSkipsSyncWhenBaseDidNotMove(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProjectWithDesign(t, runOnePhaseDesign)

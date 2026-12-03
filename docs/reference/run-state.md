@@ -79,14 +79,15 @@ rebased checkpoints from the new base, so the branch stays linear and no base ch
 | `to` | The base branch tip the run moved onto. |
 | `at` | When the sync finished, in RFC 3339. |
 | `folded` | Checkpoints from the first conflicting one onward. They fold into the `sync` checkpoint an integration round saves. |
-| `problem` | The conflict the integration round must resolve. A resume continues the round instead of repeating the merge. |
+| `problem` | The conflict the integration round must resolve. It names the hand-written files and saves the derived paths the worker leaves alone. A resume continues the round instead of repeating the merge. |
 | `resolved` | Files the sync resolved. |
 
 The final gate stages are `sync`, `verify`, `fix`, `review`, and `approved`. A resume re-enters the saved stage,
-including `sync`. A conflict writes the conflicted tree into the run worktree, saves the folded checkpoints and the
-problem, and runs one integration round. A stop inside that round keeps `problem`, so a resume continues it. An approved
-round rebases the clean prefix, saves the `sync` checkpoint that holds the folded trees, records the resolved files, and
-moves `base`. A checkpoint-only conflict whose run tree merged cleanly folds without a worker turn.
+including `sync`. A conflict in a hand-written file writes the conflicted tree into the run worktree, saves the folded
+checkpoints and the problem, and runs one integration round. A conflict only in derived files regenerates them and
+spends no round. A stop inside that round keeps `problem`, so a resume continues it. An approved round rebases the
+clean prefix, saves the `sync` checkpoint that holds the folded trees, records the resolved files, and moves `base`. A
+checkpoint-only conflict whose run tree merged cleanly folds without a worker turn.
 
 A finished run saves `resync` when the base moves again before it ships. The run reopens its worktree from the branch,
 runs the same sync and integration round, runs the final verify on the synced tree, and then replays and removes the
@@ -103,7 +104,7 @@ refreshing it, because the run then sits on the new tip. The result is saved as 
 | Field | Meaning |
 |---|---|
 | `base_tip` | The base branch tip the checkpoint was compared with. |
-| `conflicts` | The repo-relative files that would conflict. Omitted when clean. |
+| `conflicts` | The repo-relative files that would conflict. Derived files the binary regenerates are left out. Omitted when clean. |
 | `at` | When the forecast ran, in RFC 3339. |
 
 A clean forecast has no `conflicts` and every view draws nothing. A conflict forecast reads

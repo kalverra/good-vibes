@@ -1,9 +1,20 @@
 package orchestrate_test
 
 import (
+	"context"
+	"fmt"
 	"os"
+	"path/filepath"
 	"testing"
+
+	"github.com/kalverra/good-vibes/internal/config"
+	"github.com/kalverra/good-vibes/internal/fix"
 )
+
+// fixHelperEnv makes the test binary act as a `gv-fix` check. A test that wants
+// the gate's real derived-file regeneration points its check at the test binary
+// with this set, so the step runs the production fix.Derived.
+const fixHelperEnv = "GOOD_VIBES_FIX_HELPER"
 
 // TestMain makes git hermetic and cheaper for every test in the package. The
 // user's global and system config is ignored, optional locks are off, and
@@ -22,5 +33,27 @@ func TestMain(m *testing.M) {
 			os.Exit(1)
 		}
 	}
+	if os.Getenv(fixHelperEnv) == "1" {
+		if err := runDerivedFix(); err != nil {
+			_, _ = fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
 	os.Exit(m.Run())
+}
+
+// runDerivedFix regenerates the docs index in the current directory, which the
+// gate sets to the run worktree.
+func runDerivedFix() error {
+	loaded, err := config.Load(config.Options{
+		Dir:            ".",
+		UserConfigPath: filepath.Join(".", "absent.toml"),
+		Environ:        []string{},
+	})
+	if err != nil {
+		return err
+	}
+	_, err = fix.Derived(context.Background(), ".", loaded.Config)
+	return err
 }

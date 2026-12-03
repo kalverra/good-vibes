@@ -29,7 +29,7 @@ budget:
   max_lines: 1315
   max_spans_per_100_lines: 70
   extra_fences: [toml, sh, markdown]
-  reason: The run loop has many knobs and no reference doc yet; the diff-packet layout, saved prompt, worker working set, per-turn pre-check stop, recipe readiness checks, pair warnings, and the checkpoint kinds need describing here until a run-loop reference exists.
+  reason: The run loop has many knobs and no reference doc yet; the gv-fix gate step, the diff-packet layout, the saved prompt, the worker working set, the per-turn pre-check stop, recipe readiness checks, pair warnings, the checkpoint kinds, and the derived-file conflict handling for landing and sync need describing here until a run-loop reference exists.
 ---
 
 # Orchestrated runs

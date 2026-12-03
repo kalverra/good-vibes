@@ -506,6 +506,19 @@ func gateConfig(commands ...string) config.VerifyConfig {
 	return cfg
 }
 
+// projectFixCheck points a project gv-fix check at this test binary, which
+// regenerates the real docs index in the run worktree.
+func projectFixCheck(t *testing.T) config.CheckConfig {
+	t.Helper()
+	exe, err := os.Executable()
+	require.NoError(t, err)
+	return config.CheckConfig{
+		Name: "gv-fix",
+		Run:  fmt.Sprintf("%s=1 '%s'", fixHelperEnv, strings.ReplaceAll(exe, "'", `'\''`)),
+		Fix:  true,
+	}
+}
+
 // newRunProjectWithDesign creates a git project with the given design.
 func newRunProjectWithDesign(t *testing.T, design string) (string, config.Config) {
 	t.Helper()
@@ -5064,6 +5077,7 @@ func TestRunParallelGroupSplitsDerivedFromRealConflict(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProjectWithDesign(t, runParallelDesign)
 	cfg.Implement.Teams = 2
+	cfg.Implement.Verify.Checks = append(cfg.Implement.Verify.Checks, projectFixCheck(t))
 	fake := &fakeHarness{skipWorkWrite: true}
 	var integrationPrompt string
 	var savedProblem orchestrate.IntegrationProblem
@@ -5128,6 +5142,12 @@ Body.
 		"a derived file is not offered to the worker as a conflict")
 	assert.Contains(t, integrationPrompt,
 		"derived files the binary regenerates: `docs/llms.txt`. Leave them alone")
+
+	index := readDesign(t, filepath.Join(runWorktree(t, dir), "docs", "llms.txt"))
+	assert.Contains(t, index, "[Lane 1](lane-1.md)",
+		"the gate's fix step regenerates the index after the worker resolves the rest")
+	assert.Contains(t, index, "[Lane 2](lane-2.md)")
+	assert.NotContains(t, index, "<<<<<<<", "the regenerated file holds no marker")
 }
 
 func TestRunParallelGroupChangeCadenceSkipsLaneAndIntegrationReview(t *testing.T) {

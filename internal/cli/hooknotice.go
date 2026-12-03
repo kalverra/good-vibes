@@ -1,9 +1,7 @@
 package cli
 
 import (
-	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -32,9 +30,6 @@ func hookNotices(dir string) []string {
 	var notices []string
 	for _, file := range hookManagerFiles {
 		content, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(file.path))) //nolint:gosec // project file
-		if errors.Is(err, fs.ErrNotExist) {
-			continue
-		}
 		if err != nil {
 			continue
 		}
