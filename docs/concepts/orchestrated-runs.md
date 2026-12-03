@@ -692,7 +692,10 @@ Before the next turn, the desktop-app runner settles the turn it just took. Ever
 inside the lane worktree, such as `.good-vibes/runs/<id>/turns/worker-p1-t1-a1.done`, beside the block request. The
 runner clears the done file before a prompt and treats the turn as finished when the agent writes it and one more poll
 still shows the agent idle on the same turn. A turn that needs a person writes the block request instead; that also ends
-the turn and the run stops as blocked. The done file's contents are not parsed.
+the turn and the run stops as blocked.
+
+An agent idle without either file for 3 minutes is nudged with a turn naming the done file. Each nudge warns once with
+the agent and count; after five the turn fails with a no-done-file error naming the role, agent, and file.
 
 An orchestrated Claude start also loses the tools that could wake the agent without a new process: `CronCreate`,
 `CronDelete`, `CronList`, `Monitor`, and `ScheduleWakeup`.

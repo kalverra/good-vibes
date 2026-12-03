@@ -390,9 +390,12 @@ has not moved, the turn is finished and checks can run. If the agent woke again,
 checks again, so a done file followed by more work does not let verify race it. A turn that needs a person writes the
 block request instead; that file also ends the turn, and the run stops as blocked.
 
-The file's contents are not parsed. The runner trusts the agent to write it last, so a turn that starts a long
-background job should end and let the runner wake or ask it to check rather than write the file early. The multiplexer
-does not read turn files.
+An agent that sits idle without either file for 3 minutes is nudged with a turn that names the done file and asks it to
+check anything it started. Each nudge warns once, naming the agent and its count. After five nudges the turn fails with
+an error naming the role, agent, and file, and checks do not run; a resume starts the count over.
+
+The file's contents are not parsed. A turn with long background work should end and let the runner wake or ask it rather
+than write the file early. The multiplexer does not read turn files.
 
 ### Find the agents
 

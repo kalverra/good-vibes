@@ -3901,6 +3901,33 @@ func TestRunReviewIssueResetsVerifyFailures(t *testing.T) {
 	assert.Contains(t, names, "verify-p1-t1-a4.log")
 }
 
+// TestRunTurnFailureSkipsVerify pins that a failed turn stops the round before
+// verify runs, so a missing done file can never let checks pass over unfinished
+// work.
+func TestRunTurnFailureSkipsVerify(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	cfg.Implement.Verify = gateConfig("true")
+	fake := &fakeHarness{}
+	fake.onWorker = func(_ *fakeHarness, req harness.Request) error {
+		if req.Step.Kind != orchestrate.StepTask {
+			return nil
+		}
+		return errors.New(
+			"turn ended without a done file: agent never wrote turns/worker-p1-t1-a1.done after 5 nudges",
+		)
+	}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.ErrorIs(t, err, orchestrate.ErrStopped, output)
+	assert.Contains(t, run.StopReason, "turn ended without a done file")
+	assert.Equal(t, orchestrate.Stopped, run.Status)
+	assert.Zero(t, run.VerifyFails)
+	assert.Equal(t, 1, fake.workerCount())
+	assert.NotContains(t, runLogNames(t, dir, run), "verify-p1-t1-a1.log",
+		"verify never runs after a failed turn")
+}
+
 func TestRunStopsWhenVerifyFailsRunOut(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProject(t)

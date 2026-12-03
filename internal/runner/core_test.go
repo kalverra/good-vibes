@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -1110,6 +1112,85 @@ func TestCoreResendsLostPrompt(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "never started the turn after two sends")
 	assert.Len(t, fake.callsMatching("send"), 2, "one resend, then give up")
+}
+
+// TestCoreResendsLostNudge pins that a nudge goes through the lost-prompt path:
+// an idle check-in with the turn counter unmoved resends the nudge once.
+func TestCoreResendsLostNudge(t *testing.T) {
+	t.Parallel()
+	fake := newFakeHC()
+	runner := newCoreRunnerBuilder(t, fake, SettleOptions{
+		Poll:       time.Millisecond,
+		NudgeAfter: time.Millisecond,
+		MaxNudges:  3,
+	}, ReadyOptions{StartQuiet: -1, DeliveryCheck: -1}, nil)
+	done := filepath.Join(t.TempDir(), "turn.done")
+	sent := 0
+	fake.mu.Lock()
+	fake.onSend = func(string) {
+		sent++
+		switch sent {
+		case 1:
+			// The prompt starts. The next send, the nudge, arrives as a lost
+			// check-in.
+			fake.sendWait = &waitResult{Ended: false, Reason: "timeout", Status: statusIdle}
+		case 2:
+			// The nudge's first send was lost; let the resend start it.
+			fake.sendWait = nil
+		case 3:
+			// The resent nudge runs, and the agent finishes.
+			require.NoError(t, os.WriteFile(done, []byte("finished\n"), 0o600))
+		}
+	}
+	fake.mu.Unlock()
+	adapter, _ := newWorker(t, runner)
+
+	result, err := adapter.Run(context.Background(), harness.Request{
+		Dir:    runner.worktree,
+		Prompt: "go",
+		Turn: harness.TurnFiles{
+			Done:  done,
+			Block: filepath.Join(t.TempDir(), "turn.json"),
+		},
+	})
+	require.NoError(t, err)
+	assert.False(t, result.Blocked)
+	sends := fake.callsMatching("send")
+	require.Len(t, sends, 3, "the lost nudge is sent once more")
+	assert.Contains(t, sends[1][len(sends[1])-1], done)
+	assert.Contains(t, sends[2][len(sends[2])-1], done)
+}
+
+// TestCoreFailsAfterNudgeCap pins the turn-end failure: the nudge cap returns
+// errNoDoneFile naming the role, agent, file, and count.
+func TestCoreFailsAfterNudgeCap(t *testing.T) {
+	t.Parallel()
+	fake := newFakeHC()
+	runner := newCoreRunnerBuilder(t, fake, SettleOptions{
+		Poll:       time.Millisecond,
+		NudgeAfter: time.Millisecond,
+		MaxNudges:  2,
+	}, ReadyOptions{StartQuiet: -1, DeliveryCheck: -1}, nil)
+	done := filepath.Join(t.TempDir(), "turn.done")
+	adapter, name := newWorker(t, runner)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	_, err := adapter.Run(ctx, harness.Request{
+		Dir:    runner.worktree,
+		Prompt: "go",
+		Turn: harness.TurnFiles{
+			Done:  done,
+			Block: filepath.Join(t.TempDir(), "turn.json"),
+		},
+	})
+	require.ErrorIs(t, err, errNoDoneFile)
+	message := err.Error()
+	assert.Contains(t, message, "worker", "the role names the failed turn")
+	assert.Contains(t, message, name)
+	assert.Contains(t, message, done)
+	assert.Contains(t, message, "2 nudges")
+	assert.Len(t, fake.callsMatching("send"), 3, "the prompt and two nudges, then the failure")
 }
 
 func TestCheckinTimeoutCapsDeadline(t *testing.T) {

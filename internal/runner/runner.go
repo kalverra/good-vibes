@@ -191,6 +191,7 @@ func New(opts Options) (*Runner, error) {
 	}
 	if core, ok := h.(*coreHost); ok {
 		core.warn = r.warnOnce
+		core.turnEnd.warn = r.warnAlways
 	}
 	// A crashed process can leave a warm agent behind. Clear this run's before
 	// anything else starts using its names.

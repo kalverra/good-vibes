@@ -2,6 +2,7 @@ package runner
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -32,6 +33,9 @@ type scriptedHost struct {
 	getCalls  int
 	waitCalls int
 	last      agentInfo
+	nudges    []string
+	// onNudge runs while the host holds its lock, after a nudge is recorded.
+	onNudge func()
 }
 
 func (h *scriptedHost) get(context.Context, string) (agentInfo, bool, error) {
@@ -52,6 +56,18 @@ func (h *scriptedHost) waitTurn(context.Context, string) (agentInfo, error) {
 	if len(h.waits) > 0 {
 		h.last = h.waits[0]
 		h.waits = h.waits[1:]
+	}
+	return h.last, nil
+}
+
+// sendTurn records a nudge and returns the host's current state. Tests that
+// need the nudged agent to work script the next get or wait instead.
+func (h *scriptedHost) sendTurn(_ context.Context, _, text string) (agentInfo, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.nudges = append(h.nudges, text)
+	if h.onNudge != nil {
+		h.onNudge()
 	}
 	return h.last, nil
 }
@@ -188,6 +204,10 @@ func (h *pollingHost) waitTurn(context.Context, string) (agentInfo, error) {
 	return agentInfo{Status: statusIdle, Turn: 1}, nil
 }
 
+func (h *pollingHost) sendTurn(context.Context, string, string) (agentInfo, error) {
+	return agentInfo{Status: statusIdle, Turn: 1}, nil
+}
+
 // TestTurnEndWaitsForDoneFile pins that an idle agent without a file holds the
 // turn open until the file appears.
 func TestTurnEndWaitsForDoneFile(t *testing.T) {
@@ -216,6 +236,192 @@ func TestTurnEndHonorsContext(t *testing.T) {
 
 	_, err := end.settle(ctx, host, "agent", agentInfo{Status: statusIdle, Turn: 1})
 	require.ErrorIs(t, err, context.DeadlineExceeded)
+}
+
+// TestTurnEndNudgesIdleAgent pins the nudge: an agent idle without either file
+// for NudgeAfter is asked to write the done file, and the turn settles once it
+// does.
+func TestTurnEndNudgesIdleAgent(t *testing.T) {
+	t.Parallel()
+	done := filepath.Join(t.TempDir(), "turn.done")
+	end := newTurnEnd(SettleOptions{
+		Poll:       time.Millisecond,
+		NudgeAfter: time.Millisecond,
+		MaxNudges:  3,
+	})
+	end.expectTurn("agent", harness.TurnFiles{Done: done})
+	var warnings []string
+	end.warn = func(format string, args ...any) {
+		warnings = append(warnings, fmt.Sprintf(format, args...))
+	}
+	host := &scriptedHost{last: agentInfo{Status: statusIdle, Turn: 1}}
+	host.onNudge = func() { writeTurnFile(t, done, "finished\n") }
+
+	info, err := end.settle(context.Background(), host, "agent", agentInfo{Status: statusIdle, Turn: 1})
+	require.NoError(t, err)
+	assert.Equal(t, statusIdle, info.Status)
+	require.Len(t, host.nudges, 1)
+	assert.Contains(t, host.nudges[0], done)
+	assert.Contains(t, host.nudges[0], "still running")
+	require.Len(t, warnings, 1, "each nudge warns once")
+	assert.Contains(t, warnings[0], "agent")
+	assert.Contains(t, warnings[0], "1 of 3")
+}
+
+// clockedHost advances a fake clock on every poll, so a nudge test can measure
+// the idle window without sleeping through it.
+type clockedHost struct {
+	mu     sync.Mutex
+	t      *testing.T
+	clock  *time.Time
+	step   time.Duration
+	done   string
+	nudges []time.Time
+}
+
+func (h *clockedHost) get(context.Context, string) (agentInfo, bool, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	*h.clock = h.clock.Add(h.step)
+	return agentInfo{Status: statusIdle, Turn: 1}, true, nil
+}
+
+func (h *clockedHost) waitTurn(context.Context, string) (agentInfo, error) {
+	return agentInfo{Status: statusIdle, Turn: 1}, nil
+}
+
+func (h *clockedHost) sendTurn(context.Context, string, string) (agentInfo, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.nudges = append(h.nudges, *h.clock)
+	if len(h.nudges) == 2 {
+		require.NoError(h.t, os.WriteFile(h.done, []byte("finished\n"), 0o600))
+	}
+	return agentInfo{Status: statusIdle, Turn: 1}, nil
+}
+
+// TestTurnEndResetsIdleClockAfterWork pins the idle clock: a nudge starts the
+// wait over, so the next nudge comes a full NudgeAfter later, not at once.
+func TestTurnEndResetsIdleClockAfterWork(t *testing.T) {
+	t.Parallel()
+	done := filepath.Join(t.TempDir(), "turn.done")
+	const nudgeAfter = 100 * time.Millisecond
+	clock := time.Unix(0, 0).UTC()
+	end := newTurnEnd(SettleOptions{
+		Poll:       time.Millisecond,
+		NudgeAfter: nudgeAfter,
+		MaxNudges:  5,
+	})
+	end.now = func() time.Time { return clock }
+	end.expectTurn("agent", harness.TurnFiles{Done: done})
+	host := &clockedHost{t: t, clock: &clock, step: 60 * time.Millisecond, done: done}
+
+	info, err := end.settle(context.Background(), host, "agent", agentInfo{Status: statusIdle, Turn: 1})
+	require.NoError(t, err)
+	assert.Equal(t, statusIdle, info.Status)
+	require.Len(t, host.nudges, 2, "two nudges, then the file")
+	assert.GreaterOrEqual(t, host.nudges[1].Sub(host.nudges[0]), nudgeAfter,
+		"the second nudge waits a fresh NudgeAfter")
+}
+
+// wakeHost starts a turn on its own after the loop sees it idle, then writes
+// the done file when that turn finishes.
+type wakeHost struct {
+	mu     sync.Mutex
+	path   string
+	gets   int
+	nudged int
+}
+
+func (h *wakeHost) get(context.Context, string) (agentInfo, bool, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.gets++
+	if h.gets == 1 {
+		return agentInfo{Status: statusWorking, Turn: 2}, true, nil
+	}
+	return agentInfo{Status: statusIdle, Turn: 2}, true, nil
+}
+
+func (h *wakeHost) waitTurn(context.Context, string) (agentInfo, error) {
+	if err := os.WriteFile(h.path, []byte("finished\n"), 0o600); err != nil {
+		return agentInfo{}, err
+	}
+	return agentInfo{Status: statusIdle, Turn: 2}, nil
+}
+
+func (h *wakeHost) sendTurn(context.Context, string, string) (agentInfo, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.nudged++
+	return agentInfo{Status: statusIdle, Turn: 2}, nil
+}
+
+// TestTurnEndLeavesSelfWokenAgentAlone pins the background-wake case: an agent
+// that starts work on its own before NudgeAfter is not nudged, and its turn
+// settles on the file it writes when that work ends.
+func TestTurnEndLeavesSelfWokenAgentAlone(t *testing.T) {
+	t.Parallel()
+	done := filepath.Join(t.TempDir(), "turn.done")
+	end := newTurnEnd(SettleOptions{
+		Poll:       time.Millisecond,
+		NudgeAfter: time.Minute,
+		MaxNudges:  5,
+	})
+	end.expectTurn("agent", harness.TurnFiles{Done: done})
+	host := &wakeHost{path: done}
+
+	info, err := end.settle(context.Background(), host, "agent", agentInfo{Status: statusIdle, Turn: 1})
+	require.NoError(t, err)
+	assert.Equal(t, statusIdle, info.Status)
+	assert.Zero(t, host.nudged, "the wake came before NudgeAfter")
+	assert.FileExists(t, done)
+}
+
+// TestTurnEndFailsAtNudgeCap pins the failure: after MaxNudges idle windows the
+// loop returns errNoDoneFile and warns once per nudge.
+func TestTurnEndFailsAtNudgeCap(t *testing.T) {
+	t.Parallel()
+	done := filepath.Join(t.TempDir(), "turn.done")
+	end := newTurnEnd(SettleOptions{
+		Poll:       time.Millisecond,
+		NudgeAfter: time.Millisecond,
+		MaxNudges:  2,
+	})
+	end.expectTurn("agent", harness.TurnFiles{Done: done})
+	var warnings []string
+	end.warn = func(format string, args ...any) {
+		warnings = append(warnings, fmt.Sprintf(format, args...))
+	}
+	host := &scriptedHost{last: agentInfo{Status: statusIdle, Turn: 1}}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+
+	_, err := end.settle(ctx, host, "agent", agentInfo{Status: statusIdle, Turn: 1})
+	require.ErrorIs(t, err, errNoDoneFile)
+	assert.Contains(t, err.Error(), "agent")
+	assert.Contains(t, err.Error(), done)
+	assert.Contains(t, err.Error(), "2 nudges")
+	assert.Len(t, host.nudges, 2)
+	require.Len(t, warnings, 2)
+	assert.Contains(t, warnings[0], "1 of 2")
+	assert.Contains(t, warnings[1], "2 of 2")
+}
+
+// TestTurnEndNegativeNudgeCapSettlesAtIdle pins the escape hatch: a negative
+// cap turns the wait off, so an idle agent settles without a nudge.
+func TestTurnEndNegativeNudgeCapSettlesAtIdle(t *testing.T) {
+	t.Parallel()
+	done := filepath.Join(t.TempDir(), "turn.done")
+	end := newTurnEnd(SettleOptions{Poll: time.Millisecond, MaxNudges: -1})
+	end.expectTurn("agent", harness.TurnFiles{Done: done})
+	host := &scriptedHost{last: agentInfo{Status: statusIdle, Turn: 1}}
+
+	info, err := end.settle(context.Background(), host, "agent", agentInfo{Status: statusIdle, Turn: 1})
+	require.NoError(t, err)
+	assert.Equal(t, statusIdle, info.Status)
+	assert.Empty(t, host.nudges)
+	assert.Zero(t, host.getCalls)
 }
 
 // TestPromptWritesDoneInstructionsAndClearsStaleFile pins the prompt path: the

@@ -251,7 +251,7 @@ agents' compliance need live checks.)
       `harness.TurnEnder` and both readers. Cover the runner, resume, blocker, and orchestration cases in Verification,
       add **Done file** to `GLOSSARY.md`, and rewrite the turn-end text in `docs/guides/herdr.md` and
       `docs/concepts/orchestrated-runs.md`.
-- [ ] Add nudges: after `NudgeAfter` of continuous idle without either file, send the nudge as a turn, warn once per
+- [x] Add nudges: after `NudgeAfter` of continuous idle without either file, send the nudge as a turn, warn once per
       nudge, and return `errNoDoneFile` at `MaxNudges`. Cover the idle-clock reset, background wake, cap, lost nudge,
       and no-verify failure cases, and document nudges and the failure in both docs.
 - [ ] Remove `claudeSelfWakeTools` and `Request.Hosted`, update the Claude start tests, and drop the self-wake row from
