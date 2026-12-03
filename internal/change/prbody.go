@@ -23,8 +23,8 @@ var (
 	orderedListPrefix = regexp.MustCompile(`^\d+[.)]\s+`)
 )
 
-// PRBodyLinks holds optional URLs or repo-relative paths for the PR footer.
-// Empty fields omit their link.
+// PRBodyLinks holds optional URLs or repo-relative paths shown at the top of
+// the PR body. Empty fields omit their link.
 type PRBodyLinks struct {
 	Proposal string
 	Design   string
@@ -59,6 +59,10 @@ func PRTitle(rec Record, fallback string) string {
 func RenderPRBody(rec Record, links PRBodyLinks, trailers provenance.Trailers) string {
 	var sections []string
 
+	if line := buildPRLinks(links); line != "" {
+		sections = append(sections, line)
+	}
+
 	if intent := buildPRIntent(rec.Context, rec.Decision); intent != "" {
 		sections = append(sections, "## Intent\n\n"+intent)
 	}
@@ -87,10 +91,6 @@ func RenderPRBody(rec Record, links PRBodyLinks, trailers provenance.Trailers) s
 			b.WriteString(note)
 		}
 		sections = append(sections, b.String())
-	}
-
-	if footer := buildPRFooter(links); footer != "" {
-		sections = append(sections, footer)
 	}
 
 	if block := provenance.Format(trailers); block != "" {
@@ -652,7 +652,10 @@ func backticksToHTMLCode(s string) string {
 	return inlineCodePattern.ReplaceAllString(s, "<code>$1</code>")
 }
 
-func buildPRFooter(links PRBodyLinks) string {
+// buildPRLinks renders the bare link line that opens the PR body. It has no
+// separator because the line is the first block, and it returns an empty string
+// when no link is set.
+func buildPRLinks(links PRBodyLinks) string {
 	var parts []string
 	if url := strings.TrimSpace(links.Proposal); url != "" {
 		parts = append(parts, fmt.Sprintf("[Proposal](%s)", url))
@@ -666,5 +669,5 @@ func buildPRFooter(links PRBodyLinks) string {
 	if len(parts) == 0 {
 		return ""
 	}
-	return "---\n\n" + strings.Join(parts, " · ")
+	return strings.Join(parts, " · ")
 }

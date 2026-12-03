@@ -100,7 +100,7 @@ Add a deterministic renderer in ` + "`internal/change`" + ` that formats the ADR
 				"- `good-vibes pr-body` drafts a ready-to-paste PR description offline.",
 				"<details>\n<summary>Touched command <code>pr-body</code> is standalone</summary>\n\n- It pipes cleanly into `gh pr create`.\n\n</details>",
 				"## Notes\n\n- **What got harder:** Shallow clones without parent commits omit deleted proposal links.\n- **Revisit:** Add multi-forge permalink support if GitLab remotes become common.",
-				"---\n\n[Proposal](https://github.com/org/repo/blob/abc123/changes/pr-body/proposal.md) · [Design](https://github.com/org/repo/blob/abc123/changes/pr-body/design.md) · [ADR](https://github.com/org/repo/blob/def456/docs/decisions/pr-body.md)",
+				"[Proposal](https://github.com/org/repo/blob/abc123/changes/pr-body/proposal.md) · [Design](https://github.com/org/repo/blob/abc123/changes/pr-body/design.md) · [ADR](https://github.com/org/repo/blob/def456/docs/decisions/pr-body.md)",
 			},
 			absent: []string{
 				"Why this way.",
@@ -568,9 +568,75 @@ Write the trailers last.
 		Tickets: []string{"jira:ABC-1"},
 	})
 
-	want := "---\n\n[ADR](docs/decisions/provenance.md)" +
-		"\n\nChange: provenance\nADR: docs/decisions/provenance.md\nTicket: jira:ABC-1\n"
-	assert.True(t, strings.HasSuffix(got, want), "PR body should end with the trailer block after the footer:\n%s", got)
+	want := "Change: provenance\nADR: docs/decisions/provenance.md\nTicket: jira:ABC-1\n"
+	assert.True(t, strings.HasSuffix(got, want), "PR body should end with the trailer block:\n%s", got)
+}
+
+func TestRenderPRBodyLinksLead(t *testing.T) {
+	t.Parallel()
+
+	files := change.MemSource{"docs/decisions/links-lead.md": `---
+id: links-lead
+---
+
+# Links lead
+
+## Context
+
+Reviewers need the change documents first.
+
+## Decision
+
+Put the links at the top.
+`}
+	rec := readPRRecord(t, "links-lead", files)
+	got := change.RenderPRBody(rec, change.PRBodyLinks{
+		Proposal: "https://example.com/changes/links-lead/proposal.md",
+		Design:   "https://example.com/changes/links-lead/design.md",
+		ADR:      "https://example.com/docs/decisions/links-lead.md",
+	}, provenance.Trailers{Changes: []string{"links-lead"}})
+
+	linkLine := "[Proposal](https://example.com/changes/links-lead/proposal.md) · " +
+		"[Design](https://example.com/changes/links-lead/design.md) · " +
+		"[ADR](https://example.com/docs/decisions/links-lead.md)"
+	require.True(t, strings.HasPrefix(got, linkLine+"\n\n"),
+		"the body should open with the bare link line, not a separator:\n%s", got)
+	assert.NotContains(t, got, "---\n\n"+linkLine)
+
+	linkIdx := strings.Index(got, linkLine)
+	intentIdx := strings.Index(got, "## Intent")
+	require.GreaterOrEqual(t, intentIdx, 0, "the body should still render Intent")
+	assert.Less(t, linkIdx, intentIdx, "links should come before Intent")
+	assert.True(t, strings.HasSuffix(got, "Change: links-lead\n"),
+		"the provenance trailers should stay last:\n%s", got)
+}
+
+func TestRenderPRBodyOmitsLinkLineWhenEmpty(t *testing.T) {
+	t.Parallel()
+
+	files := change.MemSource{"docs/decisions/no-links.md": `---
+id: no-links
+---
+
+# No links
+
+## Context
+
+No documents to link.
+
+## Decision
+
+Skip the link line.
+`}
+	rec := readPRRecord(t, "no-links", files)
+	got := change.RenderPRBody(rec, change.PRBodyLinks{}, provenance.Trailers{})
+
+	require.True(t, strings.HasPrefix(got, "## Intent\n\n"),
+		"the body should start with Intent when no links are set:\n%s", got)
+	assert.NotContains(t, got, "[Proposal]")
+	assert.NotContains(t, got, "[Design]")
+	assert.NotContains(t, got, "[ADR]")
+	assert.NotContains(t, got, "---\n\n")
 }
 
 func TestPRTitle(t *testing.T) {

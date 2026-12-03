@@ -795,8 +795,8 @@ func TestWorkingSetWarnsWhenGitFails(t *testing.T) {
 	r := &runner{
 		opts: Options{Slug: "rate-limit-api", Stdout: &out},
 		run: &Run{
-			Base:   "missing",
-			Cursor: Cursor{Checkpoints: []Checkpoint{{Commit: "missing"}}},
+			Base:        "missing",
+			Checkpoints: []Checkpoint{{Commit: "missing"}},
 		},
 	}
 	l := &lane{

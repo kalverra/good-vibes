@@ -132,8 +132,8 @@ No high-level doc needs an amendment: no module changes its responsibility, and 
 
 ## Overview
 
-A fresh task worker prompt now leads with everything fixed for the run or lane and ends with the task itself. The
-worker no longer needs to read `design.md` for the plan or search for files earlier tasks touched.
+A fresh task worker prompt now leads with everything fixed for the run or lane and ends with the task itself. The worker
+no longer needs to read `design.md` for the plan or search for files earlier tasks touched.
 
 ```mermaid
 flowchart TB
@@ -171,8 +171,8 @@ Shipped alongside the prompt order:
   orientation for a small edit.
 - **Harder:** prompts carry more text per task (the full TODO plus the working set), and any edit to a fixed section
   invalidates the cached prefix for every later task in the run or lane.
-- **Harder:** the full TODO gives workers sight of work they must not do, so the off-limits rule now carries more
-  weight in review.
+- **Harder:** the full TODO gives workers sight of work they must not do, so the off-limits rule now carries more weight
+  in review.
 - **Revisit:** the 40-file working-set cap and the choice to show later tasks in full text, both of which need evidence
   from real runs before they settle.
 
@@ -185,8 +185,8 @@ Shipped alongside the prompt order:
   Paths plus line counts let the worker choose.
 - **A phase-scoped working set only.** The first task of each phase would get nothing, and that is where re-reading is
   worst. The list starts at the lane base instead.
-- **Staging the tree with `DiffSince`.** That touches the index before a worker turn. Reading two checkpoint trees
-  gives the same list with no side effects.
+- **Staging the tree with `DiffSince`.** That touches the index before a worker turn. Reading two checkpoint trees gives
+  the same list with no side effects.
 - **Showing only the current phase's tasks.** Workers were already reading the whole TODO out of `design.md` (6 of 13
   sessions in `adr-area-folders`), so hiding it did not work.
 
@@ -207,10 +207,10 @@ Shipped alongside the prompt order:
 
 ## Follow-ups
 
-- Measure the next orchestrated run against the baseline (24 of 121 minutes and $0.82 of $2.07 spent before first
-  edit): first-step cache read in `opencode.db`, pre-edit `design.md` reads, and orientation time per task.
-- Watch the next two or three runs for edits outside `## Current task`. If workers start later tasks, switch later
-  tasks to titles only in `renderTodo`.
+- Measure the next orchestrated run against the baseline (24 of 121 minutes and $0.82 of $2.07 spent before first edit):
+  first-step cache read in `opencode.db`, pre-edit `design.md` reads, and orientation time per task.
+- Watch the next two or three runs for edits outside `## Current task`. If workers start later tasks, switch later tasks
+  to titles only in `renderTodo`.
 - Add a test that pins the re-run rule in the phase-fix and integration prompts, since the shared-helper change reached
   paths the plan did not name.
 - Trim `docs/concepts/orchestrated-runs.md` or split out a run-loop reference before adding more, because the concept
@@ -218,6 +218,13 @@ Shipped alongside the prompt order:
 
 ## Docs checked
 
-- docs/guides/agent-access.md — still true: it describes `guide`, skill stubs, and install folders. It says nothing about when a `Docs:` task is added, and the skill change only touches the design skill's TODO rule. (claude@claude-sonnet-5-5)
-- docs/reference/commands.md — still true: the `cli_test.go` edit only changes the `status` task count for the scaffold (0/2 to 0/1). The doc's `status` JSON example uses its own sample design, and its `Docs:` mentions describe the check rule, which is unchanged. (claude@claude-sonnet-5-5)
-- docs/reference/run-state.md — still true: it covers the run record, blockers, checkpoints, and the `## If you need a person` section. That section still ends every prompt, because `callHarness` appends it after the reordered prompt. It has no text on prompt section order, the checks re-run rule, or a working set. (claude@claude-sonnet-5-5)
+- docs/guides/agent-access.md — still true: it describes `guide`, skill stubs, and install folders. It says nothing
+  about when a `Docs:` task is added, and the skill change only touches the design skill's TODO rule.
+  (claude@claude-sonnet-5-5)
+- docs/reference/commands.md — still true: the `cli_test.go` edit only changes the `status` task count for the scaffold
+  (0/2 to 0/1). The doc's `status` JSON example uses its own sample design, and its `Docs:` mentions describe the check
+  rule, which is unchanged. (claude@claude-sonnet-5-5)
+- docs/reference/run-state.md — still true: it covers the run record, blockers, checkpoints, and the
+  `## If you need a person` section. That section still ends every prompt, because `callHarness` appends it after the
+  reordered prompt. It has no text on prompt section order, the checks re-run rule, or a working set.
+  (claude@claude-sonnet-5-5)
