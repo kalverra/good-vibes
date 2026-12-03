@@ -34,6 +34,8 @@ type scriptedHost struct {
 	waitCalls int
 	last      agentInfo
 	nudges    []string
+	// getTimes records when each get happened, so a test can pin the poll.
+	getTimes []time.Time
 	// onNudge runs while the host holds its lock, after a nudge is recorded.
 	onNudge func()
 }
@@ -42,6 +44,7 @@ func (h *scriptedHost) get(context.Context, string) (agentInfo, bool, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.getCalls++
+	h.getTimes = append(h.getTimes, time.Now())
 	if len(h.gets) > 0 {
 		h.last = h.gets[0]
 		h.gets = h.gets[1:]
@@ -80,12 +83,14 @@ func writeTurnFile(t *testing.T, path, body string) {
 }
 
 // TestTurnEndSettlesOnDoneFileAfterOnePoll pins the fast path: the done file
-// plus one confirming poll ends the turn, with no quiet window.
+// plus one confirming poll ends the turn, with no quiet window, and the
+// confirming get comes a full poll after the file was seen.
 func TestTurnEndSettlesOnDoneFileAfterOnePoll(t *testing.T) {
 	t.Parallel()
 	done := filepath.Join(t.TempDir(), "turn.done")
 	writeTurnFile(t, done, "finished\n")
-	end := newTurnEnd(SettleOptions{Poll: time.Millisecond})
+	poll := 20 * time.Millisecond
+	end := newTurnEnd(SettleOptions{Poll: poll})
 	end.expectTurn("agent", harness.TurnFiles{Done: done})
 	host := &scriptedHost{gets: []agentInfo{{Status: statusIdle, Turn: 2}}}
 
@@ -93,7 +98,10 @@ func TestTurnEndSettlesOnDoneFileAfterOnePoll(t *testing.T) {
 	info, err := end.settle(context.Background(), host, "agent", agentInfo{Status: statusIdle, Turn: 2})
 	require.NoError(t, err)
 	assert.Equal(t, statusIdle, info.Status)
-	assert.Equal(t, 1, host.getCalls, "one poll confirms the done file")
+	require.Equal(t, 1, host.getCalls, "one poll confirms the done file")
+	require.Len(t, host.getTimes, 1)
+	assert.GreaterOrEqual(t, host.getTimes[0].Sub(start), poll,
+		"the confirming get comes one poll after the done file was seen")
 	assert.Less(t, time.Since(start), time.Second, "no 2s or 15s window")
 }
 
@@ -496,4 +504,43 @@ func TestResumeSettlesDoneFileWithoutPrompting(t *testing.T) {
 	assert.Empty(t, fake.callsMatching("wait"), "the done file already ended the turn")
 	assert.FileExists(t, done, "a resume does not clear the file")
 	assert.Contains(t, log.String(), "done output")
+}
+
+// TestFinishSettlesWorkingAgentAfterDoneFile pins the OpenCode case: the agent
+// writes its done file, reports idle, then reports working while it prints its
+// final message. The turn settles instead of failing.
+func TestFinishSettlesWorkingAgentAfterDoneFile(t *testing.T) {
+	t.Parallel()
+	fake := newFakeHC()
+	fake.readText = "final output"
+	runner := newCoreRunner(t, fake)
+	name := agentName("rate-limit-api", "worker", 2)
+	done := filepath.Join(t.TempDir(), "turn.done")
+	fake.mu.Lock()
+	fake.onSend = func(string) {
+		require.NoError(t, os.WriteFile(done, []byte("finished\n"), 0o600))
+	}
+	fake.getScript[name] = []fakeHCTerminal{
+		{status: statusIdle, turn: 2},
+		{status: statusWorking, turn: 2},
+		{status: statusIdle, turn: 2},
+		{status: statusIdle, turn: 2},
+	}
+	fake.mu.Unlock()
+	adapter, _ := newWorker(t, runner)
+
+	var log strings.Builder
+	result, err := adapter.Run(context.Background(), harness.Request{
+		Dir:    runner.worktree,
+		Prompt: "go",
+		Turn: harness.TurnFiles{
+			Done:  done,
+			Block: filepath.Join(t.TempDir(), "turn.json"),
+		},
+		Stdout: &log,
+	})
+	require.NoError(t, err)
+	assert.False(t, result.Blocked)
+	assert.FileExists(t, done)
+	assert.Contains(t, log.String(), "final output")
 }

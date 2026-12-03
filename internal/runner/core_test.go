@@ -434,8 +434,8 @@ func labelsMatch(labels, want map[string]string) bool {
 	return true
 }
 
-// newCoreRunner builds a runner that talks to the fake hc. The settle guard
-// runs with short windows and no processes.
+// newCoreRunner builds a runner that talks to the fake hc. The turn-end loop
+// polls every millisecond.
 func newCoreRunner(t *testing.T, fake *fakeHC) *Runner {
 	t.Helper()
 	return newCoreRunnerBuilder(t, fake, SettleOptions{

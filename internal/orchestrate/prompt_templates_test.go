@@ -383,6 +383,72 @@ func TestDefaultFinalReviewerDocsTemplate(t *testing.T) {
 	assert.Contains(t, prompt, "## Docs checked")
 }
 
+// TestDefaultReviewPromptsAllowDoneFile pins that every review template leaves
+// room for the done file the runner appends to a hosted turn. A reviewer that
+// follows its template writes the done file last instead of stopping at its
+// verdict and sitting out the nudge cap.
+func TestDefaultReviewPromptsAllowDoneFile(t *testing.T) {
+	t.Parallel()
+	prompts, err := loadConfigPrompts(config.Config{}, t.TempDir())
+	require.NoError(t, err)
+
+	reviewer, err := renderPrompt(prompts.reviewer, reviewerPrompt{
+		Slug:        "rate-limit-api",
+		Reviewer:    "claude:top",
+		Number:      1,
+		Task:        "First task",
+		Diff:        testDiffView(),
+		Verify:      "ok",
+		Scope:       reviewScopeTask,
+		VerdictPath: "/tmp/review.md",
+	})
+	require.NoError(t, err)
+
+	handoff, err := renderPrompt(prompts.handoff, handoffReviewPrompt{
+		Slug:        "rate-limit-api",
+		Reviewer:    "claude:top",
+		Number:      1,
+		Phase:       phaseOne(),
+		Handoff:     "# Phase 1 handoff",
+		VerdictPath: "/tmp/handoff.md",
+	})
+	require.NoError(t, err)
+
+	final, err := renderPrompt(prompts.finalReviewer, finalReviewerPrompt{
+		Slug:        "rate-limit-api",
+		Reviewer:    "claude:top",
+		Number:      1,
+		Diff:        testDiffView(),
+		VerdictPath: "/tmp/final.md",
+	})
+	require.NoError(t, err)
+
+	finalDocs, err := renderPrompt(prompts.finalReviewerDocs, finalReviewerDocsPrompt{
+		Slug:     "rate-limit-api",
+		Reviewer: "claude:top",
+		Number:   1,
+		MissingDocs: []docs.ImpactDoc{{
+			Rel: "docs/concepts/living-docs.md",
+		}},
+		Diff:       testDiffView(),
+		OutputPath: "/tmp/final-review-1-docs.md",
+	})
+	require.NoError(t, err)
+
+	for name, prompt := range map[string]string{
+		"reviewer":   reviewer,
+		"handoff":    handoff,
+		"final":      final,
+		"final docs": finalDocs,
+	} {
+		assert.NotContains(t, prompt, "nothing else", name)
+		assert.NotContains(t, prompt, "stop your turn immediately", name)
+		assert.Contains(t, prompt, "done file", name)
+		assert.Contains(t, prompt, "prompt names one", name)
+		assert.Contains(t, prompt, "written last", name)
+	}
+}
+
 func TestLoadReviewPromptsDetectsImpactDocs(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

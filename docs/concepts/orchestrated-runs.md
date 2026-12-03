@@ -325,9 +325,9 @@ A run works one task at a time:
    summary, and the diff packet described under [Reviewer prompts](#reviewer-prompts). They see the design and any
    configured review context or review-stage lens guidance on the first turn of their session only, then write a verdict
    file in the worktree. The prompt states that the diff packet and verify summary are authoritative, forbids re-running
-   test suites, linters, or check commands, and tells the reviewer to stop once the verdict file is written. The binary
-   copies the verdict to `.good-vibes/runs/<id>/` in the project. Every finding under `## Bad` is mandatory and sends
-   the work back; an approved review has no `## Bad` section. See [review verdicts](#review-verdicts).
+   test suites, linters, or check commands, and tells the reviewer to stop once its verdict and any done file are
+   written. The binary copies the verdict to `.good-vibes/runs/<id>/` in the project. Every finding under `## Bad` is
+   mandatory and sends the work back; an approved review has no `## Bad` section. See [review verdicts](#review-verdicts).
 7. When the task is approved, the binary ticks the box and writes a checkpoint.
 
 The binary records every configured check as a row on the run while the gate runs. Fixing checks fill their rows first,
@@ -653,8 +653,9 @@ and branch moves after every worker turn, blocked or not. The binary, not the wo
 
 Reviewers are told not to change the project. The binary enforces it after every reviewer batch, blocked or not: it
 compares the tree with the one before the batch and resets any difference. A successful batch then stops; a blocked one
-keeps its blocker's reason and prints a warning. Their only write is the verdict file, inside the worktree's run folder
-so a harness sandbox allows it; the binary copies it to the project's `.good-vibes/runs/<id>/`.
+keeps its blocker's reason and prints a warning. Their only writes are the verdict file and, on a hosted turn, the done
+file, inside the worktree's run folder so a harness sandbox allows them; the binary copies the verdict to the project's
+`.good-vibes/runs/<id>/`.
 
 ## Runners
 

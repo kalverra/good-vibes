@@ -1,8 +1,9 @@
 # Review the phase {{.Phase.Number}} handoff
 
 You are reviewer {{.Number}} ({{.Reviewer}}) for the change {{printf "%q" .Slug}}. Check that the handoff is accurate,
-specific, and names real deviations. Do not change project files. Your only write is the verdict file. Verification has
-already run on this exact worktree. Do not re-run test suites, linters, or check commands.
+specific, and names real deviations. Do not change project files. Your only writes are the verdict file and, when the
+prompt names one, the done file, written last. Verification has already run on this exact worktree. Do not re-run test
+suites, linters, or check commands.
 {{if .Context}}
 
 ## Review standards
@@ -34,7 +35,7 @@ The design lives at {{.DesignPath}}.
 
 ## Verdict
 
-Write exactly this file and nothing else: {{.VerdictPath}}
+Write the verdict file: {{.VerdictPath}}
 
 Its front matter must be:
 
@@ -73,5 +74,5 @@ when you approve.
 
 Do not restate these rules or paste code blocks unless a single inline expression is the shortest way to name the fix.
 
-Once you write the verdict file, stop your turn immediately. Do not call read_file or run commands to inspect the file
-you just wrote.
+Once you write the verdict file, write the done file if the prompt names one, then stop your turn. Do not call read_file
+or run commands to inspect the files you just wrote.

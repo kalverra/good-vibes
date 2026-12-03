@@ -6,9 +6,10 @@ readable line under `## Docs checked`:
 {{.MissingDocList}}
 
 Open each doc in the worktree and judge it against the change. The change is in the diff packet at {{.Diff.Dir}}: the
-index is at {{.Diff.IndexPath}} and every source patch is in {{.Diff.SourcePath}}. Do not change project files.
+index is at {{.Diff.IndexPath}} and every source patch is in {{.Diff.SourcePath}}. Do not change project files. Your
+only writes are the docs verdict file and, when the prompt names one, the done file, written last.
 
-Write exactly this file and nothing else: {{.OutputPath}}
+Write the docs verdict file: {{.OutputPath}}
 
 It holds only a `## Docs checked` section, with one line per doc above:
 
@@ -20,4 +21,4 @@ It holds only a `## Docs checked` section, with one line per doc above:
 ```
 
 Use `stale` only when the diff makes the doc wrong. Do not write a verdict, `## Intent`, `## Good`, `## Bad`, or any
-other section. Once you write the file, stop your turn immediately.
+other section. Once you write the file, write the done file if the prompt names one, then stop your turn.

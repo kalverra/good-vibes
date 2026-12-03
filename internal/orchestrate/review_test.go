@@ -539,7 +539,7 @@ func TestRenderWorkerAndReviewer(t *testing.T) {
 	assert.Contains(t, reviewer, "Do not run git diff, git log, or git status")
 	assert.Contains(t, reviewer, "Do not re-run test suites, linters, or check")
 	assert.Contains(t, reviewer, "Do not call read_file")
-	assert.Contains(t, reviewer, "inspect the file")
+	assert.Contains(t, reviewer, "files you just wrote")
 	assert.Contains(t, reviewer, "indented continuation lines")
 }
 

@@ -92,7 +92,8 @@ so their prompts do not change. The section says, in substance:
 The file's contents are not parsed. Its existence ends the turn, so a stray format cannot fail a finished turn.
 
 `roleAdapter.resume` calls `expectTurn` without clearing the file and without a prompt, so a done file the agent wrote
-before the run stopped still counts.
+before the run stopped still counts. The reviewer templates name the verdict and, when the prompt names one, the done
+file as their only writes, so a hosted reviewer that follows its template still ends the turn after its verdict.
 
 ### 3. One turn-end loop replaces the settle guard
 
@@ -144,10 +145,9 @@ flowchart TD
 ```
 
 The one extra poll after the done file appears replaces the quiet window, at the cost of one second. It catches a quick
-wake, but the live checks found OpenCode reports idle after writing the file and then working while it writes its final
-message, which the poll misses, so the lane's finish step sees a working agent and fails the turn. The idle clock
-restarts whenever the agent works, so an agent woken by its own finished background job is never nudged in the middle of
-real work.
+wake. An agent that reports working again after the file, as OpenCode does while it writes its final message, is settled
+again by the lane's finish step instead of failing the turn. The idle clock restarts whenever the agent works, so an
+agent woken by its own finished background job is never nudged in the middle of real work.
 
 A nudge is an ordinary turn sent through `sendTurn`, so the existing lost-prompt resend applies. Its text names the done
 file and says: if something you started is still running, check it, and end your turn again if it is; otherwise write
@@ -188,6 +188,8 @@ Runner tests, with a fake hc and temp files:
 - A done file written before the prompt is cleared and does not end the new turn.
 - The agent writes the done file, goes idle, then the next poll shows `working`: the loop waits for that turn and
   settles only after the next idle with the file still there.
+- The agent writes the done file, reports idle, then reports `working` after the settle returns: the lane's finish step
+  settles that turn again and the turn succeeds.
 - A block request file with no done file ends the turn; the lane still reads the request and reports a blocked turn.
 - `blocked` from hc returns at once, before and after a done file exists.
 - Idle without a file: a nudge is sent after `NudgeAfter`; work after the nudge resets the idle clock; the turn settles
@@ -206,6 +208,8 @@ Orchestration tests:
 
 - `callHarness` sets distinct `Turn.Done` and `Turn.Block` paths per turn, reviewer, and lane.
 - The turn guard ignores the done file for a reviewer and a close-out turn, as it ignores block requests.
+- Every default reviewer prompt allows the done file and names it as written last, with no exclusive-write wording that
+  conflicts with the done section.
 
 Harness tests: Claude hosted starts no longer pass `--disallowedTools`; `TurnEnder` tests are gone with the code.
 
@@ -227,10 +231,10 @@ Checks 1 and 3 failed against OpenCode v2.4.4 for the status reasons in Risks; c
   partly prevented. The prompt says to write it last; the confirming poll catches an immediate wake, but not one that
   starts after the poll. Live check 2 watches this in a real harness.
 - **OpenCode's status is not a reliable turn-end signal.** Live check 1 saw OpenCode report `blocked` while a normal
-  shell tool ran, so the loop returned a blocked turn before the done file. Live check 3 saw OpenCode wake itself when
-  its background job finished, write the done file, report idle, and then report working while it wrote its final
-  message; the one confirming poll missed that, so the lane's finish step failed the turn. A longer confirmation, or
-  treating a working agent after the done file as the same turn, would cover it. Neither is in this change.
+  shell tool ran, so the loop returned a blocked turn before the done file; that transient block is still not handled.
+  Live check 3 saw OpenCode wake itself when its background job finished, write the done file, report idle, and then
+  report working while it wrote its final message. The confirming poll misses that, so the lane's finish step settles
+  the working agent again and waits out its done turn instead of failing it.
 - **An agent never writes the file.** It costs nudges and then a failed turn instead of a silent pass. The warning lines
   and the error name the file, so the cause is visible. If a model ignores the instruction often, `MaxNudges` turns that
   into a loud failure rather than slow runs.
@@ -266,3 +270,7 @@ agents' compliance need live checks.)
 - [x] Remove `claudeSelfWakeTools` and `Request.Hosted`, update the Claude start tests, and drop the self-wake row from
       `docs/concepts/orchestrated-runs.md`. Run the four live checks in an isolated Herdr core and record the OpenCode
       wake result in the phase handoff.
+
+## Reviews
+
+- [x] Final review: claude@claude-opus-5-5

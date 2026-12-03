@@ -145,6 +145,12 @@ func (t *turnEnd) settle(
 			return info, nil
 		}
 		if fileExists(files.Done) {
+			// The file appears before the agent stops working on what it
+			// wrote, so the confirming poll comes one interval later, never
+			// at once.
+			if err := sleepCtx(ctx, t.poll); err != nil {
+				return agentInfo{}, err
+			}
 			latest, ok, err := host.get(ctx, name)
 			if err != nil {
 				return agentInfo{}, err

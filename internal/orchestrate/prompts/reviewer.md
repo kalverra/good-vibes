@@ -1,7 +1,8 @@
 # Review {{.Scope}}: {{.Task}}
 
 You are reviewer {{.Number}} ({{.Reviewer}}) for the change {{printf "%q" .Slug}}. You may read files in the worktree.
-Do not change project files. Your only write is the verdict file below.
+Do not change project files. Your only writes are the verdict file below and, when the prompt names one, the done file,
+written last.
 
 The diff packet below is the complete change for this {{.Scope}}. Verification has already run on this exact worktree.
 Do not re-run test suites, linters, or check commands.
@@ -17,7 +18,7 @@ Do not run git diff, git log, or git status.
 
 ## Verdict
 
-Write exactly this file and nothing else: {{.VerdictPath}}
+Write the verdict file: {{.VerdictPath}}
 
 Its front matter must be:
 
@@ -99,4 +100,5 @@ The design lives at {{.DesignPath}}.
 
 Write {{.VerdictPath}} with front matter `verdict: approve` or `verdict: changes` and `reviewer: {{.Reviewer}}`. A cut
 prompt is never a reason to skip the verdict: read the saved copy at {{.Diff.PromptPath}} and write it anyway. Then stop
-your turn immediately. Do not call read_file or run commands to inspect the file you just wrote.
+your turn, after writing the done file if the prompt names one. Do not call read_file or run commands to inspect the
+files you just wrote.

@@ -660,6 +660,9 @@ func (a *roleAdapter) resume(
 	if err != nil {
 		return harness.Result{}, err
 	}
+	if info, err = a.settleAfterDoneFile(ctx, req, info); err != nil {
+		return harness.Result{}, err
+	}
 	if info.Status == statusBlocked {
 		return a.handOff(a.blocked(true)), nil
 	}
@@ -756,6 +759,9 @@ func (a *roleAdapter) finish(ctx context.Context, req harness.Request) (harness.
 	if !ok {
 		return harness.Result{}, fmt.Errorf("agent %s disappeared after the prompt", a.name)
 	}
+	if info, err = a.settleAfterDoneFile(ctx, req, info); err != nil {
+		return harness.Result{}, err
+	}
 	a.transcript(ctx, req)
 	if info.Status == statusBlocked {
 		result := a.blocked(true)
@@ -773,6 +779,51 @@ func (a *roleAdapter) finish(ctx context.Context, req harness.Request) (harness.
 	result := a.settled()
 	result.Usage, result.ByModel = a.usage()
 	return result, nil
+}
+
+// settleAfterDoneFile waits out an agent that works again after writing its done
+// file. Some harnesses, such as OpenCode, report idle after the file and then
+// working while they print their final message, so that work belongs to the
+// turn rather than failing it. A working agent with no done file keeps the
+// existing failure path.
+func (a *roleAdapter) settleAfterDoneFile(
+	ctx context.Context,
+	req harness.Request,
+	info agentInfo,
+) (agentInfo, error) {
+	for info.Status != statusIdle && info.Status != statusDone && info.Status != statusBlocked {
+		if !a.doneFileWritten(req) {
+			return info, nil
+		}
+		settled, err := a.settle(ctx)
+		if err != nil {
+			return agentInfo{}, err
+		}
+		if settled.Status == statusBlocked {
+			// A block needs a person, so it wins over another look at the
+			// agent.
+			return settled, nil
+		}
+		info = settled
+		latest, ok, err := a.runner.host.get(ctx, a.name)
+		if err != nil {
+			return agentInfo{}, err
+		}
+		if !ok {
+			return agentInfo{}, fmt.Errorf("agent %s disappeared after the prompt", a.name)
+		}
+		info = latest
+	}
+	return info, nil
+}
+
+// doneFileWritten reports whether this host ends turns on the request's done
+// file and the agent has already written it.
+func (a *roleAdapter) doneFileWritten(req harness.Request) bool {
+	if _, ok := a.runner.host.(turnFileHost); !ok {
+		return false
+	}
+	return req.Turn.Done != "" && fileExists(req.Turn.Done)
 }
 
 // settled reports a finished turn and the session that holds it.
