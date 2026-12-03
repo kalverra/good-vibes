@@ -24,6 +24,10 @@ The merge conflicted in these files:
 
 Resolve every conflict marker. Keep the intent of both sides; do not drop a phase's work.
 {{end}}
+{{if .Derived}}
+The merge also conflicted in derived files the binary regenerates: {{.DerivedList}}. Leave them alone; the gate
+rewrites them after you resolve the rest.
+{{end}}
 {{if .Verify}}
 
 Before you end your turn, re-run each failing check with `good-vibes verify <name>` until it passes.

@@ -322,7 +322,7 @@ prompt unchanged)
 Risk: medium (git tree handling is covered by real-repo tests, and a wrong tree is still caught by the combined verify
 and the final gate)
 
-- [ ] Add `fix.IsDerived` and `fix.Derived`, then split the conflict list in `landLane`: an all-derived merge writes the
+- [x] Add `fix.IsDerived` and `fix.Derived`, then split the conflict list in `landLane`: an all-derived merge writes the
       tree, regenerates, and lands with no round, while a mixed merge saves only the non-derived paths and adds the
       derived-files line to the integration prompt. Tests use two lanes that each add a doc, and one that also conflicts
       in a Go file. Docs: the lane-landing paragraph of `docs/concepts/orchestrated-runs.md`.

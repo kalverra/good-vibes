@@ -5012,6 +5012,124 @@ func TestRunParallelGroupIntegratesConflict(t *testing.T) {
 	assert.NotContains(t, integrationPrompt, "Work landed.", "handoffs keep only forward sections")
 }
 
+func TestRunParallelGroupLandsDerivedConflictWithoutRound(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProjectWithDesign(t, runParallelDesign)
+	cfg.Implement.Teams = 2
+	fake := &fakeHarness{skipWorkWrite: true}
+	fake.onWorker = func(_ *fakeHarness, req harness.Request) error {
+		if req.Step.Kind != orchestrate.StepTask {
+			return nil
+		}
+		phase := req.Step.Phase
+		doc := fmt.Sprintf(`---
+id: lane-%d
+title: Lane %d
+type: concept
+summary: A doc added by lane %d.
+---
+
+# Lane %d
+
+Body.
+`, phase, phase, phase, phase)
+		if err := fsx.WriteFile(
+			filepath.Join(req.Dir, "docs", fmt.Sprintf("lane-%d.md", phase)),
+			[]byte(doc),
+		); err != nil {
+			return err
+		}
+		return fsx.WriteFile(
+			filepath.Join(req.Dir, "docs", "llms.txt"),
+			[]byte(fmt.Sprintf("# rate-limit-api\n\n- lane %d\n", phase)),
+		)
+	}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+	assert.Nil(t, run.Group)
+	require.Len(t, run.Checkpoints, 2, "a derived-only conflict lands with no integration checkpoint")
+	assert.Equal(t, "phase-1", run.Checkpoints[0].Name)
+	assert.Equal(t, "phase-2", run.Checkpoints[1].Name)
+	assert.Equal(t, 2, fake.workerCount(), "both lanes ran and no integration turn did")
+
+	index := readDesign(t, filepath.Join(runWorktree(t, dir), "docs", "llms.txt"))
+	assert.Contains(t, index, "[Lane 1](lane-1.md)", "the regenerated map lists both docs")
+	assert.Contains(t, index, "[Lane 2](lane-2.md)")
+	assert.NotContains(t, index, "<<<<<<<", "the derived file holds no marker")
+}
+
+func TestRunParallelGroupSplitsDerivedFromRealConflict(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProjectWithDesign(t, runParallelDesign)
+	cfg.Implement.Teams = 2
+	fake := &fakeHarness{skipWorkWrite: true}
+	var integrationPrompt string
+	var savedProblem orchestrate.IntegrationProblem
+	fake.onWorker = func(_ *fakeHarness, req harness.Request) error {
+		if req.Step.Kind == orchestrate.StepIntegrate {
+			integrationPrompt = req.Prompt
+			if saved, err := orchestrate.NewStore(dir).Latest(runSlug); err == nil &&
+				saved.Group != nil && saved.Group.Problem != nil {
+				savedProblem = *saved.Group.Problem
+			}
+			return fsx.WriteFile(filepath.Join(req.Dir, "shared.txt"), []byte("resolved\n"))
+		}
+		if req.Step.Kind != orchestrate.StepTask {
+			return nil
+		}
+		phase := req.Step.Phase
+		doc := fmt.Sprintf(`---
+id: lane-%d
+title: Lane %d
+type: concept
+summary: A doc added by lane %d.
+---
+
+# Lane %d
+
+Body.
+`, phase, phase, phase, phase)
+		if err := fsx.WriteFile(
+			filepath.Join(req.Dir, "docs", fmt.Sprintf("lane-%d.md", phase)),
+			[]byte(doc),
+		); err != nil {
+			return err
+		}
+		if err := fsx.WriteFile(
+			filepath.Join(req.Dir, "docs", "llms.txt"),
+			[]byte(fmt.Sprintf("# rate-limit-api\n\n- lane %d\n", phase)),
+		); err != nil {
+			return err
+		}
+		return fsx.WriteFile(
+			filepath.Join(req.Dir, "shared.txt"),
+			[]byte(fmt.Sprintf("phase %d\n", phase)),
+		)
+	}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+	assert.Nil(t, run.Group)
+	require.Len(t, run.Checkpoints, 2)
+	assert.Equal(t, "phase-1", run.Checkpoints[0].Name)
+	assert.Equal(t, "integrate-surfaces", run.Checkpoints[1].Name,
+		"the conflict on the last phase files the integration checkpoint under it")
+
+	assert.Equal(t, []string{"shared.txt"}, savedProblem.Conflicts,
+		"the saved problem names only the file a worker must resolve")
+	assert.Equal(t, []string{"docs/llms.txt"}, savedProblem.Derived)
+
+	require.NotEmpty(t, integrationPrompt)
+	assert.Contains(t, integrationPrompt, "- shared.txt")
+	assert.NotContains(t, integrationPrompt, "- docs/llms.txt",
+		"a derived file is not offered to the worker as a conflict")
+	assert.Contains(t, integrationPrompt,
+		"derived files the binary regenerates: `docs/llms.txt`. Leave them alone")
+}
+
 func TestRunParallelGroupChangeCadenceSkipsLaneAndIntegrationReview(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProjectWithDesign(t, runConflictDesign)

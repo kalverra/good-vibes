@@ -702,7 +702,10 @@ func (g *GateVerdict) UnmarshalJSON(data []byte) error {
 // conflicted in, the output of a failed combined verify, or both.
 type IntegrationProblem struct {
 	Conflicts []string `json:"conflicts,omitempty"`
-	Verify    string   `json:"verify,omitempty"`
+	// Derived lists the conflicted paths the binary regenerates itself. The
+	// worker leaves them alone; they are saved so the prompt can say so.
+	Derived []string `json:"derived,omitempty"`
+	Verify  string   `json:"verify,omitempty"`
 }
 
 // LaneState is one team's saved position inside a group. A lane's checkpoints

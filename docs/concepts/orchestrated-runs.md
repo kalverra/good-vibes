@@ -26,7 +26,7 @@ covers:
   - internal/tui/styles.go
   - internal/watch
 budget:
-  max_lines: 1305
+  max_lines: 1315
   max_spans_per_100_lines: 70
   extra_fences: [toml, sh, markdown]
   reason: The run loop has many knobs and no reference doc yet; the diff-packet layout, saved prompt, worker working set, per-turn pre-check stop, recipe readiness checks, pair warnings, and the checkpoint kinds need describing here until a run-loop reference exists.
@@ -616,6 +616,11 @@ resetting the run worktree to the last landed tree, so a crash mid-landing repla
 
 Each group phase lands as one checkpoint, not one per task. `commit --per task` therefore writes one commit per phase in
 the group, and `--per phase` groups the same way it does for a sequential run.
+
+A conflict only in derived files skips the integration round. When every conflicted path is a whole file the docs index
+writes, the binary writes the merged tree, regenerates the index from the merged docs, and lands the phase as usual. The
+generated files are correct by construction, so a worker turn would only confirm them. A mixed conflict saves only the
+hand-written paths in the problem, and the integration prompt says the derived files are rewritten by the gate.
 
 With `implement.commit = "unsigned"` or `"sign"`, the real commits are written after the whole group lands and verify
 passes.

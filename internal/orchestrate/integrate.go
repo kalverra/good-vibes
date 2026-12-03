@@ -94,10 +94,10 @@ func (r *runner) saveIntegrationCheckpoint(
 
 // setConflictProblem saves a merge conflict for the next integration turn and
 // spends an integration round on it.
-func (r *runner) setConflictProblem(conflicts []string) error {
+func (r *runner) setConflictProblem(conflicts, derived []string) error {
 	r.run.Group.nextReviewRound()
 	r.run.Group.Integrating = true
-	r.run.Group.Problem = &IntegrationProblem{Conflicts: conflicts}
+	r.run.Group.Problem = &IntegrationProblem{Conflicts: conflicts, Derived: derived}
 	r.lane().clearRoleSessions()
 	return r.save()
 }
@@ -335,6 +335,7 @@ func (r *runner) integrateTree(ctx context.Context, scope integrationScope) (Usa
 			}
 			prompt := scope.prompt
 			prompt.Conflicts = scope.problem.Conflicts
+			prompt.Derived = scope.problem.Derived
 			prompt.Verify = scope.problem.Verify
 			prompt.Feedback = feedback
 			prompt.GateFailed = l.lastGateFailed()

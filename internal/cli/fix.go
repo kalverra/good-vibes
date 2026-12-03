@@ -41,7 +41,7 @@ good-vibes fix --fast --stage`,
 			}
 			var stager *fix.Stager
 			if stage {
-				stager, err = fix.NewStager(dir)
+				stager, err = fix.NewStager(dir, loaded.Config.Docs)
 				if err != nil {
 					return err
 				}

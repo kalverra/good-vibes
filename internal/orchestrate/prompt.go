@@ -576,11 +576,14 @@ type reviewerPrompt struct {
 // the combination of a parallel group's lanes or a run tree that conflicted
 // with its base: a merge conflict or a failed verify on the combined tree.
 type integrationPrompt struct {
-	Slug       string
-	Group      change.Group
-	Phase      change.Phase
-	Sync       *integrationSync
-	Conflicts  []string
+	Slug      string
+	Group     change.Group
+	Phase     change.Phase
+	Sync      *integrationSync
+	Conflicts []string
+	// Derived lists the conflicted paths the binary regenerates, so the prompt
+	// tells the worker to leave them alone.
+	Derived    []string
 	Verify     string
 	Feedback   string
 	NotePath   string
@@ -647,6 +650,16 @@ func (p integrationPrompt) ConflictList() string {
 		lines = append(lines, "- "+path)
 	}
 	return strings.Join(lines, "\n")
+}
+
+// DerivedList names the derived files the binary regenerates, in a code span
+// each so a path with a space or punctuation stays readable.
+func (p integrationPrompt) DerivedList() string {
+	names := make([]string, 0, len(p.Derived))
+	for _, path := range p.Derived {
+		names = append(names, "`"+path+"`")
+	}
+	return strings.Join(names, ", ")
 }
 
 // finalWorkerPrompt is the context for one final gate fix turn.

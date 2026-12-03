@@ -56,7 +56,7 @@ func TestStagerStagesCleanWritesAndLeavesUnstagedEdits(t *testing.T) {
 	require.NoError(t, fsx.WriteFile(filepath.Join(root, "docs/concepts/dirty.md"),
 		[]byte(dirtyRegionDoc+"\nA hand edit.\n")))
 
-	stager, err := fix.NewStager(root)
+	stager, err := fix.NewStager(root, fixConfig().Docs)
 	require.NoError(t, err)
 	steps, err := fix.Run(t.Context(), fix.Options{ProjectDir: root, Config: fixConfig()})
 	require.NoError(t, err)
@@ -80,7 +80,7 @@ func TestStagerStagesBothSidesOfACleanMove(t *testing.T) {
 		"docs/decisions/unsorted/adr-misfiled.md": misfiledADR,
 	})
 
-	stager, err := fix.NewStager(root)
+	stager, err := fix.NewStager(root, fixConfig().Docs)
 	require.NoError(t, err)
 	steps, err := fix.Run(t.Context(), fix.Options{ProjectDir: root, Config: fixConfig()})
 	require.NoError(t, err)
@@ -103,7 +103,7 @@ func TestStagerLeavesBothSidesOfAnUnstagedMove(t *testing.T) {
 	require.NoError(t, fsx.WriteFile(filepath.Join(root, "docs/decisions/unsorted/adr-misfiled.md"),
 		[]byte(misfiledADR+"\nA hand edit.\n")))
 
-	stager, err := fix.NewStager(root)
+	stager, err := fix.NewStager(root, fixConfig().Docs)
 	require.NoError(t, err)
 	steps, err := fix.Run(t.Context(), fix.Options{ProjectDir: root, Config: fixConfig()})
 	require.NoError(t, err)

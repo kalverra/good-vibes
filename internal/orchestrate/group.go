@@ -11,6 +11,8 @@ import (
 	"sync"
 
 	"github.com/kalverra/good-vibes/internal/change"
+	"github.com/kalverra/good-vibes/internal/config"
+	"github.com/kalverra/good-vibes/internal/fix"
 	"github.com/kalverra/good-vibes/internal/fsx"
 	"github.com/kalverra/good-vibes/internal/gitx"
 )
@@ -368,17 +370,17 @@ func (r *runner) landGroup(
 		if err := r.worktree.ResetToTree(r.landedTree()); err != nil {
 			return false, fmt.Errorf("reset run worktree before landing phase %d: %w", phase.Number, err)
 		}
-		worktree, conflict, err := r.landLane(index, phase, todo)
+		worktree, conflict, err := r.landLane(ctx, index, phase, todo)
 		if err != nil {
 			return false, err
 		}
 		if conflict != nil {
-			if err := r.worktree.ResetToTree(conflict.Tree); err != nil {
+			if err := r.worktree.ResetToTree(conflict.merge.Tree); err != nil {
 				return false, r.runRecorder().Stop(fmt.Sprintf(
 					"write conflicted tree landing phase %d: %v", phase.Number, err,
 				))
 			}
-			if err := r.setConflictProblem(conflict.Conflicts); err != nil {
+			if err := r.setConflictProblem(conflict.merge.Conflicts, conflict.derived); err != nil {
 				return false, err
 			}
 			if err := r.finishConflictIntegration(ctx, todo, group, index, phase); err != nil {
@@ -464,15 +466,40 @@ func (r *runner) landedTree() string {
 	return r.run.Checkpoints[len(r.run.Checkpoints)-1].Commit
 }
 
+// laneConflict is a landing that needs a worker: the merged tree with markers,
+// the paths the worker must resolve, and the derived paths the binary
+// regenerates itself.
+type laneConflict struct {
+	merge   gitx.MergeResult
+	derived []string
+}
+
+// splitConflicts separates the paths a worker must resolve from the derived
+// files the binary regenerates. It keeps the input order, so the prompt lists
+// conflicts the way git reported them.
+func splitConflicts(cfg config.DocsConfig, paths []string) (rest, derived []string) {
+	for _, path := range paths {
+		if fix.IsDerived(cfg, path) {
+			derived = append(derived, path)
+			continue
+		}
+		rest = append(rest, path)
+	}
+	return rest, derived
+}
+
 // landLane merges one finished lane into the run worktree. It returns the lane
 // worktree so the caller can remove it after saving the checkpoint. A conflict
-// returns the conflicted merge instead of changing the run worktree; the caller
-// writes it and starts an integration round.
+// between hand-written files returns the conflicted merge instead of changing
+// the run worktree; the caller writes it and starts an integration round. A
+// conflict only in derived files writes the merged tree, regenerates them, and
+// lands as usual, so it spends no round.
 func (r *runner) landLane(
+	ctx context.Context,
 	index int,
 	phase change.Phase,
 	todo *change.Todo,
-) (*gitx.Worktree, *gitx.MergeResult, error) {
+) (*gitx.Worktree, *laneConflict, error) {
 	r.mu.Lock()
 	saved := cloneLaneState(r.run.Group.Lanes[index])
 	r.mu.Unlock()
@@ -538,9 +565,26 @@ func (r *runner) landLane(
 		return nil, nil, err
 	}
 	if len(merged.Conflicts) > 0 {
-		return worktree, &merged, nil
-	}
-	if err := r.worktree.ResetToTree(merged.Tree); err != nil {
+		rest, derived := splitConflicts(r.opts.Config.Docs, merged.Conflicts)
+		if len(rest) > 0 {
+			merged.Conflicts = rest
+			return worktree, &laneConflict{merge: merged, derived: derived}, nil
+		}
+		// Every conflict is a whole file the index writes, so the merged docs
+		// are enough to regenerate them. This is the clean path, without a
+		// worker turn.
+		if err := r.worktree.ResetToTree(merged.Tree); err != nil {
+			return nil, nil, err
+		}
+		if _, err := fix.Derived(ctx, r.worktree.Dir, r.opts.Config); err != nil {
+			return nil, nil, fmt.Errorf(
+				"regenerate derived docs after landing phase %d: %w",
+				phase.Number,
+				err,
+			)
+		}
+		r.report("regenerated %d derived file(s) landing phase %d", len(derived), phase.Number)
+	} else if err := r.worktree.ResetToTree(merged.Tree); err != nil {
 		return nil, nil, err
 	}
 	if err := r.tickPhase(phase, laneBody); err != nil {

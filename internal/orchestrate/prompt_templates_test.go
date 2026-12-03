@@ -667,6 +667,20 @@ func TestDefaultIntegrationTemplate(t *testing.T) {
 		"Before you end your turn, re-run each failing check "+
 			"with `good-vibes verify <name>` until it passes.")
 
+	withDerived, err := renderPrompt(tmpl, integrationPrompt{
+		Slug:       "rate-limit-api",
+		Group:      change.Group{Name: "surfaces", Phases: []change.Phase{{Number: 2, Name: "Storage"}}},
+		Phase:      change.Phase{Number: 2, Name: "Storage"},
+		Conflicts:  []string{"shared.txt"},
+		Derived:    []string{"docs/llms.txt"},
+		DesignPath: "/tmp/design.md",
+	})
+	require.NoError(t, err)
+	assert.Contains(t, withDerived, "- shared.txt")
+	assert.NotContains(t, withDerived, "- docs/llms.txt")
+	assert.Contains(t, withDerived,
+		"derived files the binary regenerates: `docs/llms.txt`. Leave them alone")
+
 	reviewOnly, err := renderPrompt(tmpl, integrationPrompt{
 		Slug:       "rate-limit-api",
 		Group:      change.Group{Name: "surfaces", Phases: []change.Phase{{Number: 2, Name: "Storage"}}},

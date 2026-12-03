@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"sort"
 
+	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/gitx"
 )
 
@@ -15,15 +16,17 @@ import (
 type Stager struct {
 	dir      string
 	repo     *gitx.Repo
+	docs     config.DocsConfig
 	unstaged map[string]bool
 	tracked  map[string]bool
 }
 
 // NewStager records the index state a --stage run must preserve: the paths with
-// worktree edits the index does not hold, and the paths git tracks. A project
-// that is not a git repository gets a Stager that stages nothing.
-func NewStager(dir string) (*Stager, error) {
-	s := &Stager{dir: dir, repo: gitx.New(dir)}
+// worktree edits the index does not hold, and the paths git tracks. It keeps the
+// docs config so Stage can recognize a derived file. A project that is not a git
+// repository gets a Stager that stages nothing.
+func NewStager(dir string, docs config.DocsConfig) (*Stager, error) {
+	s := &Stager{dir: dir, repo: gitx.New(dir), docs: docs}
 	if !s.repo.IsRepo() {
 		return s, nil
 	}
@@ -45,23 +48,13 @@ func NewStager(dir string) (*Stager, error) {
 
 // Stage adds each written path that the run may safely stage and returns the
 // paths it left alone, sorted. A write is safe when the path had no unstaged
-// edit before the run, or when the step that wrote it is the index step, whose
-// whole-file outputs are derived and owned by the binary. A moved ADR whose
-// source had an unstaged edit is left out on both sides: its new path holds the
-// unstaged work, so staging the removal would split one file's edits across the
-// index and the worktree.
+// edit before the run, or when it is a derived file, whose whole-file output the
+// binary owns. A moved ADR whose source had an unstaged edit is left out on both
+// sides: its new path holds the unstaged work, so staging the removal would
+// split one file's edits across the index and the worktree.
 func (s *Stager) Stage(steps []Step) ([]string, error) {
 	if s == nil || !s.repo.IsRepo() {
 		return nil, nil
-	}
-	derived := make(map[string]bool)
-	for _, step := range steps {
-		if step.Name != "index" {
-			continue
-		}
-		for _, path := range step.Wrote {
-			derived[path] = true
-		}
 	}
 	// A step that removes a path with unstaged edits moved that work to a path
 	// the run created. Every new path in the same step is its target, so it
@@ -81,7 +74,7 @@ func (s *Stager) Stage(steps []Step) ([]string, error) {
 	for _, step := range steps {
 		for _, path := range step.Wrote {
 			switch {
-			case derived[path]:
+			case IsDerived(s.docs, path):
 				staged[path] = true
 			case blocked[path], s.unstaged[path]:
 				// Left for a person who staged only part of the file.
