@@ -157,6 +157,11 @@ max_run_duration = "0s"
 max_fails = 5
 # Run independent reading checks at the same time.
 parallel = true
+# Run the built-in gv-fix check before the project's checks. It rewrites the
+# mechanical drift `good-vibes fix` owns, using --fast on a turn and the full
+# form in the final gate. false turns it off for both gates. A project check
+# named gv-fix keeps its own instead.
+auto_fix = true
 # Harnesses never to show in the picker, for example ["agy"]. Discovery still
 # probes them; the ignore list only hides choices.
 # ignore_harnesses = []
@@ -250,6 +255,9 @@ ship = ["ask"]
 max_fails = 0
 # Run independent reading checks at the same time.
 parallel = true
+# Run the built-in gv-fix check in the final gate. It also requires
+# implement.verify.auto_fix, so one key turns the step off for both gates.
+auto_fix = true
 
 # The close-out turn runs after the final gate approves, before the summary,
 # so a finished run leaves changes/<slug>/closeout.md ready for `good-vibes done`.

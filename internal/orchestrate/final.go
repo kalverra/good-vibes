@@ -30,6 +30,9 @@ func (r *runner) finalGate(ctx context.Context) error {
 	if commands.Empty() && (r.run.Final == nil || len(r.run.Final.Reviewers) == 0) {
 		return nil
 	}
+	// The wrapper leaves an empty final gate empty, so it never turns verify on
+	// for a gate that only reviews.
+	commands = r.withFix(commands, true)
 	state := r.run.Gate
 	if state.Stage == GateStageApproved {
 		return nil

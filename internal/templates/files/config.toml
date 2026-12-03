@@ -22,6 +22,10 @@ require_accept = false
 # and slow or thorough checks in [implement.final.verify], which runs once on
 # the whole change. Every key and check field is in the config reference:
 # https://github.com/kalverra/good-vibes/blob/main/docs/reference/config.md
+#
+# Every gate also prepends a built-in gv-fix check that runs `good-vibes fix`
+# before your checks. Set implement.verify.auto_fix = false to skip it, or
+# define a check named gv-fix to run your own form.
 
 # The close-out turn writes changes/<slug>/closeout.md after the final gate.
 #

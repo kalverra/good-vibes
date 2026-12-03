@@ -392,6 +392,11 @@ type VerifyConfig struct {
 	MaxFails int `json:"max_fails" toml:"max_fails"`
 	// Parallel runs independent reading checks at the same time.
 	Parallel bool `json:"parallel" toml:"parallel"`
+	// AutoFix prepends the built-in gv-fix check that runs `good-vibes fix`
+	// before the configured checks. A final gate also needs
+	// implement.verify.auto_fix on. A check the project names gv-fix keeps its
+	// own.
+	AutoFix bool `json:"auto_fix" toml:"auto_fix"`
 	// Env pins environment variables for every check command in this gate.
 	// They are applied after the run's env profile, so a value here wins.
 	Env map[string]string `json:"env,omitempty" toml:"env"`
@@ -459,6 +464,7 @@ func (v VerifyConfig) Clone() VerifyConfig {
 	clone := VerifyConfig{
 		MaxFails: v.MaxFails,
 		Parallel: v.Parallel,
+		AutoFix:  v.AutoFix,
 	}
 	if len(v.Env) > 0 {
 		clone.Env = make(map[string]string, len(v.Env))

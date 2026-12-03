@@ -119,10 +119,12 @@ already uses the XDG path, and Windows uses `%AppData%\good-vibes\config.toml`.
 | `implement.verify.checks` | `[]` | Named checks, each with `name`, `run`, and optional `quick`, `paths`, and `fix` |
 | `implement.verify.max_fails` | `5` | Gate failures in a row before the run stops; a third identical failure stops earlier. A run saves the budget at start, so a resume keeps it even when config changes. |
 | `implement.verify.parallel` | `true` | Run independent reading checks at the same time. |
+| `implement.verify.auto_fix` | `true` | Run the built-in gv-fix check before the project's checks. It rewrites the mechanical drift `good-vibes fix` owns, using --fast on a turn and the full form in the final gate. false turns it off for both gates. A project check named gv-fix keeps its own instead. |
 | `implement.verify.env.<name>` | `{}` | Extra environment variables for every check command, applied after the run's env profile |
 | `implement.final.verify.checks` | `[]` | Checks for the final gate; the same shape as `implement.verify.checks` |
 | `implement.final.verify.max_fails` | `0` | Gate failures in a row before the run stops. Zero inherits implement.verify.max_fails. |
 | `implement.final.verify.parallel` | `true` | Run independent reading checks at the same time. |
+| `implement.final.verify.auto_fix` | `true` | Run the built-in gv-fix check in the final gate. It also requires implement.verify.auto_fix, so one key turns the step off for both gates. |
 | `implement.final.verify.env.<name>` | `{}` | Extra environment variables for the final gate only; a pin replaces an inherited value |
 | `implement.final.worker` | `""` | Final worker role: harness, harness:tier, harness@model, or a bare tier on default_harness. Empty inherits the last phase's worker. |
 | `implement.final.reviewers` | `[]` | Final reviewer roles. A bare tier uses the final worker's harness. Empty falls back to the run's pair or reviewers when a phase uses change cadence. |

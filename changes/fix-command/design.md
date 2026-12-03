@@ -297,7 +297,7 @@ Complexity: medium (it threads one wrapper through the gate call sites and the v
 
 Risk: medium (every run's gate changes, and tests model the `PATH` binary and the hook managers only through fakes)
 
-- [ ] Add `fix.WithFix` with the `gv-fix` check, the `implement.verify.auto_fix` key, and the calls in the per-turn,
+- [x] Add `fix.WithFix` with the `gv-fix` check, the `implement.verify.auto_fix` key, and the calls in the per-turn,
       final, and resync gates and in `good-vibes verify`. Tests cover an empty per-turn config that still gets the
       check, an empty final gate that stays empty, the by-name override, the final-gate form, and `auto_fix = false`.
       Add a `gv-fix` check to this repo's `good-vibes.toml` that runs from source, and one comment in the `init` config

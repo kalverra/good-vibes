@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/kalverra/good-vibes/internal/config"
+	"github.com/kalverra/good-vibes/internal/fix"
 	"github.com/kalverra/good-vibes/internal/gate"
 	"github.com/kalverra/good-vibes/internal/gitx"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
@@ -73,6 +74,8 @@ type verifyTarget struct {
 	keyEnv     []string
 	source     string
 	store      gate.Store
+	// slug names the change whose folder the built-in fix check covers.
+	slug string
 }
 
 // verifyTarget finds the run that owns root's worktree. A worktree outside a
@@ -89,6 +92,7 @@ func (c *command) verifyTarget(root, project string) (*verifyTarget, error) {
 	}
 	target.configProfile = run.Profile
 	target.envProfile = run.EnvProfile
+	target.slug = run.Slug
 	cursor := run.Cursor
 	if lane != nil {
 		target.envProfile = lane.EnvProfile
@@ -159,13 +163,18 @@ func (c *command) verifyChecks(
 	target *verifyTarget,
 	names []string,
 ) error {
-	checks, err := selectChecks(cfg.Implement.Verify.Checks, names)
+	change := ""
+	if target.slug != "" {
+		change = filepath.ToSlash(filepath.Join(cfg.Change.Dir, target.slug))
+	}
+	verify := fix.WithFix(cfg.Implement.Verify, cfg.Docs, change, false)
+	checks, err := selectChecks(verify.Checks, names)
 	if err != nil {
 		return err
 	}
 	result := gate.Run(ctx, gate.Options{
 		Dir:    target.root,
-		Config: config.VerifyConfig{Checks: checks, Parallel: cfg.Implement.Verify.Parallel},
+		Config: config.VerifyConfig{Checks: checks, Parallel: verify.Parallel},
 		Env:    target.env,
 		KeyEnv: target.keyEnv,
 		Store:  target.store,

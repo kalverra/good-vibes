@@ -274,8 +274,10 @@ not changed.
 ## Gate
 
 One verify run: one ordered set of named checks, with every check marked `fix = true` first, then the reading checks,
-and the changed-file guard around them. A fixing check's writes count as changed files for the checks after it. The gate
-feeds its log to the worker and the reviewers.
+and the changed-file guard around them. A fixing check's writes count as changed files for the checks after it. The
+binary may prepend a built-in fixing check, `gv-fix`, that runs `good-vibes fix` before the project's checks; the final
+gate runs its full form. A project check named `gv-fix` keeps its own. The gate feeds its log to the worker and the
+reviewers.
 
 ## Failure fingerprint
 

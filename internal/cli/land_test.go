@@ -80,6 +80,9 @@ review_cadence = "change"
 
 [implement.final]
 ship = ["ask"]
+
+[implement.verify]
+auto_fix = false
 `)))
 	h.git("init", "-q", "-b", "main")
 	h.git("add", "-A")

@@ -287,6 +287,7 @@ func (r *runner) resyncVerify(ctx context.Context) error {
 	if commands.Empty() {
 		return nil
 	}
+	commands = r.withFix(commands, true)
 	if r.run.Gate == nil {
 		r.run.Gate = &GateState{Budgets: newBudgets()}
 	}

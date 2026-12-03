@@ -33,6 +33,16 @@ high = "deep"
 max_fails = 5
 parallel = true
 
+# The gate would prepend a built-in gv-fix check that runs the installed
+# binary. This project's config may use keys an installed binary predates, so
+# it defines the check and runs it from source instead.
+[[implement.verify.checks]]
+name = "gv-fix"
+run = "go run ./cmd/good-vibes fix --fast --no-checks"
+quick = "go run ./cmd/good-vibes fix --fast --no-checks"
+fix = true
+paths = ["docs/**", "changes/**", "**/*.md", "rumdl.toml", "good-vibes.toml"]
+
 [[implement.verify.checks]]
 name = "lint"
 run = "golangci-lint run ./... --fix"
@@ -91,6 +101,16 @@ parallel = true
 # carries every flag the final gate needs.
 [implement.final.verify.env]
 GOFLAGS = "-count=1"
+
+# Same reason as the per-turn gv-fix check: run the source, not an installed
+# binary that may predate this command. The final gate uses the full form, so a
+# drifted generated region is rewritten before docs-generated reads it.
+[[implement.final.verify.checks]]
+name = "gv-fix"
+run = "go run ./cmd/good-vibes fix --no-checks"
+quick = "go run ./cmd/good-vibes fix --fast --no-checks"
+fix = true
+paths = ["docs/**", "changes/**", "**/*.md", "rumdl.toml", "good-vibes.toml"]
 
 [[implement.final.verify.checks]]
 name = "race"

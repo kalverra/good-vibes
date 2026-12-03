@@ -123,6 +123,9 @@ func agentVerifyRunConfig(t *testing.T, dir string) config.Config {
 	cfg.DefaultHarness = "fake"
 	cfg.Implement.CallTimeout = "10s"
 	cfg.Implement.ReviewCadence = "task"
+	// This test checks the named check, not the installed binary the built-in
+	// fix step would call.
+	cfg.Implement.Verify.AutoFix = false
 	return cfg
 }
 

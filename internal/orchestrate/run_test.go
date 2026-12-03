@@ -551,6 +551,10 @@ Add per-key limits.
 	// Most loop tests exercise task cadence; phase cadence tests set it
 	// explicitly.
 	cfg.Implement.ReviewCadence = "task"
+	// Loop tests use fake checks and do not run the installed binary the
+	// built-in fix step would call. A test for gv-fix turns this back on.
+	cfg.Implement.Verify.AutoFix = false
+	cfg.Implement.Final.Verify.AutoFix = false
 	return dir, cfg
 }
 

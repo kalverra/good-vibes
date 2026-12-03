@@ -90,3 +90,47 @@ func TestCheckRowsSurviveConcurrentSaves(t *testing.T) {
 		}
 	}
 }
+
+// TestRunnerWithFix covers the gate seam: a per-turn gate gets the built-in
+// fix even when it configures no checks, a final gate with no checks stays
+// off, and implement.verify.auto_fix turns both off.
+func TestRunnerWithFix(t *testing.T) {
+	t.Parallel()
+	cfg := config.Config{
+		Change: config.ChangeConfig{Dir: "changes"},
+		Docs:   config.DocsConfig{Root: "docs"},
+		Implement: config.ImplementConfig{
+			Verify: config.VerifyConfig{AutoFix: true},
+			Final:  config.FinalConfig{Verify: config.VerifyConfig{AutoFix: true}},
+		},
+	}
+	r := &runner{opts: Options{Config: cfg, Slug: "fix-command"}}
+
+	turn := r.withFix(config.VerifyConfig{AutoFix: true}, false)
+	require.Len(t, turn.Checks, 1, "an empty per-turn gate still gets the fix")
+	assert.Equal(t, "gv-fix", turn.Checks[0].Name)
+	assert.Equal(t, "good-vibes fix --fast --no-checks", turn.Checks[0].Run)
+	assert.True(t, turn.Checks[0].Fix)
+
+	assert.Empty(t, r.withFix(config.VerifyConfig{AutoFix: true}, true).Checks,
+		"an empty final gate stays empty")
+
+	final := r.withFix(config.VerifyConfig{
+		AutoFix: true,
+		Checks:  []config.CheckConfig{{Name: "test", Run: "true"}},
+	}, true)
+	require.Len(t, final.Checks, 2)
+	assert.Equal(t, "good-vibes fix --no-checks", final.Checks[0].Run,
+		"the final gate uses the full form")
+
+	cfg.Implement.Verify.AutoFix = false
+	r.opts.Config = cfg
+	assert.Empty(t, r.withFix(config.VerifyConfig{AutoFix: true}, false).Checks,
+		"implement.verify.auto_fix turns the per-turn step off")
+	off := r.withFix(config.VerifyConfig{
+		AutoFix: true,
+		Checks:  []config.CheckConfig{{Name: "test", Run: "true"}},
+	}, true)
+	require.Len(t, off.Checks, 1, "implement.verify.auto_fix turns the final step off too")
+	assert.Equal(t, "test", off.Checks[0].Name)
+}

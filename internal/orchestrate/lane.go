@@ -14,6 +14,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/docshape"
+	"github.com/kalverra/good-vibes/internal/fix"
 	"github.com/kalverra/good-vibes/internal/fsx"
 	"github.com/kalverra/good-vibes/internal/gate"
 	"github.com/kalverra/good-vibes/internal/gitx"
@@ -1687,13 +1688,25 @@ func (l *lane) runVerify(
 ) gate.Result {
 	return l.verifyCommands(
 		ctx,
-		l.r.opts.Config.Implement.Verify,
+		l.r.withFix(l.r.opts.Config.Implement.Verify, false),
 		logName,
 		changed,
 		&l.cur().Checks,
 		nil,
 		l.checkStore(),
 	)
+}
+
+// withFix prepends the built-in fixing check to a gate. auto_fix is a live
+// setting rather than a saved one, so implement.verify.auto_fix is the master
+// switch and the final gate also reads its own key.
+func (r *runner) withFix(cfg config.VerifyConfig, final bool) config.VerifyConfig {
+	cfg.AutoFix = r.opts.Config.Implement.Verify.AutoFix
+	if final {
+		cfg.AutoFix = cfg.AutoFix && r.opts.Config.Implement.Final.Verify.AutoFix
+	}
+	change := filepath.ToSlash(filepath.Join(r.opts.Config.Change.Dir, r.opts.Slug))
+	return fix.WithFix(cfg, r.opts.Config.Docs, change, final)
 }
 
 // checkStore is where this run keeps reusable check passes.

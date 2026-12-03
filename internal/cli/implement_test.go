@@ -812,6 +812,9 @@ pair = "deep"
 [implement.pairs.twin]
 worker = "claude@same-model"
 reviewers = ["claude@same-model"]
+
+[implement.verify]
+auto_fix = false
 `)))
 
 		out := h.mustRun("implement", "rate-limit-api", "--pair", "twin", "--print")
@@ -852,6 +855,9 @@ style = "orchestrated"
 [implement.pairs.twin]
 worker = "claude@same-model"
 reviewers = ["claude@same-model"]
+
+[implement.verify]
+auto_fix = false
 `)))
 	h.git("init", "-q", "-b", "main")
 	h.git("add", "-A")
@@ -1142,6 +1148,9 @@ ship = ["merge"]
 [[implement.risk.high.final.verify.checks]]
 name = "risk-check"
 run = "touch risk-verified.txt"
+
+[implement.verify]
+auto_fix = false
 `)))
 	h.git("init", "-q", "-b", "main")
 	h.git("add", "-A")
@@ -2789,7 +2798,8 @@ func TestImplementResumeFinalGateWithMaxRoundsNoPick(t *testing.T) {
 		h.path("good-vibes.toml"),
 		[]byte("default_harness = \"claude\"\n\n"+
 			"[implement]\nstyle = \"orchestrated\"\nmax_rounds = 1\nreview_cadence = \"change\"\n\n"+
-			"[implement.final]\nreviewers = [\"claude:top\"]\n"),
+			"[implement.final]\nreviewers = [\"claude:top\"]\n"+
+			"\n[implement.verify]\nauto_fix = false\n"),
 	))
 	h.git("init", "-q", "-b", "main")
 	h.git("add", "-A")

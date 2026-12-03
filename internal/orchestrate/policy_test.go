@@ -18,7 +18,7 @@ func configPolicy() orchestrate.Policy {
 		MaxVerifyFails:  5,
 		Cadence:         config.CadenceChange,
 		ReviewerSession: "task",
-		FinalVerify:     config.VerifyConfig{MaxFails: 5, Parallel: true},
+		FinalVerify:     config.VerifyConfig{MaxFails: 5, Parallel: true, AutoFix: true},
 		Ship:            config.DefaultShip(),
 		Teams:           1,
 	}

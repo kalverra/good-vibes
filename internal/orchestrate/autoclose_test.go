@@ -121,6 +121,7 @@ Add per-key limits.
 	cfg.Implement.ReviewCadence = "task"
 	cfg.Implement.Closeout.Enabled = true
 	cfg.Implement.Closeout.AutoClose = true
+	cfg.Implement.Verify.AutoFix = false
 
 	run, output, err := startRun(t, dir, cfg, &fakeHarness{}, false)
 	require.NoError(t, err, output)
@@ -296,6 +297,7 @@ func TestRunAutoCloseResumeReportsTaskCounts(t *testing.T) {
 	dir, cfg := newRunProjectWithDesign(t, runOnePhaseDesign)
 	cfg.Implement.Closeout.Enabled = true
 	cfg.Implement.Closeout.AutoClose = true
+	cfg.Implement.Verify.AutoFix = false
 
 	run, output, err := startRun(t, dir, cfg, &fakeHarness{}, false)
 	require.NoError(t, err, output)

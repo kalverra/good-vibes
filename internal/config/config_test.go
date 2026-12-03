@@ -73,6 +73,8 @@ func TestLoadDefaults(t *testing.T) {
 	assert.Equal(t, "task", got.Config.Implement.ReviewerSession)
 	assert.Equal(t, config.CadenceChange, got.Config.Implement.ReviewCadence)
 	assert.Equal(t, 1, got.Config.Implement.Teams)
+	assert.True(t, got.Config.Implement.Verify.AutoFix, "the built-in fix step is on")
+	assert.True(t, got.Config.Implement.Final.Verify.AutoFix)
 	assert.Equal(t, config.RunnerAuto, got.Config.Implement.Runner)
 	assert.Equal(t, config.HerdrSplitRight, got.Config.Implement.HerdrSplit)
 	assert.True(t, got.Config.Implement.Closeout.Enabled)
@@ -119,6 +121,18 @@ func TestLoadDefaults(t *testing.T) {
 	assert.Zero(t, readme.MaxProseLines)
 	assert.Equal(t, config.GuardFile, readme.Guard)
 	assert.Equal(t, config.LayerDefault, got.Origins["change.dir"].Layer)
+}
+
+func TestVerifyAutoFixCanBeTurnedOff(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, config.ProjectFile), "[implement.verify]\nauto_fix = false\n")
+
+	got := load(t, config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
+
+	assert.False(t, got.Config.Implement.Verify.AutoFix)
+	assert.True(t, got.Config.Implement.Final.Verify.AutoFix,
+		"the final gate keeps its own value; the wrapper also reads the per-turn key")
 }
 
 func TestLoadLayerOverDefaults(t *testing.T) {

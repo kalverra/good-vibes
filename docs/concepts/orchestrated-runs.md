@@ -368,18 +368,21 @@ config has a reviewer, the phase and the final gate report `no review` instead o
 
 Every cadence runs the gate after every worker turn. The gate runs its fixing checks first, one at a time in config
 order, then every reading check whose `paths` match a file changed since the review base. A fixing check's writes join
-that changed list for the checks after it. Reading checks run at the same time by default, and a failing check does not
-stop the others, so one run lists every problem. A check with no `paths` always runs; a skipped check shows as `–` in
-the check line and is named in the reviewer summary. Under `task`, any `## Bad` finding sends the task back for another
-round. Under `phase`, the binary seeds `Phase <N> review: <reviewer>` checkboxes under `## Reviews` in `design.md` and
-ticks each approved reviewer's box. An issue starts a phase fix round: the binary resets that phase's review boxes to
-`[ ]`, the worker gets the findings and the phase task list, the gate runs, and reviewers check the whole phase diff
-again. The fix turn writes `handoffs/notes/phase-<n>-fix.md` beside the task notes. A fix turn that writes none gets a
-placeholder note and a warning, so the handoff never shows an empty fix entry. An approved fix writes one more
-checkpoint on top of the phase's last task. Reviewer rejections count against `max_rounds` in both cadences. Gate
-failures have their own budget: `implement.verify.max_fails` counts failures in a row, and three matching fingerprints
-stop earlier, because a fingerprint ignores output order, durations, and duplicate lines. A passing gate resets both the
-failure count and the repeat count.
+that changed list for the checks after it. The binary prepends one built-in fixing check, `gv-fix`, which runs
+`good-vibes fix --fast --no-checks` before the project's checks; the final gate runs the same command without `--fast`.
+It is skipped when no changed file matches its paths, when `implement.verify.auto_fix` is false, or when the project
+defines its own `gv-fix`. Reading checks run at the same time by default, and a failing check does not stop the others,
+so one run lists every problem. A check with no `paths` always runs; a skipped check shows as `–` in the check line and
+is named in the reviewer summary. Under `task`, any `## Bad` finding sends the task back for another round. Under
+`phase`, the binary seeds `Phase <N> review: <reviewer>` checkboxes under `## Reviews` in `design.md` and ticks each
+approved reviewer's box. An issue starts a phase fix round: the binary resets that phase's review boxes to `[ ]`, the
+worker gets the findings and the phase task list, the gate runs, and reviewers check the whole phase diff again. The fix
+turn writes `handoffs/notes/phase-<n>-fix.md` beside the task notes. A fix turn that writes none gets a placeholder note
+and a warning, so the handoff never shows an empty fix entry. An approved fix writes one more checkpoint on top of the
+phase's last task. Reviewer rejections count against `max_rounds` in both cadences. Gate failures have their own budget:
+`implement.verify.max_fails` counts failures in a row, and three matching fingerprints stop earlier, because a
+fingerprint ignores output order, durations, and duplicate lines. A passing gate resets both the failure count and the
+repeat count.
 
 Phase and task cadences skip the reviewer turn when verify passes and the reviewed diff holds only tests and docs.
 Change cadence never skips the final review, because the whole change is what its reviewers judge. A test file is one
