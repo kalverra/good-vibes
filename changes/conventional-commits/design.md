@@ -192,7 +192,7 @@ Risk: low (pure functions under table and golden tests; a mistake fails loudly i
 - [x] Add the `Header` model with `ParseHeader` and `String`, limited to the ten types, and make `normalizeSubject`
       normalize type case, treat an unknown prefix as prose, and cap only the description; remove
       `conventionalPrefixRe`.
-- [ ] Lift `BREAKING CHANGE:` paragraphs out of the body into a footer before the provenance trailers and set `!` on the
+- [x] Lift `BREAKING CHANGE:` paragraphs out of the body into a footer before the provenance trailers and set `!` on the
       header, deduped across phase and squash constituents.
 - [ ] Add the type, scope, and breaking rule to `commitNoteGuidance`, `prompts/final-worker.md`, and
   `prompts/integration.md`, and update the commit section of `docs/concepts/orchestrated-runs.md`.

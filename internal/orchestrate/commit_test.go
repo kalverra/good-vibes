@@ -309,6 +309,246 @@ func TestCommitPlansTypedSubjectCapsDescription(t *testing.T) {
 	assert.Greater(t, utf8.RuneCountInString(subject), len("feat(api)!: ..."))
 }
 
+func TestCommitPlansBreakingChangeFooter(t *testing.T) {
+	t.Parallel()
+	run := &orchestrate.Run{
+		Slug:    "rate-limit-api",
+		ADRPath: "docs/decisions/rate-limit-api.md",
+		Checkpoints: []orchestrate.Checkpoint{{
+			Name:          "task-1",
+			Phase:         1,
+			PhaseName:     "API",
+			Task:          1,
+			Tree:          "t1",
+			Message:       "Drop the legacy endpoint",
+			CommitSubject: "feat(api): drop the legacy batch endpoint",
+			CommitBody: "The old endpoint accepted unbounded batches.\n\n" +
+				"BREAKING CHANGE: /v1/batch is gone; callers must use /v2/batch.\n\n" +
+				"Clients should migrate before the next release.",
+		}},
+	}
+	plans, err := orchestrate.CommitPlans(run, orchestrate.PerTask)
+	require.NoError(t, err)
+	require.Len(t, plans, 1)
+	msg := plans[0].Message
+
+	assert.Equal(t, "feat(api)!: drop the legacy batch endpoint", strings.Split(msg, "\n")[0])
+	assert.Contains(t, msg, "The old endpoint accepted unbounded batches.")
+	assert.Contains(t, msg, "Clients should migrate before the next release.")
+	assert.Contains(
+		t,
+		msg,
+		"BREAKING CHANGE: /v1/batch is gone; callers must use /v2/batch.\nChange: rate-limit-api\n",
+	)
+	assert.Equal(t, 1, strings.Count(msg, "BREAKING CHANGE:"))
+	assert.NotContains(t, msg, "BREAKING CHANGE: /v1/batch is gone; callers must use /v2/batch.\n\n",
+		"the footer is not a body paragraph")
+}
+
+func TestCommitPlansBreakingChangeFooterUntypedSubject(t *testing.T) {
+	t.Parallel()
+	run := &orchestrate.Run{
+		Slug: "rate-limit-api",
+		Checkpoints: []orchestrate.Checkpoint{{
+			Name:          "task-1",
+			Phase:         1,
+			PhaseName:     "API",
+			Task:          1,
+			Tree:          "t1",
+			Message:       "Drop the legacy endpoint",
+			CommitSubject: "Drop the legacy batch endpoint",
+			CommitBody:    "BREAKING CHANGE: /v1/batch is gone.",
+		}},
+	}
+	plans, err := orchestrate.CommitPlans(run, orchestrate.PerTask)
+	require.NoError(t, err)
+	require.Len(t, plans, 1)
+
+	assert.Equal(t, "Drop the legacy batch endpoint", strings.Split(plans[0].Message, "\n")[0],
+		"an untyped header has no marker to set")
+	assert.Contains(t, plans[0].Message, "BREAKING CHANGE: /v1/batch is gone.\nChange:")
+}
+
+func TestCommitPlansBreakingChangeFootersDeduped(t *testing.T) {
+	t.Parallel()
+	run := &orchestrate.Run{
+		Slug: "rate-limit-api",
+		Checkpoints: []orchestrate.Checkpoint{{
+			Name:          "task-1",
+			Phase:         1,
+			PhaseName:     "Config",
+			Task:          1,
+			Tree:          "t1",
+			Message:       "Move the config key",
+			CommitSubject: "refactor(config): move the address key",
+			CommitBody: "BREAKING-CHANGE: the config key moved to `server.address`\n" +
+				"and the old key is ignored.\n\n" +
+				"BREAKING CHANGE: the config key moved to `server.address` and the old key is ignored.",
+		}},
+	}
+	plans, err := orchestrate.CommitPlans(run, orchestrate.PerTask)
+	require.NoError(t, err)
+	require.Len(t, plans, 1)
+	msg := plans[0].Message
+
+	assert.Equal(t, "refactor(config)!: move the address key", strings.Split(msg, "\n")[0])
+	assert.Equal(t, 1, strings.Count(msg, "BREAKING CHANGE:"))
+	assert.NotContains(t, msg, "BREAKING-CHANGE:")
+	assert.Contains(
+		t,
+		msg,
+		"BREAKING CHANGE: the config key moved to `server.address` and the old key is ignored.\nChange:",
+	)
+}
+
+func TestCommitPlansBreakingChangeRecapsDescription(t *testing.T) {
+	t.Parallel()
+	run := &orchestrate.Run{
+		Slug: "rate-limit-api",
+		Checkpoints: []orchestrate.Checkpoint{{
+			Name:      "task-1",
+			Phase:     1,
+			PhaseName: "Storage",
+			Task:      1,
+			Tree:      "t1",
+			Message:   "fallback",
+			CommitSubject: "feat(api): add a per-key sliding window rate limiter to every " +
+				"authenticated gateway endpoint in the service",
+			CommitBody: "BREAKING CHANGE: the limiter rejects bursts.",
+		}},
+	}
+	plans, err := orchestrate.CommitPlans(run, orchestrate.PerTask)
+	require.NoError(t, err)
+	require.Len(t, plans, 1)
+
+	subject, _, _ := strings.Cut(plans[0].Message, "\n")
+	assert.True(t, strings.HasPrefix(subject, "feat(api)!: "), subject)
+	assert.True(t, strings.HasSuffix(subject, "..."), subject)
+	assert.LessOrEqual(t, utf8.RuneCountInString(subject), 72)
+}
+
+func TestCommitPlansPhaseBreakingChangesDeduped(t *testing.T) {
+	t.Parallel()
+	run := &orchestrate.Run{
+		Slug: "rate-limit-api",
+		Checkpoints: []orchestrate.Checkpoint{
+			{
+				Name:          "task-1",
+				Phase:         1,
+				PhaseName:     "Phase 1: feat(storage): add the counters table",
+				Task:          1,
+				Tree:          "t1",
+				Message:       "Add the table",
+				CommitSubject: "Add the table",
+				CommitBody:    "BREAKING CHANGE: the counters table replaces the tokens table.",
+			},
+			{
+				Name:          "task-2",
+				Phase:         1,
+				PhaseName:     "Phase 1: feat(storage): add the counters table",
+				Task:          2,
+				Tree:          "t2",
+				Message:       "Add the index",
+				CommitSubject: "Add the index",
+				CommitBody: "BREAKING CHANGE: the counters table replaces the tokens table.\n\n" +
+					"Adds the lookup index.",
+			},
+		},
+	}
+	plans, err := orchestrate.CommitPlans(run, orchestrate.PerPhase)
+	require.NoError(t, err)
+	require.Len(t, plans, 1)
+	msg := plans[0].Message
+
+	assert.Equal(t, "feat(storage)!: add the counters table", strings.Split(msg, "\n")[0])
+	assert.Equal(t, 1, strings.Count(msg, "BREAKING CHANGE:"))
+	assert.Contains(t, msg, "BREAKING CHANGE: the counters table replaces the tokens table.\nChange:")
+	assert.Contains(t, msg, "- Add the table")
+	assert.Contains(t, msg, "- Add the index: Adds the lookup index.")
+	assert.NotContains(t, msg, "- BREAKING CHANGE:", "the footer is not a bullet")
+}
+
+func TestCommitPlansSquashBreakingChangesDeduped(t *testing.T) {
+	t.Parallel()
+	run := &orchestrate.Run{
+		Slug:    "rate-limit-api",
+		Title:   "feat(api): add rate limiting to the public API",
+		ADRPath: "docs/decisions/rate-limit-api.md",
+		Checkpoints: []orchestrate.Checkpoint{
+			{
+				Name:          "task-1",
+				Phase:         1,
+				PhaseName:     "Storage",
+				Task:          1,
+				Tree:          "t1",
+				Message:       "Add the table",
+				CommitSubject: "Add the tokens table",
+				CommitBody:    "BREAKING CHANGE: the tokens table replaces the counters table.",
+			},
+			{
+				Name:          "task-2",
+				Phase:         1,
+				PhaseName:     "Storage",
+				Task:          2,
+				Tree:          "t2",
+				Message:       "Add the index",
+				CommitSubject: "Add the lookup index",
+				CommitBody:    "BREAKING CHANGE: the tokens table\nreplaces the counters table.",
+			},
+			{
+				Name:          "final",
+				Phase:         1,
+				PhaseName:     "Storage",
+				Final:         true,
+				Tree:          "tf",
+				Message:       "Final gate fixes",
+				CommitSubject: "Fix the migration",
+				CommitBody: "BREAKING CHANGE: the tokens table replaces the counters table.\n\n" +
+					"Updates the migration.",
+			},
+		},
+	}
+	plans, err := orchestrate.CommitPlans(run, orchestrate.PerSquash)
+	require.NoError(t, err)
+	require.Len(t, plans, 1)
+	msg := plans[0].Message
+
+	assert.Equal(t, "feat(api)!: add rate limiting to the public API", strings.Split(msg, "\n")[0])
+	assert.Equal(t, 1, strings.Count(msg, "BREAKING CHANGE:"))
+	assert.Contains(t, msg, "BREAKING CHANGE: the tokens table replaces the counters table.\nChange:")
+	assert.Contains(t, msg, "- Add the tokens table")
+	assert.Contains(t, msg, "- Final gate: Fix the migration: Updates the migration.")
+	assert.NotContains(t, msg, "BREAKING CHANGE: the tokens table replaces the counters table.\n\n",
+		"the footer is not body prose")
+}
+
+func TestCommitPlansIgnoresBreakingTokenInCodeFence(t *testing.T) {
+	t.Parallel()
+	run := &orchestrate.Run{
+		Slug: "rate-limit-api",
+		Checkpoints: []orchestrate.Checkpoint{{
+			Name:          "task-1",
+			Phase:         1,
+			PhaseName:     "Docs",
+			Task:          1,
+			Tree:          "t1",
+			Message:       "Document the footer",
+			CommitSubject: "Document the footer",
+			CommitBody: "```text\nBREAKING CHANGE: this is an example\n```\n\n" +
+				"Explains the footer token.",
+		}},
+	}
+	plans, err := orchestrate.CommitPlans(run, orchestrate.PerTask)
+	require.NoError(t, err)
+	require.Len(t, plans, 1)
+	msg := plans[0].Message
+
+	assert.Equal(t, "Document the footer", strings.Split(msg, "\n")[0])
+	assert.Contains(t, msg, "```text\nBREAKING CHANGE: this is an example\n```")
+	assert.Contains(t, msg, "Explains the footer token.")
+	assert.NotContains(t, msg, "BREAKING CHANGE: this is an example\nChange:")
+}
+
 func TestCommitPlansBodyWrapping(t *testing.T) {
 	t.Parallel()
 	body := strings.Join([]string{

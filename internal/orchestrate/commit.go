@@ -81,9 +81,9 @@ func taskCommitMessage(run *Run, checkpoint Checkpoint) string {
 	if body == "" {
 		body = overflow
 	}
-	return assembleCommitMessage(
+	return formattedCommit(
 		subject,
-		wrapBody(body),
+		body,
 		formatTrailers(run, checkpoint.Phase, checkpoint.PhaseName, []Checkpoint{checkpoint}),
 	)
 }
@@ -94,11 +94,7 @@ func finalCommitMessage(run *Run, checkpoint Checkpoint) string {
 	if subject == "" {
 		subject = normalizeSubject("Address final gate findings for " + run.Slug)
 	}
-	return assembleCommitMessage(
-		subject,
-		wrapBody(checkpoint.CommitBody),
-		formatTrailers(run, 0, "", nil),
-	)
+	return formattedCommit(subject, checkpoint.CommitBody, formatTrailers(run, 0, "", nil))
 }
 
 // closeCommitMessage formats the commit written for an auto-close checkpoint.
@@ -107,11 +103,18 @@ func closeCommitMessage(run *Run, checkpoint Checkpoint) string {
 	if subject == "" {
 		subject = normalizeSubject("Close " + run.Slug + " into ADR")
 	}
-	return assembleCommitMessage(
-		subject,
-		wrapBody(checkpoint.CommitBody),
-		formatTrailers(run, 0, "", nil),
-	)
+	return formattedCommit(subject, checkpoint.CommitBody, formatTrailers(run, 0, "", nil))
+}
+
+// formattedCommit writes one checkpoint's commit, lifting any breaking-change
+// paragraphs out of its body into the footer block above the provenance
+// trailers and marking the header when one is present.
+func formattedCommit(subject, body, trailers string) string {
+	body, breaking := splitBreakingChanges(body)
+	if len(breaking) > 0 {
+		subject = markBreaking(subject)
+	}
+	return assembleCommitMessage(subject, wrapBody(body), breaking, trailers)
 }
 
 // phasePlans writes one commit per phase, using that phase's last tree.
@@ -126,17 +129,22 @@ func phasePlans(run *Run) ([]gitx.CommitPlan, error) {
 		if phase == 0 {
 			return
 		}
+		cleaned, breaking := liftBreakingChanges(checkpoints)
 		subject := normalizeSubject(cleanPhaseName(phase, name))
 		if subject == "" {
 			subject = normalizeSubject(fmt.Sprintf("Phase %d of %s", phase, run.Slug))
 		}
-		bullets := phaseBullets(checkpoints)
+		if len(breaking) > 0 || hasBreakingSubject(checkpoints) {
+			subject = markBreaking(subject)
+		}
+		bullets := phaseBullets(cleaned)
 		plans = append(plans, gitx.CommitPlan{
 			Tree: tree,
 			Date: date,
 			Message: assembleCommitMessage(
 				subject,
 				wrapBody(strings.Join(bullets, "\n")),
+				breaking,
 				formatTrailers(run, phase, name, checkpoints),
 			),
 		})
@@ -187,9 +195,13 @@ func phasePlans(run *Run) ([]gitx.CommitPlan, error) {
 // squashPlans writes one commit for the whole run.
 func squashPlans(run *Run) []gitx.CommitPlan {
 	last := run.Checkpoints[len(run.Checkpoints)-1]
+	cleaned, breaking := liftBreakingChanges(run.Checkpoints)
 	subject := normalizeSubject(run.Title)
 	if subject == "" {
 		subject = normalizeSubject("Complete " + run.Slug)
+	}
+	if len(breaking) > 0 || hasBreakingSubject(run.Checkpoints) {
+		subject = markBreaking(subject)
 	}
 
 	var sections []string
@@ -202,16 +214,16 @@ func squashPlans(run *Run) []gitx.CommitPlan {
 		if phase == 0 {
 			return
 		}
-		cleaned := cleanPhaseName(phase, name)
+		cleanedName := cleanPhaseName(phase, name)
 		heading := fmt.Sprintf("Phase %d", phase)
-		if cleaned != "" {
-			heading = fmt.Sprintf("Phase %d: %s", phase, cleaned)
+		if cleanedName != "" {
+			heading = fmt.Sprintf("Phase %d: %s", phase, cleanedName)
 		}
 		bullets := phaseBullets(phaseCheckpoints)
 		sections = append(sections, heading+"\n"+wrapBody(strings.Join(bullets, "\n")))
 	}
 
-	for _, checkpoint := range run.Checkpoints {
+	for _, checkpoint := range cleaned {
 		if checkpoint.Close {
 			bullet := "- Close: " + checkpoint.CommitBody
 			closeBullets = append(closeBullets, wrapBody(bullet))
@@ -247,6 +259,7 @@ func squashPlans(run *Run) []gitx.CommitPlan {
 		Message: assembleCommitMessage(
 			subject,
 			strings.Join(sections, "\n\n"),
+			breaking,
 			formatTrailers(run, 0, "", run.Checkpoints),
 		),
 	}}
@@ -378,6 +391,139 @@ func truncateDescription(desc string, budget int) string {
 
 func normalizeSubjectUnbounded(raw string) string {
 	return normalizedHeader(raw).String()
+}
+
+// markBreaking sets the breaking marker on an already-normalized subject and
+// recaps its description, since the marker lengthens the header. An untyped
+// subject has nothing to mark, so it comes back unchanged.
+func markBreaking(subject string) string {
+	header := ParseHeader(subject)
+	if header.Type == "" {
+		return subject
+	}
+	header.Breaking = true
+	header.Description = truncateDescription(header.Description, maxSubjectRunes-header.prefixRunes())
+	return header.String()
+}
+
+// breakingTokens are the two spellings the Conventional Commits spec accepts for
+// a breaking-change footer.
+var breakingTokens = []string{"BREAKING CHANGE:", "BREAKING-CHANGE:"}
+
+// splitBreakingChanges removes every paragraph that starts with a
+// breaking-change token from body. It returns the remaining body and one footer
+// line per breaking paragraph, in first-seen order and deduplicated. A footer
+// joins the paragraph's lines with spaces so wrapping cannot separate the token
+// from its text. A token inside a fenced code block stays in the body.
+func splitBreakingChanges(body string) (string, []string) {
+	normalized := strings.TrimSpace(strings.ReplaceAll(body, "\r\n", "\n"))
+	if normalized == "" {
+		return "", nil
+	}
+
+	var kept []string
+	var breaking []string
+	seen := make(map[string]bool)
+	var para []string
+	inFence := false
+	fenceMarker := ""
+
+	flush := func() {
+		if len(para) == 0 {
+			return
+		}
+		text := strings.Join(para, "\n")
+		para = nil
+		value, ok := breakingValue(text)
+		if !ok {
+			kept = append(kept, text)
+			return
+		}
+		if seen[value] {
+			return
+		}
+		seen[value] = true
+		breaking = append(breaking, "BREAKING CHANGE: "+value)
+	}
+
+	for line := range strings.SplitSeq(normalized, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if inFence {
+			para = append(para, line)
+			if strings.HasPrefix(trimmed, fenceMarker) {
+				flush()
+				inFence = false
+				fenceMarker = ""
+			}
+			continue
+		}
+		if marker := fencePrefix(line); marker != "" {
+			flush()
+			inFence = true
+			fenceMarker = marker
+			para = append(para, line)
+			continue
+		}
+		if trimmed == "" {
+			flush()
+			continue
+		}
+		para = append(para, line)
+	}
+	flush()
+
+	return strings.Join(kept, "\n\n"), breaking
+}
+
+// breakingValue reads the text after a breaking-change token on the paragraph's
+// first line. An empty value is prose, not a footer.
+func breakingValue(paragraph string) (string, bool) {
+	cleaned := strings.Join(strings.Fields(paragraph), " ")
+	for _, token := range breakingTokens {
+		rest, ok := strings.CutPrefix(cleaned, token)
+		if !ok {
+			continue
+		}
+		value := strings.TrimSpace(rest)
+		if value == "" {
+			return "", false
+		}
+		return value, true
+	}
+	return "", false
+}
+
+// liftBreakingChanges returns copies of checkpoints whose bodies no longer hold
+// breaking-change paragraphs, plus the deduped footer lines across all of them.
+func liftBreakingChanges(checkpoints []Checkpoint) ([]Checkpoint, []string) {
+	cleaned := make([]Checkpoint, len(checkpoints))
+	seen := make(map[string]bool)
+	var breaking []string
+	for i, checkpoint := range checkpoints {
+		body, footers := splitBreakingChanges(checkpoint.CommitBody)
+		checkpoint.CommitBody = body
+		cleaned[i] = checkpoint
+		for _, footer := range footers {
+			if seen[footer] {
+				continue
+			}
+			seen[footer] = true
+			breaking = append(breaking, footer)
+		}
+	}
+	return cleaned, breaking
+}
+
+// hasBreakingSubject reports whether any checkpoint's subject already carries a
+// breaking marker.
+func hasBreakingSubject(checkpoints []Checkpoint) bool {
+	for _, checkpoint := range checkpoints {
+		subject, _ := resolveSubject(checkpoint)
+		if ParseHeader(subject).Breaking {
+			return true
+		}
+	}
+	return false
 }
 
 func lastSpaceAtOrBefore(runes []rune, limit int) int {
@@ -648,7 +794,10 @@ func taskTrailerText(message string) string {
 	return strings.TrimRight(string(runes[:cut]), " .,:;") + "..."
 }
 
-func assembleCommitMessage(subject, body, trailers string) string {
+// assembleCommitMessage places the subject, body, and a final block holding the
+// breaking-change footers above the provenance trailers. The footer lines share
+// the trailer block so a reader sees every fact about the change in one place.
+func assembleCommitMessage(subject, body string, breaking []string, trailers string) string {
 	var parts []string
 	if subject != "" {
 		parts = append(parts, subject)
@@ -656,11 +805,26 @@ func assembleCommitMessage(subject, body, trailers string) string {
 	if body != "" {
 		parts = append(parts, body)
 	}
-	if trailers != "" {
-		parts = append(parts, trailers)
+	if footer := footerBlock(breaking, trailers); footer != "" {
+		parts = append(parts, footer)
 	}
 	if len(parts) == 0 {
 		return "\n"
 	}
 	return strings.Join(parts, "\n\n") + "\n"
+}
+
+// footerBlock joins the breaking-change footers and the provenance trailers into
+// one block, dropping empty pieces.
+func footerBlock(breaking []string, trailers string) string {
+	lines := make([]string, 0, len(breaking)+1)
+	for _, footer := range breaking {
+		if footer != "" {
+			lines = append(lines, footer)
+		}
+	}
+	if trailers != "" {
+		lines = append(lines, trailers)
+	}
+	return strings.Join(lines, "\n")
 }
