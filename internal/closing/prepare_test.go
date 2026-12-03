@@ -423,7 +423,7 @@ func TestApplyRefreshesExistingDocsIndex(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "docs/decisions/rate-limit-api.md", result.ADRPath)
 	assert.Equal(t, "changes/rate-limit-api", result.Removed)
-	assert.Equal(t, "Close rate-limit-api into ADR", result.CommitSubject)
+	assert.Equal(t, "docs: close rate-limit-api into ADR", result.CommitSubject)
 	assert.FileExists(t, filepath.Join(dir, "docs", "decisions", "rate-limit-api.md"))
 	assert.NoDirExists(t, c.Dir)
 

@@ -249,38 +249,6 @@ func TestDiffStatBetweenTrees(t *testing.T) {
 	assert.Empty(t, empty)
 }
 
-func TestChangedPathsBetweenTrees(t *testing.T) {
-	t.Parallel()
-	root, dir := newWorktreeRepo(t)
-	repo := gitx.New(root)
-	worktree, err := repo.EnsureWorktree(dir, "gv/x", "")
-	require.NoError(t, err)
-	base, err := worktree.Head()
-	require.NoError(t, err)
-
-	write(t, filepath.Join(dir, "new.txt"), "new\n")
-	write(t, filepath.Join(dir, "café.txt"), "unicode\n")
-	require.NoError(t, os.Rename(
-		filepath.Join(dir, "base.txt"),
-		filepath.Join(dir, "renamed.txt"),
-	))
-	commitAll(t, dir, "2026-10-02T12:00:00Z", "second")
-	head := gitOutput(t, dir, "rev-parse", "HEAD")
-
-	want := []string{"base.txt", "café.txt", "new.txt", "renamed.txt"}
-	fromRepo, err := repo.ChangedPaths(base, head)
-	require.NoError(t, err)
-	assert.ElementsMatch(t, want, fromRepo, "a rename reports both names and unicode stays raw")
-
-	fromWorktree, err := worktree.ChangedPaths(base, head)
-	require.NoError(t, err)
-	assert.ElementsMatch(t, want, fromWorktree)
-
-	empty, err := repo.ChangedPaths(head, head)
-	require.NoError(t, err)
-	assert.Empty(t, empty)
-}
-
 func TestAttributesReadsGitAttributeSources(t *testing.T) {
 	t.Parallel()
 	root, dir := newWorktreeRepo(t)

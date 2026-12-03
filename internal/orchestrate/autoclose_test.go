@@ -288,7 +288,7 @@ func TestRunAutoCloseRealCommitMode(t *testing.T) {
 	assert.NotEmpty(t, run.BranchHead)
 
 	logOut := gitOutput(t, dir, "log", "-1", "--stat", run.Branch)
-	assert.Contains(t, logOut, "Close rate-limit-api into ADR")
+	assert.Contains(t, logOut, "docs: close rate-limit-api into ADR")
 	assert.Contains(t, logOut, "docs/decisions/rate-limit-api.md")
 }
 

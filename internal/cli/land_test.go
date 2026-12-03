@@ -425,7 +425,7 @@ func autoClosedRun(t *testing.T, h *harness) *orchestrate.Run {
 		PhaseName:     "Storage",
 		Close:         true,
 		Message:       "Close rate-limit-api into ADR",
-		CommitSubject: "Close rate-limit-api into ADR",
+		CommitSubject: "docs: close rate-limit-api into ADR",
 		CommitBody:    "Write docs/decisions/rate-limit-api.md and remove changes/rate-limit-api/.",
 		At:            fixedNow.Format(time.RFC3339),
 	})

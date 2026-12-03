@@ -561,21 +561,10 @@ func (w *Worktree) ChangedPaths(from, to string) ([]string, error) {
 	return w.localRepo().ChangedPaths(from, to)
 }
 
-// ChangedBetweenTrees returns the paths that differ between two trees. It reads
-// the trees directly, so it never touches the index or working tree. The NUL
-// form keeps paths raw, so they match DiffStatBetweenTrees paths exactly.
+// ChangedBetweenTrees returns the paths that differ between two trees. It
+// delegates to the repo's one reader, so a replay and a lane agree on the paths.
 func (w *Worktree) ChangedBetweenTrees(from, to string) ([]string, error) {
-	out, err := w.localRepo().run("diff-tree", "--no-commit-id", "--name-only", "-r", "-z", from, to)
-	if err != nil {
-		return nil, err
-	}
-	var paths []string
-	for path := range strings.SplitSeq(string(out), "\x00") {
-		if path != "" {
-			paths = append(paths, path)
-		}
-	}
-	return paths, nil
+	return w.localRepo().ChangedPaths(from, to)
 }
 
 // RefHash returns the commit a ref points at. ok is false for a missing ref.

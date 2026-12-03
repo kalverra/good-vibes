@@ -417,11 +417,12 @@ func TestCommitPlansCloseAndFinalTypeFromPaths(t *testing.T) {
 	run := finalCheckpointRun()
 	run.Base = "base"
 	run.Checkpoints = append(run.Checkpoints, orchestrate.Checkpoint{
-		Name:    "close",
-		Phase:   2,
-		Close:   true,
-		Tree:    "tc",
-		Message: "Close the change",
+		Name:          "close",
+		Phase:         2,
+		Close:         true,
+		Tree:          "tc",
+		Message:       "Close the change",
+		CommitSubject: "docs: close rate-limit-api into ADR",
 	})
 
 	paths := map[string][]string{
@@ -714,6 +715,32 @@ func TestCommitPlansCloseDefaultIsDocs(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, plans, 1)
 	assert.Equal(t, "docs: close rate-limit-api into ADR", strings.Split(plans[0].Message, "\n")[0])
+}
+
+func TestCommitPlansCloseKeepsDocsWhenPathsDoNotClassify(t *testing.T) {
+	t.Parallel()
+	run := &orchestrate.Run{
+		Slug: "rate-limit-api",
+		Checkpoints: []orchestrate.Checkpoint{{
+			Name:          "close",
+			Phase:         1,
+			Close:         true,
+			Tree:          "tc",
+			Message:       "Close the change",
+			CommitSubject: "docs: close rate-limit-api into ADR",
+		}},
+	}
+	plans, err := orchestrate.CommitPlans(run, orchestrate.PerTask, func(_, _ string) ([]string, error) {
+		return []string{"internal/api/handler.go"}, nil
+	})
+	require.NoError(t, err)
+	require.Len(t, plans, 1)
+	assert.Equal(
+		t,
+		"docs: close rate-limit-api into ADR",
+		strings.Split(plans[0].Message, "\n")[0],
+		"a close diff outside the class table keeps the note's docs type",
+	)
 }
 
 func TestCommitPlansBreakingChangeFooter(t *testing.T) {
@@ -1186,7 +1213,7 @@ func closeCheckpointRun() *orchestrate.Run {
 		Close:         true,
 		Tree:          "tc",
 		Message:       "Close rate-limit-api into ADR",
-		CommitSubject: "Close rate-limit-api into ADR",
+		CommitSubject: "docs: close rate-limit-api into ADR",
 		CommitBody:    "Write docs/decisions/rate-limit-api.md and remove changes/rate-limit-api/.",
 	})
 	return run
@@ -1203,7 +1230,7 @@ func TestCommitPlansCloseCheckpoint(t *testing.T) {
 
 		last := plans[len(plans)-1]
 		assert.Equal(t, "tc", last.Tree)
-		assert.Equal(t, "Close rate-limit-api into ADR", strings.Split(last.Message, "\n")[0])
+		assert.Equal(t, "docs: close rate-limit-api into ADR", strings.Split(last.Message, "\n")[0])
 		assert.Contains(t, last.Message, "Write docs/decisions/rate-limit-api.md and remove\nchanges/rate-limit-api/.")
 		assert.Contains(t, last.Message, "Change: rate-limit-api\n")
 		assert.Contains(t, last.Message, "ADR: docs/decisions/rate-limit-api.md\n")
@@ -1223,7 +1250,7 @@ func TestCommitPlansCloseCheckpoint(t *testing.T) {
 
 		last := plans[3]
 		assert.Equal(t, "tc", last.Tree)
-		assert.Equal(t, "Close rate-limit-api into ADR", strings.Split(last.Message, "\n")[0])
+		assert.Equal(t, "docs: close rate-limit-api into ADR", strings.Split(last.Message, "\n")[0])
 		assert.Contains(t, last.Message, "Write docs/decisions/rate-limit-api.md and remove\nchanges/rate-limit-api/.")
 		assert.Contains(t, last.Message, "Change: rate-limit-api\n")
 		assert.Contains(t, last.Message, "ADR: docs/decisions/rate-limit-api.md\n")

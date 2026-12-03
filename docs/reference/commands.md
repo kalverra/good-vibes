@@ -695,7 +695,7 @@ stop the landing and are named.
   current draft or ready state.
 - `--remote` overrides `publish.remote`, and `--dry-run` prints the push and PR plan without mutating git or GitHub.
 
-When a remote branch diverged, `pr` force-pushes with `--force-with-lease` only when the remote tip matches the commit
+When a remote branch diverged, `pr` force-pushes with a lease check only when the remote tip matches the commit
 good-vibes last pushed, refusing when foreign commits exist. Titles come from the ADR or proposal H1, prefixed with the
 run's aggregate type and scope, plus `!` when breaking, once every checkpoint is typed; an untyped run keeps the plain
 title. Bodies come from `pr-body` at the pushed branch. Dependent changes publish bottom-to-top and call `gh stack link`

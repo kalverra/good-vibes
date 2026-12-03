@@ -234,7 +234,15 @@ func RunHeader(run *Run, changed ChangedPaths) Header {
 	if run == nil || len(run.Checkpoints) == 0 {
 		return Header{}
 	}
-	pathTypes := classifyCheckpoints(run, changed)
+	aggregate, _ := squashAggregate(run, classifyCheckpoints(run, changed))
+	return aggregate
+}
+
+// squashAggregate returns the header a squash commit would carry and the
+// breaking footers lifted from its constituents. It skips the auto-close
+// checkpoint, which is always docs and never raises the result. One untyped
+// constituent leaves the aggregate untyped.
+func squashAggregate(run *Run, pathTypes []CommitType) (Header, []string) {
 	effective := effectiveHeaders(run, pathTypes)
 	_, breaking := liftBreakingChanges(run.Checkpoints)
 	headers := make([]Header, 0, len(effective))
@@ -244,7 +252,20 @@ func RunHeader(run *Run, changed ChangedPaths) Header {
 		}
 		headers = append(headers, effective[i])
 	}
-	return aggregateHeader(headers, len(breaking) > 0)
+	return aggregateHeader(headers, len(breaking) > 0), breaking
+}
+
+// markAggregateBreaking adds the breaking marker when the aggregate has no type
+// to carry it and any constituent breaks, so an untyped aggregate still records
+// the break in its subject.
+func markAggregateBreaking(subject string, aggregate Header, breaking []string, checkpoints []Checkpoint) string {
+	if aggregate.Type != "" {
+		return subject
+	}
+	if len(breaking) == 0 && !hasBreakingSubject(checkpoints) {
+		return subject
+	}
+	return markBreaking(subject)
 }
 
 // applyAggregate gives a synthesized subject the aggregate type, scope, and
@@ -293,9 +314,7 @@ func phasePlans(run *Run, pathTypes []CommitType) ([]gitx.CommitPlan, error) {
 		}
 		aggregate := aggregateHeader(headers, len(breaking) > 0)
 		subject = applyAggregate(subject, aggregate)
-		if aggregate.Type == "" && (len(breaking) > 0 || hasBreakingSubject(checkpoints)) {
-			subject = markBreaking(subject)
-		}
+		subject = markAggregateBreaking(subject, aggregate, breaking, checkpoints)
 		bullets := phaseBullets(cleaned)
 		plans = append(plans, gitx.CommitPlan{
 			Tree: tree,
@@ -358,24 +377,14 @@ func phasePlans(run *Run, pathTypes []CommitType) ([]gitx.CommitPlan, error) {
 // checkpoint except the close, which is always docs and never raises the result.
 func squashPlans(run *Run, pathTypes []CommitType) []gitx.CommitPlan {
 	last := run.Checkpoints[len(run.Checkpoints)-1]
-	cleaned, breaking := liftBreakingChanges(run.Checkpoints)
+	cleaned, _ := liftBreakingChanges(run.Checkpoints)
 	subject := normalizeSubject(run.Title)
 	if subject == "" {
 		subject = normalizeSubject("Complete " + run.Slug)
 	}
-	effective := effectiveHeaders(run, pathTypes)
-	headers := make([]Header, 0, len(effective))
-	for i, checkpoint := range run.Checkpoints {
-		if checkpoint.Close {
-			continue
-		}
-		headers = append(headers, effective[i])
-	}
-	aggregate := aggregateHeader(headers, len(breaking) > 0)
+	aggregate, breaking := squashAggregate(run, pathTypes)
 	subject = applyAggregate(subject, aggregate)
-	if aggregate.Type == "" && (len(breaking) > 0 || hasBreakingSubject(run.Checkpoints)) {
-		subject = markBreaking(subject)
-	}
+	subject = markAggregateBreaking(subject, aggregate, breaking, run.Checkpoints)
 
 	var sections []string
 	var finalBullets []string

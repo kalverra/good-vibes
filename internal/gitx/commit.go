@@ -18,6 +18,7 @@ type CommitPlan struct {
 // ChangedPaths returns the paths that differ between two trees, reading the
 // trees directly. It ignores renames, so both the old and the new name of a moved
 // file appear as ordinary changes. The NUL form keeps paths raw and unquoted.
+// Worktree methods delegate here, so every caller reads paths one way.
 func (r *Repo) ChangedPaths(from, to string) ([]string, error) {
 	out, err := r.run("diff-tree", "-r", "--name-only", "--no-renames", "-z", from, to)
 	if err != nil {

@@ -184,7 +184,7 @@ func (p *Plan) Apply(record Record) (Result, error) {
 		ADRPath:       p.adrRel,
 		Moved:         moved,
 		Removed:       p.changeRel,
-		CommitSubject: "Close " + p.slug + " into ADR",
+		CommitSubject: "docs: close " + p.slug + " into ADR",
 		CommitBody:    CloseCommitBody(p.adrRel, p.changeRel, moved),
 	}
 	if record != nil {
