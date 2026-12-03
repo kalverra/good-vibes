@@ -202,7 +202,7 @@ func TestHookSnippetsFixBeforeCheck(t *testing.T) {
 				require.True(t, ok)
 				check, ok := parsed.PreCommit.Commands["good-vibes-check"]
 				require.True(t, ok)
-				assert.Greater(t, fix.Priority, 0)
+				assert.Positive(t, fix.Priority)
 				assert.Less(t, fix.Priority, check.Priority,
 					"lefthook sorts commands by name unless priority orders fix before check")
 			}

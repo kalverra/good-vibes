@@ -139,17 +139,6 @@ idempotence tests; the merge-conflict path touches git state, which unit tests m
 **Architecture amendment.** `ARCHITECTURE.md` needs a line on `cli` and `docs`: `check` reports and stays read-only, and
 `fix` is the one command that rewrites derived and mechanical files.
 
-## Alternatives considered
-
-- **Add `--fix` to `check`:** Fewer commands, but it makes the read-only gate and CI contract write files. Rejected for
-  a separate `fix`.
-- **Tell agents to run `docs index` and the formatters in the skills:** Costs prompt space and still depends on the
-  agent remembering. Rejected: code should run what code can run.
-- **A git merge driver for `llms.txt`:** Resolves the conflict at the source, but each clone needs setup that run
-  worktrees skip. Rejected for regenerate-after-merge.
-- **Stop committing `llms.txt`:** Removes the conflict, but the map is a read-first artifact for agents on a plain
-  checkout, so it must exist in the tree. Rejected.
-
 ## Overview
 
 ```mermaid
@@ -180,8 +169,8 @@ all call it, so staging and merge-time regeneration cannot drift apart.
   from the merged docs instead of merged by hand, and a forecast no longer warns about it.
 - **Easier:** commits get the rewrite too. The three hook snippets run `fix --fast --stage` before `check --fast`, so a
   cleanly staged file or a derived file is restaged with the fix, while a partial stage is listed and left alone.
-- **Harder:** one more unattended writer. A wrong write or a wrong ADR move reaches the docs tree without a person in the
-  loop; the defenses are byte-compared writes, idempotence tests, and the next reading check.
+- **Harder:** one more unattended writer. A wrong write or a wrong ADR move reaches the docs tree without a person in
+  the loop; the defenses are byte-compared writes, idempotence tests, and the next reading check.
 - **Harder:** the gate is slower. `--fast` drops the generated-region step and `Paths` skip the row when no doc changed,
   but the per-turn gate now has a fix row on runs that touch Markdown.
 - **Harder:** the built-in row depends on the installed binary. `gv-fix` calls `good-vibes` from `PATH`, so a run driven
@@ -202,8 +191,8 @@ all call it, so staging and merge-time regeneration cannot drift apart.
 - **Run the configured fixers from inside the built-in check:** the gate already runs every `fix = true` check in config
   order with its own path guard and records, so a second run would double every formatter. The built-in passes
   `--no-checks`; a person or hook still gets them.
-- **Resolve derived conflicts during checkpoint rebase:** needs tree surgery on trees that are not checked out, to save a
-  worker turn the existing fold into a sync already avoids.
+- **Resolve derived conflicts during checkpoint rebase:** needs tree surgery on trees that are not checked out, to save
+  a worker turn the existing fold into a sync already avoids.
 - **Have `update` edit the hook manager's file:** would make upgrades complete, but the file belongs to the project and
   the person and comes in three formats. A bad rewrite breaks every commit, so `update` prints one notice and writes
   nothing.
@@ -214,8 +203,8 @@ all call it, so staging and merge-time regeneration cannot drift apart.
 
 - The plan described staging as an `Options.Stage` flag. It lives in a `fix.Stager` built before `Run`, because the rule
   needs a pre-run snapshot of unstaged edits, and only the ADR-folder step knows which new path replaces a removed one.
-- The plan said a mixed conflict saves only the hand-written paths. `IntegrationProblem` gained a `Derived` list as well,
-  because the integration prompt names those files and a resume must show the same line.
+- The plan said a mixed conflict saves only the hand-written paths. `IntegrationProblem` gained a `Derived` list as
+  well, because the integration prompt names those files and a resume must show the same line.
 - The stager first classified derived files by the index step's written paths, since `IsDerived` landed a phase later.
   Phase 3 replaced that with the shared predicate — the two rules would have disagreed on a file the index did not
   rewrite this run.
@@ -239,8 +228,8 @@ all call it, so staging and merge-time regeneration cannot drift apart.
 - Have the built-in `gv-fix` check call the running executable's own path instead of `good-vibes` from `PATH`, so a
   source run never fails the row with an unknown command.
 - Add the derived files a mixed sync regenerates to `Sync.Resolved`, so the final verification summary names them.
-- Broaden `hookNotices` past the literal `good-vibes check` and `good-vibes fix` strings, covering wrapped commands
-  such as `pnpm exec good-vibes check`.
+- Broaden `hookNotices` past the literal `good-vibes check` and `good-vibes fix` strings, covering wrapped commands such
+  as `pnpm exec good-vibes check`.
 - Make `check` warn when a `.txt` file under the docs `areas/` folders is not one the index writes, so a hand-written
   file there is caught before a conflict overwrites it.
 - Cover the `auto_fix = false` mixed-conflict path in a run-level test that asserts the marker stays until `fix` runs,
@@ -248,8 +237,13 @@ all call it, so staging and merge-time regeneration cannot drift apart.
 
 ## Docs checked
 
-- docs/concepts/living-docs.md — still true: it says `check` warns on stale maps and `docs index` writes them; `fix` also writes them, only when the project keeps an index, which matches the doc's opt-out wording. (claude@claude-sonnet-5-5)
-- docs/guides/agent-access.md — still true: it describes the stub and repo-skill mechanism, not the skill text the diff edited. (claude@claude-sonnet-5-5)
-- docs/guides/docs-site.md — still true: the `init --site` steps are unchanged; the new `hooks print` pointer line does not touch them. (claude@claude-sonnet-5-5)
-- docs/reference/doc-front-matter.md — still true: field and lint rules are unchanged, and `docs area sync` and `docs lint --fix` still do what it says. (claude@claude-sonnet-5-5)
+- docs/concepts/living-docs.md — still true: it says `check` warns on stale maps and `docs index` writes them; `fix`
+  also writes them, only when the project keeps an index, which matches the doc's opt-out wording.
+  (claude@claude-sonnet-5-5)
+- docs/guides/agent-access.md — still true: it describes the stub and repo-skill mechanism, not the skill text the diff
+  edited. (claude@claude-sonnet-5-5)
+- docs/guides/docs-site.md — still true: the `init --site` steps are unchanged; the new `hooks print` pointer line does
+  not touch them. (claude@claude-sonnet-5-5)
+- docs/reference/doc-front-matter.md — still true: field and lint rules are unchanged, and `docs area sync` and
+  `docs lint --fix` still do what it says. (claude@claude-sonnet-5-5)
 - docs/reference/run-state.md — updated

@@ -85,8 +85,8 @@ rebased checkpoints from the new base, so the branch stays linear and no base ch
 The final gate stages are `sync`, `verify`, `fix`, `review`, and `approved`. A resume re-enters the saved stage,
 including `sync`. A conflict in a hand-written file writes the conflicted tree into the run worktree, saves the folded
 checkpoints and the problem, and runs one integration round. A conflict only in derived files regenerates them and
-spends no round. A stop inside that round keeps `problem`, so a resume continues it. An approved round rebases the
-clean prefix, saves the `sync` checkpoint that holds the folded trees, records the resolved files, and moves `base`. A
+spends no round. A stop inside that round keeps `problem`, so a resume continues it. An approved round rebases the clean
+prefix, saves the `sync` checkpoint that holds the folded trees, records the resolved files, and moves `base`. A
 checkpoint-only conflict whose run tree merged cleanly folds without a worker turn.
 
 A finished run saves `resync` when the base moves again before it ships. The run reopens its worktree from the branch,
