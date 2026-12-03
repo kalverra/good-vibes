@@ -3387,11 +3387,12 @@ func TestRunWorkerSessionsAreTaskScoped(t *testing.T) {
 	assert.NotEmpty(t, task1[1].Session, "a fix round reuses the task's conversation")
 	assert.NotContains(t, task1[1].Prompt, "## Proposal")
 	assert.NotContains(t, task1[1].Prompt, "## Design")
+	assert.NotContains(t, task1[1].Prompt, "## TODO", "the live session already holds the plan")
 
 	assert.Empty(t, task3.Session, "the next task starts a fresh worker conversation")
 	assert.Contains(t, task3.Prompt, "## Design")
 	assert.NotContains(t, task3.Prompt, "## Proposal")
-	assert.NotContains(t, task3.Prompt, "## TODO")
+	assert.Contains(t, task3.Prompt, "## TODO", "a fresh session gets the whole plan")
 
 	// The inlined handoff keeps its own level-two headings, so read to the end.
 	_, latest, ok := strings.Cut(task3.Prompt, "\n## Latest handoff\n")

@@ -1,11 +1,13 @@
 package orchestrate
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/config"
 )
 
@@ -22,7 +24,6 @@ func TestChecksSectionListsConfiguredChecks(t *testing.T) {
 			{Name: "test", Run: "go test ./...", Quick: "go test ./internal/tui/"},
 			{Name: "docs", Run: "good-vibes docs lint"},
 		},
-		false,
 	)
 	assert.Contains(t, section, "## Checks")
 	assert.Contains(t, section,
@@ -43,14 +44,14 @@ func TestChecksSectionListsConfiguredChecks(t *testing.T) {
 
 func TestChecksSectionNoChecks(t *testing.T) {
 	t.Parallel()
-	section := checksSection(nil, false)
+	section := checksSection(nil)
 	assert.Contains(t, section, "This project configures no checks. Run the tests for what you touch.")
 	assert.NotContains(t, section, "The binary runs these after your turn")
 }
 
 func TestChecksSectionDoesNotNameCommandsOutsideConfig(t *testing.T) {
 	t.Parallel()
-	section := checksSection([]config.CheckConfig{{Name: "test", Run: "npm test"}}, false)
+	section := checksSection([]config.CheckConfig{{Name: "test", Run: "npm test"}})
 	assert.Contains(t, section, "- test: `npm test`")
 	assert.Contains(t, section, "Run a check through the binary: `good-vibes verify test`.")
 	assert.NotContains(t, section, "good-vibes verify --exec", "no quick form to show")
@@ -63,7 +64,7 @@ func TestChecksSectionPointsAtQuickFormThroughExec(t *testing.T) {
 	section := checksSection([]config.CheckConfig{
 		{Name: "lint", Run: "golangci-lint run ./..."},
 		{Name: "test", Run: "go test ./...", Quick: "go test ./internal/gate/"},
-	}, false)
+	})
 	assert.Contains(t, section, "Run a check through the binary: `good-vibes verify test`.")
 	assert.Contains(t, section,
 		"Run a narrower command the same way: `good-vibes verify --exec -- go test ./internal/gate/`.")
@@ -71,7 +72,7 @@ func TestChecksSectionPointsAtQuickFormThroughExec(t *testing.T) {
 
 func TestChecksSectionOmitsExecWithoutQuickForm(t *testing.T) {
 	t.Parallel()
-	section := checksSection([]config.CheckConfig{{Name: "docs", Run: "good-vibes docs lint"}}, false)
+	section := checksSection([]config.CheckConfig{{Name: "docs", Run: "good-vibes docs lint"}})
 	assert.Contains(t, section, "Run a check through the binary: `good-vibes verify docs`.")
 	assert.NotContains(t, section, "good-vibes verify --exec")
 }
@@ -85,7 +86,6 @@ func TestFinalChecksSectionPointsAtExec(t *testing.T) {
 			Quick: "go test -race ./internal/gate/",
 			Fix:   true,
 		}},
-		true,
 	)
 	assert.Contains(t, section,
 		"- race: `go test -race ./...` (quick: `go test -race ./internal/gate/`) (fixing)")
@@ -97,26 +97,74 @@ func TestFinalChecksSectionPointsAtExec(t *testing.T) {
 	assert.Contains(t, section,
 		"The final gate always runs fresh, so this shares the environment without recording a pass.")
 	assert.NotContains(t, section, "good-vibes verify race")
-	assert.Contains(t, section,
-		"Before you end your turn, re-run each failing check "+
-			"with `good-vibes verify --exec -- <command>` until it passes.")
+	assert.NotContains(t, section, "Before you end your turn",
+		"the re-run rule belongs in the feedback section")
 }
 
 func TestFinalChecksSectionUsesRunWithoutQuickForm(t *testing.T) {
 	t.Parallel()
-	section := finalChecksSection([]config.CheckConfig{{Name: "race", Run: "go test -race ./..."}}, false)
+	section := finalChecksSection([]config.CheckConfig{{Name: "race", Run: "go test -race ./..."}})
 	assert.Contains(t, section,
 		"Run a check through the binary: `good-vibes verify --exec -- go test -race ./...`.")
 }
 
-func TestChecksSectionReRunRuleOnlyAfterGateFailure(t *testing.T) {
+func TestWorkerFeedbackOpensWithReRunRule(t *testing.T) {
 	t.Parallel()
-	checks := []config.CheckConfig{{Name: "test", Run: "go test ./..."}}
-	passed := checksSection(checks, false)
-	failed := checksSection(checks, true)
+	prompt := renderWorker(workerPrompt{
+		Slug:       "rate-limit-api",
+		Todo:       []change.Phase{phaseOne()},
+		Task:       taskOne(),
+		Global:     1,
+		Feedback:   "the last attempt failed",
+		DesignPath: "changes/rate-limit-api/design.md",
+	})
+	_, feedback, ok := strings.Cut(prompt, "\n## Feedback from the last attempt\n\n")
+	require.True(t, ok, prompt)
+	assert.True(t, strings.HasPrefix(feedback,
+		"Before you end your turn, re-run each failing check "+
+			"with `good-vibes verify <name>` until it passes."), feedback)
+	assert.Contains(t, feedback, "the last attempt failed")
+}
+
+func TestPhaseFixFeedbackOpensWithReRunRule(t *testing.T) {
+	t.Parallel()
+	prompt := renderPhaseFix(phaseFixPrompt{
+		Slug:       "rate-limit-api",
+		Phase:      phaseOne(),
+		Feedback:   "handle the empty key",
+		DesignPath: "changes/rate-limit-api/design.md",
+	})
+	_, feedback, ok := strings.Cut(prompt, "\n## Reviewer feedback\n\n")
+	require.True(t, ok, prompt)
+	assert.True(t, strings.HasPrefix(feedback,
+		"Before you end your turn, re-run each failing check "+
+			"with `good-vibes verify <name>` until it passes."), feedback)
+	assert.Contains(t, feedback, "handle the empty key")
+}
+
+func TestFinalWorkerFeedbackOpensWithReRunRule(t *testing.T) {
+	t.Parallel()
+	tmpl, _, err := loadPromptTemplate(finalWorkerTemplate, "", t.TempDir())
+	require.NoError(t, err)
+	failed, err := renderPrompt(tmpl, finalWorkerPrompt{
+		Slug:       "rate-limit-api",
+		Verify:     "test failed",
+		DesignPath: "changes/rate-limit-api/design.md",
+		Checks:     finalChecksSection(nil),
+	})
+	require.NoError(t, err)
+	assert.Contains(t, failed,
+		"Before you end your turn, re-run each failing check "+
+			"with `good-vibes verify --exec -- <command>` until it")
+	assert.Contains(t, failed, "passes.")
+
+	passed, err := renderPrompt(tmpl, finalWorkerPrompt{
+		Slug:       "rate-limit-api",
+		DesignPath: "changes/rate-limit-api/design.md",
+		Checks:     finalChecksSection(nil),
+	})
+	require.NoError(t, err)
 	assert.NotContains(t, passed, "Before you end your turn")
-	assert.Contains(t, failed, "Before you end your turn, re-run each failing check")
-	assert.Contains(t, failed, "with `good-vibes verify <name>` until it passes.")
 }
 
 func TestChecksSectionMarksFixingChecksOnly(t *testing.T) {
@@ -124,12 +172,12 @@ func TestChecksSectionMarksFixingChecksOnly(t *testing.T) {
 	section := checksSection([]config.CheckConfig{
 		{Name: "fmt", Run: "gofmt -w .", Fix: true},
 		{Name: "test", Run: "go test ./..."},
-	}, false)
+	})
 	assert.Contains(t, section, "- fmt: `gofmt -w .` (fixing)")
 	assert.NotContains(t, section, "- test: `go test ./...` (fixing)")
 	assert.Contains(t, section, "Fixing checks run first, one at a time in config order")
 
-	plain := checksSection([]config.CheckConfig{{Name: "test", Run: "go test ./..."}}, false)
+	plain := checksSection([]config.CheckConfig{{Name: "test", Run: "go test ./..."}})
 	assert.NotContains(t, plain, "(fixing)")
 	assert.NotContains(t, plain, "Fixing checks run first")
 }
@@ -142,7 +190,7 @@ func TestRenderGateFixIsShort(t *testing.T) {
 		Feedback: "# Feedback for task 3\n\n## Verify failed\n\n### test failed: `go test ./...`\n",
 		Checks: checksSection([]config.CheckConfig{
 			{Name: "test", Run: "go test ./...", Quick: "go test ./internal/tui/"},
-		}, true),
+		}),
 		DesignPath: "changes/rate-limit-api/design.md",
 	})
 	assert.Contains(t, prompt, "# Fix task 3: First task")
@@ -252,9 +300,8 @@ func TestRenderNotePrompts(t *testing.T) {
 
 	worker := renderWorker(workerPrompt{
 		Slug:       "rate-limit-api",
-		Phase:      phaseOne(),
+		Todo:       []change.Phase{phaseOne()},
 		Task:       taskOne(),
-		TaskIndex:  1,
 		Global:     1,
 		NotePath:   "changes/rate-limit-api/handoffs/notes/task-1.md",
 		DesignPath: "changes/rate-limit-api/design.md",
@@ -264,6 +311,8 @@ func TestRenderNotePrompts(t *testing.T) {
 	assert.Contains(t, worker, "- Commit:")
 	assert.Contains(t, worker, "Stop and say so only when a task is wrong or the design cannot work")
 	assert.Contains(t, worker, "correct it as the Task notes section says")
+	assert.Contains(t, worker, "## Current task")
+	assert.Contains(t, worker, "changes/rate-limit-api/handoffs/notes/task-1.md")
 
 	phaseFix := renderPhaseFix(phaseFixPrompt{
 		Slug:       "rate-limit-api",
@@ -276,19 +325,19 @@ func TestRenderNotePrompts(t *testing.T) {
 	assert.Contains(t, phaseFix, "- Commit:")
 	assert.Contains(t, phaseFix, "phase-1-fix.md")
 	assert.Contains(t, phaseFix, "Describe the final state of phase 1")
+	assert.Contains(t, phaseFix, "## Current fix")
 }
 
 func TestChecksSectionIsUsedByEveryWorkerPrompt(t *testing.T) {
 	t.Parallel()
 	checks := checksSection([]config.CheckConfig{
 		{Name: "npm", Run: "npm test", Quick: "npm test -- --watch=false"},
-	}, false)
+	})
 
 	worker := renderWorker(workerPrompt{
 		Slug:       "rate-limit-api",
-		Phase:      phaseOne(),
+		Todo:       []change.Phase{phaseOne()},
 		Task:       taskOne(),
-		TaskIndex:  1,
 		Global:     1,
 		Checks:     checks,
 		DesignPath: "changes/rate-limit-api/design.md",

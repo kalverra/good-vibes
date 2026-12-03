@@ -627,7 +627,6 @@ func TestDefaultIntegrationTemplate(t *testing.T) {
 		DesignPath: "/tmp/design.md",
 		Checks: checksSection(
 			[]config.CheckConfig{{Name: "test", Run: "go test ./...", Quick: "go test ./pkg/", Fix: true}},
-			false,
 		),
 	})
 	require.NoError(t, err)
@@ -655,6 +654,18 @@ func TestDefaultIntegrationTemplate(t *testing.T) {
 	assert.Contains(t, withNote, "## Commit note")
 	assert.Contains(t, withNote, "changes/rate-limit-api/handoffs/notes/integrate-surfaces.md")
 	assert.Contains(t, withNote, "## Commit")
+
+	failed, err := renderPrompt(tmpl, integrationPrompt{
+		Slug:       "rate-limit-api",
+		Group:      change.Group{Name: "surfaces", Phases: []change.Phase{{Number: 2, Name: "Storage"}}},
+		Phase:      change.Phase{Number: 2, Name: "Storage"},
+		Verify:     "combined test failed",
+		DesignPath: "/tmp/design.md",
+	})
+	require.NoError(t, err)
+	assert.Contains(t, failed,
+		"Before you end your turn, re-run each failing check "+
+			"with `good-vibes verify <name>` until it passes.")
 }
 
 func TestDefaultIntegrationTemplateSyncBlock(t *testing.T) {
@@ -686,7 +697,7 @@ func TestDefaultFinalWorkerTemplateVerifyRules(t *testing.T) {
 		DesignPath: "/tmp/design.md",
 		Checks: finalChecksSection([]config.CheckConfig{
 			{Name: "race", Run: "go test -race ./..."},
-		}, false),
+		}),
 	})
 	require.NoError(t, err)
 	assert.NotContains(t, prompt, "Run only the package tests you touch")
@@ -698,7 +709,7 @@ func TestDefaultFinalWorkerTemplateVerifyRules(t *testing.T) {
 	none, err := renderPrompt(tmpl, finalWorkerPrompt{
 		Slug:       "rate-limit-api",
 		DesignPath: "/tmp/design.md",
-		Checks:     finalChecksSection(nil, false),
+		Checks:     finalChecksSection(nil),
 	})
 	require.NoError(t, err)
 	assert.Contains(t, none, "This project configures no checks.")

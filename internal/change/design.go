@@ -38,8 +38,8 @@ func (d *Design) Reviews() *Reviews {
 }
 
 // TrimDesign drops the TODO and Reviews sections from a design body for an
-// agent prompt. The prompt carries the current task and its phase, so the full
-// plan would only show later tasks the agent must not start.
+// agent prompt. The worker prompt carries the TODO in its own section, so
+// keeping it here would show the plan twice.
 func TrimDesign(body string) string {
 	trimmed, _ := markdown.DropSection(body, "TODO")
 	trimmed, _ = markdown.DropSection(trimmed, "Reviews")

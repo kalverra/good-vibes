@@ -208,7 +208,7 @@ Complexity: medium (several prompt builders and fix paths must keep the off-limi
 
 Risk: low (prompt text only, and the gate and reviewers still judge every task; render tests cover the output)
 
-- [ ] Reorder `renderWorker` and `renderPhaseFix` so the fixed sections come first and `## Current task` (or
+- [x] Reorder `renderWorker` and `renderPhaseFix` so the fixed sections come first and `## Current task` (or
       `## Current fix`) comes last with the task text and note path. Move the checks re-run rule into the feedback
       section for task and final workers. Replace the single phase with a `## TODO` section of every phase built by
       `renderTodo`, sibling phases as off-limits headings. Update the `TrimDesign` comment, the prompt tests, the prefix

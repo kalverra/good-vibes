@@ -200,24 +200,24 @@ windows, and the Claude self-wake ban leave one contract for every harness.
   could not see detached or shared work. Rejected as more guesswork at higher cost.
 - **Trust Herdr status alone.** Herdr reports idle while background work runs, so verify would race it. That is the race
   the settle guard existed to prevent.
-- **Merge the done file and the block request into one outcome file.** Fewer files, but it rewrites the blocker
-  contract and the lane's request parsing for no gain in the turn end.
+- **Merge the done file and the block request into one outcome file.** Fewer files, but it rewrites the blocker contract
+  and the lane's request parsing for no gain in the turn end.
 - **Parse a status line in the done file.** It adds a way for a finished turn to fail on format. Existence is enough.
-- **Keep the quiet windows as a backstop.** The one confirming poll covers what they guarded, and keeping them keeps
-  the per-harness readers and their exemptions alive.
+- **Keep the quiet windows as a backstop.** The one confirming poll covers what they guarded, and keeping them keeps the
+  per-harness readers and their exemptions alive.
 - **Have the lane check the turn counter just before verify.** The lane has no Herdr handle; the confirming poll gives
   the same protection without a new seam.
-- **Drop or shorten the nudge.** Without it, an agent that waits on work Herdr cannot see sits out the call timeout.
-  The nudge is the only harness-agnostic way back.
+- **Drop or shorten the nudge.** Without it, an agent that waits on work Herdr cannot see sits out the call timeout. The
+  nudge is the only harness-agnostic way back.
 
 ## Implementation notes
 
-- The plan said the confirming poll would catch an agent that writes the file and then wakes. Live checks showed it
-  does not catch OpenCode's post-done final message, and the poll was also running before its own interval. The poll
-  now sleeps one interval first, and `roleAdapter.finish` and `resume` settle a working agent that already wrote its
-  file instead of failing the turn.
-- The reviewer templates shipped in conflict with the runner: they called the verdict the only write and said to stop
-  at once, so a correct verdict failed after five nudges. All four templates now name the verdict and, when present, the
+- The plan said the confirming poll would catch an agent that writes the file and then wakes. Live checks showed it does
+  not catch OpenCode's post-done final message, and the poll was also running before its own interval. The poll now
+  sleeps one interval first, and `roleAdapter.finish` and `resume` settle a working agent that already wrote its file
+  instead of failing the turn.
+- The reviewer templates shipped in conflict with the runner: they called the verdict the only write and said to stop at
+  once, so a correct verdict failed after five nudges. All four templates now name the verdict and, when present, the
   done file as their only writes, and `TestDefaultReviewPromptsAllowDoneFile` pins it.
 - OpenCode v2.4.4 remains unreliable under the contract. It reports `blocked` while a normal shell tool runs, so the
   loop returns a blocked turn before the file; live check 1 failed for that reason. Live check 3 failed on the post-done
@@ -239,4 +239,6 @@ windows, and the Claude self-wake ban leave one contract for every harness.
 
 ## Docs checked
 
-- docs/concepts/implement-sessions.md — still true: it covers session starts, read grants, and model discovery. It names `opencode_ledger` only for usage, which `SessionUsage` still reads, and it never described Claude's disallowed self-wake tools or the turn-end readers. (claude@claude-opus-5-5)
+- docs/concepts/implement-sessions.md — still true: it covers session starts, read grants, and model discovery. It names
+  `opencode_ledger` only for usage, which `SessionUsage` still reads, and it never described Claude's disallowed
+  self-wake tools or the turn-end readers. (claude@claude-opus-5-5)

@@ -341,10 +341,7 @@ func (r *runner) integrateTree(ctx context.Context, scope integrationScope) (Usa
 			prompt.Proposal = docs.Proposal
 			prompt.Design = docs.Design
 			prompt.DesignPath = design.Path
-			prompt.Checks = checksSection(
-				r.opts.Config.Implement.Verify.Checks,
-				scope.problem.Verify != "" || l.lastGateFailed(),
-			)
+			prompt.Checks = checksSection(r.opts.Config.Implement.Verify.Checks)
 			rendered, err := renderPrompt(r.prompts.integration, prompt)
 			if err != nil {
 				return l.recorder().Stop(err.Error())

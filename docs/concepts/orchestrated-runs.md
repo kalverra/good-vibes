@@ -301,13 +301,13 @@ A run works one task at a time:
 
 1. It re-reads `design.md` and matches the current task by text. If the text changed, the run stops.
 2. The binary repeats the pre-checks opted into `each_turn` from the worktree, then the worker implements the task. The
-   first turn of its conversation carries the task context, the design without its `## TODO` or `## Reviews`, and the
-   forward-looking sections of the latest handoff; fix rounds omit those documents and point at `design.md` on disk. The
-   prompt marks later open tasks as off-limits so the worker does not implement them early. It also asks for the task
-   note at `changes/<slug>/handoffs/notes/task-<n>.md`, with `Done`, `Deviations`, `Open issues`, `Next-phase notes`,
-   and optional `Commit`, written last and rewritten on a fix round. The task turn may correct the design's approach or
-   risks in place; no turn may reword a task. It stops only when a task is wrong or the design cannot work, and stale
-   design prose is corrected in place. See [worker sessions and prompt context](#worker-sessions-and-prompt-context).
+   first turn puts fixed sections first and per-task parts last. Its `## TODO` lists every phase and task, marks the
+   current task with `>`, and keeps later tasks as context only. `## Current task` comes last with the task text and
+   note path `changes/<slug>/handoffs/notes/task-<n>.md`, then the note sections (`Done`, `Deviations`, `Open issues`,
+   `Next-phase notes`, optional `Commit`) rewritten on a fix round. Fix rounds omit the documents and the TODO, because
+   the live conversation holds them, and point at `design.md` on disk. The task turn may correct the design's approach
+   or risks in place; no turn may reword a task. It stops only when a task is wrong or the design cannot work. See
+   [worker sessions and prompt context](#worker-sessions-and-prompt-context).
 3. It checks the task note after every worker turn for that task. A missing note or an empty `Done` gets one short
    note-fix turn in the live session, saved as `NoteAsked` on the run. That turn sits outside `max_rounds` and
    `implement.verify.max_fails`: a forgotten note is not a broken tree. If the note is still missing, the binary writes
@@ -327,7 +327,8 @@ A run works one task at a time:
    file in the worktree. The prompt states that the diff packet and verify summary are authoritative, forbids re-running
    test suites, linters, or check commands, and tells the reviewer to stop once its verdict and any done file are
    written. The binary copies the verdict to `.good-vibes/runs/<id>/` in the project. Every finding under `## Bad` is
-   mandatory and sends the work back; an approved review has no `## Bad` section. See [review verdicts](#review-verdicts).
+   mandatory and sends the work back; an approved review has no `## Bad` section. See
+   [review verdicts](#review-verdicts).
 7. When the task is approved, the binary ticks the box and writes a checkpoint.
 
 The binary records every configured check as a row on the run while the gate runs. Fixing checks fill their rows first,
@@ -436,7 +437,7 @@ later task's context. This holds for every runner and harness.
 
 The first turn of a session carries the static documents once:
 
-- The design, without its `## TODO` section. The prompt already lists the current phase's tasks.
+- The design, without its `## TODO` section. The prompt carries the TODO in its own section, so the plan appears once.
 - The proposal only when there is no design. The design is the technical contract. Final reviewers are the exception:
   they judge the change against the proposal's goals, so they always get it.
 - Only the `Deviations`, `Open issues`, and `Next-phase notes` sections of inlined handoffs. `Done`, `Files touched`,
@@ -451,10 +452,11 @@ The worker prompt carries a checks section built from `implement.verify`. It lis
 never names a command the config omits. It points the worker at `good-vibes verify <name>`, which runs a check in the
 run's environment and records a pass for the next gate, and at `good-vibes verify --exec -- <command>` for a narrower
 command that shares that environment without recording. A worker-run fixing check records its pass against the tree it
-leaves, so the task gate can reuse it. The binary still runs the full list once for everyone. A turn after a gate
-failure adds one rule: re-run each failing check with `good-vibes verify <name>` until it passes. The final worker gets
-the same list pointed at `good-vibes verify --exec -- <command>` alone, because the final gate never reuses a pass and
-its checks need not appear in `implement.verify`.
+leaves, so the task gate can reuse it. The binary still runs the full list once for everyone. The feedback section on a
+turn after a failure opens with the rule to re-run each failing check with `good-vibes verify <name>` until it passes.
+The final worker gets the same list pointed at `good-vibes verify --exec -- <command>` alone, because the final gate
+never reuses a pass and its checks need not appear in `implement.verify`; its verify failure block opens with the same
+rule pointed at `--exec`.
 
 When the task's worker session is still live and the last attempt failed only the gate, the next turn is a short gate
 fix prompt with the task, checks, and feedback; the phase list and documents stay out because the live conversation

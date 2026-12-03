@@ -471,15 +471,14 @@ func TestShouldSkipReview(t *testing.T) {
 func TestRenderWorkerAndReviewer(t *testing.T) {
 	t.Parallel()
 	worker := renderWorker(workerPrompt{
-		Slug:      "rate-limit-api",
-		Phase:     phaseOne(),
-		Task:      taskOne(),
-		TaskIndex: 1,
-		Global:    1,
-		Proposal:  "# Rate limit the API\n\n## Context\n\nTraffic spikes.\n",
-		Design:    "# Design\n\n## TODO\n",
-		Handoff:   "phase notes",
-		Feedback:  "fix the test",
+		Slug:     "rate-limit-api",
+		Todo:     []change.Phase{phaseOne()},
+		Task:     taskOne(),
+		Global:   1,
+		Proposal: "# Rate limit the API\n\n## Context\n\nTraffic spikes.\n",
+		Design:   "# Design\n\n## Approach\n\nSmall.\n",
+		Handoff:  "phase notes",
+		Feedback: "fix the test",
 		Checks: checksSection(
 			[]config.CheckConfig{{
 				Name:  "test",
@@ -487,12 +486,11 @@ func TestRenderWorkerAndReviewer(t *testing.T) {
 				Quick: "go test ./internal/tui/",
 				Fix:   true,
 			}},
-			false,
 		),
 		DesignPath: "changes/rate-limit-api/design.md",
 		NotePath:   "changes/rate-limit-api/handoffs/notes/task-1.md",
 	})
-	assert.Contains(t, worker, "# Task 1: First task")
+	assert.Contains(t, worker, "### Task 1: First task")
 	assert.Contains(t, worker, "Do not tick checkboxes")
 	assert.Contains(t, worker, "fix the test")
 	assert.Contains(t, worker,
@@ -591,9 +589,7 @@ func TestRenderOmitsResumedContext(t *testing.T) {
 	t.Parallel()
 	worker := renderWorker(workerPrompt{
 		Slug:       "rate-limit-api",
-		Phase:      phaseOne(),
 		Task:       taskOne(),
-		TaskIndex:  1,
 		Global:     1,
 		Feedback:   "fix the test",
 		DesignPath: "changes/rate-limit-api/design.md",
@@ -601,6 +597,7 @@ func TestRenderOmitsResumedContext(t *testing.T) {
 	assert.NotContains(t, worker, "## Proposal")
 	assert.NotContains(t, worker, "## Design")
 	assert.NotContains(t, worker, "## Latest handoff")
+	assert.NotContains(t, worker, "## TODO", "a continuing session already holds the plan")
 	assert.Contains(t, worker, "## Feedback from the last attempt")
 	assert.Contains(t, worker, "changes/rate-limit-api/design.md")
 
@@ -641,36 +638,105 @@ func TestRenderOmitsResumedContext(t *testing.T) {
 	assert.Contains(t, handoffReview, "## Verdict")
 }
 
-func TestRenderWorkerRedactsLaterTasks(t *testing.T) {
+func TestRenderTodoShowsEveryPhaseAndMarksTheCurrentTask(t *testing.T) {
 	t.Parallel()
-	phase := change.Phase{Number: 1, Name: "Storage", Tasks: []change.Task{
-		{Text: "First task", Line: 1},
-		{Text: "Second task", Line: 2},
-		{Text: "Third task", Line: 3},
-	}}
+	todo := []change.Phase{
+		{Number: 1, Name: "Phase 1: Storage", Tasks: []change.Task{
+			{Text: "First task", Line: 1, Done: true},
+			{Text: "Second task", Line: 2, Done: true},
+		}},
+		{Number: 2, Name: "Phase 2: API", Tasks: []change.Task{
+			{Text: "Third task", Line: 3},
+			{Text: "Fourth task", Line: 4},
+		}},
+	}
 
 	worker := renderWorker(workerPrompt{
-		Slug:      "rate-limit-api",
-		Phase:     phase,
-		Task:      phase.Tasks[1],
-		TaskIndex: 2,
-		Global:    2,
+		Slug:   "rate-limit-api",
+		Todo:   todo,
+		Task:   todo[1].Tasks[0],
+		Global: 3,
 	})
 
-	assert.Contains(t, worker, "> - [ ] Second task")
-	assert.Contains(t, worker, "  - [ ] First task", "earlier open tasks stay visible")
-	assert.NotContains(t, worker, "Third task")
-	assert.Contains(t, worker, "(later task — do not implement in this turn)")
+	assert.Contains(t, worker, "## TODO")
+	assert.Contains(t, worker, "Tasks after the one marked `>` are context only. Do not implement them.")
+	assert.Contains(t, worker, "### Phase 1: Storage")
+	assert.Contains(t, worker, "  - [x] First task")
+	assert.Contains(t, worker, "  - [x] Second task")
+	assert.Contains(t, worker, "### Phase 2: API")
+	assert.Contains(t, worker, "> - [ ] Third task")
+	assert.Contains(t, worker, "  - [ ] Fourth task", "later tasks show in full as context")
+}
+
+func TestRenderWorkerPutsCurrentTaskLast(t *testing.T) {
+	t.Parallel()
+	worker := renderWorker(workerPrompt{
+		Slug:       "rate-limit-api",
+		Todo:       []change.Phase{phaseOne()},
+		Task:       taskOne(),
+		Global:     1,
+		Proposal:   "# Proposal\n",
+		Design:     "# Design\n",
+		Handoff:    "phase notes",
+		Feedback:   "fix the test",
+		DesignPath: "changes/rate-limit-api/design.md",
+		NotePath:   "changes/rate-limit-api/handoffs/notes/task-1.md",
+	})
+
+	current := strings.Index(worker, "## Current task")
+	require.Positive(t, current, worker)
+	assert.Contains(t, worker[current:], "### Task 1: First task")
+	assert.Contains(t, worker[current:], "changes/rate-limit-api/handoffs/notes/task-1.md")
+	assert.NotContains(t, worker[:current], "Task 1: First task",
+		"no fixed section names the task")
+	assert.NotContains(t, worker[:current], "task-1.md",
+		"no fixed section names the note path")
+	assert.Greater(t, current, strings.Index(worker, "## Latest handoff"))
+	assert.Greater(t, current, strings.Index(worker, "## Feedback from the last attempt"))
+}
+
+func TestRenderWorkerPrefixIsStableAcrossTasks(t *testing.T) {
+	t.Parallel()
+	todo := []change.Phase{{Number: 1, Name: "Phase 1: Storage", Tasks: []change.Task{
+		{Text: "First task", Line: 1, Done: true},
+		{Text: "Second task", Line: 2, Done: true},
+		{Text: "Third task", Line: 3},
+		{Text: "Fourth task", Line: 4},
+	}}}
+	reason := func(global int) string {
+		return renderWorker(workerPrompt{
+			Slug:       "rate-limit-api",
+			Todo:       todo,
+			Task:       todo[0].Tasks[global-1],
+			Global:     global,
+			Proposal:   "# Proposal\n",
+			Design:     "# Design\n",
+			Handoff:    "phase notes",
+			DesignPath: "changes/rate-limit-api/design.md",
+			NotePath:   "changes/rate-limit-api/handoffs/notes/task.md",
+		})
+	}
+
+	task2, task3 := reason(2), reason(3)
+	todoAt := strings.Index(task2, "## TODO")
+	handoffAt := strings.Index(task2, "## Latest handoff")
+	require.Positive(t, todoAt, task2)
+	require.Positive(t, handoffAt, task2)
+	assert.Less(t, handoffAt, todoAt)
+	assert.Equal(t, task2[:todoAt], task3[:todoAt], "the fixed prefix caches across tasks")
+	assert.NotEqual(t, task2, task3)
 }
 
 func TestRenderWorkerMarksSiblingPhasesOffLimits(t *testing.T) {
 	t.Parallel()
 	worker := renderWorker(workerPrompt{
-		Slug:      "rate-limit-api",
-		Phase:     phaseOne(),
-		Task:      taskOne(),
-		TaskIndex: 1,
-		Global:    1,
+		Slug: "rate-limit-api",
+		Todo: []change.Phase{
+			phaseOne(),
+			{Number: 2, Name: "API", Tasks: []change.Task{{Text: "Sibling task"}}},
+		},
+		Task:   taskOne(),
+		Global: 1,
 		Siblings: []change.Phase{
 			{Number: 2, Name: "API"},
 			{Number: 3, Name: "Dashboard"},
@@ -678,6 +744,8 @@ func TestRenderWorkerMarksSiblingPhasesOffLimits(t *testing.T) {
 	})
 	assert.Contains(t, worker, "Phases 2 (API), 3 (Dashboard) are running in parallel elsewhere")
 	assert.Contains(t, worker, "their tasks are off-limits")
+	assert.Contains(t, worker, "### Phase 2: API\n\n(runs in another lane, off-limits)")
+	assert.NotContains(t, worker, "Sibling task")
 }
 
 func TestRenderPhaseFixRules(t *testing.T) {
@@ -689,13 +757,13 @@ func TestRenderPhaseFixRules(t *testing.T) {
 		DesignPath: "changes/rate-limit-api/design.md",
 		Checks: checksSection([]config.CheckConfig{
 			{Name: "test", Run: "go test ./..."},
-		}, false),
+		}),
 	})
 	assert.Contains(t, prompt, "- test: `go test ./...`")
 	assert.NotContains(t, prompt, "Run only the package tests you touch")
 	assert.NotContains(t, prompt, "Do not run `go test ./...`, linters, or `good-vibes check`")
-	assert.NotContains(t, prompt, "Before you end your turn")
 	assert.Contains(t, prompt, "handle the empty key")
+	assert.Contains(t, prompt, "## Current fix")
 }
 
 func phaseOne() change.Phase {

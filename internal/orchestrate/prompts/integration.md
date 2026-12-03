@@ -26,6 +26,8 @@ Resolve every conflict marker. Keep the intent of both sides; do not drop a phas
 {{end}}
 {{if .Verify}}
 
+Before you end your turn, re-run each failing check with `good-vibes verify <name>` until it passes.
+
 {{if .Sync}}The verify after the sync failed:{{else}}Combined verify failed after the group's phases landed:{{end}}
 
 ```text
@@ -56,7 +58,9 @@ Write `{{.NotePath}}` last, after the integration fix, with a `## Commit` sectio
 
 ## Feedback from the last integration round
 
-{{.Feedback}}
+{{if not .Verify}}Before you end your turn, re-run each failing check with `good-vibes verify <name>` until it passes.
+
+{{end}}{{.Feedback}}
 {{end}}
 {{if .Handoffs}}
 

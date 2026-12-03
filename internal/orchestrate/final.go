@@ -406,7 +406,7 @@ func (l *lane) finalWorkerTurn(
 		Proposal:   docs.Proposal,
 		Design:     docs.Design,
 		DesignPath: design.Path,
-		Checks:     finalChecksSection(final.Checks, failure != ""),
+		Checks:     finalChecksSection(final.Checks),
 	})
 	if err != nil {
 		return l.recorder().Stop(err.Error())

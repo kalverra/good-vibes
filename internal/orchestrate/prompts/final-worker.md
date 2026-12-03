@@ -5,7 +5,10 @@ ran the final verify commands on the whole change, or the final reviewers asked 
 
 ## Problem
 
-{{if .Verify}}Final verify failed:
+{{if .Verify}}Before you end your turn, re-run each failing check with `good-vibes verify --exec -- <command>` until it
+passes.
+
+Final verify failed:
 
 ```text
 {{.Verify}}

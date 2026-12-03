@@ -897,7 +897,7 @@ func (l *lane) phaseFixTurn(ctx context.Context, phase change.Phase) error {
 		Design:     docs.Design,
 		Handoff:    docs.Handoff,
 		Feedback:   l.feedback(),
-		Checks:     checksSection(verify.Checks, l.lastGateFailed()),
+		Checks:     checksSection(verify.Checks),
 		DesignPath: filepath.Join(l.changes.Dir(l.r.opts.Slug), change.DesignFile),
 		NotePath:   l.phaseFixNotePath(phase.Number),
 		Siblings:   l.siblings(todo, phase),
@@ -1235,7 +1235,7 @@ func (l *lane) workerTurn(
 	designPath := filepath.Join(l.changes.Dir(l.r.opts.Slug), change.DesignFile)
 	notePath := l.taskNotePath(global)
 	verify := l.r.opts.Config.Implement.Verify
-	checks := checksSection(verify.Checks, l.lastGateFailed())
+	checks := checksSection(verify.Checks)
 	prompt := ""
 	if l.gateFixEligible() {
 		// The live session already holds the task and its documents, so the
@@ -1251,15 +1251,22 @@ func (l *lane) workerTurn(
 		})
 	} else {
 		docs := l.promptDocs("worker", designBody, l.latestHandoff)
+		var todo []change.Phase
 		earlier := ""
 		if docs.Fresh {
+			// Re-read the design so the TODO's ticks are current, and give the
+			// whole plan to the fresh session only; a fix round already holds it.
+			loaded, _, err := l.loadTodo()
+			if err != nil {
+				return err
+			}
+			todo = loaded.Phases
 			earlier = change.EarlierTasksBrief(l.earlierTaskNotes(phase, global))
 		}
 		prompt = renderWorker(workerPrompt{
 			Slug:       l.r.opts.Slug,
-			Phase:      phase,
+			Todo:       todo,
 			Task:       task,
-			TaskIndex:  l.cur().Task,
 			Global:     global,
 			Proposal:   docs.Proposal,
 			Design:     docs.Design,

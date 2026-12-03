@@ -1,6 +1,6 @@
 ---
 slug: worker-task-context
-status: designed
+status: implementing
 created: "2026-12-02"
 summary: A task worker's first prompt carries the phase's full task list and the files the phase has changed so far, with the parts that stay fixed for the run placed first so they cache.
 accepted_by:

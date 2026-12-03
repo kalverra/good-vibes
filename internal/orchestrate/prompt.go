@@ -12,10 +12,10 @@ import (
 
 // workerPrompt is the context for one worker turn.
 type workerPrompt struct {
-	Slug       string
-	Phase      change.Phase
+	Slug string
+	// Todo is every phase in the design, so the worker sees the whole plan.
+	Todo       []change.Phase
 	Task       change.Task
-	TaskIndex  int // position within the phase, 1-based
 	Global     int
 	Proposal   string
 	Design     string
@@ -33,35 +33,19 @@ type workerPrompt struct {
 	Siblings []change.Phase
 }
 
-// renderWorker builds the worker's task prompt.
+// renderWorker builds the worker's task prompt. Parts fixed for the run or lane
+// come first, so a provider's prefix cache can reuse them across tasks. The
+// per-task parts follow, with the task to implement last.
 func renderWorker(p workerPrompt) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "# Task %d: %s\n\n", p.Global, p.Task.Text)
 	fmt.Fprintf(
 		&b,
 		"You are the worker for the change %q in the run worktree.\n",
 		p.Slug,
 	)
-	fmt.Fprintf(&b, "The run worktree is the truth. Implement only the current task.\n\n")
+	fmt.Fprintf(&b, "The run worktree is the truth. Implement only the task under Current task.\n\n")
 
-	fmt.Fprintf(&b, "## Phase %d: %s\n\n", p.Phase.Number, p.Phase.Name)
-	for i, task := range p.Phase.Tasks {
-		box := "[ ]"
-		if task.Done {
-			box = "[x]"
-		}
-		marker := " "
-		text := task.Text
-		switch {
-		case i+1 == p.TaskIndex:
-			marker = ">"
-		case !task.Done && i+1 > p.TaskIndex:
-			text = "(later task — do not implement in this turn)"
-		}
-		fmt.Fprintf(&b, "%s - %s %s\n", marker, box, text)
-	}
-
-	b.WriteString("\n## Rules\n\n")
+	b.WriteString("## Rules\n\n")
 	b.WriteString("- Do only this task. Do not start the next one.\n")
 	if len(p.Siblings) > 0 {
 		fmt.Fprintf(&b, "- Phases %s are running in parallel elsewhere; their tasks are off-limits.\n",
@@ -75,19 +59,19 @@ func renderWorker(p workerPrompt) string {
 	fmt.Fprintf(&b, "- Write docs the task names under docs/.\n")
 	fmt.Fprintf(&b, "- The design lives at %s.\n", p.DesignPath)
 
-	writeTaskNotes(&b, p.NotePath, p.DesignPath)
+	writeTaskNotes(&b, p.DesignPath)
 	writeChecks(&b, p.Checks)
-	writeEarlierTasks(&b, p.Earlier)
-
-	if strings.TrimSpace(p.Feedback) != "" {
-		b.WriteString("\n## Feedback from the last attempt\n\n")
-		b.WriteString(strings.TrimSpace(p.Feedback))
-		b.WriteString("\n")
-	}
-
 	writeSection(&b, "Proposal", p.Proposal)
 	writeSection(&b, "Design", p.Design)
 	writeSection(&b, "Latest handoff", p.Handoff)
+
+	if len(p.Todo) > 0 {
+		b.WriteString("\n")
+		b.WriteString(renderTodo(p.Todo, p.Siblings, p.Global))
+	}
+	writeEarlierTasks(&b, p.Earlier)
+	writeFeedback(&b, "Feedback from the last attempt", p.Feedback, false)
+	writeCurrentTask(&b, p.Global, p.Task.Text, p.NotePath)
 	return b.String()
 }
 
@@ -96,11 +80,12 @@ const commitNoteGuidance = "- Commit: first line is an imperative, capitalized s
 	"blank line; then 1-3 sentences explaining why the change was made rather than restating the diff.\n\n"
 
 // writeTaskNotes tells a task worker how to write the note the phase handoff
-// reads. The design-correction rule lives here, while the task is live, instead
-// of at the phase end.
-func writeTaskNotes(b *strings.Builder, notePath, designPath string) {
+// reads. The note path lives under Current task, which stays per task. The
+// design-correction rule lives here, while the task is live, instead of at the
+// phase end.
+func writeTaskNotes(b *strings.Builder, designPath string) {
 	b.WriteString("\n## Task notes\n\n")
-	fmt.Fprintf(b, "Write `%s` last, after the code, with these sections:\n\n", notePath)
+	b.WriteString("Write the note with these sections:\n\n")
 	b.WriteString("- Done: what landed, in one to five bullets.\n")
 	b.WriteString("- Deviations: where the design was wrong and what you did instead. \"None.\" when nothing.\n")
 	b.WriteString("- Open issues: anything the next phase must know.\n")
@@ -111,17 +96,103 @@ func writeTaskNotes(b *strings.Builder, notePath, designPath string) {
 	b.WriteString("never reword a task.\n")
 }
 
-// writePhaseFixNote tells a phase fix worker where its note goes. The phase
-// handoff reads it beside the task notes.
-func writePhaseFixNote(b *strings.Builder, phase int, notePath string) {
+// writePhaseFixNote tells a phase fix worker how to write the note the phase
+// handoff reads. Current fix names the note path.
+func writePhaseFixNote(b *strings.Builder, phase int) {
 	b.WriteString("\n## Phase fix note\n\n")
-	fmt.Fprintf(b, "Write `%s` last, after the fix, with these sections:\n\n", notePath)
+	b.WriteString("Write the note with these sections:\n\n")
 	b.WriteString("- Done: what the fix changed, in one to five bullets.\n")
 	b.WriteString("- Deviations: where the design was wrong and what you did instead. \"None.\" when nothing.\n")
 	b.WriteString("- Open issues: anything the next phase must know.\n")
 	b.WriteString("- Next-phase notes\n")
 	b.WriteString(commitNoteGuidance)
 	fmt.Fprintf(b, "Describe the final state of phase %d.\n", phase)
+}
+
+// renderTodo writes every phase in the design and marks the current task. The
+// whole plan gives the worker context without another read of design.md. A
+// sibling phase's tasks run in another lane, so only its heading is shown.
+func renderTodo(phases, siblings []change.Phase, current int) string {
+	var b strings.Builder
+	b.WriteString("## TODO\n\n")
+	b.WriteString("Tasks after the one marked `>` are context only. Do not implement them.\n")
+	index := 0
+	for _, phase := range phases {
+		fmt.Fprintf(&b, "\n### Phase %d: %s\n\n", phase.Number, displayPhaseName(phase))
+		if isSiblingPhase(siblings, phase.Number) {
+			b.WriteString("(runs in another lane, off-limits)\n")
+			index += len(phase.Tasks)
+			continue
+		}
+		for _, task := range phase.Tasks {
+			index++
+			box := "[ ]"
+			if task.Done {
+				box = "[x]"
+			}
+			marker := " "
+			if index == current {
+				marker = ">"
+			}
+			fmt.Fprintf(&b, "%s - %s %s\n", marker, box, task.Text)
+		}
+	}
+	return b.String()
+}
+
+// isSiblingPhase reports whether a phase runs in another lane.
+func isSiblingPhase(siblings []change.Phase, number int) bool {
+	for _, sibling := range siblings {
+		if sibling.Number == number {
+			return true
+		}
+	}
+	return false
+}
+
+// writeCurrentTask names the one task this turn implements and where its note
+// goes. It comes last so the task is the final thing the worker reads.
+func writeCurrentTask(b *strings.Builder, global int, text, notePath string) {
+	b.WriteString("\n## Current task\n\n")
+	fmt.Fprintf(b, "### Task %d: %s\n\n", global, text)
+	if strings.TrimSpace(notePath) != "" {
+		fmt.Fprintf(b, "Write the task note at `%s` last, after the code.\n", notePath)
+	}
+}
+
+// writeCurrentFix names the phase this review fix closes and where its note
+// goes. It comes last so the phase is the final thing the worker reads.
+func writeCurrentFix(b *strings.Builder, phase change.Phase, notePath string) {
+	b.WriteString("\n## Current fix\n\n")
+	fmt.Fprintf(b, "### Phase %d: %s\n\n", phase.Number, displayPhaseName(phase))
+	if strings.TrimSpace(notePath) != "" {
+		fmt.Fprintf(b, "Write the phase fix note at `%s` last, after the fix.\n", notePath)
+	}
+}
+
+// writeFeedback appends a failure's feedback, with the checks re-run rule first.
+// The rule lives here because this section only appears after a failed attempt,
+// and keeping it out of the checks section lets that section cache across turns.
+func writeFeedback(b *strings.Builder, title, feedback string, final bool) {
+	feedback = strings.TrimSpace(feedback)
+	if feedback == "" {
+		return
+	}
+	fmt.Fprintf(b, "\n## %s\n\n", title)
+	b.WriteString(reRunRule(final))
+	b.WriteString("\n\n")
+	b.WriteString(feedback)
+	b.WriteString("\n")
+}
+
+// reRunRule tells a worker to confirm its fixes against the checks that failed.
+func reRunRule(final bool) string {
+	if final {
+		return "Before you end your turn, re-run each failing check " +
+			"with `good-vibes verify --exec -- <command>` until it passes."
+	}
+	return "Before you end your turn, re-run each failing check " +
+		"with `good-vibes verify <name>` until it passes."
 }
 
 // writeEarlierTasks appends the brief of earlier tasks in the phase, or
@@ -172,19 +243,19 @@ func writeChecks(b *strings.Builder, checks string) {
 }
 
 // checksSection tells a task worker which commands the binary runs after its
-// turn. failed adds the re-run rule for a turn that follows a gate failure.
-func checksSection(checks []config.CheckConfig, failed bool) string {
-	return renderChecks(checks, failed, false)
+// turn. The re-run rule for a failed attempt lives in the feedback section.
+func checksSection(checks []config.CheckConfig) string {
+	return renderChecks(checks, false)
 }
 
 // finalChecksSection is checksSection for the final worker. The final gate
 // never reuses a pass, and its checks may not appear in implement.verify, so it
 // points at verify --exec, which runs any command in the run's environment.
-func finalChecksSection(checks []config.CheckConfig, failed bool) string {
-	return renderChecks(checks, failed, true)
+func finalChecksSection(checks []config.CheckConfig) string {
+	return renderChecks(checks, true)
 }
 
-func renderChecks(checks []config.CheckConfig, failed, final bool) string {
+func renderChecks(checks []config.CheckConfig, final bool) string {
 	var b strings.Builder
 	b.WriteString("## Checks\n\n")
 	fixing := 0
@@ -210,14 +281,6 @@ func renderChecks(checks []config.CheckConfig, failed, final bool) string {
 	}
 	if len(checks) > 0 {
 		b.WriteString(verifyHints(checks, final))
-	}
-	if failed {
-		b.WriteString("\nBefore you end your turn, re-run each failing check ")
-		if final {
-			b.WriteString("with `good-vibes verify --exec -- <command>` until it passes.\n")
-		} else {
-			b.WriteString("with `good-vibes verify <name>` until it passes.\n")
-		}
 	}
 	return b.String()
 }
@@ -292,12 +355,7 @@ func renderGateFix(p gateFixPrompt) string {
 	fmt.Fprintf(&b, "- The design lives at %s.\n", p.DesignPath)
 
 	writeChecks(&b, p.Checks)
-
-	if strings.TrimSpace(p.Feedback) != "" {
-		b.WriteString("\n## Feedback from the last attempt\n\n")
-		b.WriteString(strings.TrimSpace(p.Feedback))
-		b.WriteString("\n")
-	}
+	writeFeedback(&b, "Feedback from the last attempt", p.Feedback, false)
 	return b.String()
 }
 
@@ -356,24 +414,15 @@ type phaseFixPrompt struct {
 	Siblings   []change.Phase
 }
 
-// renderPhaseFix asks the worker to fix the issues a phase review found.
+// renderPhaseFix asks the worker to fix the issues a phase review found. Like
+// renderWorker, the fixed parts come first and the phase to close comes last.
 func renderPhaseFix(p phaseFixPrompt) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "# Fix phase %d: %s\n\n", p.Phase.Number, p.Phase.Name)
 	fmt.Fprintf(&b, "You are the worker for the change %q in the run worktree.\n", p.Slug)
 	b.WriteString("Reviewers found issues in the full phase diff. Fix every one and close the phase, ")
 	b.WriteString("do not start the next one.\n\n")
 
-	b.WriteString("## Phase tasks\n\n")
-	for _, task := range p.Phase.Tasks {
-		box := "[ ]"
-		if task.Done {
-			box = "[x]"
-		}
-		fmt.Fprintf(&b, "- %s %s\n", box, task.Text)
-	}
-
-	b.WriteString("\n## Rules\n\n")
+	b.WriteString("## Rules\n\n")
 	b.WriteString("- Fix every phase review issue. Do not start or reword a task.\n")
 	if len(p.Siblings) > 0 {
 		fmt.Fprintf(&b, "- Phases %s are running in parallel elsewhere; their tasks are off-limits.\n",
@@ -385,18 +434,23 @@ func renderPhaseFix(p phaseFixPrompt) string {
 	fmt.Fprintf(&b, "- Write docs the task names under docs/.\n")
 	fmt.Fprintf(&b, "- The design lives at %s.\n", p.DesignPath)
 
-	writePhaseFixNote(&b, p.Phase.Number, p.NotePath)
+	writePhaseFixNote(&b, p.Phase.Number)
 	writeChecks(&b, p.Checks)
-
-	if strings.TrimSpace(p.Feedback) != "" {
-		b.WriteString("\n## Reviewer feedback\n\n")
-		b.WriteString(strings.TrimSpace(p.Feedback))
-		b.WriteString("\n")
-	}
-
 	writeSection(&b, "Proposal", p.Proposal)
 	writeSection(&b, "Design", p.Design)
 	writeSection(&b, "Latest handoff", p.Handoff)
+
+	b.WriteString("\n## Phase tasks\n\n")
+	for _, task := range p.Phase.Tasks {
+		box := "[ ]"
+		if task.Done {
+			box = "[x]"
+		}
+		fmt.Fprintf(&b, "- %s %s\n", box, task.Text)
+	}
+
+	writeFeedback(&b, "Reviewer feedback", p.Feedback, false)
+	writeCurrentFix(&b, p.Phase, p.NotePath)
 	return b.String()
 }
 
