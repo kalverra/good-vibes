@@ -9,6 +9,7 @@ pre-commit:
     gv-fix:
       tags: lint
       run: go run ./cmd/good-vibes fix --fast --no-checks
+      stage_fixed: true
 
     betterleaks:
       tags: security
