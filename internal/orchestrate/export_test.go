@@ -70,6 +70,11 @@ func (h *WindowTestHelper) AddRoleDuration(role string, d time.Duration) {
 	h.l.addRoleDuration(role, d)
 }
 
+// AddVerifyDuration records a gate duration against the window.
+func (h *WindowTestHelper) AddVerifyDuration(d time.Duration) {
+	h.l.addVerifyDuration(d)
+}
+
 // Save persists the lane and run record.
 func (h *WindowTestHelper) Save() error {
 	return h.l.save()

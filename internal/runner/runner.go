@@ -291,6 +291,9 @@ type roleAdapter struct {
 	model    string
 	ledgerID string
 	counted  map[string]harness.Usage
+	// commandsSeen is how many of the session's shell commands earlier turns
+	// already returned, so each turn reports only its own tail.
+	commandsSeen int
 }
 
 // Name renders the role for logs.
@@ -398,10 +401,10 @@ func (a *roleAdapter) ensure(ctx context.Context, req harness.Request) (agentInf
 	a.name = a.base
 
 	// The token is never a harness session ID, so the agent always starts with
-	// an empty conversation. A harness that keeps a usage ledger gets a pin so
-	// this process can find the session it started.
+	// an empty conversation. A harness that keeps a usage ledger or command log
+	// gets a pin so this process can find the session it started.
 	pin := ""
-	if _, ok := a.inner.(harness.Ledger); ok {
+	if a.readsSession() {
 		pin = newSessionPin()
 	}
 	start, err := a.starter.Start(harness.Request{
@@ -427,6 +430,7 @@ func (a *roleAdapter) ensure(ctx context.Context, req harness.Request) (agentInf
 	a.model = req.Model
 	a.ledgerID = ""
 	a.counted = nil
+	a.commandsSeen = 0
 	a.runner.preferSpare(a.role, a.alt)
 	if err := a.checkAgent(info); err != nil {
 		return agentInfo{}, false, err
@@ -497,10 +501,17 @@ func (a *roleAdapter) keep(req harness.Request) bool {
 // ledger reads nothing. Only a resumed turn may use such an agent, and the next
 // turn starts a fresh one with a pin.
 func (a *roleAdapter) needsPin() bool {
-	if _, ok := a.inner.(harness.Ledger); !ok {
-		return false
+	return a.readsSession() && a.pin == ""
+}
+
+// readsSession reports whether the harness keeps a session record this process
+// can read back, either spend or shell commands.
+func (a *roleAdapter) readsSession() bool {
+	if _, ok := a.inner.(harness.Ledger); ok {
+		return true
 	}
-	return a.pin == ""
+	_, ok := a.inner.(harness.CommandLog)
+	return ok
 }
 
 // newSessionToken returns a token no other process or session can match.
@@ -534,19 +545,22 @@ func newSessionPin() string {
 // catalog, with the launched model standing in for an empty model key. One
 // model without a price leaves the rest of the turn's cost intact, so the sum
 // is a lower bound rather than zero. A changed ledger id starts a fresh
-// baseline. A read error warns once and leaves the turn without usage.
-func (a *roleAdapter) usage() (*harness.Usage, []harness.Usage) {
+// baseline. A read error warns once and leaves the turn without usage. The
+// third result is the turn's new shell commands when the harness keeps a
+// command log.
+func (a *roleAdapter) usage() (*harness.Usage, []harness.Usage, []harness.CommandRun) {
 	ledger, ok := a.inner.(harness.Ledger)
 	if !ok || a.pin == "" {
-		return nil, nil
+		return nil, nil, a.newCommands()
 	}
 	totals, id, err := ledger.SessionUsage(a.runner.worktree, a.pin)
 	if err != nil {
 		a.runner.warnOnce("read %s usage for %s: %v", a.inner.Name(), a.name, err)
-		return nil, nil
+		return nil, nil, nil
 	}
 	if id != a.ledgerID {
 		a.counted = nil
+		a.commandsSeen = 0
 	}
 	a.ledgerID = id
 
@@ -559,6 +573,8 @@ func (a *roleAdapter) usage() (*harness.Usage, []harness.Usage) {
 			OutputTokens:     total.OutputTokens - previous.OutputTokens,
 			CacheReadTokens:  total.CacheReadTokens - previous.CacheReadTokens,
 			CacheWriteTokens: total.CacheWriteTokens - previous.CacheWriteTokens,
+			ModelMS:          total.ModelMS - previous.ModelMS,
+			CommandMS:        total.CommandMS - previous.CommandMS,
 		}
 		if total.HasCost {
 			spent.CostUSD = total.CostUSD - previous.CostUSD
@@ -570,6 +586,7 @@ func (a *roleAdapter) usage() (*harness.Usage, []harness.Usage) {
 		}
 	}
 	a.counted = next
+	commands := a.newCommands()
 
 	byModel := make([]harness.Usage, 0, len(delta))
 	var sum harness.Usage
@@ -599,26 +616,51 @@ func (a *roleAdapter) usage() (*harness.Usage, []harness.Usage) {
 		sum.OutputTokens += spent.OutputTokens
 		sum.CacheReadTokens += spent.CacheReadTokens
 		sum.CacheWriteTokens += spent.CacheWriteTokens
+		sum.ModelMS += spent.ModelMS
+		sum.CommandMS += spent.CommandMS
 		sum.CostUSD += spent.CostUSD
 		anyCost = anyCost || spent.HasCost
 	}
 	if !usageSpent(sum) {
-		return nil, nil
+		return nil, nil, commands
 	}
 	sort.Slice(byModel, func(i, j int) bool { return byModel[i].Model < byModel[j].Model })
 	// A model priced while another stays unknown still contributes its cost, so
 	// the sum is a lower bound rather than zero.
 	sum.HasCost = anyCost
-	return &sum, byModel
+	return &sum, byModel, commands
 }
 
-// usageSpent reports whether a usage delta carries any spend.
+// newCommands returns the shell commands the session ran since the last turn.
+// A read error warns once and leaves the count alone, so the next successful
+// read returns the commands this turn missed.
+func (a *roleAdapter) newCommands() []harness.CommandRun {
+	log, ok := a.inner.(harness.CommandLog)
+	if !ok || a.pin == "" {
+		return nil
+	}
+	all, err := log.SessionCommands(a.runner.worktree, a.pin)
+	if err != nil {
+		a.runner.warnOnce("read %s commands for %s: %v", a.inner.Name(), a.name, err)
+		return nil
+	}
+	if a.commandsSeen > len(all) {
+		a.commandsSeen = 0
+	}
+	fresh := all[a.commandsSeen:]
+	a.commandsSeen = len(all)
+	return append([]harness.CommandRun(nil), fresh...)
+}
+
+// usageSpent reports whether a usage delta carries any spend or recorded time.
 func usageSpent(usage harness.Usage) bool {
 	return usage.InputTokens != 0 ||
 		usage.OutputTokens != 0 ||
 		usage.CacheReadTokens != 0 ||
 		usage.CacheWriteTokens != 0 ||
-		usage.CostUSD != 0
+		usage.CostUSD != 0 ||
+		usage.ModelMS != 0 ||
+		usage.CommandMS != 0
 }
 
 // checkAgent rejects a live agent that belongs to something else.
@@ -765,7 +807,7 @@ func (a *roleAdapter) finish(ctx context.Context, req harness.Request) (harness.
 	a.transcript(ctx, req)
 	if info.Status == statusBlocked {
 		result := a.blocked(true)
-		result.Usage, result.ByModel = a.usage()
+		result.Usage, result.ByModel, result.Commands = a.usage()
 		return result, nil
 	}
 	if info.Status != statusIdle && info.Status != statusDone {
@@ -777,7 +819,7 @@ func (a *roleAdapter) finish(ctx context.Context, req harness.Request) (harness.
 		)
 	}
 	result := a.settled()
-	result.Usage, result.ByModel = a.usage()
+	result.Usage, result.ByModel, result.Commands = a.usage()
 	return result, nil
 }
 

@@ -499,9 +499,10 @@ func (m *dashModel) focusBodyHeight() int {
 	return max(m.height-5, 6)
 }
 
-// renderUsage replaces Event Log with the run's token, model, and role
-// breakdown. Models and roles come from the loaded run view, so the pane always
-// agrees with status and the panel.
+// renderUsage replaces Event Log with the run's token, model, time, and role
+// breakdown. Every table comes from the loaded run view, so the pane agrees
+// with status and the panel. The Time block uses the same rollup function as
+// summary.md and appears only when a harness recorded a ledger field.
 func (m *dashModel) renderUsage(width int) string {
 	var b strings.Builder
 	b.WriteString(activityDivider("Usage", "u activity", width))
@@ -535,6 +536,28 @@ func (m *dashModel) renderUsage(width int) string {
 			b.WriteByte('\n')
 		}
 	}
+	if usage.HasLedger() {
+		var commands []orchestrate.CommandStat
+		var checks []orchestrate.CheckState
+		if m.runView.Run != nil {
+			commands = m.runView.Run.Commands
+			checks = m.runView.Run.CheckRows()
+		}
+		ledger := orchestrate.BuildTimeLedger(usage, commands, checks)
+		if len(ledger.Buckets) > 0 {
+			b.WriteString(subtleStyle.Render(fit("Time", width)))
+			b.WriteByte('\n')
+			for _, bucket := range ledger.Buckets {
+				right := subtleStyle.Render(
+					formatPlanDuration(time.Duration(bucket.DurationMS)*time.Millisecond) +
+						fmt.Sprintf("  %.0f%%  ", bucket.Share*100) +
+						timeShareBar(bucket.Share),
+				)
+				b.WriteString(planLine("  "+bucket.Label, right, width))
+				b.WriteByte('\n')
+			}
+		}
+	}
 	shares := usage.RoleShares()
 	if len(shares) > 0 {
 		b.WriteString(subtleStyle.Render(fit("Roles", width)))
@@ -559,6 +582,17 @@ func (m *dashModel) renderUsage(width int) string {
 		}
 	}
 	return strings.TrimRight(b.String(), "\n")
+}
+
+// timeBarCells is how many cells the Usage view's time bar spans.
+const timeBarCells = 10
+
+// timeShareBar renders a bucket's share as a ten-cell bar. A share over one
+// fills the bar, so a rounded bucket never draws past its column.
+func timeShareBar(share float64) string {
+	filled := int(max(share, 0)*timeBarCells + 0.5)
+	filled = min(max(filled, 0), timeBarCells)
+	return strings.Repeat("█", filled) + strings.Repeat("░", timeBarCells-filled)
 }
 
 // usageKindLines names the four token kinds and the cache hit rate. The second

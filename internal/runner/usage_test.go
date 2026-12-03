@@ -17,12 +17,15 @@ import (
 // fakeLedger answers SessionUsage from one accumulating map, so a test can
 // advance a session's totals between turns.
 type fakeLedger struct {
-	totals map[string]harness.Usage
-	id     string
-	err    error
-	calls  int
-	dirs   []string
-	pins   []string
+	totals       map[string]harness.Usage
+	id           string
+	err          error
+	commands     []harness.CommandRun
+	commandErr   error
+	calls        int
+	commandCalls int
+	dirs         []string
+	pins         []string
 }
 
 func (f *fakeLedger) SessionUsage(dir, session string) (map[string]harness.Usage, string, error) {
@@ -37,7 +40,15 @@ func (f *fakeLedger) SessionUsage(dir, session string) (map[string]harness.Usage
 	return totals, f.id, nil
 }
 
-// ledgerAdapter is a starter that also reads its own ledger.
+func (f *fakeLedger) SessionCommands(string, string) ([]harness.CommandRun, error) {
+	f.commandCalls++
+	if f.commandErr != nil {
+		return nil, f.commandErr
+	}
+	return f.commands, nil
+}
+
+// ledgerAdapter is a starter that also reads its own ledger and command log.
 type ledgerAdapter struct {
 	fakeAdapter
 	ledger harness.Ledger
@@ -45,6 +56,14 @@ type ledgerAdapter struct {
 
 func (a ledgerAdapter) SessionUsage(dir, session string) (map[string]harness.Usage, string, error) {
 	return a.ledger.SessionUsage(dir, session)
+}
+
+func (a ledgerAdapter) SessionCommands(dir, session string) ([]harness.CommandRun, error) {
+	log, ok := a.ledger.(harness.CommandLog)
+	if !ok {
+		return nil, nil
+	}
+	return log.SessionCommands(dir, session)
 }
 
 // testPrices prices two Claude models so a test can tell a recorded cost from
@@ -99,7 +118,10 @@ func TestUsageReturnsOnlyEachTurnDelta(t *testing.T) {
 	ledger := &fakeLedger{
 		id: "session-1",
 		totals: map[string]harness.Usage{
-			"claude-sonnet": {InputTokens: 100, OutputTokens: 10, CostUSD: 0.10, HasCost: true},
+			"claude-sonnet": {
+				InputTokens: 100, OutputTokens: 10, CostUSD: 0.10, HasCost: true,
+				ModelMS: 6000, CommandMS: 3000,
+			},
 		},
 	}
 	adapter, runner := wrapLedger(t, fake, ledger, nil)
@@ -110,14 +132,21 @@ func TestUsageReturnsOnlyEachTurnDelta(t *testing.T) {
 	assert.Equal(t, 10, first.Usage.OutputTokens)
 	assert.InDelta(t, 0.10, first.Usage.CostUSD, 1e-9)
 	assert.True(t, first.Usage.HasCost)
+	assert.Equal(t, int64(6000), first.Usage.ModelMS)
+	assert.Equal(t, int64(3000), first.Usage.CommandMS)
+	require.Len(t, first.ByModel, 1)
+	assert.Equal(t, int64(6000), first.ByModel[0].ModelMS, "the model entry keeps its own split")
 
 	ledger.totals["claude-sonnet"] = harness.Usage{
 		InputTokens: 250, OutputTokens: 25, CostUSD: 0.25, HasCost: true,
+		ModelMS: 9000, CommandMS: 4000,
 	}
 	second := runUsageTurn(t, adapter, runner.worktree, "two", first.Session, "claude-sonnet")
 	require.NotNil(t, second.Usage)
 	assert.Equal(t, 150, second.Usage.InputTokens)
 	assert.Equal(t, 15, second.Usage.OutputTokens)
+	assert.Equal(t, int64(3000), second.Usage.ModelMS, "the split is a delta too")
+	assert.Equal(t, int64(1000), second.Usage.CommandMS)
 	assert.InDelta(t, 0.15, second.Usage.CostUSD, 1e-9)
 	assert.True(t, second.Usage.HasCost)
 	assert.Len(t, fake.callsMatching("agent", "start"), 1, "the session is reused")
@@ -423,4 +452,85 @@ func TestUsageBlockedTurnAfterPromptCounts(t *testing.T) {
 	require.True(t, result.Prompted)
 	require.NotNil(t, result.Usage)
 	assert.Equal(t, 100, result.Usage.InputTokens)
+}
+
+// TestUsageReturnsNewCommandTail keeps each turn's command list to the commands
+// that turn added, the same way spend is a delta.
+func TestUsageReturnsNewCommandTail(t *testing.T) {
+	t.Parallel()
+	fake := newFakeHerdr()
+	ledger := &fakeLedger{
+		id: "session-1",
+		totals: map[string]harness.Usage{
+			"claude-sonnet": {InputTokens: 10, HasCost: true, CostUSD: 0.01},
+		},
+		commands: []harness.CommandRun{{Command: "go test ./...", DurationMS: 2000}},
+	}
+	adapter, runner := wrapLedger(t, fake, ledger, nil)
+
+	first := runUsageTurn(t, adapter, runner.worktree, "one", "", "claude-sonnet")
+	assert.Equal(t, []harness.CommandRun{
+		{Command: "go test ./...", DurationMS: 2000},
+	}, first.Commands)
+
+	ledger.commands = append(ledger.commands, harness.CommandRun{Command: "go build ./...", DurationMS: 1000})
+	second := runUsageTurn(t, adapter, runner.worktree, "two", first.Session, "claude-sonnet")
+	assert.Equal(t, []harness.CommandRun{
+		{Command: "go build ./...", DurationMS: 1000},
+	}, second.Commands, "the first turn's command is not counted again")
+}
+
+// TestUsageCommandTailResetsWhenLedgerIDChanges starts a fresh command count
+// when the session switches, as it does for totals.
+func TestUsageCommandTailResetsWhenLedgerIDChanges(t *testing.T) {
+	t.Parallel()
+	fake := newFakeHerdr()
+	ledger := &fakeLedger{
+		id: "session-1",
+		totals: map[string]harness.Usage{
+			"claude-sonnet": {InputTokens: 10, HasCost: true, CostUSD: 0.01},
+		},
+		commands: []harness.CommandRun{{Command: "go test ./...", DurationMS: 2000}},
+	}
+	adapter, runner := wrapLedger(t, fake, ledger, nil)
+
+	first := runUsageTurn(t, adapter, runner.worktree, "one", "", "claude-sonnet")
+	require.Len(t, first.Commands, 1)
+
+	// A /clear replaces the session's command list. The new list is read from
+	// the start instead of being sliced past the old count.
+	ledger.id = "session-2"
+	ledger.commands = []harness.CommandRun{{Command: "go vet ./...", DurationMS: 500}}
+	second := runUsageTurn(t, adapter, runner.worktree, "two", first.Session, "claude-sonnet")
+	assert.Equal(t, []harness.CommandRun{
+		{Command: "go vet ./...", DurationMS: 500},
+	}, second.Commands)
+}
+
+// TestUsageCommandReadErrorWarnsOnce keeps the turn's spend when its command
+// log cannot be read, and warns only once per runner.
+func TestUsageCommandReadErrorWarnsOnce(t *testing.T) {
+	t.Parallel()
+	fake := newFakeHerdr()
+	ledger := &fakeLedger{
+		id: "session-1",
+		totals: map[string]harness.Usage{
+			"claude-sonnet": {InputTokens: 10, HasCost: true, CostUSD: 0.01},
+		},
+		commandErr: errors.New("command log unavailable"),
+	}
+	var stderr strings.Builder
+	adapter, runner := wrapLedger(t, fake, ledger, func(opts *Options) {
+		opts.Prices = testPrices()
+		opts.Stderr = &stderr
+	})
+
+	first := runUsageTurn(t, adapter, runner.worktree, "one", "", "claude-sonnet")
+	require.NotNil(t, first.Usage, "a command read error does not drop the turn's spend")
+	assert.Empty(t, first.Commands)
+	second := runUsageTurn(t, adapter, runner.worktree, "two", first.Session, "claude-sonnet")
+	assert.Empty(t, second.Commands)
+	assert.Equal(t, 1, strings.Count(stderr.String(), "warning:"), "the warning repeats once per runner")
+	assert.Contains(t, stderr.String(), "command log unavailable")
+	assert.Equal(t, 2, ledger.commandCalls, "a failed read is retried on the next turn")
 }

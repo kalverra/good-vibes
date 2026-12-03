@@ -38,6 +38,23 @@ same fields plus the lane's branch, worktree, and status. The cursor holds:
 `no_change` counts fix turns in a row after a failed gate that changed nothing in the worktree. A changed turn or a
 passing gate zeroes it; two in a row stop the run, and a resume starts it at zero.
 
+## Commands
+
+A hosted OpenCode turn reports the shell commands it ran. The run saves the slowest of them in a `commands` array on the
+run record, so the summary and the views can show where command time went:
+
+| Field | Meaning |
+|---|---|
+| `command` | The command after normalization: a leading `cd <dir> &&` is dropped, the text is cut at the first pipe, `2>&1`, or `;`, and space collapses. |
+| `kind` | `test`, `build`, `lint`, or `other`, from the command's leading words. |
+| `check` | The name of a configured gate check whose full `run` is exactly this command. Empty for a narrower run, including a check's `quick` form. |
+| `count` | How many times the run executed this command. |
+| `duration_ms` | Total tool run time across those executions. |
+
+Equal normalized commands merge, and the array keeps at most the 30 slowest by total time. A harness without a command
+log, a headless run, and a run saved before the field have no `commands` array, so an older record loads and renders
+unchanged.
+
 ## The pair
 
 A new run can start from a **pair**: one worker and its reviewers for the whole run. The run saves the pair it used in a

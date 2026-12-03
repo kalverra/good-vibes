@@ -193,6 +193,15 @@ func (c *recorder) RecordTurn(role string, duration time.Duration) {
 	}
 }
 
+// RecordVerify records one gate's wall-clock time in the active window.
+func (c *recorder) RecordVerify(duration time.Duration) {
+	c.windowMu.Lock()
+	defer c.windowMu.Unlock()
+	if inFlight := c.sink.cursor().InFlight; inFlight != nil {
+		inFlight.RecordVerify(duration)
+	}
+}
+
 // refreshInto refreshes this lane's open window and copies only that window into
 // the run record's lane entry. Another lane's goroutine writes the rest of its
 // cursor without the run lock, so the window is all a stop may copy. The caller

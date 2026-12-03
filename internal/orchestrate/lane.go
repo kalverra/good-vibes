@@ -320,6 +320,16 @@ func (l *lane) addRoleDuration(role string, duration time.Duration) {
 	l.recorder().RecordTurn(role, duration)
 }
 
+// addVerifyDuration records one gate's wall-clock time in the active window.
+func (l *lane) addVerifyDuration(duration time.Duration) {
+	l.recorder().RecordVerify(duration)
+}
+
+// addCommands folds one turn's shell commands into the run's command list.
+func (l *lane) addCommands(commands []harness.CommandRun) {
+	l.recorder().RecordCommands(commands)
+}
+
 // agentRole names a role's Herdr agent. Every lane adds its phase so a new
 // phase gets its own agents.
 func (l *lane) agentRole(role string) string {
@@ -1399,7 +1409,9 @@ func (l *lane) verifyAttempt(
 	changed []string,
 ) gate.Result {
 	l.observe(EventVerifyStarted, nil)
+	started := l.r.opts.Now()
 	verification := l.runVerify(ctx, logName, changed)
+	l.addVerifyDuration(l.r.opts.Now().Sub(started))
 	l.lastVerify = verification
 	l.observe(EventVerifyDone, func(event *Event) {
 		event.Verify = l.cur().Verify
@@ -2232,6 +2244,9 @@ func (l *lane) callHarness(ctx context.Context, spec turnSpec, req harness.Reque
 		}
 	} else if result.Usage != nil {
 		l.recordUsage(spec.role, spec.agent, spec.spec, *result.Usage)
+	}
+	if len(result.Commands) > 0 {
+		l.addCommands(result.Commands)
 	}
 	if runErr != nil {
 		if callCtx.Err() != nil && ctx.Err() == nil {

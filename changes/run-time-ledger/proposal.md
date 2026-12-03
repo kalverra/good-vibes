@@ -1,6 +1,6 @@
 ---
 slug: run-time-ledger
-status: designed
+status: implementing
 created: "2026-12-03"
 summary: Record where each run's time goes in one ledger, show it live and in the run summary, and point workers at the one test run the gate can reuse.
 accepted_by:

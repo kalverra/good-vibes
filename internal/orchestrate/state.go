@@ -141,6 +141,21 @@ type Run struct {
 	Close *closing.State `json:"close,omitempty"`
 	// CommitPer remembers the grouping of the last real commit.
 	CommitPer string `json:"commit_per,omitempty"`
+	// Commands lists the slowest shell commands the run recorded, at most
+	// commandLimit entries, slowest first. It is empty for a harness with no
+	// command log and for a run saved before the field.
+	Commands []CommandStat `json:"commands,omitempty"`
+}
+
+// CommandStat is one shell command a turn ran, merged by normalized text. Kind
+// is its fixed category and Check names a configured gate check whose command
+// it repeats, so a duplicate is a full check a turn ran by hand.
+type CommandStat struct {
+	Command    string `json:"command"`
+	Kind       string `json:"kind,omitempty"`
+	Check      string `json:"check,omitempty"`
+	Count      int    `json:"count,omitempty"`
+	DurationMS int64  `json:"duration_ms,omitempty"`
 }
 
 // PRState records the pull request opened or updated for a run.

@@ -103,6 +103,23 @@ func usageBreakdown() orchestrate.Usage {
 	}
 }
 
+// usageWithLedger adds the model, command, and gate splits to usageBreakdown.
+// The buckets sum to DurationMS: worker model 6m, commands 3m, worker other 1m,
+// gate checks 2m, review 2m, and other 2m.
+func usageWithLedger() orchestrate.Usage {
+	usage := usageBreakdown()
+	usage.DurationMS = 16 * 60 * 1000
+	usage.ModelMS = 6 * 60 * 1000
+	usage.CommandMS = 3 * 60 * 1000
+	usage.VerifyMS = 2 * 60 * 1000
+	worker := usage.Roles["worker"]
+	worker.DurationMS = 10 * 60 * 1000
+	worker.ModelMS = 6 * 60 * 1000
+	worker.CommandMS = 3 * 60 * 1000
+	usage.Roles["worker"] = worker
+	return usage
+}
+
 // viewPhase builds one run-view phase and counts its tasks.
 func viewPhase(
 	number int,
@@ -5188,6 +5205,143 @@ func TestDashboardUsagePaneRendersUnpricedModelAndRole(t *testing.T) {
 	assert.Contains(t, view, "helper")
 	assert.Contains(t, view, "1m0s")
 	assert.Contains(t, view, "—", "an unpriced role prints a dash for share")
+}
+
+// usagePaneModel builds a dashboard on one layout with the Usage pane open and
+// the given run usage loaded.
+func usagePaneModel(t *testing.T, width, height int, hosted bool, usage orchestrate.Usage) *dashModel {
+	t.Helper()
+	if hosted {
+		model := hostedTestModel(width, height)
+		model.runView.Usage = usage
+		model.Update(press('u', "u"))
+		require.True(t, model.usagePane)
+		return model
+	}
+	model := newDashModel(DashboardOptions{
+		Catalog:   testCatalog(),
+		Change:    "rate-limit-api",
+		Profile:   "careful",
+		Roles:     testRoles(),
+		MaxRounds: 3,
+		Now:       time.Now,
+	})
+	model.width = width
+	model.height = height
+	model.runView = &runview.View{Usage: usage}
+	model.Update(press('u', "u"))
+	require.True(t, model.usagePane)
+	return model
+}
+
+// lineIndex returns the first line whose trimmed text equals want or starts
+// with want followed by a space. Pane lines carry a right-hand column, so the
+// label is a prefix rather than the whole line.
+func lineIndex(view, want string) int {
+	for i, line := range strings.Split(view, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == want || strings.HasPrefix(trimmed, want+" ") {
+			return i
+		}
+	}
+	return -1
+}
+
+func TestDashboardUsageTimeBlock(t *testing.T) {
+	t.Parallel()
+	layouts := []struct {
+		name          string
+		width, height int
+		hosted        bool
+	}{
+		{name: "plain", width: 120, height: 30},
+		{name: "wide", width: 160, height: 44},
+		{name: "hosted", width: 140, height: 40, hosted: true},
+	}
+	rows := []struct {
+		label, duration, share, bar string
+	}{
+		{label: "Worker model", duration: "6m0s", share: "38%", bar: "████░░░░░░"},
+		{label: "Worker commands", duration: "3m0s", share: "19%", bar: "██░░░░░░░░"},
+		{label: "Worker other", duration: "1m0s", share: "6%", bar: "█░░░░░░░░░"},
+		{label: "Gate checks", duration: "2m0s", share: "12%", bar: "█░░░░░░░░░"},
+		{label: "Review", duration: "2m0s", share: "12%", bar: "█░░░░░░░░░"},
+		{label: "Other", duration: "2m0s", share: "12%", bar: "█░░░░░░░░░"},
+	}
+	for _, layout := range layouts {
+		t.Run(layout.name, func(t *testing.T) {
+			t.Parallel()
+			model := usagePaneModel(t, layout.width, layout.height, layout.hosted, usageWithLedger())
+			view := plain(model.render())
+
+			timeAt, rolesAt := lineIndex(view, "Time"), lineIndex(view, "Roles")
+			require.NotEqual(t, -1, timeAt, "the Usage pane names the Time block")
+			require.NotEqual(t, -1, rolesAt, "the Usage pane still names Roles")
+			assert.Less(t, timeAt, rolesAt, "Time sits above Roles")
+
+			lines := strings.Split(view, "\n")
+			block := lines[timeAt+1 : rolesAt]
+			lastAt := 0
+			for _, row := range rows {
+				at := -1
+				for i, line := range block {
+					if strings.Contains(line, row.label) {
+						at = i
+						break
+					}
+				}
+				require.NotEqual(t, -1, at, "the Time block lists %s", row.label)
+				line := block[at]
+				assert.Contains(t, line, row.duration)
+				assert.Contains(t, line, row.share)
+				assert.Contains(t, line, row.bar)
+				assert.GreaterOrEqual(t, at, lastAt, "%s follows the previous bucket", row.label)
+				lastAt = at
+			}
+			assert.Less(t, lastAt, rolesAt, "every bucket sits above Roles")
+			assert.NotContains(t, view, "Overlap", "the buckets fit the window")
+
+			for line := range strings.SplitSeq(view, "\n") {
+				assert.LessOrEqual(t, ansi.StringWidth(line), layout.width,
+					"no line may run past the terminal")
+			}
+		})
+	}
+}
+
+func TestDashboardUsageTimeBlockHiddenWithoutLedger(t *testing.T) {
+	t.Parallel()
+	layouts := []struct {
+		name          string
+		width, height int
+		hosted        bool
+	}{
+		{name: "plain", width: 120, height: 30},
+		{name: "wide", width: 160, height: 44},
+		{name: "hosted", width: 140, height: 40, hosted: true},
+	}
+	for _, layout := range layouts {
+		t.Run(layout.name, func(t *testing.T) {
+			t.Parallel()
+			model := usagePaneModel(t, layout.width, layout.height, layout.hosted, usageBreakdown())
+			view := plain(model.render())
+
+			assert.Equal(t, -1, lineIndex(view, "Time"), "an old run shows no Time block")
+			assert.NotContains(t, view, "Worker model")
+			assert.NotContains(t, view, "Gate checks")
+			assert.NotContains(t, view, "Worker (split unknown)")
+			assert.NotEqual(t, -1, lineIndex(view, "Roles"), "Roles keeps its place in the pane")
+		})
+	}
+}
+
+func TestTimeShareBar(t *testing.T) {
+	t.Parallel()
+	assert.Equal(t, "░░░░░░░░░░", timeShareBar(0))
+	assert.Equal(t, "█████░░░░░", timeShareBar(0.5))
+	assert.Equal(t, "██████████", timeShareBar(1))
+	assert.Equal(t, "██████████", timeShareBar(1.4), "a share over one fills the bar")
+	assert.Equal(t, "░░░░░░░░░░", timeShareBar(-0.2), "a negative share draws nothing")
 }
 
 func TestDashboardAttachesToAgentSession(t *testing.T) {

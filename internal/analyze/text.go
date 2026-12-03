@@ -132,6 +132,24 @@ func writeTimetable(w io.Writer, timetable Timetable, coverage Coverage) error {
 		writeln(w, "Task time: no task timing")
 		return nil
 	}
+	if summary.Split {
+		// The three worker parts are the medians of the split samples, so their
+		// sum can fall short of the worker median. The residual floors at zero,
+		// the same way the other bucket does.
+		workerOther := max(summary.WorkerMS-summary.ModelMS-summary.CommandMS, 0)
+		writef(
+			w,
+			"Task time: wall %s median · worker %s (model %s · commands %s · other %s) · verify %s · review and other %s\n",
+			formatMS(summary.WallMS),
+			formatMS(summary.WorkerMS),
+			formatMS(summary.ModelMS),
+			formatMS(summary.CommandMS),
+			formatMS(workerOther),
+			formatMS(summary.VerifyMS),
+			formatMS(summary.OtherMS),
+		)
+		return nil
+	}
 	writef(
 		w,
 		"Task time: wall %s median · worker %s · verify %s · review and other %s\n",

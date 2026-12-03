@@ -10,10 +10,11 @@ covers:
   - internal/fix
   - internal/templates/templates.go
 budget:
-  max_lines: 775
+  max_lines: 777
   reason: Each section maps to one command group; splitting it would break the generated command tables and their
     anchors. The headroom covers 120-column reflow of the prose, the pair prose, the area and replaces fields, the
-    three docs area commands, the docs why fetch and output fields, and the fix command paragraph.
+    three docs area commands, the docs why fetch and output fields, the fix command paragraph, and the analyze
+    task-time split.
 ---
 
 # Commands
@@ -605,8 +606,10 @@ filters. `--min-count` and `--min-runs` move only the recurrence line, which def
 The command uses the merged config for its inventory, so `--set` and the user layer apply.
 
 The text view is a coverage line, a cluster table, a verify-time table by check, one task-time line, and every lever
-with its status. `--json` prints the digest the `gv-analyze` skill reads, and `--full` adds every finding to each
-cluster. See the [analyze guide](../guides/analyze-reviews.md) for the digest fields and how to read them.
+with its status. The task-time line splits worker time into model, commands, and other when every selected run recorded
+the split; a mixed history keeps the whole worker figure instead of averaging two harnesses together. `--json` prints
+the digest the `gv-analyze` skill reads, and `--full` adds every finding to each cluster. See the
+[analyze guide](../guides/analyze-reviews.md) for the digest fields and how to read them.
 
 `commit` turns the checkpoints an orchestrated run wrote into real commits. `--per task` writes one commit per approved
 task, `--per phase` one per phase, and `--per squash` one for the whole run. Replaying is idempotent: the branch is

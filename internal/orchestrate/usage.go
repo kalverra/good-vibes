@@ -9,11 +9,16 @@ import (
 
 // Usage is active time, spend, and tokens for any slice of a run. CostUSD
 // counts only when HasCost is true. CacheReadTokens and CacheWriteTokens are
-// parts of InputTokens. Roles splits the same numbers by role, and Models
-// splits them by the model that spent them; a role or model entry never has its
-// own Roles or Models.
+// parts of InputTokens. ModelMS, CommandMS, and VerifyMS split the time into
+// model streaming, tool commands, and gate checks; a harness that reports no
+// split leaves the first two zero. Roles splits the same numbers by role, and
+// Models splits them by the model that spent them; a role or model entry never
+// has its own Roles or Models.
 type Usage struct { //nolint:recvcheck // Add and Empty work on values; Record and RecordTurn mutate open windows
 	DurationMS       int64            `json:"duration_ms,omitempty"`
+	ModelMS          int64            `json:"model_ms,omitempty"`
+	CommandMS        int64            `json:"command_ms,omitempty"`
+	VerifyMS         int64            `json:"verify_ms,omitempty"`
 	CostUSD          float64          `json:"cost_usd,omitempty"`
 	HasCost          bool             `json:"has_cost,omitempty"`
 	InputTokens      int              `json:"input_tokens,omitempty"`
@@ -32,6 +37,9 @@ type Usage struct { //nolint:recvcheck // Add and Empty work on values; Record a
 func (u Usage) Add(o Usage) Usage {
 	res := Usage{
 		DurationMS:       u.DurationMS + o.DurationMS,
+		ModelMS:          u.ModelMS + o.ModelMS,
+		CommandMS:        u.CommandMS + o.CommandMS,
+		VerifyMS:         u.VerifyMS + o.VerifyMS,
 		InputTokens:      u.InputTokens + o.InputTokens,
 		OutputTokens:     u.OutputTokens + o.OutputTokens,
 		CacheReadTokens:  u.CacheReadTokens + o.CacheReadTokens,
@@ -70,6 +78,9 @@ func (u Usage) Add(o Usage) Usage {
 func mergeLeafEntry(a, b Usage) Usage {
 	res := Usage{
 		DurationMS:       a.DurationMS + b.DurationMS,
+		ModelMS:          a.ModelMS + b.ModelMS,
+		CommandMS:        a.CommandMS + b.CommandMS,
+		VerifyMS:         a.VerifyMS + b.VerifyMS,
 		InputTokens:      a.InputTokens + b.InputTokens,
 		OutputTokens:     a.OutputTokens + b.OutputTokens,
 		CacheReadTokens:  a.CacheReadTokens + b.CacheReadTokens,
@@ -86,12 +97,15 @@ func mergeLeafEntry(a, b Usage) Usage {
 }
 
 // Record folds one turn delta into the total, its role, and its model. An empty
-// role or model skips that breakdown.
+// role or model skips that breakdown. The turn's model and command time lands on
+// the total and its role entry; the model entry keeps only spend.
 func (u *Usage) Record(role, model string, delta harness.Usage) {
 	u.InputTokens += delta.InputTokens
 	u.OutputTokens += delta.OutputTokens
 	u.CacheReadTokens += delta.CacheReadTokens
 	u.CacheWriteTokens += delta.CacheWriteTokens
+	u.ModelMS += delta.ModelMS
+	u.CommandMS += delta.CommandMS
 	if delta.HasCost {
 		u.CostUSD += delta.CostUSD
 		u.HasCost = true
@@ -106,12 +120,21 @@ func (u *Usage) Record(role, model string, delta harness.Usage) {
 		if u.Models == nil {
 			u.Models = make(map[string]Usage)
 		}
-		u.Models[model] = recordDelta(u.Models[model], delta)
+		u.Models[model] = recordModelDelta(u.Models[model], delta)
 	}
 }
 
-// recordDelta folds one harness delta into a leaf entry.
+// recordDelta folds one harness delta into a role entry: spend plus the model
+// and command time its turns spent.
 func recordDelta(entry Usage, delta harness.Usage) Usage {
+	entry = recordModelDelta(entry, delta)
+	entry.ModelMS += delta.ModelMS
+	entry.CommandMS += delta.CommandMS
+	return entry
+}
+
+// recordModelDelta folds one harness delta's tokens and cost into a leaf entry.
+func recordModelDelta(entry Usage, delta harness.Usage) Usage {
 	entry.InputTokens += delta.InputTokens
 	entry.OutputTokens += delta.OutputTokens
 	entry.CacheReadTokens += delta.CacheReadTokens
@@ -137,10 +160,18 @@ func (u *Usage) RecordTurn(role string, d time.Duration) {
 	u.Roles[role] = r
 }
 
+// RecordVerify records one gate's wall-clock time.
+func (u *Usage) RecordVerify(d time.Duration) {
+	u.VerifyMS += max(d, 0).Milliseconds()
+}
+
 // Empty reports whether the usage has no active time, spend, tokens, or
 // breakdowns.
 func (u Usage) Empty() bool {
 	return u.DurationMS == 0 &&
+		u.ModelMS == 0 &&
+		u.CommandMS == 0 &&
+		u.VerifyMS == 0 &&
 		u.CostUSD == 0 &&
 		!u.HasCost &&
 		u.InputTokens == 0 &&
@@ -149,6 +180,13 @@ func (u Usage) Empty() bool {
 		u.CacheWriteTokens == 0 &&
 		len(u.Roles) == 0 &&
 		len(u.Models) == 0
+}
+
+// HasLedger reports whether any harness recorded time the time ledger splits:
+// model streaming, tool commands, or gate checks. A run saved before the ledger
+// has none of them.
+func (u Usage) HasLedger() bool {
+	return u.ModelMS > 0 || u.CommandMS > 0 || u.VerifyMS > 0
 }
 
 // ModelUsage pairs one model's name with the leaf usage it recorded. The entry

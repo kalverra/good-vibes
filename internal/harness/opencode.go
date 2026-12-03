@@ -13,15 +13,21 @@ import (
 // command, which takes a prompt, a session, and the auto-approve flag; batch
 // sessions use the `run` subcommand, which also takes a model and an agent.
 // OpenCode v2 has no interactive flag for a model or an agent.
-type opencodeAdapter struct{ opts Options }
+type opencodeAdapter struct {
+	opts Options
+	// pending is the export SessionUsage just read, held so SessionCommands can
+	// read the same document instead of running export twice in one turn. One
+	// role adapter reads one turn at a time.
+	pending *opencodeExport
+}
 
 // Name returns the configured harness name.
-func (opencodeAdapter) Name() string {
+func (*opencodeAdapter) Name() string {
 	return "opencode"
 }
 
 // Run starts an OpenCode session and waits for it to end.
-func (a opencodeAdapter) Run(ctx context.Context, req Request) (Result, error) {
+func (a *opencodeAdapter) Run(ctx context.Context, req Request) (Result, error) {
 	args, env, warning, err := a.args(req, req.Prompt)
 	if err != nil {
 		return Result{}, err
@@ -39,7 +45,7 @@ func (a opencodeAdapter) Run(ctx context.Context, req Request) (Result, error) {
 
 // Start builds the command for an interactive OpenCode session without a
 // prompt.
-func (a opencodeAdapter) Start(req Request) (Command, error) {
+func (a *opencodeAdapter) Start(req Request) (Command, error) {
 	req.Mode = Interactive
 	args, env, warning, err := a.args(req, "")
 	if err != nil {
@@ -50,7 +56,7 @@ func (a opencodeAdapter) Start(req Request) (Command, error) {
 
 // Models asks OpenCode for its model list. The output is one provider/model id
 // per line; anything that is not a model id is skipped.
-func (a opencodeAdapter) Models(ctx context.Context) ([]string, error) {
+func (a *opencodeAdapter) Models(ctx context.Context) ([]string, error) {
 	out, err := exec.CommandContext(ctx, "opencode", "models").Output()
 	if err != nil {
 		return nil, fmt.Errorf("list opencode models: %w", err)
@@ -81,7 +87,7 @@ func parseModelLines(output string) []string {
 // args builds the argv and extra environment for a session and reports a
 // request setting the interactive command cannot carry. An empty prompt opens
 // the interactive UI without submitting a turn.
-func (a opencodeAdapter) args(req Request, prompt string) ([]string, []string, string, error) {
+func (a *opencodeAdapter) args(req Request, prompt string) ([]string, []string, string, error) {
 	env, standalone := opencodeGrant(req.Dir)
 	args := make([]string, 0, 11)
 	if standalone {

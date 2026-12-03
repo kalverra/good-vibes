@@ -443,6 +443,12 @@ next to the role.
 The spend of one or more turns: active time, cost (and whether cost is known), and input, output, and cached tokens,
 with a per-role split.
 
+## Time ledger
+
+Where a run's active time went: model streaming, tool commands, gate checks, review, and other. It rides on `Usage` as
+`model_ms`, `command_ms`, and `verify_ms`, and a role entry keeps its own model and command time. A harness that reports
+no split leaves the model and command parts zero.
+
 ## Usage rollup
 
 The one function that totals usage for a run, phase, lane, or task scope. It holds the rules for unknown cost, in-flight

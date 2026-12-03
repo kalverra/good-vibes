@@ -46,15 +46,18 @@ func TestUsageAddTable(t *testing.T) {
 		{
 			name: "both have cost",
 			a: orchestrate.Usage{
-				DurationMS: 100, CostUSD: 0.10, HasCost: true,
+				DurationMS: 100, ModelMS: 70, CommandMS: 20, VerifyMS: 5,
+				CostUSD: 0.10, HasCost: true,
 				InputTokens: 50, OutputTokens: 10, CacheReadTokens: 5,
 			},
 			b: orchestrate.Usage{
-				DurationMS: 200, CostUSD: 0.20, HasCost: true,
+				DurationMS: 200, ModelMS: 150, CommandMS: 10, VerifyMS: 7,
+				CostUSD: 0.20, HasCost: true,
 				InputTokens: 70, OutputTokens: 20, CacheReadTokens: 10,
 			},
 			expected: orchestrate.Usage{
-				DurationMS: 300, CostUSD: 0.30, HasCost: true,
+				DurationMS: 300, ModelMS: 220, CommandMS: 30, VerifyMS: 12,
+				CostUSD: 0.30, HasCost: true,
 				InputTokens: 120, OutputTokens: 30, CacheReadTokens: 15,
 			},
 		},
@@ -108,7 +111,8 @@ func TestUsageAddTable(t *testing.T) {
 			a: orchestrate.Usage{
 				Roles: map[string]orchestrate.Usage{
 					"worker": {
-						DurationMS: 100, CostUSD: 0.02, HasCost: true,
+						DurationMS: 100, ModelMS: 60, CommandMS: 30,
+						CostUSD: 0.02, HasCost: true,
 						InputTokens: 40, OutputTokens: 8,
 					},
 					"reviewer-1": {
@@ -120,7 +124,8 @@ func TestUsageAddTable(t *testing.T) {
 			b: orchestrate.Usage{
 				Roles: map[string]orchestrate.Usage{
 					"worker": {
-						DurationMS: 80, CostUSD: 0.03, HasCost: true,
+						DurationMS: 80, ModelMS: 50, CommandMS: 20,
+						CostUSD: 0.03, HasCost: true,
 						InputTokens: 50, OutputTokens: 10,
 					},
 					"reviewer-2": {
@@ -132,7 +137,8 @@ func TestUsageAddTable(t *testing.T) {
 			expected: orchestrate.Usage{
 				Roles: map[string]orchestrate.Usage{
 					"worker": {
-						DurationMS: 180, CostUSD: 0.05, HasCost: true,
+						DurationMS: 180, ModelMS: 110, CommandMS: 50,
+						CostUSD: 0.05, HasCost: true,
 						InputTokens: 90, OutputTokens: 18,
 					},
 					"reviewer-1": {
@@ -196,6 +202,9 @@ func TestUsageAddTable(t *testing.T) {
 			result := tt.a.Add(tt.b)
 
 			assert.Equal(t, tt.expected.DurationMS, result.DurationMS)
+			assert.Equal(t, tt.expected.ModelMS, result.ModelMS)
+			assert.Equal(t, tt.expected.CommandMS, result.CommandMS)
+			assert.Equal(t, tt.expected.VerifyMS, result.VerifyMS)
 			assert.InDelta(t, tt.expected.CostUSD, result.CostUSD, 1e-9)
 			assert.Equal(t, tt.expected.HasCost, result.HasCost)
 			assert.Equal(t, tt.expected.InputTokens, result.InputTokens)
@@ -210,6 +219,9 @@ func TestUsageAddTable(t *testing.T) {
 					actualRole, ok := result.Roles[roleName]
 					require.True(t, ok, "role %q missing", roleName)
 					assert.Equal(t, expectedRole.DurationMS, actualRole.DurationMS, "role %s duration", roleName)
+					assert.Equal(t, expectedRole.ModelMS, actualRole.ModelMS, "role %s model time", roleName)
+					assert.Equal(t, expectedRole.CommandMS, actualRole.CommandMS, "role %s command time", roleName)
+					assert.Equal(t, expectedRole.VerifyMS, actualRole.VerifyMS, "role %s verify time", roleName)
 					assert.InDelta(t, expectedRole.CostUSD, actualRole.CostUSD, 1e-9, "role %s cost", roleName)
 					assert.Equal(t, expectedRole.HasCost, actualRole.HasCost, "role %s has_cost", roleName)
 					assert.Equal(t, expectedRole.InputTokens, actualRole.InputTokens, "role %s input_tokens", roleName)
@@ -240,6 +252,9 @@ func TestUsageEmpty(t *testing.T) {
 
 	assert.True(t, orchestrate.Usage{}.Empty())
 	assert.False(t, orchestrate.Usage{DurationMS: 1}.Empty())
+	assert.False(t, orchestrate.Usage{ModelMS: 1}.Empty(), "model time alone is not empty")
+	assert.False(t, orchestrate.Usage{CommandMS: 1}.Empty(), "command time alone is not empty")
+	assert.False(t, orchestrate.Usage{VerifyMS: 1}.Empty(), "gate time alone is not empty")
 	assert.False(t, orchestrate.Usage{CostUSD: 0.01, HasCost: true}.Empty())
 	assert.False(t, orchestrate.Usage{HasCost: true}.Empty(), "reported zero cost is not empty")
 	assert.False(t, orchestrate.Usage{InputTokens: 1}.Empty())
@@ -261,21 +276,29 @@ func TestUsageRecordFillsTotalRoleAndModelOnce(t *testing.T) {
 		CacheWriteTokens: 5,
 		CostUSD:          0.10,
 		HasCost:          true,
+		ModelMS:          6000,
+		CommandMS:        3000,
 	})
 
 	assert.Equal(t, 100, usage.InputTokens)
 	assert.Equal(t, 10, usage.OutputTokens)
 	assert.Equal(t, 20, usage.CacheReadTokens)
 	assert.Equal(t, 5, usage.CacheWriteTokens)
+	assert.Equal(t, int64(6000), usage.ModelMS)
+	assert.Equal(t, int64(3000), usage.CommandMS)
 	assert.InDelta(t, 0.10, usage.CostUSD, 1e-9)
 	assert.True(t, usage.HasCost)
 
 	want := orchestrate.Usage{
 		InputTokens: 100, OutputTokens: 10, CacheReadTokens: 20, CacheWriteTokens: 5,
+		CostUSD: 0.10, HasCost: true, ModelMS: 6000, CommandMS: 3000,
+	}
+	require.Equal(t, want, usage.Roles["worker"], "the role entry keeps its turn time split")
+	wantModel := orchestrate.Usage{
+		InputTokens: 100, OutputTokens: 10, CacheReadTokens: 20, CacheWriteTokens: 5,
 		CostUSD: 0.10, HasCost: true,
 	}
-	require.Equal(t, want, usage.Roles["worker"])
-	require.Equal(t, want, usage.Models["claude-opus"], "the model entry has no time or nested breakdown")
+	require.Equal(t, wantModel, usage.Models["claude-opus"], "the model entry has no time or nested breakdown")
 	assert.Zero(t, usage.Models["claude-opus"].DurationMS)
 }
 
@@ -355,12 +378,20 @@ func TestUsageOldStateRoundTripsUnchanged(t *testing.T) {
 	require.NoError(t, json.Unmarshal([]byte(old), &usage))
 	assert.Zero(t, usage.CacheWriteTokens)
 	assert.Empty(t, usage.Models)
+	assert.Zero(t, usage.ModelMS)
+	assert.Zero(t, usage.CommandMS)
+	assert.Zero(t, usage.VerifyMS)
+	assert.Zero(t, usage.Roles["worker"].ModelMS)
+	assert.Zero(t, usage.Roles["worker"].CommandMS)
 
 	out, err := json.Marshal(usage)
 	require.NoError(t, err)
 	assert.JSONEq(t, old, string(out))
 	assert.NotContains(t, string(out), "cache_write_tokens")
 	assert.NotContains(t, string(out), `"models"`)
+	assert.NotContains(t, string(out), "model_ms")
+	assert.NotContains(t, string(out), "command_ms")
+	assert.NotContains(t, string(out), "verify_ms")
 }
 
 func TestUsageFreshInput(t *testing.T) {
@@ -565,6 +596,29 @@ func TestWindowLifecycleTable(t *testing.T) {
 			assert.Nil(t, helper.InFlight(), "late turns after close do not reopen InFlight")
 		})
 	}
+
+	t.Run("gate time lands in the open window and persists", func(t *testing.T) {
+		t.Parallel()
+		clockTime := time.Date(2026, 11, 4, 12, 0, 0, 0, time.UTC)
+		helper := orchestrate.NewWindowTestHelper(t.TempDir(), func() time.Time { return clockTime })
+		helper.BeginTask()
+		helper.AddVerifyDuration(2 * time.Minute)
+		assert.Equal(t, int64(120000), helper.InFlight().VerifyMS,
+			"gate time accumulates in the open window")
+
+		clockTime = clockTime.Add(5 * time.Second)
+		require.NoError(t, helper.Save())
+		loaded, err := helper.LoadPersisted()
+		require.NoError(t, err)
+		require.NotNil(t, loaded.InFlight)
+		assert.Equal(t, int64(120000), loaded.InFlight.VerifyMS,
+			"gate time persists with the in-flight window")
+
+		closed := helper.CloseWindow()
+		assert.Equal(t, int64(120000), closed.VerifyMS, "gate time survives the close")
+		helper.AddVerifyDuration(time.Minute)
+		assert.Nil(t, helper.InFlight(), "a gate after the close does not reopen the window")
+	})
 
 	t.Run("clear task drops open window without saving", func(t *testing.T) {
 		t.Parallel()

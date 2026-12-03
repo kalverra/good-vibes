@@ -1,7 +1,9 @@
 package harness_test
 
 import (
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -90,6 +92,35 @@ func TestOpencodeSessionUsageMissingCost(t *testing.T) { //nolint:paralleltest /
 	}, totals)
 }
 
+// TestOpencodeSessionTimingAndCommands reads a real export captured from this
+// repository. It pins the timing fields a turn's model and command time come
+// from, and the shell commands the command log returns in order.
+func TestOpencodeSessionTimingAndCommands(t *testing.T) { //nolint:paralleltest // uses PATH
+	requireUnix(t)
+	export, err := os.ReadFile("testdata/opencode-export.json")
+	require.NoError(t, err)
+	binDir := writeOpencodeExportFake(t, `[{"id":"ses-real"}]`, export)
+	setPath(t, binDir)
+
+	ledger := opencodeLedger(t)
+	totals, id, err := ledger.SessionUsage(t.TempDir(), "ignored-pin")
+	require.NoError(t, err)
+	assert.Equal(t, "ses-real", id)
+	usage := totals["fireworks-ai/accounts/fireworks/models/deepseek-v4p1-flash-1017"]
+	assert.Equal(t, int64(2887), usage.ModelMS, "streamed time of the two assistant messages")
+	assert.Equal(t, int64(246), usage.CommandMS, "shell tool run time of the two messages")
+	assert.Equal(t, 93889, usage.InputTokens)
+
+	commandLog, ok := ledger.(harness.CommandLog)
+	require.True(t, ok, "opencode should read its own command log")
+	commands, err := commandLog.SessionCommands(t.TempDir(), "ignored-pin")
+	require.NoError(t, err)
+	assert.Equal(t, []harness.CommandRun{
+		{Command: "pwd && git status --short && git log --oneline -5", DurationMS: 188},
+		{Command: `rg -n "callHarness|recordUsage|ByModel" internal/orchestrate/*.go | head -60`, DurationMS: 58},
+	}, commands, "only shell tools count, in message order")
+}
+
 // TestOpencodeSessionUsageEmptyList returns nothing to bill for a project with
 // no sessions, without running export.
 func TestOpencodeSessionUsageEmptyList(t *testing.T) { //nolint:paralleltest // uses PATH
@@ -145,6 +176,24 @@ func opencodeLedger(t *testing.T) harness.Ledger {
 	ledger, ok := adapter.(harness.Ledger)
 	require.True(t, ok, "opencode should read its own session store")
 	return ledger
+}
+
+// writeOpencodeExportFake answers session list from list and export from a
+// real capture. The fixture is shell-quoted, so a quote in a command or prompt
+// needs no special handling.
+func writeOpencodeExportFake(t *testing.T, list string, export []byte) string {
+	t.Helper()
+	binDir := t.TempDir()
+	writeFake(t, binDir, "opencode", `case "$1 $2" in
+		"session list") printf '%s' '`+list+`' ;;
+		"session export") printf '%s' `+shellQuote(string(export))+` ;;
+	esac`)
+	return binDir
+}
+
+// shellQuote wraps text in single quotes for the fake harness's shell.
+func shellQuote(text string) string {
+	return "'" + strings.ReplaceAll(text, "'", `'\''`) + "'"
 }
 
 // writeOpencodeLedgerFake answers session list and export from JSON fixtures.

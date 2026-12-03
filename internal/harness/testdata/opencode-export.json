@@ -1,0 +1,207 @@
+{
+  "info": {
+    "id": "ses_dc25d646fffeclanGzzd2PrIba",
+    "projectID": "d2fbfb2900622a8683a109e61ead8200734aad90",
+    "agent": "build",
+    "model": {
+      "id": "accounts/fireworks/models/deepseek-v4p1-flash-1017",
+      "providerID": "fireworks-ai",
+      "variant": "high"
+    },
+    "cost": 0.0299997,
+    "tokens": {
+      "input": 77844,
+      "output": 1554,
+      "reasoning": 1014,
+      "cache": {
+        "read": 594150,
+        "write": 0
+      }
+    },
+    "time": {
+      "created": 1796330396570,
+      "updated": 1796330415468,
+      "busy": 1796330396598
+    },
+    "title": "OpenCode CommandLog for run timing",
+    "location": {
+      "directory": "/Users/adamhamrick/Projects/good-vibes/.good-vibes/worktrees/run-time-ledger"
+    }
+  },
+  "messages": [
+    {
+      "id": "msg_23da29bc6001xad3JW00KUg4Er",
+      "time": {
+        "created": 1796330396730,
+        "firstToken": 1796330397454,
+        "streamed": 1796330398612,
+        "completed": 1796330398811
+      },
+      "type": "assistant",
+      "agent": "build",
+      "model": {
+        "id": "accounts/fireworks/models/deepseek-v4p1-flash-1017",
+        "providerID": "fireworks-ai",
+        "variant": "high"
+      },
+      "content": [
+        {
+          "type": "reasoning",
+          "text": "Let me start by exploring the repository to understand the current state, especially the files mentioned in the task.\n\nKey task: \n1. Add optional `harness.CommandLog` interface.\n2. OpenCode implementation.\n3. Fill `ModelMS` and `CommandMS` in OpenCode ledger.\n4. Read new command tail in `roleAdapter.usage`.\n5. Fold it into `Run.Commands` with normalization, `Kind`, `Check`, and 30-entry cap.\n6. Begin by capturing a real `opencode session export` as a test fixture; if no timing, stop and write handoff.\n7. Tests: merge, cap, exact check match, quick-form non-match, changed ledger id, read error.\n8. Docs: hosted-usage paragraph of `docs/concepts/orchestrated-runs.md`, and `Run.Commands` field in `docs/reference/run-state.md`.\n\nLet me explore the relevant files first.",
+          "native": {
+            "reasoningField": "reasoning_content"
+          },
+          "time": {
+            "created": 1796330397455,
+            "completed": 1796330398597
+          }
+        },
+        {
+          "type": "tool",
+          "id": "call_0f211d6e998c4ba88c598272",
+          "name": "shell",
+          "executed": false,
+          "state": {
+            "status": "completed",
+            "input": {
+              "command": "pwd && git status --short && git log --oneline -5"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "/Users/adamhamrick/Projects/good-vibes/.good-vibes/worktrees/run-time-ledger\nM  GLOSSARY.md\nA  changes/run-time-ledger/design.md\nA  changes/run-time-ledger/handoffs/notes/task-1.md\nA  changes/run-time-ledger/proposal.md\nM  docs/concepts/orchestrated-runs.md\nM  docs/decisions/areas/orchestration.txt\nM  docs/decisions/docs/fix-command.md\nR  docs/decisions/done-file-turns.md -> docs/decisions/orchestration/done-file-turns.md\nM  docs/reference/run-state.md\nM  internal/harness/activity.go\nM  internal/orchestrate/export_test.go\nM  internal/orchestrate/lane.go\nM  internal/orchestrate/recorder.go\nM  internal/orchestrate/rollup_test.go\nM  internal/orchestrate/state_test.go\nM  internal/orchestrate/usage.go\nM  internal/orchestrate/usage_test.go\nM  internal/runner/runner.go\nM  internal/runner/usage_test.go\nM  internal/templates/templates_test.go\nf880300c Close fix-command into ADR\n30da3bf0 Order hook fix before check and test mixed merges\n210fc794 Regenerate derived docs during a base sync\ne272cd5d Regenerate derived docs when lanes conflict\n387aa4f7 Warn when update finds a stale hook\n"
+              }
+            ],
+            "metadata": {
+              "status": "completed",
+              "truncated": false,
+              "exit": 0
+            }
+          },
+          "time": {
+            "created": 1796330398280,
+            "ran": 1796330398606,
+            "completed": 1796330398794
+          }
+        },
+        {
+          "type": "tool",
+          "id": "call_f7745c061cce4055a105eabd",
+          "name": "read",
+          "executed": false,
+          "state": {
+            "status": "completed",
+            "input": {
+              "path": "/Users/adamhamrick/Projects/good-vibes/.good-vibes/worktrees/run-time-ledger/internal/harness/activity.go"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "Read file /Users/adamhamrick/Projects/good-vibes/.good-vibes/worktrees/run-time-ledger/internal/harness/activity.go, lines 1-157\n1: package harness\n2: \n3: import (\n4: \t\"bytes\"\n5: \t\"encoding/json\"\n6: \t\"path/filepath\"\n7: \t\"strings\"\n8: )\n9: \n10: // NoteKind classifies one activity line for a display.\n11: type NoteKind string\n12: \n13: // Note kinds. A display styles each kind differently.\n14: const (\n15: \tNoteAction NoteKind = \"action\"\n16: \tNoteText   NoteKind = \"text\"\n17: \tNoteError  NoteKind = \"error\"\n18: \tNotePlain  NoteKind = \"plain\"\n19: )\n20: \n21: // Usage is one harness report of token and cost spend. A narrator reports\n22: // deltas; a display adds them to an agent's totals. InputTokens includes fresh\n23: // and cached prompt tokens. CacheReadTokens and CacheWriteTokens are parts of\n24: // InputTokens, so neither exceeds InputTokens or is added to it. Cache write\n25: // tokens only feed pricing. OutputTokens includes reasoning or thinking tokens\n26: // when the harness reports them separately. CostUSD is valid only when HasCost\n27: // is true. Model names the model this spend belongs to; a narrator leaves it\n28: // empty because a streamed delta carries no model. ModelMS is the time the\n29: // model spent streaming and CommandMS is the time tools spent running. A\n30: // harness that reports neither leaves them zero.\n31: type Usage struct {\n32: \tModel            string\n33: \tInputTokens      int\n34: \tOutputTokens     int\n35: \tCacheReadTokens  int\n36: \tCacheWriteTokens int\n37: \tCostUSD          float64\n38: \tHasCost          bool\n39: \tModelMS          int64\n40: \tCommandMS        int64\n41: }\n42: \n43: // Note is one short line of activity. Text has no newlines and is already\n44: // trimmed to a readable length. A note may carry a usage delta and no text.\n45: type Note struct {\n46: \tKind  NoteKind\n47: \tText  string\n48: \tUsage *Usage\n49: }\n50: \n51: // LineNarrator decodes one line of a batch stream. It may keep state for one\n52: // turn. ok is false when the line is not in the harness's format, so the caller\n53: // can show it as plain text instead of guessing.\n54: type LineNarrator func(line []byte) (notes []Note, ok bool)\n55: \n56: // Narrator returns a fresh line narrator for one turn. dir is the turn's\n57: // working directory, so a narrator can shorten absolute paths. Adapters\n58: // without a narrator fall back to plain text.\n59: type Narrator interface {\n60: \tNarrator(dir string) LineNarrator\n61: }\n62: \n63: // SessionID reads a session or conversation id from one line of batch output.\n64: // A line that is not a JSON object, or has no id, returns \"\".\n65: func SessionID(line []byte) string {\n66: \tline = bytes.TrimSpace(line)\n67: \tif len(line) == 0 {\n68: \t\treturn \"\"\n69: \t}\n70: \tvar object map[string]any\n71: \tif err := json.Unmarshal(line, &object); err != nil {\n72: \t\treturn \"\"\n73: \t}\n74: \tfor _, key := range sessionKeys {\n75: \t\tif value, ok := object[key].(string); ok && value != \"\" {\n76: \t\t\treturn value\n77: \t\t}\n78: \t}\n79: \treturn \"\"\n80: }\n81: \n82: // noteText collapses whitespace and cuts text to a rune limit.\n83: func noteText(text string, limit int) string {\n84: \ttext = strings.Join(strings.Fields(text), \" \")\n85: \tif text == \"\" {\n86: \t\treturn \"\"\n87: \t}\n88: \trunes := []rune(text)\n89: \tif len(runes) <= limit {\n90: \t\treturn text\n91: \t}\n92: \treturn string(runes[:limit-1]) + \"…\"\n93: }\n94: \n95: // shortPath makes a path relative to the turn directory when it points inside\n96: // it. A path outside stays as given.\n97: func shortPath(dir, path string) string {\n98: \tif path == \"\" || dir == \"\" {\n99: \t\treturn path\n100: \t}\n101: \trel, err := filepath.Rel(dir, path)\n102: \tif err != nil || rel == \".\" || strings.HasPrefix(rel, \"..\") {\n103: \t\treturn path\n104: \t}\n105: \treturn filepath.ToSlash(rel)\n106: }\n107: \n108: // withArg joins a verb and its argument, skipping an empty argument.\n109: func withArg(verb, arg string) string {\n110: \targ = noteText(arg, 140)\n111: \tif arg == \"\" {\n112: \t\treturn verb\n113: \t}\n114: \treturn verb + \" \" + arg\n115: }\n116: \n117: // stringAt reads a string field from a decoded JSON object.\n118: func stringAt(object map[string]any, keys ...string) string {\n119: \tfor _, key := range keys {\n120: \t\tif value, ok := object[key].(string); ok && value != \"\" {\n121: \t\t\treturn value\n122: \t\t}\n123: \t}\n124: \treturn \"\"\n125: }\n126: \n127: // intAt reads an integer field from a decoded JSON object.\n128: func intAt(object map[string]any, keys ...string) int {\n129: \tfor _, key := range keys {\n130: \t\tswitch value := object[key].(type) {\n131: \t\tcase float64:\n132: \t\t\treturn int(value)\n133: \t\tcase int:\n134: \t\t\treturn value\n135: \t\t}\n136: \t}\n137: \treturn 0\n138: }\n139: \n140: // floatAt reads a float field from a decoded JSON object.\n141: func floatAt(object map[string]any, keys ...string) (float64, bool) {\n142: \tfor _, key := range keys {\n143: \t\tswitch value := object[key].(type) {\n144: \t\tcase float64:\n145: \t\t\treturn value, true\n146: \t\tcase int:\n147: \t\t\treturn float64(value), true\n148: \t\t}\n149: \t}\n150: \treturn 0, false\n151: }\n152: \n153: // mapAt reads a nested object.\n154: func mapAt(object map[string]any, key string) map[string]any {\n155: \tvalue, _ := object[key].(map[string]any)\n156: \treturn value\n157: }"
+              }
+            ],
+            "metadata": {
+              "truncated": false
+            }
+          },
+          "time": {
+            "created": 1796330398426,
+            "ran": 1796330398610,
+            "completed": 1796330398629
+          }
+        }
+      ],
+      "snapshot": {
+        "start": "0e528f3b0afe68f191609a892219bb9e8feced05",
+        "end": "0e528f3b0afe68f191609a892219bb9e8feced05",
+        "files": []
+      },
+      "finish": "tool-calls",
+      "rawFinish": "tool_calls",
+      "cost": 0.001907304,
+      "tokens": {
+        "input": 4850,
+        "output": 111,
+        "reasoning": 195,
+        "cache": {
+          "read": 14184,
+          "write": 0
+        }
+      }
+    },
+    {
+      "id": "msg_23da2ba0f0016ISXZthNfH0PDK",
+      "time": {
+        "created": 1796330404369,
+        "firstToken": 1796330405073,
+        "streamed": 1796330405374,
+        "completed": 1796330405450
+      },
+      "type": "assistant",
+      "agent": "build",
+      "model": {
+        "id": "accounts/fireworks/models/deepseek-v4p1-flash-1017",
+        "providerID": "fireworks-ai",
+        "variant": "high"
+      },
+      "content": [
+        {
+          "type": "reasoning",
+          "text": "Let me see `callHarness` and how usage result is recorded.",
+          "native": {
+            "reasoningField": "reasoning_content"
+          },
+          "time": {
+            "created": 1796330405075,
+            "completed": 1796330405365
+          }
+        },
+        {
+          "type": "tool",
+          "id": "call_6d0267daf59e4e22979b2ef2",
+          "name": "shell",
+          "executed": false,
+          "state": {
+            "status": "completed",
+            "input": {
+              "command": "rg -n \"callHarness|recordUsage|ByModel\" internal/orchestrate/*.go | head -60"
+            },
+            "content": [
+              {
+                "type": "text",
+                "text": "internal/orchestrate/blocker_test.go:23:// blockPathFromPrompt reads the absolute request path callHarness appends to a\ninternal/orchestrate/blocker_internal_test.go:17:// requestAdapter writes a block request at the path callHarness put in the\ninternal/orchestrate/blocker_internal_test.go:48:// blockRequestPathFromPrompt reads the absolute path callHarness names in the\ninternal/orchestrate/blocker_internal_test.go:64:\tresult, err := l.callHarness(context.Background(), turnSpec{\ninternal/orchestrate/blocker_internal_test.go:97:\tresult, err := l.callHarness(context.Background(), turnSpec{\ninternal/orchestrate/blocker_internal_test.go:131:\tresult, err := l.callHarness(context.Background(), turnSpec{\ninternal/orchestrate/blocker_internal_test.go:151:\tresult, err := l.callHarness(context.Background(), turnSpec{\ninternal/orchestrate/blocker_internal_test.go:167:\t_, err := l.callHarness(context.Background(), turnSpec{\ninternal/orchestrate/blocker_internal_test.go:187:\tresult, err := l.callHarness(context.Background(), turnSpec{\ninternal/orchestrate/blocker_internal_test.go:384:\t_, err := l.callHarness(context.Background(), turnSpec{\ninternal/orchestrate/blocker.go:32:// blockRequestSection tells an agent how to ask for a person. callHarness adds\ninternal/orchestrate/lane.go:288:// recordUsage folds one usage delta into the active window and tells the\ninternal/orchestrate/lane.go:291:func (l *lane) recordUsage(role string, agent int, spec Role, usage harness.Usage) {\ninternal/orchestrate/lane.go:2161:// callHarness runs one adapter turn with a timeout and a transcript.\ninternal/orchestrate/lane.go:2162:func (l *lane) callHarness(ctx context.Context, spec turnSpec, req harness.Request) (harness.Result, error) {\ninternal/orchestrate/lane.go:2236:\tif len(result.ByModel) > 0 {\ninternal/orchestrate/lane.go:2237:\t\tfor _, entry := range result.ByModel {\ninternal/orchestrate/lane.go:2238:\t\t\tl.recordUsage(spec.role, spec.agent, spec.spec, entry)\ninternal/orchestrate/lane.go:2241:\t\tl.recordUsage(spec.role, spec.agent, spec.spec, *result.Usage)\ninternal/orchestrate/session.go:174:\t\t\tw.activeLane().recordUsage(w.role, w.agent, w.spec, *note.Usage)\ninternal/orchestrate/usage_result_internal_test.go:20:// usageLane builds the smallest lane callHarness needs: a run record, a run\ninternal/orchestrate/usage_result_internal_test.go:66:\treturn harness.Result{Usage: &usage, ByModel: a.byModel}, nil\ninternal/orchestrate/usage_result_internal_test.go:115:\tresult, err := l.callHarness(context.Background(), turnSpec{\ninternal/orchestrate/usage_result_internal_test.go:136:\trequire.Contains(t, inFlight.Models, \"fake-model\", \"a turn without ByModel groups under the role's model\")\ninternal/orchestrate/usage_result_internal_test.go:154:\tresult, err := l.callHarness(context.Background(), turnSpec{\ninternal/orchestrate/usage_result_internal_test.go:178:func TestCallHarnessRecordsByModelOnce(t *testing.T) {\ninternal/orchestrate/usage_result_internal_test.go:193:\tresult, err := l.callHarness(context.Background(), turnSpec{\ninternal/orchestrate/usage_result_internal_test.go:204:\tassert.Equal(t, 100, inFlight.InputTokens, \"ByModel entries are recorded instead of Result.Usage\")\ninternal/orchestrate/turn.go:280:\treturn l.callHarness(ctx, spec, req)\ninternal/orchestrate/turn_internal_test.go:96:// writeBlockRequest writes the request file callHarness reads after the turn.\ninternal/orchestrate/run_test.go:31:// blockSection starts the explicit blocker guidance callHarness appends to\ninternal/orchestrate/run_test.go:180:\t// explicit request at the path callHarness put in the prompt.\n"
+              }
+            ],
+            "metadata": {
+              "status": "completed",
+              "truncated": false,
+              "exit": 0
+            }
+          },
+          "time": {
+            "created": 1796330405183,
+            "ran": 1796330405371,
+            "completed": 1796330405429
+          }
+        }
+      ],
+      "snapshot": {
+        "start": "0e528f3b0afe68f191609a892219bb9e8feced05",
+        "end": "0e528f3b0afe68f191609a892219bb9e8feced05",
+        "files": []
+      },
+      "finish": "tool-calls",
+      "rawFinish": "tool_calls",
+      "cost": 0.00353592,
+      "tokens": {
+        "input": 10185,
+        "output": 62,
+        "reasoning": 15,
+        "cache": {
+          "read": 64670,
+          "write": 0
+        }
+      }
+    }
+  ]
+}

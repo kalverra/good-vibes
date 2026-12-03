@@ -77,6 +77,50 @@ func TestStoreLoadsStateWithoutEnvProfile(t *testing.T) {
 	assert.Empty(t, run.Group.Lanes[0].EnvProfile)
 }
 
+func TestStoreLoadsStateWithoutLedgerFields(t *testing.T) {
+	t.Parallel()
+	store, _ := newStore(t)
+	id := "20261028-120000-no-ledger"
+	require.NoError(t, os.MkdirAll(store.Dir(id), 0o750))
+	body := `{
+  "id": "20261028-120000-no-ledger",
+  "slug": "no-ledger",
+  "status": "stopped",
+  "started": "2026-10-28T12:00:00Z",
+  "updated": "2026-10-28T12:10:00Z",
+  "checkpoints": [{
+    "name": "task-1",
+    "phase": 1,
+    "task": 1,
+    "usage": {"duration_ms": 1000, "input_tokens": 10,
+      "roles": {"worker": {"duration_ms": 1000, "input_tokens": 10}}}
+  }],
+  "in_flight": {"duration_ms": 500, "input_tokens": 5}
+}`
+	require.NoError(t, os.WriteFile(store.Path(id), []byte(body), 0o600))
+
+	run, err := store.Load(id)
+	require.NoError(t, err)
+	require.Len(t, run.Checkpoints, 1)
+	usage := run.Checkpoints[0].Usage
+	assert.Equal(t, int64(1000), usage.DurationMS)
+	assert.Zero(t, usage.ModelMS)
+	assert.Zero(t, usage.CommandMS)
+	assert.Zero(t, usage.VerifyMS)
+	assert.Zero(t, usage.Roles["worker"].ModelMS)
+	require.NotNil(t, run.InFlight)
+	assert.Zero(t, run.InFlight.VerifyMS)
+	assert.Empty(t, run.Commands)
+
+	require.NoError(t, store.Save(run))
+	out, err := os.ReadFile(store.Path(id))
+	require.NoError(t, err)
+	assert.NotContains(t, string(out), "model_ms")
+	assert.NotContains(t, string(out), "command_ms")
+	assert.NotContains(t, string(out), "verify_ms")
+	assert.NotContains(t, string(out), "commands")
+}
+
 func TestStoreLoadsLegacyGateBlockersAsIssues(t *testing.T) {
 	t.Parallel()
 	store, _ := newStore(t)

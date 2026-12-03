@@ -33,6 +33,7 @@ func BuildSummary(run *Run, todo *change.Todo, handoffs map[int]string) string {
 	fmt.Fprintf(&b, "# Run summary: %s\n\n", run.Slug)
 	writeSummaryOutcome(&b, run)
 	writeSummaryTotals(&b, run, todo)
+	writeSummaryTime(&b, run)
 	writeSummaryPhases(&b, run, todo, handoffs)
 	writeSummaryGate(&b, run)
 	writeSummaryShip(&b, run)
@@ -119,6 +120,106 @@ func writeSummaryTotals(b *strings.Builder, run *Run, todo *change.Todo) {
 	fmt.Fprintf(b, "- Output tokens: %d\n", usage.OutputTokens)
 	writeSummaryModels(b, usage)
 	b.WriteString("\n")
+}
+
+// writeSummaryTime renders where the run's active time went. It writes nothing
+// when no harness recorded a ledger field, so an older run's summary is
+// unchanged.
+func writeSummaryTime(b *strings.Builder, run *Run) {
+	usage := run.Usage(RunScope())
+	if !usage.HasLedger() {
+		return
+	}
+	ledger := BuildTimeLedger(usage, run.Commands, run.CheckRows())
+	b.WriteString("## Where the time went\n\n")
+	b.WriteString("| Bucket | Time | Share |\n")
+	b.WriteString("| --- | ---: | ---: |\n")
+	for _, bucket := range ledger.Buckets {
+		b.WriteString(timeBucketLine(bucket))
+		b.WriteString("\n")
+	}
+	if ledger.OverlapMS > 0 {
+		b.WriteString(
+			"\nBuckets overlap by this much because lanes ran in parallel; " +
+				"the Duration counts each lane once.\n",
+		)
+	}
+	b.WriteString("\n")
+	writeSummaryCommands(b, run.Commands)
+	writeSummaryDuplicates(b, ledger.Duplicates)
+}
+
+// summaryCommandRows is how many of the run's slowest commands the summary
+// lists. The rest stay in the run state.
+const summaryCommandRows = 5
+
+// writeSummaryCommands renders the slowest commands the run recorded.
+func writeSummaryCommands(b *strings.Builder, commands []CommandStat) {
+	if len(commands) == 0 {
+		return
+	}
+	b.WriteString("Slowest commands:\n\n")
+	b.WriteString("| Command | Kind | Count | Time |\n")
+	b.WriteString("| --- | --- | ---: | ---: |\n")
+	for _, command := range commands[:min(len(commands), summaryCommandRows)] {
+		kind := command.Kind
+		if kind == "" {
+			kind = commandOther
+		}
+		fmt.Fprintf(b, "| `%s` | %s | %d | %s |\n",
+			command.Command,
+			kind,
+			command.Count,
+			summaryDuration(time.Duration(command.DurationMS)*time.Millisecond),
+		)
+	}
+	b.WriteString("\n")
+}
+
+// writeSummaryDuplicates lists each command that repeats a full configured
+// check beside the gate's runs of that check.
+func writeSummaryDuplicates(b *strings.Builder, duplicates []DuplicateWork) {
+	if len(duplicates) == 0 {
+		return
+	}
+	b.WriteString("Duplicate work:\n\n")
+	for _, duplicate := range duplicates {
+		b.WriteString(duplicateWorkLine(duplicate))
+		b.WriteString("\n")
+	}
+}
+
+// duplicateWorkLine renders one duplicate: the run's command runs and time,
+// then what the gate did with the same check.
+func duplicateWorkLine(duplicate DuplicateWork) string {
+	runs := "runs"
+	if duplicate.Runs == 1 {
+		runs = "run"
+	}
+	line := fmt.Sprintf("- `%s`: %d %s, %s; ",
+		duplicate.Command,
+		duplicate.Runs,
+		runs,
+		summaryDuration(time.Duration(duplicate.DurationMS)*time.Millisecond),
+	)
+	switch {
+	case duplicate.GateRuns > 0:
+		times := "times"
+		if duplicate.GateRuns == 1 {
+			times = "time"
+		}
+		line += fmt.Sprintf("the gate ran `%s` %d %s, %s",
+			duplicate.Check,
+			duplicate.GateRuns,
+			times,
+			summaryDuration(time.Duration(duplicate.GateMS)*time.Millisecond),
+		)
+	case duplicate.GateReused > 0:
+		line += fmt.Sprintf("the gate reused a `%s` pass", duplicate.Check)
+	default:
+		line += fmt.Sprintf("the gate recorded no `%s` run", duplicate.Check)
+	}
+	return line + "."
 }
 
 // writeSummaryModels renders the run's spend per model. It writes nothing when

@@ -26,10 +26,10 @@ covers:
   - internal/tui/styles.go
   - internal/watch
 budget:
-  max_lines: 1315
+  max_lines: 1332
   max_spans_per_100_lines: 70
   extra_fences: [toml, sh, markdown]
-  reason: The run loop has many knobs and no reference doc yet; the gv-fix gate step, the diff-packet layout, the saved prompt, the worker working set, the per-turn pre-check stop, recipe readiness checks, pair warnings, the checkpoint kinds, and the derived-file conflict handling for landing and sync need describing here until a run-loop reference exists.
+  reason: The run loop has many knobs and no reference doc yet; the gv-fix gate step, the diff-packet layout, the saved prompt, the worker working set, the per-turn pre-check stop, recipe readiness checks, pair warnings, the checkpoint kinds, the command log, the time ledger buckets, and the derived-file conflict handling for landing and sync need describing here until a run-loop reference exists.
 ---
 
 # Orchestrated runs
@@ -458,14 +458,17 @@ The first turn of a session carries the static documents once:
 
 The worker prompt carries a checks section built from `implement.verify`. It lists every configured check with its
 `quick` form, marks the fixing checks, and says they run first, one at a time in config order, and may rewrite files. It
-never names a command the config omits. It points the worker at `good-vibes verify <name>`, which runs a check in the
-run's environment and records a pass for the next gate, and at `good-vibes verify --exec -- <command>` for a narrower
-command that shares that environment without recording. A worker-run fixing check records its pass against the tree it
-leaves, so the task gate can reuse it. The binary still runs the full list once for everyone. The feedback section on a
-turn after a gate failure opens with the rule to re-run each failing check with `good-vibes verify <name>` until it
-passes. A review-only finding leaves the rule out, because there is no failing check to run. The final worker gets the
-same list pointed at `good-vibes verify --exec -- <command>` alone, because the final gate never reuses a pass and its
-checks need not appear in `implement.verify`; its verify failure block opens with the same rule pointed at `--exec`.
+never names a command the config omits. The verify hint then pairs each check name with the exact command it runs, up to
+eight checks and skipping one with no `run`, so a worker that reaches for the raw command sees its
+`good-vibes verify <name>` form beside it. A pass recorded that way runs the check in the run's environment and lets the
+next gate reuse it. One check's `quick` form follows as an example of `good-vibes verify --exec -- <command>`, which
+shares that environment without recording, for a narrower run. A worker-run fixing check records its pass against the
+tree it leaves, so the task gate can reuse it. The binary still runs the full list once for everyone. The feedback
+section on a turn after a gate failure opens with the rule to re-run each failing check with `good-vibes verify <name>`
+until it passes. A review-only finding leaves the rule out, because there is no failing check to run. The final worker
+gets the same list pointed at `good-vibes verify --exec -- <command>` alone, because the final gate never reuses a pass
+and its checks need not appear in `implement.verify`; its verify failure block opens with the same rule pointed at
+`--exec`.
 
 When the task's worker session is still live and the last attempt failed only the gate, the next turn is a short gate
 fix prompt with the task, checks, and feedback; the phase list and documents stay out because the live conversation
@@ -787,10 +790,12 @@ does. A phase boundary keeps the totals when the lineup stays the same; changing
 full JSON stream stays in the turn transcript under `.good-vibes/runs/<id>/`.
 
 In Overview Mode, and in the hosted wide layout, `u` swaps the Event Log for a usage table and back. It shows fresh,
-cache read, cache write, and output tokens with the cache hit rate, then model rows sorted by spend, then roles with
-their time, spend, and cost share. A run with no model entries omits the model table and keeps the token and role lines.
-The key and its footer hint are hidden in the compact layouts and Focus Mode, and leaving Focus Mode returns the pane to
-the Event Log.
+cache read, cache write, and output tokens with the cache hit rate, then model rows sorted by spend, then a Time block,
+then roles with their time, spend, and cost share. Time splits the run's active time into worker model, worker commands,
+worker other, gate checks, review, and other, each with a duration, share, and ten-cell bar, and appears only when a
+harness reported model, command, or gate time. A run with no model entries omits the model table and keeps the token and
+role lines. The key and its footer hint are hidden in the compact layouts and Focus Mode, and leaving Focus Mode returns
+the pane to the Event Log.
 
 In the non-hosted layouts, the Live Inspector follows the newest working agent, falls back to a blocked agent and then
 the worker, and marks the focused agent with `★` in its card and in the inspector header. Press `1` through `9` to pin
@@ -902,22 +907,22 @@ and only a close drops its record when its commit fails, because auto-close rese
 
 Each checkpoint records its task's phase and number, hidden ref, and write time. It also records active time, spend, and
 tokens in a nested `usage` block: `duration_ms`, `cost_usd`, `has_cost`, `input_tokens`, `output_tokens`,
-`cache_read_tokens`, `cache_write_tokens`, a `models` map, and a `roles` map. `has_cost` is false when no harness
-reported a USD amount, but token counts are still saved, so a harness that reports only tokens still contributes. Cache
-reads and cache writes are parts of `input_tokens` served by or written to the prompt cache, not separate totals, so
-fresh input is the rest. Only Claude Code reports cache writes; every other harness reports zero, so its writes stay
-inside fresh input and a low cache hit rate there can be that, not a bust. `models` splits the same tokens and spend by
-the model that spent them, and the summary and views read fresh input, the cache hit rate, and the model order from
-these entries. A model with no recorded or catalog price stays unpriced while the priced models still sum, so the block
-keeps their spend and its cost is a lower bound.
+`cache_read_tokens`, `cache_write_tokens`, `model_ms`, `command_ms`, `verify_ms`, a `models` map, and a `roles` map.
+`model_ms` is model streaming time, `command_ms` is tool run time, and `verify_ms` is gate wall time; a harness with no
+split leaves the first two zero, and older runs load with all three zero. `has_cost` is false when no harness reported a
+USD amount, but tokens are still saved, so a token-only harness still contributes. Cache reads and writes are parts of
+`input_tokens` served by or written to the prompt cache, so fresh input is the rest. Only Claude Code reports cache
+writes; every other harness reports zero, so its writes stay inside fresh input and a low cache hit rate there can be
+that, not a bust. `models` splits the same tokens and spend by model, and the views read fresh input, the cache hit
+rate, and the model order from these entries. A model with no price stays unpriced, so cost is a lower bound.
 
-The `roles` map inside `usage` splits the same time, spend, and tokens by role: `worker`, `reviewer-1`, and so on. The
-summary and views derive each role's share of the summed role spend and time from those entries. The binary collects
-stream usage even in plain mode, where no live dashboard is attached, by decoding each harness's output the same way. It
-also records each turn's wall-clock time against its role, so a harness that reports no tokens still contributes
-accurate active timing. A task's roles are merged into the checkpoint when the task is approved. The phase handoff has
-no worker turn, so assembly adds no time, spend, or tokens. When a parallel lane lands, its checkpoints' roles merge
-into the single phase checkpoint, so the parent run keeps the per-role breakdown.
+The `roles` map inside `usage` splits the same time, spend, and tokens by role: `worker`, `reviewer-1`, and so on, and
+each entry keeps its own `model_ms` and `command_ms` for the summary and views to share out. The binary collects stream
+usage even in plain mode, where no live dashboard is attached, by decoding each harness's output the same way. It also
+records each turn's wall-clock time against its role, so a harness that reports no tokens still contributes accurate
+active timing. A task's roles merge into the checkpoint when the task is approved. The phase handoff has no worker turn,
+so assembly adds no time, spend, or tokens. When a parallel lane lands, its checkpoints' roles merge into the single
+phase checkpoint, so the parent run keeps the per-role breakdown.
 
 Under the Herdr runner a turn's usage comes from the harness's own session record instead of its stream. The runner pins
 a new Claude Code session with a UUID and finds the newest OpenCode session or Antigravity conversation for the
@@ -932,12 +937,18 @@ pane; Claude's pinned log keeps its id, so a `/clear` there stops the run's usag
 warning and the turn contributes only its active time. A turn that a resume settles in its live agent carries no usage,
 because the session pin lives only in the process that started it.
 
+OpenCode also times each message's model stream and each shell tool's run, so its turns split into `model_ms` and
+`command_ms`; Claude Code and Antigravity leave both zero. The runner returns only each turn's new shell commands, and
+the recorder normalizes them, labels each `test`, `build`, `lint`, or `other`, marks a full configured check it repeats,
+and keeps the 30 slowest in the run's `commands` list.
+
 While a task is still running, the cursor carries an `in_flight` window with the same nested `usage` block. Its
 top-level `duration_ms` tracks the window's wall-clock duration since the task started, updated on each save and on
 close, so the in-flight duration and the checkpoint duration mean the same thing. Role entries keep turn time. The run's
 own cursor holds the window for a sequential run, and each lane cursor holds it for a parallel one. The window is
-cleared when the work checkpoints, so a live number never counts a turn twice. A stop refreshes every lane's open window
-at the stop and keeps it, so a person can see what each unfinished task already spent before resuming.
+cleared when the work checkpoints, so a live number never counts a turn twice. A verify attempt adds its wall-clock time
+to the window's `verify_ms`, so check time stays separate from turns. A stop refreshes every lane's open window at the
+stop and keeps it, so a person can see what each unfinished task already spent before resuming.
 
 Worker, phase-fix, integration, and final-fix notes may include an optional `## Commit` section: a single-line
 imperative, capitalized subject (target <=50 chars, max 72, no trailing period, no backticks), a blank line, and 1–3
@@ -1249,6 +1260,12 @@ The summary covers:
 - **Totals**: tasks, phases, checkpoints, duration, cost (`$—` when no harness reported any), fresh input, cache-read,
   cache-write, and output tokens, and a per-model table when the run recorded one. The usage rollup counts unlanded
   lanes, in-flight windows, and the close-out turn alongside checkpoints.
+- **Where the time went**: when a hosted harness recorded model, command, or gate time, a bucket table splits the run
+  into worker model, worker commands, worker other, gate checks, review, and other, each with its share of the duration.
+  A run whose harness reported no split shows one `Worker (split unknown)` row. Parallel lanes that overlap add an
+  `Overlap` row naming the excess. After the table come up to five slowest commands, then one bullet per command that
+  repeated a full configured check, beside the gate's own runs of that check. The section is absent for a run that
+  recorded none of these fields, so older summaries keep their shape.
 - **Phases**: each phase's tasks, totals, checkpoint names, review-fix and integration counts, and its handoff's `Done`
   text as written. A missing handoff or section says so; totals list input, output, cache-read, and cache-write tokens.
 - **Final gate**: review rounds and verify failures used, the final verify result, and the issues still open.

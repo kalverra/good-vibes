@@ -131,6 +131,9 @@ type Result struct {
 	// with its Model. When set, its entries sum to Usage, and a caller records
 	// them instead of Usage so the turn is never counted twice.
 	ByModel []Usage
+	// Commands are the shell commands this turn ran, in order, for a hosted
+	// harness that records them. A harness without a command log leaves it nil.
+	Commands []CommandRun
 	// Blocked reports that the agent is waiting for a person. The run stops so
 	// someone can answer it; ResumePending continues the same turn.
 	Blocked bool
@@ -208,6 +211,20 @@ type Ledger interface {
 	SessionUsage(dir, session string) (totals map[string]Usage, id string, err error)
 }
 
+// CommandRun is one shell command a hosted session ran, with the time its tool
+// spent running it.
+type CommandRun struct {
+	Command    string
+	DurationMS int64
+}
+
+// CommandLog reads a hosted session's shell commands in order. It is optional,
+// like Ledger: a harness that records no command timings leaves the turn's
+// time unsplit.
+type CommandLog interface {
+	SessionCommands(dir, session string) (commands []CommandRun, err error)
+}
+
 // ErrUnsupported reports a harness name this release does not know.
 var ErrUnsupported = errors.New("unsupported harness")
 
@@ -238,7 +255,7 @@ func Lookup(name string, opts Options) (Adapter, error) {
 	case "claude":
 		return claudeAdapter{opts: opts}, nil
 	case "opencode":
-		return opencodeAdapter{opts: opts}, nil
+		return &opencodeAdapter{opts: opts}, nil
 	case "agy":
 		return agyAdapter{opts: opts}, nil
 	case "generic":

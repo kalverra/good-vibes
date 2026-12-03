@@ -25,7 +25,9 @@ const (
 // tokens only feed pricing. OutputTokens includes reasoning or thinking tokens
 // when the harness reports them separately. CostUSD is valid only when HasCost
 // is true. Model names the model this spend belongs to; a narrator leaves it
-// empty because a streamed delta carries no model.
+// empty because a streamed delta carries no model. ModelMS is the time the
+// model spent streaming and CommandMS is the time tools spent running. A
+// harness that reports neither leaves them zero.
 type Usage struct {
 	Model            string
 	InputTokens      int
@@ -34,6 +36,8 @@ type Usage struct {
 	CacheWriteTokens int
 	CostUSD          float64
 	HasCost          bool
+	ModelMS          int64
+	CommandMS        int64
 }
 
 // Note is one short line of activity. Text has no newlines and is already

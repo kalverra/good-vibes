@@ -1,6 +1,7 @@
 package analyze
 
 import (
+	"bytes"
 	"testing"
 	"time"
 
@@ -130,6 +131,57 @@ func TestParseVerifyName(t *testing.T) {
 	}
 }
 
+func TestTimetableTaskSplit(t *testing.T) {
+	t.Parallel()
+
+	store := orchestrate.NewStore(t.TempDir())
+	saveSplitRun(t, store, "20261101-090000-split-a", "2026-11-01T09:00:00Z",
+		splitUsage(6*time.Minute, 3*time.Minute))
+	saveSplitRun(t, store, "20261102-090000-split-b", "2026-11-02T09:00:00Z",
+		splitUsage(4*time.Minute, 2*time.Minute))
+
+	digest, err := Build(store, Options{Now: fixedNow})
+	require.NoError(t, err)
+	task := digest.Timetable.Task
+	assert.True(t, task.Split, "every task sample recorded the split")
+	assert.Equal(t, (10 * time.Minute).Milliseconds(), task.WorkerMS)
+	assert.Equal(t, (5 * time.Minute).Milliseconds(), task.ModelMS)
+	assert.Equal(t, (150 * time.Second).Milliseconds(), task.CommandMS)
+	assert.Equal(t, (150 * time.Second).Milliseconds(), task.WorkerMS-task.ModelMS-task.CommandMS)
+	assert.True(t, digest.Timetable.Runs.Split, "the run samples recorded the split too")
+
+	var out bytes.Buffer
+	require.NoError(t, WriteText(&out, digest))
+	assert.Contains(
+		t,
+		out.String(),
+		"Task time: wall 40m0s median · worker 10m0s (model 5m0s · commands 2m30s · other 2m30s) · verify 0s · review and other 30m0s",
+	)
+}
+
+func TestTimetableTaskSplitMixedRuns(t *testing.T) {
+	t.Parallel()
+
+	store := orchestrate.NewStore(t.TempDir())
+	saveSplitRun(t, store, "20261101-090000-split", "2026-11-01T09:00:00Z",
+		splitUsage(6*time.Minute, 3*time.Minute))
+	saveSplitRun(t, store, "20261102-090000-unsplit", "2026-11-02T09:00:00Z",
+		splitUsage(0, 0))
+
+	digest, err := Build(store, Options{Now: fixedNow})
+	require.NoError(t, err)
+	task := digest.Timetable.Task
+	assert.False(t, task.Split, "one unsplit run keeps the worker figure whole")
+	assert.Zero(t, task.ModelMS)
+	assert.Zero(t, task.CommandMS)
+	assert.Equal(t, (10 * time.Minute).Milliseconds(), task.WorkerMS)
+
+	var out bytes.Buffer
+	require.NoError(t, WriteText(&out, digest))
+	assert.NotContains(t, out.String(), "(model ")
+	assert.Contains(t, out.String(), "Task time: wall 40m0s median · worker 10m0s · verify 0s · review and other 30m0s")
+}
+
 func TestTimetableRunWithoutTiming(t *testing.T) {
 	t.Parallel()
 
@@ -152,6 +204,48 @@ func TestTimetableRunWithoutTiming(t *testing.T) {
 	assert.Zero(t, digest.Timetable.Task.Samples)
 	assert.Empty(t, digest.Timetable.Tasks)
 	assert.Empty(t, digest.Timetable.Phases)
+}
+
+// saveSplitRun saves a done run whose one task checkpoint records the given
+// worker, model, and command time.
+func saveSplitRun(t *testing.T, store *orchestrate.Store, id, started string, usage orchestrate.Usage) {
+	t.Helper()
+	require.NoError(t, store.Save(&orchestrate.Run{
+		ID:      id,
+		Slug:    id,
+		Status:  orchestrate.Done,
+		Started: started,
+		Checkpoints: []orchestrate.Checkpoint{{
+			Name:  "task-1",
+			Phase: 1,
+			Task:  1,
+			At:    timeMustParse(t, started).Add(40 * time.Minute).Format(time.RFC3339),
+			Usage: usage,
+		}},
+	}))
+}
+
+// splitUsage builds a ten-minute checkpoint usage with one worker role entry. A
+// zero model and command pair stands for a harness that reported no split.
+func splitUsage(model, command time.Duration) orchestrate.Usage {
+	const worker = 10 * time.Minute
+	role := orchestrate.Usage{
+		DurationMS: worker.Milliseconds(),
+		ModelMS:    model.Milliseconds(),
+		CommandMS:  command.Milliseconds(),
+	}
+	return orchestrate.Usage{
+		DurationMS: worker.Milliseconds(),
+		Roles:      map[string]orchestrate.Usage{"worker": role},
+	}
+}
+
+// timeMustParse parses a fixture time or fails the test.
+func timeMustParse(t *testing.T, value string) time.Time {
+	t.Helper()
+	parsed, err := time.Parse(time.RFC3339, value)
+	require.NoError(t, err)
+	return parsed
 }
 
 // findSample looks up one timed work unit in a run.

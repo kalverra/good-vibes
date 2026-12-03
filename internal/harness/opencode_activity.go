@@ -3,7 +3,7 @@ package harness
 import "encoding/json"
 
 // Narrator decodes one OpenCode batch turn for a display.
-func (opencodeAdapter) Narrator(dir string) LineNarrator {
+func (*opencodeAdapter) Narrator(dir string) LineNarrator {
 	return func(line []byte) ([]Note, bool) {
 		var event map[string]any
 		if err := json.Unmarshal(line, &event); err != nil {

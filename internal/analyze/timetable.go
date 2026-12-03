@@ -38,12 +38,19 @@ type Timetable struct {
 // medians, and other is the residual of those medians so the four buckets add
 // up. Other floors at zero because a worker window can overshoot its checkpoint
 // segment. It mixes review time with everything unrecorded.
+//
+// ModelMS and CommandMS split the worker median when every timed sample
+// recorded the split, and Split says so. A set with any unsplit sample leaves
+// the worker figure whole, because one median cannot cover two harnesses.
 type TimingSummary struct {
-	Samples  int   `json:"samples"`
-	WallMS   int64 `json:"wall_ms"`
-	WorkerMS int64 `json:"worker_ms"`
-	VerifyMS int64 `json:"verify_ms"`
-	OtherMS  int64 `json:"other_ms"`
+	Samples   int   `json:"samples"`
+	WallMS    int64 `json:"wall_ms"`
+	WorkerMS  int64 `json:"worker_ms"`
+	ModelMS   int64 `json:"model_ms,omitempty"`
+	CommandMS int64 `json:"command_ms,omitempty"`
+	VerifyMS  int64 `json:"verify_ms"`
+	OtherMS   int64 `json:"other_ms"`
+	Split     bool  `json:"worker_split,omitempty"`
 }
 
 // ScopeTiming is one phase or task number's summary.
@@ -81,16 +88,21 @@ type ReviewScope struct {
 // timingSample is one timed work unit: a task, a phase checkpoint, the final
 // stage, or a whole run.
 type timingSample struct {
-	run    string
-	change string
-	scope  string
-	phase  int
-	task   int
-	wall   time.Duration
-	worker time.Duration
-	verify time.Duration
-	other  time.Duration
-	rounds int
+	run     string
+	change  string
+	scope   string
+	phase   int
+	task    int
+	wall    time.Duration
+	worker  time.Duration
+	model   time.Duration
+	command time.Duration
+	verify  time.Duration
+	other   time.Duration
+	rounds  int
+	// split is true when this work unit's harness reported model or command
+	// time, so the worker figure can be divided.
+	split bool
 }
 
 // reviewRecord is one verdict file's outcome.
@@ -215,8 +227,11 @@ func checkpointSamples(run *orchestrate.Run, scan runScan) []timingSample {
 
 	samples := make([]timingSample, 0, len(run.Checkpoints)+1)
 	var (
-		last      time.Time
-		runWorker time.Duration
+		last       time.Time
+		runWorker  time.Duration
+		runModel   time.Duration
+		runCommand time.Duration
+		runSplit   = true
 	)
 	for _, checkpoint := range run.Checkpoints {
 		at := parseRunTime(checkpoint.At)
@@ -227,6 +242,10 @@ func checkpointSamples(run *orchestrate.Run, scan runScan) []timingSample {
 			continue
 		}
 		worker := roleTime(checkpoint.Usage, "worker")
+		model, command, split := roleSplit(checkpoint.Usage, "worker")
+		if worker > 0 && !split {
+			runSplit = false
+		}
 		scope := checkpointScope(checkpoint)
 		phase := checkpoint.Phase
 		task := checkpoint.Task
@@ -240,20 +259,25 @@ func checkpointSamples(run *orchestrate.Run, scan runScan) []timingSample {
 		}
 
 		runWorker += worker
+		runModel += model
+		runCommand += command
 		last = at
 		if !previous.IsZero() && at.After(previous) {
 			wall := at.Sub(previous)
 			samples = append(samples, timingSample{
-				run:    run.ID,
-				change: run.Slug,
-				scope:  scope,
-				phase:  phase,
-				task:   task,
-				wall:   wall,
-				worker: worker,
-				verify: verify,
-				other:  wall - worker - verify,
-				rounds: rounds,
+				run:     run.ID,
+				change:  run.Slug,
+				scope:   scope,
+				phase:   phase,
+				task:    task,
+				wall:    wall,
+				worker:  worker,
+				model:   model,
+				command: command,
+				verify:  verify,
+				other:   wall - worker - verify,
+				rounds:  rounds,
+				split:   split || worker == 0,
 			})
 		}
 		if previous.IsZero() || at.After(previous) {
@@ -264,13 +288,16 @@ func checkpointSamples(run *orchestrate.Run, scan runScan) []timingSample {
 	if run.Status == orchestrate.Done && !started.IsZero() && last.After(started) {
 		wall := last.Sub(started)
 		samples = append(samples, timingSample{
-			run:    run.ID,
-			change: run.Slug,
-			scope:  scopeRun,
-			wall:   wall,
-			worker: runWorker,
-			verify: total,
-			other:  wall - runWorker - total,
+			run:     run.ID,
+			change:  run.Slug,
+			scope:   scopeRun,
+			wall:    wall,
+			worker:  runWorker,
+			model:   runModel,
+			command: runCommand,
+			verify:  total,
+			other:   wall - runWorker - total,
+			split:   runSplit && runWorker > 0,
 		})
 	}
 	return samples
@@ -355,6 +382,15 @@ func roleTime(usage orchestrate.Usage, role string) time.Duration {
 	return time.Duration(usage.Roles[role].DurationMS) * time.Millisecond
 }
 
+// roleSplit reads one role's model and command time. ok is false when the
+// harness reported neither, so the role's figure stays whole.
+func roleSplit(usage orchestrate.Usage, role string) (model, command time.Duration, ok bool) {
+	entry := usage.Roles[role]
+	model = time.Duration(entry.ModelMS) * time.Millisecond
+	command = time.Duration(entry.CommandMS) * time.Millisecond
+	return model, command, entry.ModelMS > 0 || entry.CommandMS > 0
+}
+
 // parseRunTime reads a checkpoint time. An unreadable time is treated as
 // missing so an old record degrades instead of failing the digest.
 func parseRunTime(value string) time.Time {
@@ -381,24 +417,40 @@ func filterScope(samples []timingSample, scope string) []timingSample {
 
 // summarize takes the median of each recorded bucket. Other is the residual of
 // those medians, so a task's report reads as one breakdown; it floors at zero
-// when a worker window overshoots its segment.
+// when a worker window overshoots its segment. The worker median splits into
+// model, command, and other only when every sample recorded the split.
 func summarize(samples []timingSample) TimingSummary {
 	summary := TimingSummary{Samples: len(samples)}
 	if len(samples) == 0 {
 		return summary
 	}
-	walls := make([]int64, 0, len(samples))
-	workers := make([]int64, 0, len(samples))
-	verifies := make([]int64, 0, len(samples))
+	var (
+		walls    = make([]int64, 0, len(samples))
+		workers  = make([]int64, 0, len(samples))
+		models   = make([]int64, 0, len(samples))
+		commands = make([]int64, 0, len(samples))
+		verifies = make([]int64, 0, len(samples))
+		split    = true
+	)
 	for _, sample := range samples {
 		walls = append(walls, sample.wall.Milliseconds())
 		workers = append(workers, sample.worker.Milliseconds())
+		models = append(models, sample.model.Milliseconds())
+		commands = append(commands, sample.command.Milliseconds())
 		verifies = append(verifies, sample.verify.Milliseconds())
+		if !sample.split {
+			split = false
+		}
 	}
 	summary.WallMS = median(walls)
 	summary.WorkerMS = median(workers)
 	summary.VerifyMS = median(verifies)
 	summary.OtherMS = max(summary.WallMS-summary.WorkerMS-summary.VerifyMS, 0)
+	if split && summary.WorkerMS > 0 {
+		summary.Split = true
+		summary.ModelMS = median(models)
+		summary.CommandMS = median(commands)
+	}
 	return summary
 }
 
@@ -433,7 +485,8 @@ func percentile(values []time.Duration, fraction float64) time.Duration {
 // phase with four tasks does not outweigh a phase with one.
 func phaseTotals(samples []timingSample) []ScopeTiming {
 	type sums struct {
-		wall, worker, verify time.Duration
+		wall, worker, model, command, verify time.Duration
+		unsplit                              bool
 	}
 	byPhase := make(map[int]map[string]*sums)
 	for _, sample := range samples {
@@ -453,7 +506,12 @@ func phaseTotals(samples []timingSample) []ScopeTiming {
 		}
 		entry.wall += sample.wall
 		entry.worker += sample.worker
+		entry.model += sample.model
+		entry.command += sample.command
 		entry.verify += sample.verify
+		if !sample.split {
+			entry.unsplit = true
+		}
 	}
 
 	phases := make([]ScopeTiming, 0, len(byPhase))
@@ -461,9 +519,12 @@ func phaseTotals(samples []timingSample) []ScopeTiming {
 		perRun := make([]timingSample, 0, len(runs))
 		for _, entry := range runs {
 			perRun = append(perRun, timingSample{
-				wall:   entry.wall,
-				worker: entry.worker,
-				verify: entry.verify,
+				wall:    entry.wall,
+				worker:  entry.worker,
+				model:   entry.model,
+				command: entry.command,
+				verify:  entry.verify,
+				split:   !entry.unsplit,
 			})
 		}
 		phases = append(phases, ScopeTiming{Phase: phase, TimingSummary: summarize(perRun)})

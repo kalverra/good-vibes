@@ -178,7 +178,7 @@ all call it, so staging and merge-time regeneration cannot drift apart.
 - **Revisit:** how the built-in check finds its binary, and whether a mixed sync should name the derived files it
   regenerated in its verification summary.
 
-## Alternatives considered
+## Implementation alternatives
 
 - **`check --fix`:** would keep one command, but it makes the read-only contract that CI and `--fast` rely on write
   files. Rejected for a separate `fix`; `check` still reports only.

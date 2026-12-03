@@ -371,14 +371,20 @@ func renderChecks(checks []config.CheckConfig, final bool) string {
 	return b.String()
 }
 
-// verifyHints points a worker at the binary's verify command, using this
-// project's own check names and quick forms so it never names a command the
-// config omits. A check with a quick form is the better example: its name and
-// its narrower command belong together.
+// verifyHintChecks caps how many checks the hint lists, so a large config
+// cannot crowd out the rest of the prompt.
+const verifyHintChecks = 8
+
+// verifyHints points a worker at the binary's verify command, pairing every
+// check name with the exact command it runs. A worker that reaches for the raw
+// command instead is the duplicate work the time ledger measures, so the list
+// covers each one up to the cap. The final worker keeps a single example
+// because the final gate always runs fresh and its checks need not be in the
+// config.
 func verifyHints(checks []config.CheckConfig, final bool) string {
-	example := hintCheck(checks)
 	var b strings.Builder
 	if final {
+		example := hintCheck(checks)
 		command := strings.TrimSpace(example.Quick)
 		if command == "" {
 			command = example.Run
@@ -388,9 +394,26 @@ func verifyHints(checks []config.CheckConfig, final bool) string {
 		b.WriteString("You do not need to run the full list yourself; the binary runs it once for everyone.\n")
 		return b.String()
 	}
-	fmt.Fprintf(&b, "Run a check through the binary: `good-vibes verify %s`. ", example.Name)
-	b.WriteString("A pass is recorded, and the gate reuses it if nothing changes.\n")
-	if quick := strings.TrimSpace(example.Quick); quick != "" {
+	var list strings.Builder
+	listed := 0
+	for _, check := range checks {
+		run := strings.TrimSpace(check.Run)
+		if run == "" {
+			continue
+		}
+		if listed == verifyHintChecks {
+			break
+		}
+		fmt.Fprintf(&list, "- `good-vibes verify %s` runs `%s`\n", check.Name, run)
+		listed++
+	}
+	if listed == 0 {
+		return ""
+	}
+	b.WriteString("Run a full check through the binary, never as the raw command. ")
+	b.WriteString("A pass is recorded, and the gate reuses it:\n")
+	b.WriteString(list.String())
+	if quick := strings.TrimSpace(hintCheck(checks).Quick); quick != "" {
 		fmt.Fprintf(&b, "Run a narrower command the same way: `good-vibes verify --exec -- %s`.\n", quick)
 	}
 	b.WriteString("You do not need to run the full list yourself; the binary runs it once for everyone.\n")

@@ -68,13 +68,19 @@ func TestRunUsageTable(t *testing.T) {
 				Task:  3,
 				Usage: orchestrate.Usage{
 					DurationMS:      2000,
+					ModelMS:         1400,
+					CommandMS:       400,
+					VerifyMS:        100,
 					CostUSD:         0.20,
 					HasCost:         true,
 					InputTokens:     200,
 					OutputTokens:    100,
 					CacheReadTokens: 20,
 					Roles: map[string]orchestrate.Usage{
-						"worker": {DurationMS: 2000, CostUSD: 0.20, HasCost: true, InputTokens: 200, OutputTokens: 100},
+						"worker": {
+							DurationMS: 2000, ModelMS: 1400, CommandMS: 400,
+							CostUSD: 0.20, HasCost: true, InputTokens: 200, OutputTokens: 100,
+						},
 					},
 				},
 			},
@@ -95,13 +101,19 @@ func TestRunUsageTable(t *testing.T) {
 		},
 		InFlight: &orchestrate.Usage{
 			DurationMS:      700,
+			ModelMS:         500,
+			CommandMS:       100,
+			VerifyMS:        20,
 			CostUSD:         0.07,
 			HasCost:         true,
 			InputTokens:     70,
 			OutputTokens:    35,
 			CacheReadTokens: 7,
 			Roles: map[string]orchestrate.Usage{
-				"reviewer": {DurationMS: 700, CostUSD: 0.07, HasCost: true, InputTokens: 70, OutputTokens: 35},
+				"reviewer": {
+					DurationMS: 700, ModelMS: 500, CommandMS: 100,
+					CostUSD: 0.07, HasCost: true, InputTokens: 70, OutputTokens: 35,
+				},
 			},
 		},
 	}
@@ -112,13 +124,19 @@ func TestRunUsageTable(t *testing.T) {
 		Task:  2,
 		Usage: orchestrate.Usage{
 			DurationMS:      2500,
+			ModelMS:         2000,
+			CommandMS:       300,
+			VerifyMS:        200,
 			CostUSD:         0.25,
 			HasCost:         true,
 			InputTokens:     250,
 			OutputTokens:    125,
 			CacheReadTokens: 25,
 			Roles: map[string]orchestrate.Usage{
-				"worker": {DurationMS: 2500, CostUSD: 0.25, HasCost: true, InputTokens: 250, OutputTokens: 125},
+				"worker": {
+					DurationMS: 2500, ModelMS: 2000, CommandMS: 300,
+					CostUSD: 0.25, HasCost: true, InputTokens: 250, OutputTokens: 125,
+				},
 			},
 		},
 	}
@@ -132,13 +150,19 @@ func TestRunUsageTable(t *testing.T) {
 		Checkpoints: []orchestrate.Checkpoint{landedPhase1},
 		InFlight: &orchestrate.Usage{
 			DurationMS:      400,
+			ModelMS:         300,
+			CommandMS:       80,
+			VerifyMS:        10,
 			CostUSD:         0.04,
 			HasCost:         true,
 			InputTokens:     40,
 			OutputTokens:    20,
 			CacheReadTokens: 4,
 			Roles: map[string]orchestrate.Usage{
-				"integrator": {DurationMS: 400, CostUSD: 0.04, HasCost: true, InputTokens: 40, OutputTokens: 20},
+				"integrator": {
+					DurationMS: 400, ModelMS: 300, CommandMS: 80,
+					CostUSD: 0.04, HasCost: true, InputTokens: 40, OutputTokens: 20,
+				},
 			},
 		},
 	}
@@ -152,15 +176,27 @@ func TestRunUsageTable(t *testing.T) {
 	// DurationMS: 8100, CostUSD: 0.56, HasCost: true, InTokens: 810, OutTokens: 400, Cache: 81
 	expectedRunUsage := orchestrate.Usage{
 		DurationMS:      8100,
+		ModelMS:         4200,
+		CommandMS:       880,
+		VerifyMS:        330,
 		CostUSD:         0.56,
 		HasCost:         true,
 		InputTokens:     810,
 		OutputTokens:    400,
 		CacheReadTokens: 81,
 		Roles: map[string]orchestrate.Usage{
-			"worker":     {DurationMS: 4500, CostUSD: 0.45, HasCost: true, InputTokens: 450, OutputTokens: 225},
-			"reviewer":   {DurationMS: 700, CostUSD: 0.07, HasCost: true, InputTokens: 70, OutputTokens: 35},
-			"integrator": {DurationMS: 400, CostUSD: 0.04, HasCost: true, InputTokens: 40, OutputTokens: 20},
+			"worker": {
+				DurationMS: 4500, ModelMS: 3400, CommandMS: 700,
+				CostUSD: 0.45, HasCost: true, InputTokens: 450, OutputTokens: 225,
+			},
+			"reviewer": {
+				DurationMS: 700, ModelMS: 500, CommandMS: 100,
+				CostUSD: 0.07, HasCost: true, InputTokens: 70, OutputTokens: 35,
+			},
+			"integrator": {
+				DurationMS: 400, ModelMS: 300, CommandMS: 80,
+				CostUSD: 0.04, HasCost: true, InputTokens: 40, OutputTokens: 20,
+			},
 		},
 	}
 
@@ -174,15 +210,27 @@ func TestRunUsageTable(t *testing.T) {
 	// DurationMS: 5600, CostUSD: 0.31, HasCost: true, InTokens: 560, OutTokens: 275, Cache: 56
 	expectedPhase2Usage := orchestrate.Usage{
 		DurationMS:      5600,
+		ModelMS:         2200,
+		CommandMS:       580,
+		VerifyMS:        130,
 		CostUSD:         0.31,
 		HasCost:         true,
 		InputTokens:     560,
 		OutputTokens:    275,
 		CacheReadTokens: 56,
 		Roles: map[string]orchestrate.Usage{
-			"worker":     {DurationMS: 2000, CostUSD: 0.20, HasCost: true, InputTokens: 200, OutputTokens: 100},
-			"reviewer":   {DurationMS: 700, CostUSD: 0.07, HasCost: true, InputTokens: 70, OutputTokens: 35},
-			"integrator": {DurationMS: 400, CostUSD: 0.04, HasCost: true, InputTokens: 40, OutputTokens: 20},
+			"worker": {
+				DurationMS: 2000, ModelMS: 1400, CommandMS: 400,
+				CostUSD: 0.20, HasCost: true, InputTokens: 200, OutputTokens: 100,
+			},
+			"reviewer": {
+				DurationMS: 700, ModelMS: 500, CommandMS: 100,
+				CostUSD: 0.07, HasCost: true, InputTokens: 70, OutputTokens: 35,
+			},
+			"integrator": {
+				DurationMS: 400, ModelMS: 300, CommandMS: 80,
+				CostUSD: 0.04, HasCost: true, InputTokens: 40, OutputTokens: 20,
+			},
 		},
 	}
 
@@ -202,14 +250,23 @@ func TestRunUsageTable(t *testing.T) {
 	// Lane 2 scope (unlanded) = task-3 + task-4 + lane 2 InFlight
 	expectedLane2Usage := orchestrate.Usage{
 		DurationMS:      5200,
+		ModelMS:         1900,
+		CommandMS:       500,
+		VerifyMS:        120,
 		CostUSD:         0.27,
 		HasCost:         true,
 		InputTokens:     520,
 		OutputTokens:    255,
 		CacheReadTokens: 52,
 		Roles: map[string]orchestrate.Usage{
-			"worker":   {DurationMS: 2000, CostUSD: 0.20, HasCost: true, InputTokens: 200, OutputTokens: 100},
-			"reviewer": {DurationMS: 700, CostUSD: 0.07, HasCost: true, InputTokens: 70, OutputTokens: 35},
+			"worker": {
+				DurationMS: 2000, ModelMS: 1400, CommandMS: 400,
+				CostUSD: 0.20, HasCost: true, InputTokens: 200, OutputTokens: 100,
+			},
+			"reviewer": {
+				DurationMS: 700, ModelMS: 500, CommandMS: 100,
+				CostUSD: 0.07, HasCost: true, InputTokens: 70, OutputTokens: 35,
+			},
 		},
 	}
 
@@ -319,6 +376,9 @@ func TestRunUsageTable(t *testing.T) {
 			assert.InDelta(t, tt.expected.CostUSD, got.CostUSD, 1e-9)
 			assert.Equal(t, tt.expected.HasCost, got.HasCost)
 			assert.Equal(t, tt.expected.DurationMS, got.DurationMS)
+			assert.Equal(t, tt.expected.ModelMS, got.ModelMS)
+			assert.Equal(t, tt.expected.CommandMS, got.CommandMS)
+			assert.Equal(t, tt.expected.VerifyMS, got.VerifyMS)
 			assert.Equal(t, tt.expected.InputTokens, got.InputTokens)
 			assert.Equal(t, tt.expected.OutputTokens, got.OutputTokens)
 			assert.Equal(t, tt.expected.CacheReadTokens, got.CacheReadTokens)
@@ -329,6 +389,8 @@ func TestRunUsageTable(t *testing.T) {
 					assert.InDelta(t, exp.CostUSD, g.CostUSD, 1e-9)
 					assert.Equal(t, exp.HasCost, g.HasCost)
 					assert.Equal(t, exp.DurationMS, g.DurationMS)
+					assert.Equal(t, exp.ModelMS, g.ModelMS, "role %s model time", role)
+					assert.Equal(t, exp.CommandMS, g.CommandMS, "role %s command time", role)
 					assert.Equal(t, exp.InputTokens, g.InputTokens)
 					assert.Equal(t, exp.OutputTokens, g.OutputTokens)
 				}
