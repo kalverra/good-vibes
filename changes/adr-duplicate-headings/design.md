@@ -148,3 +148,7 @@ Risk: low (the output is one generated document that git can revert, and tests o
       `docs/reference/commands.md`.
 - [x] Merge the two `Alternatives considered` sections in `docs/decisions/docs/fix-command.md` into one at the
   close-out's position, proposal text first, dropping no line, so `rumdl check` and `good-vibes fix` pass on it.
+
+## Reviews
+
+- [x] Final review: claude@claude-sonnet-5-5

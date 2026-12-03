@@ -550,10 +550,12 @@ func TestDoneStripsHintsFromCopiedProposalSections(t *testing.T) {
 func TestDoneMergesAProposalSectionIntoItsCloseoutSection(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
-		name    string
-		heading string
-		body    string
-		want    string
+		name         string
+		heading      string
+		body         string
+		closeoutBody string
+		wantJoined   string
+		want         string
 	}{
 		{
 			name:    "same heading",
@@ -573,11 +575,43 @@ func TestDoneMergesAProposalSectionIntoItsCloseoutSection(t *testing.T) {
 			body:    "<!-- hint -->",
 			want:    "A global limit.",
 		},
+		{
+			name:         "held prose and close-out list",
+			heading:      "Alternatives considered",
+			body:         "A token bucket.",
+			closeoutBody: "- A global limit.\n- A regional limit.",
+			want:         "A token bucket.\n\n- A global limit.\n- A regional limit.",
+		},
+		{
+			name:         "lists join without a blank line",
+			heading:      "Alternatives considered",
+			body:         "- A token bucket.\n- A leaky bucket.",
+			closeoutBody: "- A global limit.",
+			want:         "- A token bucket.\n- A leaky bucket.\n- A global limit.",
+		},
+		{
+			name:         "wrapped bullet joins a close-out list",
+			heading:      "Alternatives considered",
+			body:         "- **A:** a bucket per tenant that wraps\n  onto a continuation line.",
+			closeoutBody: "- A global limit.",
+			wantJoined:   "onto a continuation line.\n- A global limit.",
+			want:         "- **A:** a bucket per tenant that wraps\n  onto a continuation line.\n- A global limit.",
+		},
 	}
 	for _, tt := range cases {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			store, c, adrPath := doneFixture(t, finishedDesign)
+			if tt.closeoutBody != "" {
+				closeout, err := os.ReadFile(c.CloseoutPath())
+				require.NoError(t, err)
+				writeFile(t, c.CloseoutPath(), strings.Replace(
+					string(closeout),
+					"A global limit.",
+					tt.closeoutBody,
+					1,
+				))
+			}
 			proposal, err := c.LoadProposal()
 			require.NoError(t, err)
 			proposal.Body = strings.Replace(
@@ -606,6 +640,9 @@ func TestDoneMergesAProposalSectionIntoItsCloseoutSection(t *testing.T) {
 			body, ok := markdown.SectionBody(doc.Body, "Alternatives considered")
 			require.True(t, ok)
 			assert.Equal(t, tt.want, body, "the proposal's text comes first")
+			if tt.wantJoined != "" {
+				assert.Contains(t, body, tt.wantJoined, "the continuation line joins the next bullet directly")
+			}
 		})
 	}
 }
@@ -643,7 +680,8 @@ func TestDoneMergesAProposalSectionIntoDocsChecked(t *testing.T) {
 	}, markdown.Sections(doc.Body))
 	body, ok := markdown.SectionBody(doc.Body, "Docs checked")
 	require.True(t, ok)
-	assert.Equal(t, "- docs/concepts/proposal.md — read\n\n- docs/concepts/living-docs.md — updated", body)
+	assert.Equal(t, "- docs/concepts/proposal.md — read\n- docs/concepts/living-docs.md — updated", body,
+		"two lists join without the blank line MD076 flags")
 }
 
 func TestDoneForceWithoutCloseoutKeepsAProposalSection(t *testing.T) {

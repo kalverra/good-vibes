@@ -430,6 +430,7 @@ func laterHeadings(closeoutHeadings []string, supplied int, docsChecked bool) ma
 
 // mergeHeld joins a held proposal section to the section that takes its place.
 // The proposal text comes first; an empty held body leaves the section alone.
+// Two lists join directly, because a blank line between list items is MD076.
 func mergeHeld(held, body string) string {
 	held = strings.TrimSpace(held)
 	if held == "" {
@@ -439,7 +440,42 @@ func mergeHeld(held, body string) string {
 	if end == "" {
 		return held
 	}
-	return held + "\n\n" + end
+	separator := "\n\n"
+	if endsWithListItem(held) && startsWithListItem(end) {
+		separator = "\n"
+	}
+	return held + separator + end
+}
+
+// endsWithListItem reports whether text ends in a list item. A wrapped bullet
+// ends in an indented continuation line, so the search skips indented lines up
+// to the unindented line that starts the item.
+func endsWithListItem(text string) bool {
+	lines := strings.Split(text, "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		line := lines[i]
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		if strings.HasPrefix(line, " ") || strings.HasPrefix(line, "\t") {
+			continue
+		}
+		return isListLine(strings.TrimSpace(line))
+	}
+	return false
+}
+
+// startsWithListItem reports whether the first non-empty line of text is a
+// list item.
+func startsWithListItem(text string) bool {
+	for _, line := range strings.Split(text, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		return isListLine(line)
+	}
+	return false
 }
 
 // duplicateHeading returns the first heading that appears twice in sections,
