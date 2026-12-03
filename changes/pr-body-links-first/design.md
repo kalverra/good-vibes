@@ -150,6 +150,6 @@ integration tests model)
 - [x] Add live-ref resolution to `resolvePRBodyLinksAt`: prefer `ShowAt(liveRef, path)` when the local default branch is
   known, fall back to the remote default only for publish, then to `LastCommitWithPath`; add unit tests for live,
   pinned, relative, absolute-missing, and slash-branch cases.
-- [ ] Add end-to-end `pr-body` and `pr` tests against a bare remote with `refs/remotes/origin/HEAD` set, covering a live
+- [x] Add end-to-end `pr-body` and `pr` tests against a bare remote with `refs/remotes/origin/HEAD` set, covering a live
   ADR link and pinned Proposal and Design links after close, then update the permalink wording in
   `docs/concepts/change-lifecycle.md` and `docs/reference/commands.md`.

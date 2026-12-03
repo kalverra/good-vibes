@@ -178,6 +178,73 @@ Link only files present on disk.
 	assert.NotContains(t, out, "[Design]")
 }
 
+// setOriginsDefaultBranch caches the remote's default branch so link
+// resolution can read it without a network request.
+func setOriginsDefaultBranch(t *testing.T, dir, branch string) {
+	t.Helper()
+	gitIn(t, dir, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/"+branch)
+}
+
+func TestPRBodyLiveADRLinkAfterClose(t *testing.T) {
+	t.Parallel()
+
+	h, _ := setupPublishRepo(t)
+	prov := newFakePublishProvider()
+	prov.repoURL = "https://github.com/acme/widget"
+	h.publishProvider = func(config.PublishConfig) (publish.Provider, error) {
+		return prov, nil
+	}
+
+	require.NoError(t, fsx.WriteFile(h.path("changes/rate-limit/proposal.md"), []byte("# Proposal\n")))
+	require.NoError(t, fsx.WriteFile(h.path("changes/rate-limit/design.md"), []byte("# Design\n")))
+	gitIn(t, h.dir, "add", ".")
+	gitIn(t, h.dir, "commit", "-m", "Add change files")
+	changeSHA := gitIn(t, h.dir, "rev-parse", "HEAD")
+
+	require.NoError(t, os.RemoveAll(h.path("changes/rate-limit")))
+	require.NoError(t, fsx.WriteFile(h.path("docs/decisions/rate-limit.md"), []byte(`---
+id: rate-limit
+title: Rate limit API
+type: decision
+summary: Add token bucket rate limiting.
+---
+
+# Rate limit API
+
+## Context
+
+API endpoints lack throttling.
+
+## Decision
+
+Add token bucket middleware.
+`)))
+	gitIn(t, h.dir, "add", "-A")
+	gitIn(t, h.dir, "commit", "-m", "Close rate-limit")
+	gitIn(t, h.dir, "push", "origin", "main")
+	setOriginsDefaultBranch(t, h.dir, "main")
+
+	out := h.mustRun("pr-body", "rate-limit")
+
+	// The ADR is on the default branch, so it follows later edits there.
+	assert.Contains(
+		t,
+		out,
+		"[ADR](https://github.com/acme/widget/blob/main/docs/decisions/rate-limit.md)",
+	)
+	// Close deleted the change folder, so these keep their pinned commits.
+	assert.Contains(
+		t,
+		out,
+		"[Proposal](https://github.com/acme/widget/blob/"+changeSHA+"/changes/rate-limit/proposal.md)",
+	)
+	assert.Contains(
+		t,
+		out,
+		"[Design](https://github.com/acme/widget/blob/"+changeSHA+"/changes/rate-limit/design.md)",
+	)
+}
+
 func TestPRBodyPermalinksWithPublishProviderDisabled(t *testing.T) {
 	t.Parallel()
 

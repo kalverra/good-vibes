@@ -509,6 +509,37 @@ func TestPRRefusesStoppedRunWithoutPushingOrDeletingCheckpoints(t *testing.T) {
 	assert.Empty(t, gitIn(t, bare, "for-each-ref", "refs/heads/gv/stopped-change"))
 }
 
+func TestPRLiveADRLinkAfterClose(t *testing.T) {
+	t.Parallel()
+
+	h, _ := setupPublishRepo(t)
+	prov := newFakePublishProvider()
+	prov.repoURL = "https://github.com/acme/widget"
+	h.publishProvider = func(config.PublishConfig) (publish.Provider, error) {
+		return prov, nil
+	}
+
+	createRunBranchWithADR(t, h, "rate-limit-api", "Rate limit API", "main", nil)
+	changeSHA := gitIn(t, h.dir, "rev-parse", "gv/rate-limit-api^")
+
+	// Landing the closed change puts its ADR on the default branch, so a later
+	// publish renders a live link to the newest copy.
+	gitIn(t, h.dir, "merge", "--ff-only", "gv/rate-limit-api")
+	gitIn(t, h.dir, "push", "origin", "main")
+	setOriginsDefaultBranch(t, h.dir, "main")
+
+	h.mustRun("pr", "rate-limit-api")
+
+	require.Len(t, prov.created, 1)
+	body := prov.created[0].Body
+	assert.Contains(t, body,
+		"[ADR](https://github.com/acme/widget/blob/main/docs/decisions/rate-limit-api.md)")
+	assert.Contains(t, body,
+		"[Proposal](https://github.com/acme/widget/blob/"+changeSHA+"/changes/rate-limit-api/proposal.md)")
+	assert.Contains(t, body,
+		"[Design](https://github.com/acme/widget/blob/"+changeSHA+"/changes/rate-limit-api/design.md)")
+}
+
 func TestPRWarnsWhenSquashDropsTheRecord(t *testing.T) {
 	t.Parallel()
 

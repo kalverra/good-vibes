@@ -198,10 +198,10 @@ trailer block (`Change`, `ADR`, and `Ticket`) that a `PR_BODY` squash merge writ
 When a GitHub repository URL is resolved—directly from the configured remote (defaulting to origin, override with
 `--remote`), by resolving an SSH host alias via `ssh -G`, or via `gh repo view`—each link points at the live copy on the
 default branch when that branch holds the file, so later edits and a squash merge keep it current. A file that exists
-only in history—the proposal and design after `done` deletes them—gets a permalink to the last non-deleted commit where
-that path existed. `pr-body` reads the default branch from the locally cached remote HEAD and never contacts the
-network, while `pr` may also ask the remote. Without a GitHub URL, `pr-body` falls back to repo-relative paths for files
-still on disk. See the [commands reference](../reference/commands.md) for flags.
+only in history—the proposal and design after `done` deletes them—gets a pinned link to the last commit that still held
+that path. `pr-body` reads the default branch from the locally cached remote HEAD and never contacts the network, while
+`pr` may also ask the remote. Without a GitHub URL, `pr-body` falls back to repo-relative paths for files still on disk.
+See the [commands reference](../reference/commands.md) for flags.
 
 To push finished branches and open or update pull requests directly, run `good-vibes pr <slug...>` (or
 `good-vibes pr --all` for every unmerged finished run). `pr` reads the same record as `pr-body` at the pushed branch for

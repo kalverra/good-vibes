@@ -685,9 +685,9 @@ checkpoint refs are removed while the local branch stays intact.
 `pr-body` opens the body with a line of `Proposal`, `Design`, and `ADR` links, then drafts `## Intent`, `## Changes` (up
 to two Mermaid diagrams from `Overview` or `Decision`, then `Consequences` bullets or collapsed details without
 `Touched areas`) and `## Notes`. It closes with provenance trailers (`Change`, `ADR`, `Ticket`) for the squash merge.
-Permalinks resolve literal `github.com` remotes, SSH aliases via `ssh -G`, and `gh repo view`. Each file links to the
-default branch when it holds the file and to its last non-deleted commit otherwise. `pr-body` reads only the cached
-remote HEAD and falls back to relative paths offline; `pr` may query the remote and omits links without a URL.
+Links resolve literal `github.com` remotes, SSH aliases via `ssh -G`, and `gh repo view`. Each file links to its live
+copy when the default branch holds it and to a pinned link at its last non-deleted commit. `pr-body` reads only the
+cached remote HEAD and falls back to relative paths offline; `pr` may query the remote and omit links without a URL.
 
 Set the repository's squash merge title and message to the pull request's, so the squash commit keeps that trailer
 block:
