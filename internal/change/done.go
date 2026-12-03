@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -452,8 +453,7 @@ func mergeHeld(held, body string) string {
 // to the unindented line that starts the item.
 func endsWithListItem(text string) bool {
 	lines := strings.Split(text, "\n")
-	for i := len(lines) - 1; i >= 0; i-- {
-		line := lines[i]
+	for _, line := range slices.Backward(lines) {
 		if strings.TrimSpace(line) == "" {
 			continue
 		}
@@ -468,7 +468,7 @@ func endsWithListItem(text string) bool {
 // startsWithListItem reports whether the first non-empty line of text is a
 // list item.
 func startsWithListItem(text string) bool {
-	for _, line := range strings.Split(text, "\n") {
+	for line := range strings.SplitSeq(text, "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" {
 			continue
