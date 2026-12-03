@@ -178,8 +178,16 @@ all call it, so staging and merge-time regeneration cannot drift apart.
 - **Revisit:** how the built-in check finds its binary, and whether a mixed sync should name the derived files it
   regenerated in its verification summary.
 
-## Implementation alternatives
+## Alternatives considered
 
+- **Add `--fix` to `check`:** Fewer commands, but it makes the read-only gate and CI contract write files. Rejected for
+  a separate `fix`.
+- **Tell agents to run `docs index` and the formatters in the skills:** Costs prompt space and still depends on the
+  agent remembering. Rejected: code should run what code can run.
+- **A git merge driver for `llms.txt`:** Resolves the conflict at the source, but each clone needs setup that run
+  worktrees skip. Rejected for regenerate-after-merge.
+- **Stop committing `llms.txt`:** Removes the conflict, but the map is a read-first artifact for agents on a plain
+  checkout, so it must exist in the tree. Rejected.
 - **`check --fix`:** would keep one command, but it makes the read-only contract that CI and `--fast` rely on write
   files. Rejected for a separate `fix`; `check` still reports only.
 - **A git merge driver for `llms.txt`:** fixes the conflict at its source, but every clone and run worktree would need

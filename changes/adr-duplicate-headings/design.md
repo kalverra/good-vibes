@@ -146,5 +146,5 @@ Risk: low (the output is one generated document that git can revert, and tests o
       all-comment proposal section, and a lens section that keeps its place. Docs: the `Decisions` paragraph of
       `docs/concepts/change-lifecycle.md` and the section-copy sentence in the `done` text of
       `docs/reference/commands.md`.
-- [ ] Merge the two `Alternatives considered` sections in `docs/decisions/docs/fix-command.md` into one at the
+- [x] Merge the two `Alternatives considered` sections in `docs/decisions/docs/fix-command.md` into one at the
   close-out's position, proposal text first, dropping no line, so `rumdl check` and `good-vibes fix` pass on it.
