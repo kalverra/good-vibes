@@ -225,6 +225,28 @@ func aggregateHeader(headers []Header, breaking bool) Header {
 	return aggregate
 }
 
+// RunHeader returns the header a squash commit for run would carry: the most
+// significant type across its checkpoints, the scope they share, and a breaking
+// marker when any constituent breaks. It skips the auto-close checkpoint, as the
+// squash aggregate does. A run with no typed constituents returns the empty
+// header, so callers keep their untyped title.
+func RunHeader(run *Run, changed ChangedPaths) Header {
+	if run == nil || len(run.Checkpoints) == 0 {
+		return Header{}
+	}
+	pathTypes := classifyCheckpoints(run, changed)
+	effective := effectiveHeaders(run, pathTypes)
+	_, breaking := liftBreakingChanges(run.Checkpoints)
+	headers := make([]Header, 0, len(effective))
+	for i, checkpoint := range run.Checkpoints {
+		if checkpoint.Close {
+			continue
+		}
+		headers = append(headers, effective[i])
+	}
+	return aggregateHeader(headers, len(breaking) > 0)
+}
+
 // applyAggregate gives a synthesized subject the aggregate type, scope, and
 // breaking marker while keeping the subject's own description.
 func applyAggregate(subject string, aggregate Header) string {

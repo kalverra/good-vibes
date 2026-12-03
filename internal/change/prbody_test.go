@@ -639,6 +639,51 @@ Skip the link line.
 	assert.NotContains(t, got, "---\n\n")
 }
 
+func TestPRTitleTyped(t *testing.T) {
+	t.Parallel()
+
+	files := change.MemSource{
+		"changes/my-slug/proposal.md": `---
+slug: my-slug
+---
+
+# Add rate limiting
+
+## Context
+`,
+	}
+	rec := readPRRecord(t, "my-slug", files)
+
+	tests := []struct {
+		name   string
+		header change.PRHeader
+		want   string
+	}{
+		{
+			name:   "untyped keeps the plain title",
+			header: change.PRHeader{},
+			want:   "Add rate limiting",
+		},
+		{
+			name:   "type prefixes the description",
+			header: change.PRHeader{Type: "feat"},
+			want:   "feat: Add rate limiting",
+		},
+		{
+			name:   "scope and breaking marker join the header",
+			header: change.PRHeader{Type: "feat", Scope: "api", Breaking: true},
+			want:   "feat(api)!: Add rate limiting",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tt.want, change.PRTitleTyped(rec, "Run Title", tt.header))
+		})
+	}
+}
+
 func TestPRTitle(t *testing.T) {
 	t.Parallel()
 

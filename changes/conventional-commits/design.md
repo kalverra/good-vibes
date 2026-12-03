@@ -216,6 +216,6 @@ Complexity: low (one call site that reuses the squash aggregate)
 
 Risk: low (unit tests with a fake provider cover typed, untyped, and no-run titles)
 
-- [ ] Add `RunHeader` and `change.PRTitleTyped`, and use them in `publish` so a typed run's pull request title carries
+- [x] Add `RunHeader` and `change.PRTitleTyped`, and use them in `publish` so a typed run's pull request title carries
       the aggregate type, scope, and `!`; document the title rule in the publish section of
       `docs/reference/commands.md`.

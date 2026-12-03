@@ -53,6 +53,37 @@ func PRTitle(rec Record, fallback string) string {
 	return strings.TrimSpace(rec.Slug)
 }
 
+// PRHeader is the Conventional Commits header a pull request title carries. An
+// empty Type leaves the title untyped.
+type PRHeader struct {
+	Type     string
+	Scope    string
+	Breaking bool
+}
+
+// PRTitleTyped returns the record's pull request title with header's type,
+// scope, and breaking marker in front of the description. An untyped header
+// returns the same title PRTitle would.
+func PRTitleTyped(rec Record, fallback string, header PRHeader) string {
+	title := PRTitle(rec, fallback)
+	if header.Type == "" {
+		return title
+	}
+	var b strings.Builder
+	b.WriteString(header.Type)
+	if header.Scope != "" {
+		b.WriteString("(")
+		b.WriteString(header.Scope)
+		b.WriteString(")")
+	}
+	if header.Breaking {
+		b.WriteString("!")
+	}
+	b.WriteString(": ")
+	b.WriteString(title)
+	return b.String()
+}
+
 // RenderPRBody drafts a concise, deterministic Markdown PR body from a change's
 // record, closed or active. It ends with the formatted provenance trailers so a
 // PR_BODY squash merge carries the change's record in the commit message.

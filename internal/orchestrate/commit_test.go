@@ -626,6 +626,78 @@ func TestCommitPlansSquashAggregatesTasksAndFinalButNotClose(t *testing.T) {
 	})
 }
 
+func TestRunHeader(t *testing.T) {
+	t.Parallel()
+
+	t.Run("aggregates typed tasks and final but not close", func(t *testing.T) {
+		t.Parallel()
+		run := &orchestrate.Run{
+			Slug: "rate-limit-api",
+			Checkpoints: []orchestrate.Checkpoint{
+				{Name: "task-1", Task: 1, CommitSubject: "docs(storage): document the table"},
+				{Name: "final", Final: true, CommitSubject: "feat(storage): add the limiter"},
+				{Name: "close", Close: true, CommitSubject: "chore: archive the change"},
+			},
+		}
+		got := orchestrate.RunHeader(run, nil)
+		assert.Equal(t, orchestrate.Header{
+			Type:  orchestrate.CommitFeat,
+			Scope: "storage",
+		}, got)
+	})
+
+	t.Run("one untyped constituent leaves the header empty", func(t *testing.T) {
+		t.Parallel()
+		run := &orchestrate.Run{
+			Slug: "rate-limit-api",
+			Checkpoints: []orchestrate.Checkpoint{
+				{Name: "task-1", Task: 1, CommitSubject: "feat(storage): add the table"},
+				{Name: "task-2", Task: 2, CommitSubject: "Add the index"},
+			},
+		}
+		assert.Equal(t, orchestrate.Header{}, orchestrate.RunHeader(run, nil))
+	})
+
+	t.Run("path types feed the aggregate", func(t *testing.T) {
+		t.Parallel()
+		run := &orchestrate.Run{
+			Slug: "rate-limit-api",
+			Base: "base",
+			Checkpoints: []orchestrate.Checkpoint{
+				{Name: "task-1", Task: 1, Tree: "t1", CommitSubject: "Add the docs"},
+			},
+		}
+		changed := func(_, to string) ([]string, error) {
+			if to == "t1" {
+				return []string{"docs/guide.md"}, nil
+			}
+			return nil, nil
+		}
+		got := orchestrate.RunHeader(run, changed)
+		assert.Equal(t, orchestrate.CommitDocs, got.Type)
+	})
+
+	t.Run("a breaking footer marks the header", func(t *testing.T) {
+		t.Parallel()
+		run := &orchestrate.Run{
+			Slug: "rate-limit-api",
+			Checkpoints: []orchestrate.Checkpoint{{
+				Name: "task-1", Task: 1, CommitSubject: "feat: add the limiter",
+				CommitBody: "BREAKING CHANGE: the old endpoint is gone.",
+			}},
+		}
+		got := orchestrate.RunHeader(run, nil)
+		assert.True(t, got.Breaking)
+		assert.Equal(t, orchestrate.CommitFeat, got.Type)
+	})
+
+	t.Run("nil or empty run has no header", func(t *testing.T) {
+		t.Parallel()
+		assert.Equal(t, orchestrate.Header{}, orchestrate.RunHeader(nil, nil))
+		assert.Equal(t, orchestrate.Header{}, orchestrate.RunHeader(&orchestrate.Run{}, nil))
+	})
+}
+
 func TestCommitPlansCloseDefaultIsDocs(t *testing.T) {
 	t.Parallel()
 	run := &orchestrate.Run{

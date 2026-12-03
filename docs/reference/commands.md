@@ -695,11 +695,11 @@ stop the landing and are named.
   current draft or ready state.
 - `--remote` overrides `publish.remote`, and `--dry-run` prints the push and PR plan without mutating git or GitHub.
 
-If a remote branch diverged, `pr` uses `git push --force-with-lease` only when the remote tip matches the commit
-good-vibes last pushed, refusing whenever foreign commits exist on the remote branch. Titles come from the ADR or
-proposal H1, and bodies come from `pr-body` evaluated at the pushed branch. Dependent changes publish bottom-to-top and
-call `gh stack link` (warning and keeping chained-base PRs if GitHub Stacks is unavailable). After publishing, local
-checkpoint refs are removed while the local branch stays intact.
+When a remote branch diverged, `pr` force-pushes with `--force-with-lease` only when the remote tip matches the commit
+good-vibes last pushed, refusing when foreign commits exist. Titles come from the ADR or proposal H1, prefixed with the
+run's aggregate type and scope, plus `!` when breaking, once every checkpoint is typed; an untyped run keeps the plain
+title. Bodies come from `pr-body` at the pushed branch. Dependent changes publish bottom-to-top and call `gh stack link`
+(warning if unsupported). After publishing, local checkpoint refs are removed; the local branch stays intact.
 
 `pr-body` opens the body with a line of `Proposal`, `Design`, and `ADR` links, then drafts `## Intent`, `## Changes` (up
 to two Mermaid diagrams from `Overview` or `Decision`, then `Consequences` bullets or collapsed details without

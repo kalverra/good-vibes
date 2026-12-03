@@ -520,7 +520,8 @@ func renderPRForRevision(
 	slug string,
 	run *orchestrate.Run,
 ) (title, body string, err error) {
-	src := gitx.New(dir).FilesAt(rev)
+	repo := gitx.New(dir)
+	src := repo.FilesAt(rev)
 	rec, err := change.ReadRecord(src, recordLayout(cfg, dir), slug)
 	if err != nil {
 		return "", "", err
@@ -532,10 +533,17 @@ func renderPRForRevision(
 	}
 	body = change.RenderPRBody(rec, bodyLinks, trailers)
 	fallback := ""
+	header := change.PRHeader{}
 	if run != nil {
 		fallback = run.Title
+		runHeader := orchestrate.RunHeader(run, repo.ChangedPaths)
+		header = change.PRHeader{
+			Type:     string(runHeader.Type),
+			Scope:    runHeader.Scope,
+			Breaking: runHeader.Breaking,
+		}
 	}
-	title = change.PRTitle(rec, fallback)
+	title = change.PRTitleTyped(rec, fallback, header)
 	return title, body, nil
 }
 

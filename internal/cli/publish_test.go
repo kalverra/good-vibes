@@ -315,7 +315,8 @@ Add token bucket middleware.
 	)
 	require.Len(t, prov.created, 1)
 	assert.True(t, prov.created[0].Draft)
-	assert.Equal(t, "Rate limit API", prov.created[0].Title)
+	assert.Equal(t, "docs: Rate limit API", prov.created[0].Title,
+		"the run's checkpoints only touch docs, so the title carries the docs type")
 	assert.Contains(t, prov.created[0].Body, "API endpoints lack throttling.")
 	assert.Contains(t, prov.created[0].Body, "Add token bucket middleware.")
 	assert.NotContains(t, prov.created[0].Body, "(docs/decisions/rate-limit.md)")

@@ -164,6 +164,57 @@ Omit the Docs footer instead of emitting relative paths.
 		"the trailer block keeps the ADR path even without a GitHub URL:\n%s", body)
 }
 
+func TestRenderPRForRevisionTypesTheTitleFromTheRun(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	runGit(t, dir, "init")
+	runGit(t, dir, "config", "user.email", "test@example.com")
+	runGit(t, dir, "config", "user.name", "Test")
+	runGit(t, dir, "branch", "-M", "main")
+	require.NoError(t, fsx.WriteFile(filepath.Join(dir, "README.md"), []byte("# Widget\n")))
+	runGit(t, dir, "add", ".")
+	runGit(t, dir, "commit", "-m", "Initial commit")
+
+	runGit(t, dir, "checkout", "-b", "gv/typed")
+	require.NoError(t, fsx.WriteFile(filepath.Join(dir, "docs", "decisions", "typed.md"), []byte(`---
+id: typed
+title: Typed title
+type: decision
+summary: Type the pull request title.
+---
+
+# Typed title
+
+## Context
+
+Pull request titles carry no type.
+`)))
+	runGit(t, dir, "add", "-A")
+	runGit(t, dir, "commit", "-m", "Add typed ADR")
+	runGit(t, dir, "checkout", "main")
+
+	loaded, err := config.Load(config.Options{Dir: dir})
+	require.NoError(t, err)
+	cfg := loaded.Config
+
+	run := &orchestrate.Run{
+		Slug: "typed",
+		Checkpoints: []orchestrate.Checkpoint{
+			{Name: "task-1", Task: 1, CommitSubject: "feat(publish): add typed titles"},
+			{Name: "task-2", Task: 2, CommitSubject: "fix(publish): keep untyped fallback"},
+		},
+	}
+	title, _, err := renderPRForRevision(t.Context(), cfg, dir, "gv/typed", "origin", &fakeLinks{}, "typed", run)
+	require.NoError(t, err)
+	assert.Equal(t, "feat(publish): Typed title", title)
+
+	run.Checkpoints[1].CommitSubject = "Untyped task"
+	title, _, err = renderPRForRevision(t.Context(), cfg, dir, "gv/typed", "origin", &fakeLinks{}, "typed", run)
+	require.NoError(t, err)
+	assert.Equal(t, "Typed title", title, "one untyped constituent keeps the plain title")
+}
+
 func TestReadRecordResolvesNestedADRFromWorktreeAndRevision(t *testing.T) {
 	t.Parallel()
 
