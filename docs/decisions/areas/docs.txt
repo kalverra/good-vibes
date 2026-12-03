@@ -4,7 +4,7 @@
 
 ## Live
 
-- [File ADRs in area folders](../adr-area-folders.md) (2026-12-03): Add one ADR resolver that maps slugs to files by scanning the decisions tree, and route every command through it.
+- [File ADRs in area folders](../docs/adr-area-folders.md) (2026-12-03): Add one ADR resolver that maps slugs to files by scanning the decisions tree, and route every command through it.
 - [Lead readers from code to the change behind it](../docs/commit-provenance.md) (2026-12-02): Make the change and ADR trailers good-vibes already writes survive squash merges and renames, and add a lookup that goes from any line of code to the change, ADR, and plan behind it.
 - [One decision-record module for ADR front matter](../docs/decision-record.md) (2026-12-01): Give the ADR's front matter one module in `docs` that owns its fields and every rule about them.
 - [Carry dates, tickets, and better summaries into ADRs](../docs/adr-front-matter.md) (2026-11-26): Close writes three things the binary already knows into the ADR: the date it closed, the proposal's tickets, and the ADRs the change built on.
@@ -26,4 +26,4 @@
 
 ## Replaced
 
-- [Group ADRs into areas with a bounded map](../docs/decision-areas.md) (2026-11-25): Give each ADR one **area**, a topic from a short list the project declares in config (for example `herdr`, `tui`, `runs`, `docs`, `changes`). Replaced by [File ADRs in area folders](../adr-area-folders.md).
+- [Group ADRs into areas with a bounded map](../docs/replaced/decision-areas.md) (2026-11-25): Give each ADR one **area**, a topic from a short list the project declares in config (for example `herdr`, `tui`, `runs`, `docs`, `changes`). Replaced by [File ADRs in area folders](../docs/adr-area-folders.md).

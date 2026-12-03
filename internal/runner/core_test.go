@@ -44,6 +44,8 @@ type fakeHC struct {
 	// lets a test hold a warm spare in its starting state.
 	runGate  map[string]chan struct{}
 	runCount map[string]int
+	// onSend runs after hc accepts a send, so a test can act like the agent.
+	onSend func(name string)
 }
 
 // fakeHCTerminal is one child terminal's state.
@@ -193,6 +195,9 @@ func (f *fakeHC) command(ctx context.Context, args ...string) ([]byte, []byte, e
 		}
 		if f.sendWait != nil {
 			wait = *f.sendWait
+		}
+		if f.onSend != nil {
+			f.onSend(name)
 		}
 		return jsonBytes(map[string]any{
 			"started": true,
@@ -432,29 +437,15 @@ func labelsMatch(labels, want map[string]string) bool {
 func newCoreRunner(t *testing.T, fake *fakeHC) *Runner {
 	t.Helper()
 	return newCoreRunnerBuilder(t, fake, SettleOptions{
-		Quiet: 5 * time.Millisecond,
-		Poll:  time.Millisecond,
-		Processes: func(context.Context) (map[int]int, error) {
-			return map[int]int{}, nil
-		},
+		Poll: time.Millisecond,
 	}, ReadyOptions{StartQuiet: -1, DeliveryCheck: -1}, nil)
-}
-
-// newCoreRunnerWith is newCoreRunner with explicit settle options.
-func newCoreRunnerWith(t *testing.T, fake *fakeHC, settle SettleOptions) *Runner {
-	t.Helper()
-	return newCoreRunnerBuilder(t, fake, settle, ReadyOptions{StartQuiet: -1, DeliveryCheck: -1}, nil)
 }
 
 // newCoreRunnerInGrid is newCoreRunner with a shared slot grid.
 func newCoreRunnerInGrid(t *testing.T, fake *fakeHC, grid *Grid) *Runner {
 	t.Helper()
 	return newCoreRunnerBuilder(t, fake, SettleOptions{
-		Quiet: 5 * time.Millisecond,
-		Poll:  time.Millisecond,
-		Processes: func(context.Context) (map[int]int, error) {
-			return map[int]int{}, nil
-		},
+		Poll: time.Millisecond,
 	}, ReadyOptions{StartQuiet: -1, DeliveryCheck: -1}, grid)
 }
 
@@ -841,11 +832,7 @@ func TestCoreStartupBlockThatClearsIsPrompted(t *testing.T) {
 	fake.blockedGets = 3
 	fake.readText = "agy ready"
 	runner := newCoreRunnerBuilder(t, fake, SettleOptions{
-		Quiet: 5 * time.Millisecond,
-		Poll:  time.Millisecond,
-		Processes: func(context.Context) (map[int]int, error) {
-			return map[int]int{}, nil
-		},
+		Poll: time.Millisecond,
 	}, ReadyOptions{
 		StartQuiet:    time.Millisecond,
 		Poll:          time.Millisecond,

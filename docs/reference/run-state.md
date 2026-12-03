@@ -126,9 +126,10 @@ A blocker holds `role`, the lane-local name such as `worker` or `reviewer-2`; `a
 exists; `question`; and an optional `remedy`. Phase, task, step, lane, change, and run id stay on the cursor and run, so
 a blocker does not duplicate them on disk.
 
-Every turn's prompt ends with an `## If you need a person` section and an absolute request path inside the lane's
-worktree, such as `.good-vibes/runs/<id>/blockers/worker-p1-t1-a1.json`. A valid request marks the turn blocked even
-when a headless harness exited cleanly. The binary reads and consumes the file, so a resume cannot apply the same
+Every turn's prompt includes an `## If you need a person` section and an absolute request path inside the lane's
+worktree, such as `.good-vibes/runs/<id>/blockers/worker-p1-t1-a1.json`. A hosted turn also names a done file under
+`.good-vibes/runs/<id>/turns/` for the agent to write when its work is finished. A valid request marks the turn blocked
+even when a headless harness exited cleanly. The binary reads and consumes the file, so a resume cannot apply the same
 request twice. A repeated hosted block without a new request keeps the saved question and remedy and refreshes the agent
 name. A successful unblocked turn clears both markers; an unblocked turn that later fails a check or exits nonzero
 clears the blocker but leaves `pending` alone. A phase boundary drops a stale `worker` pending marker and its blocker

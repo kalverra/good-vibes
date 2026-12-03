@@ -228,10 +228,17 @@ replaced Herdr ADRs under `herdr/replaced/`, in one commit.
 
 ## Docs checked
 
-- docs/concepts/implement-sessions.md — still true: it describes the dependency gate in prose and never names an ADR path; `UnmetDependencies` only swapped its resolver. (claude@claude-opus-5-5)
-- docs/concepts/living-docs.md — still true: the map section describes `llms.txt` and `areas/<area>.txt`, which keep their place and format; it states nothing about where ADR files sit. (claude@claude-opus-5-5)
-- docs/guides/agent-access.md — still true: it explains how `good-vibes guide areas` prints the embedded skill, and the skill's new content does not change that mechanism. (claude@claude-opus-5-5)
-- docs/guides/git-hooks.md — still true: the hook and CI snippets run `good-vibes check` unchanged; the new rule runs inside it. (claude@claude-opus-5-5)
-- docs/guides/herdr.md — still true: the feed's dependency states read the same; only the resolver behind them changed. (claude@claude-opus-5-5)
-- docs/guides/markdown.md — still true: it covers the rumdl standard; `markdown.Links` is an internal parser with no user-facing rule. (claude@claude-opus-5-5)
-- docs/reference/run-state.md — still true: it does not document `ADRPath` or its prediction, so the close overwriting it changes nothing it states. (claude@claude-opus-5-5)
+- docs/concepts/implement-sessions.md — still true: it describes the dependency gate in prose and never names an ADR
+  path; `UnmetDependencies` only swapped its resolver. (claude@claude-opus-5-5)
+- docs/concepts/living-docs.md — still true: the map section describes `llms.txt` and `areas/<area>.txt`, which keep
+  their place and format; it states nothing about where ADR files sit. (claude@claude-opus-5-5)
+- docs/guides/agent-access.md — still true: it explains how `good-vibes guide areas` prints the embedded skill, and the
+  skill's new content does not change that mechanism. (claude@claude-opus-5-5)
+- docs/guides/git-hooks.md — still true: the hook and CI snippets run `good-vibes check` unchanged; the new rule runs
+  inside it. (claude@claude-opus-5-5)
+- docs/guides/herdr.md — still true: the feed's dependency states read the same; only the resolver behind them changed.
+  (claude@claude-opus-5-5)
+- docs/guides/markdown.md — still true: it covers the rumdl standard; `markdown.Links` is an internal parser with no
+  user-facing rule. (claude@claude-opus-5-5)
+- docs/reference/run-state.md — still true: it does not document `ADRPath` or its prediction, so the close overwriting
+  it changes nothing it states. (claude@claude-opus-5-5)

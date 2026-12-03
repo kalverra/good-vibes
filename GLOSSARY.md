@@ -222,6 +222,13 @@ _Avoid:_ merge warning, conflict predictor
 One harness agent invocation: a prompt in, a transcript and a result out. A task's worker conversation spans several
 turns when fix rounds continue it.
 
+## Done file
+
+The file a hosted turn writes last, at `<run folder>/turns/<turn>.done`, once all its work has finished. The desktop-app
+runner clears it before a prompt and treats the turn as finished when the file exists and one more poll still shows the
+agent idle on the same turn. Its contents are not parsed. A turn that needs a person writes the
+[Block request](#blocker) instead.
+
 ## Turn guard
 
 The check that runs after every role turn, on success, block, or failure. It reads the lane worktree before the call and

@@ -377,24 +377,22 @@ role (`worker`, `reviewer-1`), and `gv.team=p<n>` when it works a lane. The name
 phase so a person can find an agent without cross-referencing labels. In the multiplexer, a lane's role keeps the phase
 suffix (`worker-p3`) so two lanes never share a pane.
 
-### Background work after a turn
+### When a turn is done
 
 An agent can end its turn while work it started is still running, such as a test run in the background or a timer that
-wakes it later. In the desktop app, the runner does not count the turn as finished until that work is done, so checks
-never run while the agent keeps editing:
+wakes it later. In the desktop app, the runner does not count the turn as finished from the harness's idle status alone.
+Every hosted turn's prompt names a done file inside the lane worktree, such as
+`.good-vibes/runs/<id>/turns/worker-p1-t1-a1.done`. When everything the turn asked for is finished, the agent writes
+that file last. The runner clears an old copy before each prompt, so a stale file cannot end a new turn.
 
-- **New processes.** Before each prompt, the runner records the agent's child processes. When the turn ends, it waits
-  for any child process that started during the turn to exit. Helpers the agent already had, such as MCP servers, are
-  ignored. A turn settled after a resume has no record and skips this check. After 10 minutes the runner warns and moves
-  on without the leftover processes.
-- **Quiet window.** The agent must then stay settled for 15 seconds. When the harness records its own turn end, the
-  runner confirms that record and needs only 2 seconds. A false, unknown, or unreadable record keeps the 15-second
-  fallback. OpenCode confirms a turn from its newest session for the run's worktree: an `idle` message after the prompt
-  time with `outcome: succeeded`, after an assistant message that finished with `stop`. If the agent starts working
-  again, or Herdr's turn counter moves, the runner waits for that turn and checks again.
+After the file appears, the runner checks once more, one poll later. If the agent is still idle and Herdr's turn counter
+has not moved, the turn is finished and checks can run. If the agent woke again, the runner waits for that turn and
+checks again, so a done file followed by more work does not let verify race it. A turn that needs a person writes the
+block request instead; that file also ends the turn, and the run stops as blocked.
 
-This adds 2 seconds to a confirmed turn and up to 15 seconds to an unconfirmed one in the desktop app. The multiplexer
-does not run these checks.
+The file's contents are not parsed. The runner trusts the agent to write it last, so a turn that starts a long
+background job should end and let the runner wake or ask it to check rather than write the file early. The multiplexer
+does not read turn files.
 
 ### Find the agents
 

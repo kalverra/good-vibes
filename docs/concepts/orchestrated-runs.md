@@ -688,19 +688,16 @@ rows. Finished lanes and dropped roles retire their agents and release their slo
 finished run leaves the slots as they are. The saved wall records `run_tab`, so a resume reuses that tab instead of
 opening a second grid. An older run with no `run_tab` keeps its separate worktree space.
 
-Before the next turn, the desktop-app runner settles the turn it just took. Herdr reports the agent idle when the
-harness ends a turn, but the runner also waits out any child process the turn started and a quiet window. The window is
-2 seconds when the harness's own record confirms the turn ended and 15 seconds when it cannot. The confirmer reads the
-record the runner already trusts for spend:
+Before the next turn, the desktop-app runner settles the turn it just took. Every hosted turn's prompt names a done file
+inside the lane worktree, such as `.good-vibes/runs/<id>/turns/worker-p1-t1-a1.done`, beside the block request. The
+runner clears the done file before a prompt and treats the turn as finished when the agent writes it and one more poll
+still shows the agent idle on the same turn. A turn that needs a person writes the block request instead; that also ends
+the turn and the run stops as blocked. The done file's contents are not parsed.
 
-| Harness | Turn-end record | Confirmation |
-|---|---|---|
-| `opencode` | the newest session for the run's worktree has an `idle` message after the prompt time with `outcome: succeeded`, after an assistant message that finished with `stop` | yes |
-| `claude` | the pinned session log's newest conversational entry after the prompt time is an assistant message with `stop_reason: end_turn`; a later `tool_use` or `user` entry means the turn is still going | yes; orchestrated starts disable the tools that can wake the agent without a new process: `CronCreate`, `CronDelete`, `CronList`, `Monitor`, and `ScheduleWakeup` |
-| `agy`, `generic` | none known | no; the 15-second window applies |
+An orchestrated Claude start also loses the tools that could wake the agent without a new process: `CronCreate`,
+`CronDelete`, `CronList`, `Monitor`, and `ScheduleWakeup`.
 
-A turn that wakes again, by a working status or a moved turn counter, is waited out and the window starts over. The
-multiplexer does not run this check.
+The multiplexer does not read turn files.
 
 After a worker turn settles and was not blocked, the desktop-app runner starts the agent the next fresh session will
 use, so its start and ready overlap verify, review, and the checkpoint. Within a phase it uses the current lineup. At a

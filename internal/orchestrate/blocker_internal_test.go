@@ -74,6 +74,8 @@ func TestCallHarnessAppendsBlockGuidance(t *testing.T) {
 		"the role template stays first")
 	assert.True(t, promptHasBlockGuidance(adapter.seen.Prompt),
 		"the request guidance is appended after the template")
+	assert.NotContains(t, adapter.seen.Prompt, "## When the turn is done",
+		"a headless adapter gets no done section")
 	assert.Contains(t, adapter.seen.Prompt, l.blockRequestPath("custom-turn.log"))
 	assert.True(t, filepath.IsAbs(adapter.path), "the agent gets an absolute path")
 	assert.True(t,
@@ -81,6 +83,44 @@ func TestCallHarnessAppendsBlockGuidance(t *testing.T) {
 		"the request stays inside the lane worktree")
 	assert.NoDirExists(t, filepath.Join(l.worktree.Dir, "blockers"),
 		"the request folder lives under the run folder, not the tree root")
+}
+
+func TestCallHarnessNamesTurnFiles(t *testing.T) {
+	t.Parallel()
+	l := usageLane(t, &eventCollector{})
+	adapter := &requestAdapter{}
+	logName := "worker-p1-t1-a1.log"
+	staleDone := l.doneFilePath(logName)
+	require.NoError(t, os.MkdirAll(filepath.Dir(staleDone), 0o750))
+	require.NoError(t, os.WriteFile(staleDone, []byte("old\n"), 0o600))
+
+	result, err := l.callHarness(context.Background(), turnSpec{
+		adapter: adapter,
+		role:    "worker",
+		spec:    Role{Harness: "fake"},
+		logName: logName,
+	}, harness.Request{Dir: l.worktree.Dir, Prompt: "task"})
+	require.NoError(t, err)
+	require.False(t, result.Blocked)
+	require.NotNil(t, adapter.seen)
+
+	files := adapter.seen.Turn
+	assert.Equal(t, l.doneFilePath(logName), files.Done)
+	assert.Equal(t, l.blockRequestPath(logName), files.Block)
+	assert.NotEqual(t, files.Done, files.Block)
+	assert.True(t, filepath.IsAbs(files.Done), "the agent gets an absolute done path")
+	assert.True(t, filepath.IsAbs(files.Block), "the agent gets an absolute request path")
+	assert.True(t,
+		strings.HasPrefix(files.Done, l.worktree.Dir+string(filepath.Separator)),
+		"the done file stays inside the lane worktree")
+	assert.NotEqual(t,
+		files.Done,
+		l.doneFilePath("reviewer-1-p1-t1-a1.log"),
+		"a reviewer turn has its own done file")
+	other := usageLane(t, &eventCollector{})
+	assert.NotEqual(t, files.Done, other.doneFilePath(logName),
+		"another lane has its own done file")
+	assert.FileExists(t, staleDone, "the lane does not clear a done file before a prompt")
 }
 
 func TestCallHarnessReadsAndConsumesBlockRequest(t *testing.T) {

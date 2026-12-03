@@ -93,7 +93,7 @@ type coreHost struct {
 	runID    string
 	change   string
 	grid     *Grid
-	guard    *settleGuard
+	turnEnd  *turnEnd
 	ready    readyConfig
 	warn     func(string, ...any)
 }
@@ -114,7 +114,7 @@ func newCoreHost(opts Options, target herdr.Target) (*coreHost, error) {
 		runID:    opts.RunID,
 		change:   opts.Change,
 		grid:     opts.Grid,
-		guard:    newSettleGuard(opts.Settle, opts.Stderr),
+		turnEnd:  newTurnEnd(opts.Settle),
 		ready:    newReadyConfig(opts.Ready),
 	}, nil
 }
@@ -130,10 +130,6 @@ func (h *coreHost) place(ctx context.Context, terminal, role string) error {
 func (h *coreHost) warnOnce(format string, args ...any) {
 	if h.warn != nil {
 		h.warn(format, args...)
-		return
-	}
-	if h.guard != nil {
-		warnLine(h.guard.stderr, format, args...)
 	}
 }
 
@@ -278,15 +274,9 @@ func (h *coreHost) startWith(
 	return info, nil
 }
 
-// registerTurn teaches the settle guard to confirm this agent's prompted turn
-// from its harness record after since.
-func (h *coreHost) registerTurn(
-	name string,
-	ender harness.TurnEnder,
-	session string,
-	since time.Time,
-) {
-	h.guard.registerTurn(name, ender, h.worktree, session, since)
+// expectTurn records the files that end this agent's current turn.
+func (h *coreHost) expectTurn(name string, files harness.TurnFiles) {
+	h.turnEnd.expectTurn(name, files)
 }
 
 // prompt submits a turn and waits for the agent to settle or block,
@@ -296,12 +286,11 @@ func (h *coreHost) prompt(ctx context.Context, name, text string) (agentInfo, er
 	if err != nil {
 		return agentInfo{}, err
 	}
-	return h.guard.settle(ctx, h, name, info)
+	return h.turnEnd.settle(ctx, h, name, info)
 }
 
 // sendTurn submits a turn and waits until Herdr reports it settled or
-// blocked. It records the agent's processes first, so the settle guard can
-// spot background work the turn starts.
+// blocked.
 //
 // A prompt sent while the agent is still starting can be lost, and then hc
 // waits on a turn that never begins. The first wait is short. If it checks in
@@ -311,9 +300,6 @@ func (h *coreHost) sendTurn(ctx context.Context, name, text string) (agentInfo, 
 	baseline := 0
 	if live, ok, err := h.get(ctx, name); err == nil && ok {
 		baseline = live.Turn
-		if h.guard.enabled() {
-			h.guard.remember(ctx, name, live.PID)
-		}
 	}
 	for resent := false; ; resent = true {
 		sent, err := h.send(ctx, name, text)
@@ -381,14 +367,25 @@ func (h *coreHost) promptLost(ctx context.Context, name string, baseline int) (b
 	return info.Status == statusIdle && info.Turn <= baseline, nil
 }
 
-// wait waits for a working agent to settle or block, including any
-// background work it leaves running.
+// wait waits for an agent to settle or block, including any background work
+// it leaves running. An idle or done agent is settled from its current state;
+// a working one is waited out first.
 func (h *coreHost) wait(ctx context.Context, name string) (agentInfo, error) {
-	info, err := h.waitTurn(ctx, name)
+	info, ok, err := h.get(ctx, name)
 	if err != nil {
 		return agentInfo{}, err
 	}
-	return h.guard.settle(ctx, h, name, info)
+	if !ok {
+		return agentInfo{}, fmt.Errorf("agent %s disappeared while waiting", name)
+	}
+	if info.Status == statusIdle || info.Status == statusDone {
+		return h.turnEnd.settle(ctx, h, name, info)
+	}
+	info, err = h.waitTurn(ctx, name)
+	if err != nil {
+		return agentInfo{}, err
+	}
+	return h.turnEnd.settle(ctx, h, name, info)
 }
 
 // waitTurn waits until Herdr reports the current turn settled or blocked.
@@ -414,7 +411,7 @@ func (h *coreHost) waitLoop(
 			// works on. That is not the end of this turn, so wait again after
 			// a short pause instead of reporting the agent stuck.
 			done = false
-			if err := sleepCtx(ctx, h.guard.poll); err != nil {
+			if err := sleepCtx(ctx, h.turnEnd.poll); err != nil {
 				return agentInfo{}, err
 			}
 		}

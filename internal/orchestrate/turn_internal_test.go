@@ -373,6 +373,59 @@ func TestTakeTurnPathPolicy(t *testing.T) {
 	})
 }
 
+// TestTurnGuardIgnoresDoneFile pins that the done file lives under the run
+// folder, so a reviewer or a close-out turn that writes it changes nothing the
+// guard sees.
+func TestTurnGuardIgnoresDoneFile(t *testing.T) {
+	t.Parallel()
+
+	t.Run("reviewer", func(t *testing.T) {
+		t.Parallel()
+		l, _, _ := newTurnLane(t)
+		logName := "reviewer-1-p1-t1-a1.log"
+		done := l.doneFilePath(logName)
+		verdictPath := l.runFile("reviewer-1.md")
+		adapter := turnAdapterFunc(func(context.Context, harness.Request) (harness.Result, error) {
+			writeTurnVerdict(t, verdictPath)
+			writeTurnDone(t, done)
+			return harness.Result{Session: "sess-1"}, nil
+		})
+
+		_, err := l.takeTurns(context.Background(), []turnSpec{
+			turnReviewerSpec(adapter, "reviewer-1", logName, verdictPath),
+		})
+		require.NoError(t, err)
+		assert.FileExists(t, done)
+	})
+
+	t.Run("closeout", func(t *testing.T) {
+		t.Parallel()
+		l, _, _ := newTurnLane(t)
+		logName := "worker-closeout-a1.log"
+		done := l.doneFilePath(logName)
+		path := filepath.Join(l.changes.Dir(l.r.opts.Slug), change.CloseoutFile)
+		adapter := turnAdapterFunc(func(context.Context, harness.Request) (harness.Result, error) {
+			require.NoError(t, os.WriteFile(path, []byte("# Close-out\n"), 0o600))
+			writeTurnDone(t, done)
+			return harness.Result{Session: "sess-1"}, nil
+		})
+		spec := turnSpecFor(adapter, logName)
+		spec.touch = mayTouchPath(path)
+
+		_, err := l.takeTurn(context.Background(), spec)
+		require.NoError(t, err)
+		assert.Equal(t, "# Close-out\n", readTurnFile(t, path))
+		assert.FileExists(t, done)
+	})
+}
+
+// writeTurnDone writes a hosted turn's done file.
+func writeTurnDone(t *testing.T, path string) {
+	t.Helper()
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o750))
+	require.NoError(t, os.WriteFile(path, []byte("finished\n"), 0o600))
+}
+
 // turnReviewerSpec builds a reviewer turn spec on logName.
 func turnReviewerSpec(adapter harness.Adapter, role, logName, verdictPath string) turnSpec {
 	return turnSpec{

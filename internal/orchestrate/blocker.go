@@ -18,6 +18,9 @@ import (
 // lane worktree's run folder.
 const blockerDir = "blockers"
 
+// turnDir is where each turn keeps the done file that ends a hosted turn.
+const turnDir = "turns"
+
 const (
 	// maxBlockRequestBytes caps one request file so a runaway agent cannot flood
 	// the run record or the feed.
@@ -39,14 +42,42 @@ finishing, state the question in your normal output and write this file:
 Then end your turn. Do not guess or start other work. Remedy is optional.
 `
 
-// blockRequestPath names the request file for one turn. The transcript name is
-// unique per turn, so two reviewers or two lanes never share a path.
-func (l *lane) blockRequestPath(logName string) string {
+// turnStem is the shared file stem for a turn's request and done files. The
+// transcript name is unique per turn, so two reviewers or two lanes never share
+// a path.
+func turnStem(logName string) string {
 	stem := strings.TrimSuffix(logName, filepath.Ext(logName))
 	if stem == "" {
-		stem = "turn"
+		return "turn"
 	}
-	return l.runFile(filepath.Join(blockerDir, stem+".json"))
+	return stem
+}
+
+// blockRequestPath names the request file for one turn.
+func (l *lane) blockRequestPath(logName string) string {
+	return l.runFile(filepath.Join(blockerDir, turnStem(logName)+".json"))
+}
+
+// doneFilePath names the done file for one turn. It sits beside the block
+// request, using the same stem.
+func (l *lane) doneFilePath(logName string) string {
+	return l.runFile(filepath.Join(turnDir, turnStem(logName)+".done"))
+}
+
+// prepareTurnFiles creates the folders and clears the block request, so a
+// resumed turn cannot apply an earlier attempt's question twice. The done file
+// is left alone: only a prompt clears it, and a resume trusts one the agent
+// already wrote.
+func (l *lane) prepareTurnFiles(logName string) (harness.TurnFiles, error) {
+	block, err := l.prepareBlockRequest(logName)
+	if err != nil {
+		return harness.TurnFiles{}, err
+	}
+	done := l.doneFilePath(logName)
+	if err := os.MkdirAll(filepath.Dir(done), 0o750); err != nil {
+		return harness.TurnFiles{}, fmt.Errorf("create done file folder: %w", err)
+	}
+	return harness.TurnFiles{Done: done, Block: block}, nil
 }
 
 // prepareBlockRequest creates the request folder and clears a stale file, so a

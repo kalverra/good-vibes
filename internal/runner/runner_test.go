@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -483,6 +485,34 @@ func TestHostedStartsAreMarked(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "claude", spec.harness)
 	assert.Equal(t, []bool{true, true}, hosted, "a warm spare start is hosted too")
+}
+
+// TestLegacyHostIgnoresTurnFiles pins that the multiplexer keeps its prompt:
+// it does not implement turnFileHost, so no done section is appended and no
+// file is touched.
+func TestLegacyHostIgnoresTurnFiles(t *testing.T) {
+	t.Parallel()
+	fake := newFakeHerdr()
+	runner := newTestRunner(t, fake, nil)
+	adapter, err := runner.Wrap(fakeAdapter{name: "claude"}, "worker")
+	require.NoError(t, err)
+	done := filepath.Join(t.TempDir(), "turn.done")
+	require.NoError(t, os.WriteFile(done, []byte("keep\n"), 0o600))
+
+	_, err = adapter.Run(context.Background(), harness.Request{
+		Dir:    runner.worktree,
+		Prompt: "go",
+		Turn:   harness.TurnFiles{Done: done},
+	})
+	require.NoError(t, err)
+
+	prompt := fake.callsMatching("agent", "prompt")
+	require.Len(t, prompt, 1)
+	text := prompt[0][3]
+	assert.Equal(t, "go", text, "the multiplexer prompt is unchanged")
+	body, err := os.ReadFile(done) //nolint:gosec // test temp file
+	require.NoError(t, err)
+	assert.Equal(t, "keep\n", string(body), "the multiplexer does not clear a done file")
 }
 
 func TestStopMissingAgentIsNotAnError(t *testing.T) {

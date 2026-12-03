@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"time"
 )
 
 // Mode says whether the user watches the session or the caller waits for a
@@ -70,6 +69,16 @@ type Step struct {
 	Output string
 }
 
+// TurnFiles are the files an agent writes to end a hosted turn.
+type TurnFiles struct {
+	// Done is written last, once all the turn's work has finished. Its
+	// existence ends the turn; its contents are not parsed.
+	Done string
+	// Block is the block request. Writing it also ends the turn, and the lane
+	// reports the turn as blocked.
+	Block string
+}
+
 // Request is one session request. Dir and Prompt are required. A nil stream
 // leaves the harness attached to the terminal.
 type Request struct {
@@ -94,6 +103,9 @@ type Request struct {
 	// ResumePending reports that Role's last turn was still running when the run
 	// stopped. A hosting runner waits for that turn instead of sending Prompt again.
 	ResumePending bool
+	// Turn names the files a hosted turn writes to end. Headless adapters ignore
+	// it, and a host that does not support done files leaves the prompt alone.
+	Turn TurnFiles
 	// Hosted reports that an orchestrated runner hosts the session and waits on
 	// its turn end. A person opening a session is not hosted, so Start keeps the
 	// tools they may want to schedule or monitor with.
@@ -198,12 +210,6 @@ type Discoverer interface {
 // when the harness itself recorded the cost.
 type Ledger interface {
 	SessionUsage(dir, session string) (totals map[string]Usage, id string, err error)
-}
-
-// TurnEnder reads a hosted session's own record to confirm its turn ended
-// after since. ok is false when the record says nothing either way.
-type TurnEnder interface {
-	TurnEnded(dir, session string, since time.Time) (ended, ok bool, err error)
 }
 
 // ErrUnsupported reports a harness name this release does not know.

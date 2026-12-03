@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os/exec"
 	"strings"
-	"time"
 )
 
 // opencodeSession is one entry from `opencode session list --format json`.
@@ -32,16 +31,6 @@ type opencodeMessage struct {
 	ProviderID string           `json:"providerID"`
 	Cost       *float64         `json:"cost"`
 	Tokens     opencodeTokens   `json:"tokens"`
-	// Finish is the assistant's stop reason, such as "stop" or "tool-calls".
-	Finish string `json:"finish"`
-	// Outcome is an idle marker's result, such as "succeeded".
-	Outcome string       `json:"outcome"`
-	Time    opencodeTime `json:"time"`
-}
-
-// opencodeTime is the created time OpenCode records on every message.
-type opencodeTime struct {
-	Created int64 `json:"created"`
 }
 
 // opencodeModel names the model a message ran on. Newer exports use id;
@@ -83,25 +72,6 @@ func (opencodeAdapter) SessionUsage(dir, _ string) (map[string]Usage, string, er
 	return opencodeTotals(export), id, nil
 }
 
-// TurnEnded confirms a turn from the newest OpenCode session in dir. A turn is
-// done when an idle marker after since reports success and the newest assistant
-// message stopped cleanly. An idle marker from before the prompt says nothing
-// about this turn; a lack of any marker does too.
-func (opencodeAdapter) TurnEnded(dir, _ string, since time.Time) (bool, bool, error) {
-	id, err := opencodeNewestSession(dir)
-	if err != nil {
-		return false, false, err
-	}
-	if id == "" {
-		return false, false, nil
-	}
-	export, err := opencodeSessionExport(dir, id)
-	if err != nil {
-		return false, false, err
-	}
-	return opencodeTurnEnded(export, since)
-}
-
 // opencodeNewestSession returns the first session in OpenCode's newest-first
 // list, or "" when the project has no sessions.
 func opencodeNewestSession(dir string) (string, error) {
@@ -136,63 +106,6 @@ func opencodeSessionExport(dir, id string) (opencodeExport, error) {
 		return opencodeExport{}, fmt.Errorf("read opencode session %s: %w", id, err)
 	}
 	return export, nil
-}
-
-// opencodeTurnEnded reads the export's turn-end record. ended is true only
-// when an idle marker after since reports success and the newest assistant
-// message stopped. ok reports that an idle marker for this turn exists.
-func opencodeTurnEnded(export opencodeExport, since time.Time) (bool, bool, error) {
-	marker := false
-	succeeded := false
-	stop := false
-	lastAssistant := int64(-1)
-	for _, message := range export.Messages {
-		kind, finish, outcome, created := opencodeMessageTurn(message)
-		switch kind {
-		case "assistant":
-			// Exports can list messages out of order, so take the newest by
-			// creation time. Equal times keep export order.
-			if created >= lastAssistant {
-				lastAssistant = created
-				stop = finish == "stop"
-			}
-		case "idle":
-			if created > since.UnixMilli() {
-				marker = true
-				succeeded = succeeded || outcome == "succeeded"
-			}
-		}
-	}
-	if !marker {
-		return false, false, nil
-	}
-	return succeeded && stop, true, nil
-}
-
-// opencodeMessageTurn returns the fields that mark a turn's end. Older exports
-// nest them under info; newer ones keep them at the top level.
-func opencodeMessageTurn(message opencodeMessage) (kind, finish, outcome string, created int64) {
-	kind = message.Type
-	if kind == "" {
-		kind = message.Role
-	}
-	finish = message.Finish
-	outcome = message.Outcome
-	created = message.Time.Created
-	if info := message.Info; info != nil {
-		if kind == "" {
-			kind = info.Type
-		}
-		if kind == "" {
-			kind = info.Role
-		}
-		if info.Finish != "" || info.Outcome != "" || info.Time.Created != 0 {
-			finish = info.Finish
-			outcome = info.Outcome
-			created = info.Time.Created
-		}
-	}
-	return kind, finish, outcome, created
 }
 
 // opencodeCommand builds one local read command in dir.

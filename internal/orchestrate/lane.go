@@ -2111,11 +2111,12 @@ func (l *lane) callHarness(ctx context.Context, spec turnSpec, req harness.Reque
 	}
 	defer func() { _ = logFile.Close() }()
 
-	requestPath, err := l.prepareBlockRequest(spec.logName)
+	turn, err := l.prepareTurnFiles(spec.logName)
 	if err != nil {
 		return harness.Result{}, err
 	}
-	req.Prompt = blockRequestPrompt(req.Prompt, requestPath)
+	req.Turn = turn
+	req.Prompt = blockRequestPrompt(req.Prompt, turn.Block)
 	narrate := narratorFor(spec.adapter, req.Dir)
 	// A narrator is useful even without a display: it decodes streamed usage, so
 	// plain mode and Herdr panes still get per-role token and cost totals.
@@ -2203,7 +2204,7 @@ func (l *lane) callHarness(ctx context.Context, spec turnSpec, req harness.Reque
 			l.transcriptHint(spec.logName),
 		)
 	}
-	request, err := readBlockRequest(requestPath)
+	request, err := readBlockRequest(turn.Block)
 	if err != nil {
 		return result, fmt.Errorf("%s: %w", spec.role, err)
 	}

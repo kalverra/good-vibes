@@ -9,6 +9,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
+	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -76,11 +78,10 @@ type host interface {
 	stop(ctx context.Context, name string) error
 }
 
-// turnRegistrar is a host whose settle guard can confirm a turn from the
-// harness's own record. The multiplexer host has no guard and does not
-// implement it.
-type turnRegistrar interface {
-	registerTurn(name string, ender harness.TurnEnder, session string, since time.Time)
+// turnFileHost is a host that ends a turn on the files the lane names. The
+// multiplexer host has no such files and does not implement it.
+type turnFileHost interface {
+	expectTurn(name string, files harness.TurnFiles)
 }
 
 // placeHost is a host that can show a role's live agent in its grid slot.
@@ -119,8 +120,8 @@ type Options struct {
 	// can report an error as JSON on stderr with a non-zero exit. Nil execs the
 	// hc binary. Tests inject a fake.
 	CoreCommand func(ctx context.Context, args ...string) (stdout, stderr []byte, err error)
-	// Settle tunes how the desktop-app host waits out background work an
-	// agent leaves running when its turn ends. Zero values use the defaults.
+	// Settle tunes how the desktop-app host settles a turn on its done file.
+	// Zero values use the defaults.
 	Settle SettleOptions
 	// Ready tunes how the desktop-app host decides a new agent can take its
 	// first prompt. Zero values use the defaults.
@@ -650,9 +651,10 @@ func (a *roleAdapter) resume(
 	if info.Status == statusBlocked {
 		return a.handOff(a.blocked(true)), nil
 	}
-	if info.Status == statusIdle || info.Status == statusDone {
-		a.transcript(ctx, req)
-		return a.handOff(a.settled()), nil
+	if host, ok := a.runner.host.(turnFileHost); ok && req.Turn.Done != "" {
+		// The agent may have written its done file before the run stopped.
+		// Keep it: only a prompt clears it.
+		host.expectTurn(a.name, req.Turn)
 	}
 	info, err := a.settle(ctx)
 	if err != nil {
@@ -693,15 +695,19 @@ func (a *roleAdapter) settle(ctx context.Context) (agentInfo, error) {
 	return info, nil
 }
 
-// prompt submits the turn and reports whether it settled or blocked. It first
-// registers the harness's turn-end record with the settle guard, so a harness
-// that records its own end can settle on a short window.
+// prompt submits the turn and reports whether it settled or blocked. A hosted
+// turn with a done file gets the done section appended, and the file is cleared
+// first so a stale copy cannot end the new turn.
 func (a *roleAdapter) prompt(ctx context.Context, req harness.Request) error {
-	if registrar, ok := a.runner.host.(turnRegistrar); ok {
-		ender, _ := a.inner.(harness.TurnEnder)
-		registrar.registerTurn(a.name, ender, a.pin, time.Now())
+	text := req.Prompt
+	if host, ok := a.runner.host.(turnFileHost); ok && req.Turn.Done != "" {
+		if err := os.Remove(req.Turn.Done); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("clear done file %s: %w", req.Turn.Done, err)
+		}
+		host.expectTurn(a.name, req.Turn)
+		text = doneFilePrompt(text, req.Turn.Done)
 	}
-	info, err := a.runner.host.prompt(ctx, a.name, req.Prompt)
+	info, err := a.runner.host.prompt(ctx, a.name, text)
 	if err != nil {
 		return fmt.Errorf("prompt %s in %s: %w", a.role, a.name, err)
 	}
@@ -724,6 +730,21 @@ func (a *roleAdapter) prompt(ctx context.Context, req harness.Request) error {
 			a.name,
 		)
 	}
+}
+
+// doneFileSection tells an agent how to end a hosted turn. It follows the block
+// request section, so both files are named in one prompt.
+const doneFileSection = `## When the turn is done
+
+When everything this turn asked for is finished, write this file last, with one line saying what you did:
+%s
+
+Do not write it while a command you started is still running. You may end your turn while background work runs; you will be woken or asked to check. If you need a person, write the block request instead.
+`
+
+// doneFilePrompt adds the done-file instructions to a turn's prompt.
+func doneFilePrompt(prompt, path string) string {
+	return prompt + "\n\n" + fmt.Sprintf(doneFileSection, path)
 }
 
 // finish reads the agent state after a prompt and copies its output.
