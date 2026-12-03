@@ -3,6 +3,7 @@
 You are the worker for the change {{printf "%q" .Slug}} in the run worktree. {{.Intro}}
 
 {{if .HasPhases}}
+
 ## Phases in this group
 
 {{.PhaseList}}
@@ -25,8 +26,8 @@ The merge conflicted in these files:
 Resolve every conflict marker. Keep the intent of both sides; do not drop a phase's work.
 {{end}}
 {{if .Derived}}
-The merge also conflicted in derived files the binary regenerates: {{.DerivedList}}. Leave them alone; the gate
-rewrites them after you resolve the rest.
+The merge also conflicted in derived files the binary regenerates: {{.DerivedList}}. Leave them alone; the gate rewrites
+them after you resolve the rest.
 {{end}}
 {{if .Verify}}
 
@@ -54,8 +55,14 @@ Fix the combined result.
 ## Commit note
 
 Write `{{.NotePath}}` last, after the integration fix, with a `## Commit` section:
+
 - First line: an imperative, capitalized subject (target <=50 chars, max 72, no trailing period, no markdown backticks).
+- Type the first line when you know the type: `type(scope): description`, from feat, fix, perf, refactor, revert, build,
+  ci, test, docs, chore. Scope is optional, a short area name. Add `!` before the colon, and a
+  `BREAKING CHANGE: <what breaks>` paragraph, only when users must change something. If unsure of the type, write a
+  plain imperative subject.
 - Blank line, then 1-3 sentences explaining why the fix was made rather than restating the diff.
+
 {{end}}
 
 {{if .Feedback}}

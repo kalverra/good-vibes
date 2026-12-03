@@ -194,7 +194,7 @@ Risk: low (pure functions under table and golden tests; a mistake fails loudly i
       `conventionalPrefixRe`.
 - [x] Lift `BREAKING CHANGE:` paragraphs out of the body into a footer before the provenance trailers and set `!` on the
       header, deduped across phase and squash constituents.
-- [ ] Add the type, scope, and breaking rule to `commitNoteGuidance`, `prompts/final-worker.md`, and
+- [x] Add the type, scope, and breaking rule to `commitNoteGuidance`, `prompts/final-worker.md`, and
   `prompts/integration.md`, and update the commit section of `docs/concepts/orchestrated-runs.md`.
 
 ### Phase 2: Type commits from their diff and their tasks

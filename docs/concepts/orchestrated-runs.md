@@ -26,10 +26,10 @@ covers:
   - internal/tui/styles.go
   - internal/watch
 budget:
-  max_lines: 1332
+  max_lines: 1365
   max_spans_per_100_lines: 70
   extra_fences: [toml, sh, markdown]
-  reason: The run loop has many knobs and no reference doc yet; the gv-fix gate step, the diff-packet layout, the saved prompt, the worker working set, the per-turn pre-check stop, recipe readiness checks, pair warnings, the checkpoint kinds, the command log, the time ledger buckets, and the derived-file conflict handling for landing and sync need describing here until a run-loop reference exists.
+  reason: The run loop has many knobs and no reference doc yet; the gv-fix gate step, the diff-packet layout, the saved prompt, the worker working set, the per-turn pre-check stop, recipe readiness checks, pair warnings, the checkpoint kinds, the command log, the time ledger buckets, the derived-file conflict handling for landing and sync, and the Conventional Commits header and breaking-footer rules need describing here until a run-loop reference exists.
 ---
 
 # Orchestrated runs
@@ -952,25 +952,34 @@ stop and keeps it, so a person can see what each unfinished task already spent b
 
 Worker, phase-fix, integration, and final-fix notes may include an optional `## Commit` section: a single-line
 imperative, capitalized subject (target <=50 chars, max 72, no trailing period, no backticks), a blank line, and 1–3
-sentences explaining *why* the change was made. The section is optional—omitting it never triggers a note-fix turn—and
-is excluded from assembled phase handoffs. Parallel lane landing has no worker turn of its own, so it sets the phase
+sentences explaining *why* the change was made. When the worker knows the type, the subject may carry a Conventional
+Commits header, `type(scope): description`, from `feat`, `fix`, `perf`, `refactor`, `revert`, `build`, `ci`, `test`,
+`docs`, and `chore`; scope is optional. A worker adds `!` before the colon and a `BREAKING CHANGE: <what breaks>`
+paragraph only when users must change something. The guidance asks, never requires: an unsure worker writes a plain
+imperative subject, and that stays prose. The section is optional—omitting it never triggers a note-fix turn—and is
+excluded from assembled phase handoffs. Parallel lane landing has no worker turn of its own, so it sets the phase
 checkpoint subject to the cleaned phase name and its body to a bullet list of the lane's task subjects and why lines.
 
-Commit replay normalizes every subject (one line, no backticks or trailing `.;:`, capitalized unless prefixed with a
-Conventional Commits `type:` / `type(scope):`, at most 72 runes) and wraps body prose and lists at 72 columns, leaving
-fenced or indented code and long tokens intact. Without a `## Commit` note, each grouping falls back: `--per task` takes
-the task's first sentence (extra or truncated text moves into the body), `--per phase` uses the cleaned phase name
-(stripping repeated `Phase <N>:` prefixes, or `Phase <N> of <slug>`) with a bullet per task, and `--per squash` uses the
-proposal H1 title (or `Complete <slug>`) with per-phase task sections. `final` and `close` are not tasks: `--per task`
-and `--per phase` write each as its own commit (the `close` commit uses `Close <slug> into ADR`, leaving earlier commits
-with `proposal.md` and `design.md` for `pr-body` permalinks), and `--per squash` folds them into the single commit. A
-run that stopped inside the gate still replays, warning that the gate did not approve it.
+Commit replay normalizes every subject: one line, no backticks or trailing `.;:`, and at most 72 runes. A recognized
+header keeps the worker's scope and description case, and its type is lowercased (`Feat:` becomes `feat:`); an unknown
+prefix is prose (`wip: x` becomes `Wip: x`). The cap cuts only the description, never the type or scope. Replay wraps
+body prose and lists at 72 columns, leaving fenced or indented code and long tokens intact. A `BREAKING CHANGE:` or
+`BREAKING-CHANGE:` paragraph moves out of the body into one deduped footer line directly above the provenance trailers
+in the same final block, and a phase or squash collects every constituent's footers; a footer sets `!`, while a `!` with
+no footer stays a `!` only. Without a `## Commit` note, each grouping falls back: `--per task` takes the task's first
+sentence (extra or truncated text moves into the body), `--per phase` uses the cleaned phase name (stripping repeated
+`Phase <N>:` prefixes, or `Phase <N> of <slug>`) with a bullet per task, and `--per squash` uses the proposal H1 title
+(or `Complete <slug>`) with per-phase task sections. `final` and `close` are not tasks: `--per task` and `--per phase`
+write each as its own commit (the `close` commit uses `Close <slug> into ADR`, leaving earlier commits with
+`proposal.md` and `design.md` for `pr-body` permalinks), and `--per squash` folds them into the single commit. A run
+that stopped inside the gate still replays, warning that the gate did not approve it.
 
-Every commit ends with `git interpret-trailers` lines after a blank line: `Change: <slug>`, `ADR: <path>` when a
-decision doc type is set, `Phase: <N> (<name>)` (or `Phase: <N>` when unnamed; omitted on `--per squash`, `final`, and
-`close`), one `Task: <N> (<first sentence>)` per task, capped at 60 (none on `final`, `close`, or old checkpoints), and
-one `Ticket: <ticket>` per ticket in the proposal front matter. `pr-body` ends with the change-level block (`Change`,
-`ADR`, `Ticket`), never `Phase` or `Task`; a `PR_BODY` squash keeps it; see [commands](../reference/commands.md).
+Every commit ends with a trailer block after a blank line: `Change: <slug>`, `ADR: <path>` when a decision doc type is
+set, `Phase: <N> (<name>)` (or `Phase: <N>` when unnamed; omitted on `--per squash`, `final`, and `close`), one
+`Task: <N> (<first sentence>)` per task, capped at 60 (none on `final`, `close`, or old checkpoints), and one
+`Ticket: <ticket>` per ticket in the proposal front matter. A breaking-change footer shares that block, above the
+provenance lines. `pr-body` ends with the change-level block (`Change`, `ADR`, `Ticket`), never `Phase` or `Task`; a
+`PR_BODY` squash keeps it; see [commands](../reference/commands.md).
 
 Checkpoints are hidden refs, so a walk-away run never needs a signing key. After the run:
 

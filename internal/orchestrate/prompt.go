@@ -87,7 +87,11 @@ func renderWorker(p workerPrompt) string {
 
 const commitNoteGuidance = "- Commit: first line is an imperative, capitalized subject " +
 	"(target <=50 chars, max 72, no trailing period, no markdown backticks); " +
-	"blank line; then 1-3 sentences explaining why the change was made rather than restating the diff.\n\n"
+	"blank line; then 1-3 sentences explaining why the change was made rather than restating the diff.\n" +
+	"- Type the first line when you know the type: `type(scope): description`, from feat, fix, perf, " +
+	"refactor, revert, build, ci, test, docs, chore. Scope is optional, a short area name. " +
+	"Add `!` before the colon, and a `BREAKING CHANGE: <what breaks>` paragraph, only when users must " +
+	"change something. If unsure of the type, write a plain imperative subject.\n\n"
 
 // writeTaskNotes tells a task worker how to write the note the phase handoff
 // reads. The note path lives under Current task, which stays per task. The
