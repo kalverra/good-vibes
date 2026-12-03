@@ -133,6 +133,36 @@ Limits can be too tight.
 - [ ] Second task
 `
 
+const runTwoPhaseWorkingSetDesign = `# Design: Rate limit the API
+
+## Context
+
+Traffic is uneven.
+
+## Approach
+
+Count per key.
+
+## Verification
+
+Integration test with Redis.
+
+## Risks
+
+Limits can be too tight.
+
+## TODO
+
+### Phase 1: Storage
+
+- [ ] First task
+
+### Phase 2: API
+
+- [ ] Second task
+- [ ] Third task
+`
+
 // fakeHarness answers worker and reviewer turns without a model.
 type fakeHarness struct {
 	mu                sync.Mutex
@@ -1010,6 +1040,47 @@ func TestRunBriefsFreshTaskWithEarlierNotes(t *testing.T) {
 	require.True(t, ok, fresh)
 	assert.Contains(t, working, "- work.txt (+1 −0, this phase)")
 	assert.NotContains(t, working, "changes/", "the change folder stays out")
+}
+
+func TestRunWorkingSetListsEarlierPhaseUnmarked(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProjectWithDesign(t, runTwoPhaseWorkingSetDesign)
+	fake := &fakeHarness{skipWorkWrite: true}
+	fake.onWorker = func(_ *fakeHarness, req harness.Request) error {
+		if req.Step.Kind != orchestrate.StepTask {
+			return nil
+		}
+		return fsx.WriteFile(
+			filepath.Join(req.Dir, fmt.Sprintf("phase-%d.txt", req.Step.Phase)),
+			[]byte(fmt.Sprintf("phase %d\n", req.Step.Phase)),
+		)
+	}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	require.Equal(t, orchestrate.Done, run.Status)
+	require.Len(t, run.Checkpoints, 3, "three checkpoints across two phases")
+
+	fake.mu.Lock()
+	var thirdTask string
+	for _, request := range fake.workerRequests {
+		if request.Step.Kind == orchestrate.StepTask && request.Step.Task == 3 {
+			thirdTask = request.Prompt
+		}
+	}
+	fake.mu.Unlock()
+	require.NotEmpty(t, thirdTask)
+
+	working, ok := markdown.Section(thirdTask, "Working set")
+	require.True(t, ok, thirdTask)
+	assert.Contains(t, working, "- phase-2.txt (+1 −0, this phase)")
+	assert.Contains(t, working, "- phase-1.txt (+1 −0)")
+	assert.NotContains(t, working, "phase-1.txt (+1 −0, this phase)",
+		"an earlier phase's file stays unmarked")
+	assert.Less(t,
+		strings.Index(working, "phase-2.txt"),
+		strings.Index(working, "phase-1.txt"),
+		"files from this phase come first")
 }
 
 // runLogNames lists the files in a run's folder.
@@ -4336,6 +4407,39 @@ Parallel: surfaces
 - [ ] Second lane task
 `
 
+const runLaneWorkingSetDesign = `# Design: Rate limit the API
+
+## Context
+
+Traffic is uneven.
+
+## Approach
+
+Count per key.
+
+## Verification
+
+Integration test with Redis.
+
+## Risks
+
+Limits can be too tight.
+
+## TODO
+
+### Phase 1: Foundation
+- [ ] Shared task
+
+### Phase 2: Storage
+Parallel: surfaces
+- [ ] First lane task
+- [ ] Second lane task
+
+### Phase 3: API
+Parallel: surfaces
+- [ ] Third lane task
+`
+
 const runParallelThenSequentialDesign = `# Design: Rate limit the API
 
 ## Context
@@ -4455,6 +4559,43 @@ func TestRunParallelGroupStartsAtLastCheckpoint(t *testing.T) {
 			"a landed lane is removed",
 		)
 	}
+}
+
+func TestRunLaneWorkingSetStartsAtLaneBase(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProjectWithDesign(t, runLaneWorkingSetDesign)
+	cfg.Implement.Teams = 2
+	fake := &fakeHarness{skipWorkWrite: true}
+	fake.onWorker = func(_ *fakeHarness, req harness.Request) error {
+		if req.Step.Kind != orchestrate.StepTask {
+			return nil
+		}
+		return fsx.WriteFile(
+			filepath.Join(req.Dir, fmt.Sprintf("lane-p%d-t%d.txt", req.Step.Phase, req.Step.Task)),
+			[]byte(fmt.Sprintf("phase %d task %d\n", req.Step.Phase, req.Step.Task)),
+		)
+	}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	require.Equal(t, orchestrate.Done, run.Status)
+
+	fake.mu.Lock()
+	var secondLaneTask string
+	for _, request := range fake.workerRequests {
+		if request.Step.Kind == orchestrate.StepTask &&
+			request.Step.Phase == 2 && request.Step.Task == 3 {
+			secondLaneTask = request.Prompt
+		}
+	}
+	fake.mu.Unlock()
+	require.NotEmpty(t, secondLaneTask)
+
+	working, ok := markdown.Section(secondLaneTask, "Working set")
+	require.True(t, ok, secondLaneTask)
+	assert.Contains(t, working, "- lane-p2-t2.txt (+1 −0, this phase)")
+	assert.NotContains(t, working, "lane-p1-t1.txt",
+		"a lane's working set starts at its lane base, not the run base")
 }
 
 func TestRunParallelGroupRunsLanesAtOnce(t *testing.T) {

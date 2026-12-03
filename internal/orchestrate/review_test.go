@@ -1,6 +1,7 @@
 package orchestrate
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -786,6 +787,26 @@ func TestWorkingSetSection(t *testing.T) {
 	assert.Contains(t, capped, "- file-39.txt (+1 −0)")
 	assert.NotContains(t, capped, "- file-40.txt")
 	assert.Contains(t, capped, "- … and 5 more")
+}
+
+func TestWorkingSetWarnsWhenGitFails(t *testing.T) {
+	t.Parallel()
+	var out bytes.Buffer
+	r := &runner{
+		opts: Options{Slug: "rate-limit-api", Stdout: &out},
+		run: &Run{
+			Base:   "missing",
+			Cursor: Cursor{Checkpoints: []Checkpoint{{Commit: "missing"}}},
+		},
+	}
+	l := &lane{
+		r:        r,
+		store:    &runProgress{r: r},
+		worktree: &gitx.Worktree{Dir: t.TempDir()},
+	}
+	assert.Empty(t, l.workingSet(1), "a failed git read leaves the section out")
+	assert.Contains(t, out.String(), "warning: working set:",
+		"a failed git read reports a warning and never stops the turn")
 }
 
 func TestRenderWorkerPlacesWorkingSetBeforeFeedback(t *testing.T) {

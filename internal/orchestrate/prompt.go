@@ -34,6 +34,9 @@ type workerPrompt struct {
 	// WorkingSet lists the files the run has changed so far. It stays empty
 	// when the session continues, which already holds it.
 	WorkingSet string
+	// GateFailed says whether the last attempt failed the gate. Only then does
+	// the feedback carry the checks re-run rule.
+	GateFailed bool
 	// Siblings are the other phases in this phase's parallel group. Their
 	// tasks run elsewhere and are off-limits.
 	Siblings []change.Phase
@@ -77,7 +80,7 @@ func renderWorker(p workerPrompt) string {
 	}
 	writeEarlierTasks(&b, p.Earlier)
 	writeWorkingSet(&b, p.WorkingSet)
-	writeFeedback(&b, "Feedback from the last attempt", p.Feedback, false)
+	writeFeedback(&b, "Feedback from the last attempt", p.Feedback, p.GateFailed)
 	writeCurrentTask(&b, p.Global, p.Task.Text, p.NotePath)
 	return b.String()
 }
@@ -177,27 +180,27 @@ func writeCurrentFix(b *strings.Builder, phase change.Phase, notePath string) {
 	}
 }
 
-// writeFeedback appends a failure's feedback, with the checks re-run rule first.
-// The rule lives here because this section only appears after a failed attempt,
-// and keeping it out of the checks section lets that section cache across turns.
-func writeFeedback(b *strings.Builder, title, feedback string, final bool) {
+// writeFeedback appends a failure's feedback. When the gate failed, the checks
+// re-run rule opens the section. A review-only finding has no failing check to
+// re-run, so it leaves the rule out.
+func writeFeedback(b *strings.Builder, title, feedback string, rerun bool) {
 	feedback = strings.TrimSpace(feedback)
 	if feedback == "" {
 		return
 	}
 	fmt.Fprintf(b, "\n## %s\n\n", title)
-	b.WriteString(reRunRule(final))
-	b.WriteString("\n\n")
+	if rerun {
+		b.WriteString(reRunRule())
+		b.WriteString("\n\n")
+	}
 	b.WriteString(feedback)
 	b.WriteString("\n")
 }
 
 // reRunRule tells a worker to confirm its fixes against the checks that failed.
-func reRunRule(final bool) string {
-	if final {
-		return "Before you end your turn, re-run each failing check " +
-			"with `good-vibes verify --exec -- <command>` until it passes."
-	}
+// The final worker's wording lives in its template, because it uses verify
+// --exec instead.
+func reRunRule() string {
 	return "Before you end your turn, re-run each failing check " +
 		"with `good-vibes verify <name>` until it passes."
 }
@@ -438,7 +441,7 @@ func renderGateFix(p gateFixPrompt) string {
 	fmt.Fprintf(&b, "- The design lives at %s.\n", p.DesignPath)
 
 	writeChecks(&b, p.Checks)
-	writeFeedback(&b, "Feedback from the last attempt", p.Feedback, false)
+	writeFeedback(&b, "Feedback from the last attempt", p.Feedback, true)
 	return b.String()
 }
 
@@ -494,6 +497,9 @@ type phaseFixPrompt struct {
 	Checks     string
 	DesignPath string
 	NotePath   string
+	// GateFailed says whether the last attempt failed the gate, which is the
+	// only case that adds the checks re-run rule.
+	GateFailed bool
 	Siblings   []change.Phase
 }
 
@@ -532,7 +538,7 @@ func renderPhaseFix(p phaseFixPrompt) string {
 		fmt.Fprintf(&b, "- %s %s\n", box, task.Text)
 	}
 
-	writeFeedback(&b, "Reviewer feedback", p.Feedback, false)
+	writeFeedback(&b, "Reviewer feedback", p.Feedback, p.GateFailed)
 	writeCurrentFix(&b, p.Phase, p.NotePath)
 	return b.String()
 }
@@ -584,6 +590,9 @@ type integrationPrompt struct {
 	DesignPath string
 	// Checks is the rendered checks section the binary runs after the turn.
 	Checks string
+	// GateFailed says whether the last verify failed, so only then does the
+	// feedback carry the checks re-run rule.
+	GateFailed bool
 }
 
 // integrationSync is the base sync an integration round resolves. It replaces

@@ -208,9 +208,15 @@ func TestDiffStatBetweenTrees(t *testing.T) {
 	base, err := worktree.Head()
 	require.NoError(t, err)
 
-	write(t, filepath.Join(dir, "base.txt"), "one\ntwo\nthree\n")
 	write(t, filepath.Join(dir, "new.txt"), "new\n")
+	write(t, filepath.Join(dir, "café.txt"), "unicode\n")
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "blob.bin"), []byte{0, 1, 2}, 0o600))
+	// A rename must report its new path, not `base.txt => renamed.txt`, and a
+	// non-ASCII path must stay raw instead of coming back quoted.
+	require.NoError(t, os.Rename(
+		filepath.Join(dir, "base.txt"),
+		filepath.Join(dir, "renamed.txt"),
+	))
 	commitAll(t, dir, "2026-10-02T12:00:00Z", "second")
 
 	// A dirty worktree and a staged file must survive the read.
@@ -223,10 +229,16 @@ func TestDiffStatBetweenTrees(t *testing.T) {
 	stats, err := worktree.DiffStatBetweenTrees(base, "HEAD")
 	require.NoError(t, err)
 	assert.ElementsMatch(t, []gitx.FileStat{
-		{Path: "base.txt", Added: 3, Removed: 1},
 		{Path: "blob.bin", Binary: true},
+		{Path: "café.txt", Added: 1},
 		{Path: "new.txt", Added: 1},
+		{Path: "renamed.txt"},
 	}, stats)
+	changed, err := worktree.ChangedBetweenTrees(base, "HEAD")
+	require.NoError(t, err)
+	assert.ElementsMatch(t,
+		[]string{"base.txt", "blob.bin", "café.txt", "new.txt", "renamed.txt"}, changed,
+		"paths stay raw, so quoted names match; a rename keeps both of its paths")
 	assert.Equal(t, status, gitOutput(t, dir, "status", "--porcelain"),
 		"reading two trees leaves the worktree alone")
 	assert.Equal(t, staged, gitOutput(t, dir, "diff", "--cached", "--name-only"),

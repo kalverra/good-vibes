@@ -459,7 +459,8 @@ never names a command the config omits. It points the worker at `good-vibes veri
 run's environment and records a pass for the next gate, and at `good-vibes verify --exec -- <command>` for a narrower
 command that shares that environment without recording. A worker-run fixing check records its pass against the tree it
 leaves, so the task gate can reuse it. The binary still runs the full list once for everyone. The feedback section on a
-turn after a failure opens with the rule to re-run each failing check with `good-vibes verify <name>` until it passes.
+turn after a gate failure opens with the rule to re-run each failing check with `good-vibes verify <name>` until it
+passes. A review-only finding leaves the rule out, because there is no failing check to run.
 The final worker gets the same list pointed at `good-vibes verify --exec -- <command>` alone, because the final gate
 never reuses a pass and its checks need not appear in `implement.verify`; its verify failure block opens with the same
 rule pointed at `--exec`.

@@ -58,7 +58,7 @@ Write `{{.NotePath}}` last, after the integration fix, with a `## Commit` sectio
 
 ## Feedback from the last integration round
 
-{{if not .Verify}}Before you end your turn, re-run each failing check with `good-vibes verify <name>` until it passes.
+{{if .GateFailed}}Before you end your turn, re-run each failing check with `good-vibes verify <name>` until it passes.
 
 {{end}}{{.Feedback}}
 {{end}}

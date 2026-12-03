@@ -337,6 +337,7 @@ func (r *runner) integrateTree(ctx context.Context, scope integrationScope) (Usa
 			prompt.Conflicts = scope.problem.Conflicts
 			prompt.Verify = scope.problem.Verify
 			prompt.Feedback = feedback
+			prompt.GateFailed = l.lastGateFailed()
 			prompt.Handoffs = docs.Handoff
 			prompt.Proposal = docs.Proposal
 			prompt.Design = docs.Design

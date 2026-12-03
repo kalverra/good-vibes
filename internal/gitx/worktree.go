@@ -505,24 +505,36 @@ type FileStat struct {
 
 // DiffStatBetweenTrees returns each changed file's line counts between two
 // trees. It detects renames and reads the trees directly, so it never touches
-// the index or working tree.
+// the index or working tree. The NUL form keeps paths raw and unquoted, and a
+// rename's empty path field is followed by the old and new names.
 func (w *Worktree) DiffStatBetweenTrees(from, to string) ([]FileStat, error) {
-	out, err := w.localRepo().trimmed("diff-tree", "-r", "--numstat", "-M", from, to)
+	out, err := w.localRepo().run("diff-tree", "-r", "--numstat", "-M", "-z", from, to)
 	if err != nil {
 		return nil, err
 	}
-	if out == "" {
-		return nil, nil
-	}
+	fields := strings.Split(string(out), "\x00")
 	var stats []FileStat
-	for line := range strings.SplitSeq(out, "\n") {
+	for index := 0; index < len(fields); index++ {
+		line := fields[index]
+		if line == "" {
+			continue
+		}
 		added, rest, ok := strings.Cut(line, "\t")
 		if !ok {
 			continue
 		}
 		removed, path, ok := strings.Cut(rest, "\t")
-		if !ok || path == "" {
+		if !ok {
 			continue
+		}
+		if path == "" {
+			// A rename's record has an empty path field, then the old name
+			// and the new name as their own fields.
+			if index+2 >= len(fields) {
+				continue
+			}
+			index += 2
+			path = fields[index]
 		}
 		stat := FileStat{Path: path}
 		if added == "-" || removed == "-" {
@@ -543,16 +555,20 @@ func (w *Worktree) DiffStatBetweenTrees(from, to string) ([]FileStat, error) {
 }
 
 // ChangedBetweenTrees returns the paths that differ between two trees. It reads
-// the trees directly, so it never touches the index or working tree.
+// the trees directly, so it never touches the index or working tree. The NUL
+// form keeps paths raw, so they match DiffStatBetweenTrees paths exactly.
 func (w *Worktree) ChangedBetweenTrees(from, to string) ([]string, error) {
-	out, err := w.localRepo().trimmed("diff-tree", "--no-commit-id", "--name-only", "-r", from, to)
+	out, err := w.localRepo().run("diff-tree", "--no-commit-id", "--name-only", "-r", "-z", from, to)
 	if err != nil {
 		return nil, err
 	}
-	if out == "" {
-		return nil, nil
+	var paths []string
+	for path := range strings.SplitSeq(string(out), "\x00") {
+		if path != "" {
+			paths = append(paths, path)
+		}
 	}
-	return strings.Split(out, "\n"), nil
+	return paths, nil
 }
 
 // RefHash returns the commit a ref points at. ok is false for a missing ref.

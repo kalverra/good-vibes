@@ -450,8 +450,8 @@ paths = ["**/*.go", "go.mod", "go.sum", "**/testdata/**"]
 `name` and `run` are required. Names must be unique within a gate, and `max_fails` must be at least 1. `quick` is plain
 text shown to the worker as a fast form of the check; the binary never runs it. A worker prompt lists every configured
 check with its `quick` form, marks the fixing checks, and says they run first, one at a time in config order, and may
-rewrite files. It never names a command the config omits. After a gate failure the same section asks the worker to
-re-run each failing check until it passes.
+rewrite files. It never names a command the config omits. After a gate failure the feedback section asks the worker to
+re-run each failing check until it passes; a review-only finding leaves the rule out.
 
 A fixing check gates on its exit status like every other check. It is not a formatting step whose failure is ignored: a
 fixing check that exits non-zero fails the gate, and a fixing check that fails does not cancel the other checks. Fixed

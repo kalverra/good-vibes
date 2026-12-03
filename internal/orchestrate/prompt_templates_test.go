@@ -666,6 +666,31 @@ func TestDefaultIntegrationTemplate(t *testing.T) {
 	assert.Contains(t, failed,
 		"Before you end your turn, re-run each failing check "+
 			"with `good-vibes verify <name>` until it passes.")
+
+	reviewOnly, err := renderPrompt(tmpl, integrationPrompt{
+		Slug:       "rate-limit-api",
+		Group:      change.Group{Name: "surfaces", Phases: []change.Phase{{Number: 2, Name: "Storage"}}},
+		Phase:      change.Phase{Number: 2, Name: "Storage"},
+		Feedback:   "the reviewer found a gap",
+		DesignPath: "/tmp/design.md",
+	})
+	require.NoError(t, err)
+	assert.Contains(t, reviewOnly, "## Feedback from the last integration round")
+	assert.NotContains(t, reviewOnly, "Before you end your turn",
+		"a review-only round has no failing check to re-run")
+
+	gateFailed, err := renderPrompt(tmpl, integrationPrompt{
+		Slug:       "rate-limit-api",
+		Group:      change.Group{Name: "surfaces", Phases: []change.Phase{{Number: 2, Name: "Storage"}}},
+		Phase:      change.Phase{Number: 2, Name: "Storage"},
+		Feedback:   "the test still fails",
+		DesignPath: "/tmp/design.md",
+		GateFailed: true,
+	})
+	require.NoError(t, err)
+	assert.Contains(t, gateFailed,
+		"Before you end your turn, re-run each failing check "+
+			"with `good-vibes verify <name>` until it passes.")
 }
 
 func TestDefaultIntegrationTemplateSyncBlock(t *testing.T) {

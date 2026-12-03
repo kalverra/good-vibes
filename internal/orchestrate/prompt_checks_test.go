@@ -117,6 +117,7 @@ func TestWorkerFeedbackOpensWithReRunRule(t *testing.T) {
 		Global:     1,
 		Feedback:   "the last attempt failed",
 		DesignPath: "changes/rate-limit-api/design.md",
+		GateFailed: true,
 	})
 	_, feedback, ok := strings.Cut(prompt, "\n## Feedback from the last attempt\n\n")
 	require.True(t, ok, prompt)
@@ -133,6 +134,7 @@ func TestPhaseFixFeedbackOpensWithReRunRule(t *testing.T) {
 		Phase:      phaseOne(),
 		Feedback:   "handle the empty key",
 		DesignPath: "changes/rate-limit-api/design.md",
+		GateFailed: true,
 	})
 	_, feedback, ok := strings.Cut(prompt, "\n## Reviewer feedback\n\n")
 	require.True(t, ok, prompt)
@@ -140,6 +142,31 @@ func TestPhaseFixFeedbackOpensWithReRunRule(t *testing.T) {
 		"Before you end your turn, re-run each failing check "+
 			"with `good-vibes verify <name>` until it passes."), feedback)
 	assert.Contains(t, feedback, "handle the empty key")
+}
+
+func TestReviewOnlyFeedbackOmitsReRunRule(t *testing.T) {
+	t.Parallel()
+	worker := renderWorker(workerPrompt{
+		Slug:       "rate-limit-api",
+		Todo:       []change.Phase{phaseOne()},
+		Task:       taskOne(),
+		Global:     1,
+		Feedback:   "carry the earlier decisions",
+		DesignPath: "changes/rate-limit-api/design.md",
+	})
+	assert.Contains(t, worker, "## Feedback from the last attempt")
+	assert.NotContains(t, worker, "Before you end your turn",
+		"a review-only finding has no failing check to re-run")
+
+	fix := renderPhaseFix(phaseFixPrompt{
+		Slug:       "rate-limit-api",
+		Phase:      phaseOne(),
+		Feedback:   "handle the empty key",
+		DesignPath: "changes/rate-limit-api/design.md",
+	})
+	assert.Contains(t, fix, "## Reviewer feedback")
+	assert.NotContains(t, fix, "Before you end your turn",
+		"a review-only finding has no failing check to re-run")
 }
 
 func TestFinalWorkerFeedbackOpensWithReRunRule(t *testing.T) {

@@ -923,6 +923,7 @@ func (l *lane) phaseFixTurn(ctx context.Context, phase change.Phase) error {
 		Checks:     checksSection(verify.Checks),
 		DesignPath: filepath.Join(l.changes.Dir(l.r.opts.Slug), change.DesignFile),
 		NotePath:   l.phaseFixNotePath(phase.Number),
+		GateFailed: l.lastGateFailed(),
 		Siblings:   l.siblings(todo, phase),
 	})
 
@@ -1302,6 +1303,7 @@ func (l *lane) workerTurn(
 			NotePath:   notePath,
 			Earlier:    earlier,
 			WorkingSet: workingSet,
+			GateFailed: l.lastGateFailed(),
 			Siblings:   siblings,
 		})
 	}
