@@ -4,6 +4,7 @@
 
 ## Live
 
+- [Keep every review round's verdict](../review/keep-review-rounds.md) (2026-12-04): Every final and handoff review round keeps its own verdict file, so analysis sees the findings that forced a fix round, not only the approval that ended it.
 - [Find recurring review issues across runs](../review/review-analysis.md) (2026-11-25): The binary gathers the facts and the agent reasons over them.
 - [Hand reviewers the diff as files, not prompt text](../review/review-diff-files.md) (2026-11-24): Hand reviewers the diff as files, not prompt text
 - [Split ratings into complexity and risk](../review/complexity-risk-ratings.md) (2026-11-20): Replace `effort` with independent **complexity** and **risk** ratings, rated per phase once designed, derived as the maximum across phases for the change as a whole, and routed independently to worker and review settings.
