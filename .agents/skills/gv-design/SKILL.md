@@ -36,9 +36,11 @@ past ADRs, then distill what a worker needs into the design. Workers work from t
      land together.
    - Do not make standalone "add tests" tasks. Do not split one feature into horizontal layers like types, helpers,
      wiring, and tests.
-   - Put doc updates in the task that changes the behavior, including glossary and architecture edits. Add a separate
-     `Docs:` task only when the rewrite is large enough to need its own session, such as restructuring a concept doc. Do
-     not add `Docs: none` placeholders.
+   - Put doc updates in the task that changes the behavior, including glossary and architecture edits, but only when the
+     change alters something a person or planner reads: a command, a config key, a flow step, a concept, or a high-level
+     doc. Never schedule an edit to a generated doc or region, a local why that belongs in a code comment, or a list
+     kept in sync by hand. Add a separate `Docs:` task only when the rewrite is large enough to need its own session,
+     such as restructuring a concept doc. Do not add `Docs: none` placeholders.
    - When the change amends a high-level doc, name the edit in the task that causes it. The glossary only allows
      additions without an amendment, so a change that redefines a term must say so in its proposal.
    - Rate each phase under its `### Phase N` heading, before its first task (alongside `Parallel:` in any order), with

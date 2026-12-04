@@ -350,7 +350,7 @@ Complexity: low (skill and template text that follows the existing skill layout)
 
 Risk: medium (skill text steers every future session; only `guide` and update tests check it)
 
-- [ ] Narrow the `design` skill's doc rule to edits a person or planner reads, never a generated doc, a local why, or
+- [x] Narrow the `design` skill's doc rule to edits a person or planner reads, never a generated doc, a local why, or
       list syncing. Drop the high-level doc read, the `docs for` step, the impact sweep, and the handoff doc lines from
       the `implement` skill. Docs: update `docs/concepts/implement-sessions.md`.
 - [ ] Add the session docs pass to the `close` skill: `docs impact --base <change base>`, judge, fix, and list verdicts

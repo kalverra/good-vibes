@@ -119,6 +119,13 @@ with `each_turn = true` has no effect in a session: a session has no round loop,
 The proposal and design are included so the agent gets the problem context, goals, technical approach, verification
 criteria, and risks without a second file lookup.
 
+## Docs
+
+The design already carries what the session needs from the living docs, so the prompt adds no doc reading. The session
+edits only the docs a task names. A concept rewrite can be a task, but a mechanical reference belongs to a generator and
+a local why belongs in a code comment. The rest of the doc tree waits for the run's docs pass, or for the close step's
+one `good-vibes docs impact` pass in a session.
+
 ## Harness adapters
 
 `internal/harness` hides how a harness takes a prompt. An adapter receives the project directory, the prompt, the mode,

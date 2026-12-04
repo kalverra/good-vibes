@@ -240,10 +240,9 @@ wrong.
   [`budget` override](../reference/doc-front-matter.md#budget-overrides) is a `[Docs]` finding too, unless its reason
   holds: the doc still needs the room, and the reason says what for. The docs map and the list of docs the run touched
   are the fallback for docs with no `covers` entry; a reviewer sees them on its first turn only.
-- **In a session**, run `good-vibes docs impact` before writing the phase handoff. It lists the docs whose `covers`
-  entries the diff touched and that the diff did not edit. Open each one, update the ones the phase made wrong, and note
-  each in the handoff's **Done** section as `updated` or `still true: <why>`. Use `--base <ref>` to compare against an
-  older commit.
+- **In a session**, run `good-vibes docs impact --base <change base>` before writing the close-out. It lists the docs
+  whose `covers` entries the change touched and that the change did not edit. Open each one, update the ones the change
+  made wrong, and list each verdict in the close-out's `Docs checked` section as `updated` or `still true: <why>`.
 
 ADRs under `decisions/` are history. A change adds a new one; it never edits an old one to match current behavior.
 
