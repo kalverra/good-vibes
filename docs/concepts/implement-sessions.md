@@ -87,7 +87,8 @@ without a terminal skip the screen and run the same plan.
 ## Picking the phase
 
 The session always runs the first phase with an unfinished task. Tasks within a phase run in order. The binary refuses
-to start when the change has no confirmed design, when the TODO breaks the grammar, or when every task is done.
+to start when the change has no confirmed design, when the TODO breaks the grammar, when a proposal or design core
+section is unfilled or the TODO still holds its starter phase, or when every task is done.
 
 A real run marks the proposal `implementing` once pre-checks pass. `--print` writes the prompt and changes nothing, so
 it is safe to read the context before committing to a session.

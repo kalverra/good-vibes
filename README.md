@@ -91,7 +91,8 @@ skill) for a person to review.
   behavior with its tests. Adjacent independent phases can share a `Parallel: <name>` group to run at the same time.
 - **Rates complexity and risk.** Each phase is rated `low`, `medium`, or `high` on complexity (sets worker tier and
   round budget) and risk (sets reviewers, review cadence, and final gate). Running `good-vibes design <slug>` again
-  validates the grammar and moves the change to `designed`.
+  validates the grammar and moves the change to `designed`, but refuses when the proposal or design still has an
+  unfilled section.
 
 See [Change files](docs/reference/change-files.md).
 

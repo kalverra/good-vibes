@@ -130,7 +130,7 @@ while a run is active.
 stateDiagram-v2
   [*] --> proposed: propose scaffolds the why
   proposed --> accepted: a person records accepted_by
-  accepted --> designed: the TODO grammar passes
+  accepted --> designed: proposal and design are filled in and the TODO passes the grammar
   designed --> implementing: a session or run starts
   implementing --> implementing: one task per turn
   implementing --> closed: auto-close in worktree or good-vibes done

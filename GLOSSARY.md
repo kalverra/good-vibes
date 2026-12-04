@@ -29,8 +29,8 @@ _Avoid:_ ticket, issue, item
 ## Unfilled section
 
 A core proposal or design section that holds only its HTML guidance comment, or a design TODO that still holds the
-scaffold's starter phase or task text. `good-vibes check` reports it as an `unfilled` error. A missing section is a
-separate finding.
+scaffold's starter phase or task text. `good-vibes check` reports it as an `unfilled` error, and `accept`, `design`, and
+`implement` refuse to advance past it. A missing section is a separate finding.
 
 _Avoid:_ empty section, blank section
 

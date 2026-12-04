@@ -168,3 +168,7 @@ repo's own `check` proves no active change regresses)
       helper. Fix the `propose` `Next:` line to print the real slug and assert it. Update `accept` and `design` in
       `docs/reference/commands.md` and the step text in `docs/concepts/change-lifecycle.md` and
       `docs/guides/getting-started.md`.
+
+## Reviews
+
+- [x] Final review: claude@claude-sonnet-5-5

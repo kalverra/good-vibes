@@ -479,18 +479,18 @@ time it has spent so far. A reused pass adds `reused: true` and `reused_from`, t
 `gate` or `agent p2 t3`, and keeps the original `duration_seconds`. `canceled` is a running row read while the run is
 not running, so a crash mid-check does not show a check running forever; it is never saved.
 
-`implement` runs the next phase with an unfinished task. When all `## TODO` tasks are checked but `## Reviews` has
-unchecked boxes, it refuses to recommend `good-vibes done` and points to completing or resuming the open review. It
-first reads `depends_on` from the main checkout and refuses the change while any dependency is unfinished, naming each
-one with its status. The gate runs before the start screen, a resume picker, a session, or a run, so the refusal comes
-before any agent is picked or started. A dependency closed by `good-vibes done` is met, even when a run worktree still
-holds its old folder. `--print` does not stop; it adds a `waits on: <slug> (<status>)` line to the plan and changes
-nothing. On a terminal `implement` opens a start screen first: the phase, its tasks, the latest handoff, and the run
-style. You can run one interactive session, use the current orchestrated config, or choose a profile, then edit the
-worker, reviewers, harnesses, and models. A multi-phase orchestrated run opens on `All phases`, so the first edit
-applies to the whole run. Confirming starts the session or run, which marks the change `implementing` once pre-checks
-pass; canceling changes nothing. `--print` writes the prompt and leaves the status alone. `--no-pick` skips the screen.
-A start without a terminal also skips it. See [implement sessions](../concepts/implement-sessions.md).
+`implement` runs the next phase with an unfinished task and refuses an unfilled proposal or design section, or a starter
+TODO, naming each. When all `## TODO` tasks are checked but `## Reviews` has unchecked boxes, it refuses to recommend
+`good-vibes done` and points to completing or resuming the open review. It first reads `depends_on` from the main
+checkout and refuses the change while any dependency is unfinished, naming each. The gate runs before the start screen,
+resume picker, session, or run, before any agent starts. A dependency closed by `good-vibes done` is met. `--print` does
+not stop; it adds a `waits on: <slug> (<status>)` line to the plan and changes nothing. On a terminal `implement` opens
+a start screen first: the phase, its tasks, the latest handoff, and the run style. You can run an interactive session,
+use the current orchestrated config, or choose a profile, then edit the worker, reviewers, harnesses, and models. A
+multi-phase orchestrated run opens on `All phases`, so the first edit applies to the whole run. Confirming starts the
+session or run, which marks the change `implementing` once pre-checks pass; canceling changes nothing. `--print` writes
+the prompt and leaves the status alone. `--no-pick` skips the screen. No terminal also skips it. See
+[implement sessions](../concepts/implement-sessions.md).
 
 A confirmed start and a resume run every enabled `[implement.pre_checks.<name>]` command in name order from the project
 root. A failure stops before a harness turn, a run record, or a worktree exists, so the change stays `designed`, and a

@@ -305,7 +305,8 @@ func (c *command) designCmd() *cobra.Command {
 		Use:   "design <slug>",
 		Short: "Scaffold or validate a design",
 		Long: "With no design.md, writes the template. With a design.md, checks the TODO\n" +
-			"grammar and moves the status to designed.",
+			"grammar and moves the status to designed. It refuses an unfilled proposal\n" +
+			"or design and names the sections to fill.",
 		Example: `# Write design.md
 good-vibes design rate-limit-api
 

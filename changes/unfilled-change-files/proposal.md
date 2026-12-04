@@ -6,6 +6,9 @@ accepted_by:
     - Adam Hamrick
 accepted_at: "2026-12-04T15:46:57Z"
 area: changes
+amends:
+    - architecture
+    - readme
 complexity: low
 risk: low
 ---
