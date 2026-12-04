@@ -22,6 +22,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/orchestrate"
 	"github.com/kalverra/good-vibes/internal/publish"
 	"github.com/kalverra/good-vibes/internal/ship"
+	"github.com/kalverra/good-vibes/internal/testkit"
 )
 
 // codeChangeRun creates a done run whose branch changes the first line of
@@ -68,6 +69,7 @@ func codeChangeRun(t *testing.T, h *harness) *orchestrate.Run {
 // branch, and implement prints the run report after it.
 func TestImplementShipsThroughTheLandHook(t *testing.T) {
 	t.Parallel()
+	testkit.WholeRun(t)
 	h := newHarness(t)
 	h.mustRun("init")
 	h.designedChange()
@@ -347,6 +349,7 @@ func TestShipPrintsTheRecipeCommandsWithoutAScreen(t *testing.T) {
 // replay: pr writes the branch from the run's checkpoints before it publishes.
 func TestPRReplaysCheckpointsBeforePublishing(t *testing.T) {
 	t.Parallel()
+	testkit.WholeRun(t)
 	h, bare := setupPublishRepo(t)
 	prov := newFakePublishProvider()
 	h.publishProvider = func(config.PublishConfig) (publish.Provider, error) {

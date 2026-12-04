@@ -292,7 +292,7 @@ Complexity: medium (spans test helpers in two packages, the project config, and 
 Risk: medium (a missed test or a wrong path pattern weakens per-round coverage without failing anything; the guard test
 and the final gate catch most of it)
 
-- [ ] Add a new `internal/testkit` package with `WholeRun`, call it from orchestrate's run project helper and from each
+- [x] Add a new `internal/testkit` package with `WholeRun`, call it from orchestrate's run project helper and from each
       cli whole-flow test, and add "whole-run test" to `GLOSSARY.md`
 - [ ] Add the `test-runs` check to `good-vibes.toml` with the run-loop `paths`, and add the guard test that ties
       `WholeRun` callers to that check

@@ -24,6 +24,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/herdr"
 	"github.com/kalverra/good-vibes/internal/markdown"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
+	"github.com/kalverra/good-vibes/internal/testkit"
 )
 
 const runSlug = "rate-limit-api"
@@ -522,6 +523,7 @@ func projectFixCheck(t *testing.T) config.CheckConfig {
 // newRunProjectWithDesign creates a git project with the given design.
 func newRunProjectWithDesign(t *testing.T, design string) (string, config.Config) {
 	t.Helper()
+	testkit.WholeRun(t)
 	dir := t.TempDir()
 	require.NoError(t, fsx.WriteFile(filepath.Join(dir, "changes", runSlug, "proposal.md"), []byte(`---
 slug: rate-limit-api

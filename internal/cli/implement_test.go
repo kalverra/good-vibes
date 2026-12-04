@@ -17,6 +17,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/fsx"
 	agent "github.com/kalverra/good-vibes/internal/harness"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
+	"github.com/kalverra/good-vibes/internal/testkit"
 	"github.com/kalverra/good-vibes/internal/tui"
 )
 
@@ -193,6 +194,7 @@ func TestImplementStopsBeforeStartScreen(t *testing.T) {
 
 func TestImplementStartsWhenDependencyClosed(t *testing.T) {
 	t.Parallel()
+	testkit.WholeRun(t)
 	h := newHarness(t)
 	h.mustRun("init")
 	h.designedChangeNamed("a")
@@ -649,6 +651,7 @@ func TestImplementResumeNeedsARun(t *testing.T) {
 
 func TestImplementResumeChecksMainTreeDependencies(t *testing.T) {
 	t.Parallel()
+	testkit.WholeRun(t)
 	h := newHarness(t)
 	h.mustRun("init")
 	h.designedChangeNamed("a")
@@ -843,6 +846,7 @@ worker = "claude@pair-worker"
 
 func TestImplementWarnsAboutAPairWithoutATerminal(t *testing.T) {
 	t.Parallel()
+	testkit.WholeRun(t)
 	h := newHarness(t)
 	h.mustRun("init")
 	h.designedChange()
@@ -1107,6 +1111,7 @@ run = "go test -race ./..."
 
 func TestImplementStartRiskFinalOverlay(t *testing.T) {
 	t.Parallel()
+	testkit.WholeRun(t)
 	h := newHarness(t)
 	h.mustRun("init")
 	h.designedChange()
@@ -2014,6 +2019,7 @@ func TestImplementResumeTeamsReachesOptions(t *testing.T) {
 
 func TestImplementResumePreviewFinalWorkerMatchesRun(t *testing.T) {
 	t.Parallel()
+	testkit.WholeRun(t)
 	h := newHarness(t)
 	h.mustRun("init")
 	h.designedChange()
@@ -2791,6 +2797,7 @@ func TestImplementResumeMaxRoundsValidationAndPrint(t *testing.T) {
 
 func TestImplementResumeFinalGateWithMaxRoundsNoPick(t *testing.T) {
 	t.Parallel()
+	testkit.WholeRun(t)
 	h := newHarness(t)
 	h.mustRun("init")
 	h.designedChange()

@@ -16,6 +16,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/gitx"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
 	"github.com/kalverra/good-vibes/internal/publish"
+	"github.com/kalverra/good-vibes/internal/testkit"
 )
 
 type fakePublishProvider struct {
@@ -220,6 +221,7 @@ Implement %s cleanly.
 
 func TestPRSinglePublishReplayCleanupAndRevisionAwareBody(t *testing.T) {
 	t.Parallel()
+	testkit.WholeRun(t)
 
 	h, bare := setupPublishRepo(t)
 	prov := newFakePublishProvider()
@@ -352,6 +354,7 @@ Add token bucket middleware.
 // permalinks.
 func TestPRCurrentUsesInjectedProviderLinks(t *testing.T) {
 	t.Parallel()
+	testkit.WholeRun(t)
 
 	h, _ := setupPublishRepo(t)
 	prov := newFakePublishProvider()
@@ -377,6 +380,7 @@ func TestPRCurrentUsesInjectedProviderLinks(t *testing.T) {
 
 func TestPRCurrentRefusesTheBaseBranch(t *testing.T) {
 	t.Parallel()
+	testkit.WholeRun(t)
 
 	h, _ := setupPublishRepo(t)
 	prov := newFakePublishProvider()
@@ -394,6 +398,7 @@ func TestPRCurrentRefusesTheBaseBranch(t *testing.T) {
 
 func TestPRIdempotentAndReadyAndBaseFlags(t *testing.T) {
 	t.Parallel()
+	testkit.WholeRun(t)
 
 	h, _ := setupPublishRepo(t)
 	prov := newFakePublishProvider()
@@ -421,6 +426,7 @@ func TestPRIdempotentAndReadyAndBaseFlags(t *testing.T) {
 
 func TestPRBatchStackedAndAll(t *testing.T) {
 	t.Parallel()
+	testkit.WholeRun(t)
 
 	h, _ := setupPublishRepo(t)
 	prov := newFakePublishProvider()
@@ -472,6 +478,7 @@ func TestPRBatchStackedAndAll(t *testing.T) {
 
 func TestPRRefusesStoppedRunWithoutPushingOrDeletingCheckpoints(t *testing.T) {
 	t.Parallel()
+	testkit.WholeRun(t)
 
 	h, bare := setupPublishRepo(t)
 	prov := newFakePublishProvider()
@@ -512,6 +519,7 @@ func TestPRRefusesStoppedRunWithoutPushingOrDeletingCheckpoints(t *testing.T) {
 
 func TestPRLiveADRLinkAfterClose(t *testing.T) {
 	t.Parallel()
+	testkit.WholeRun(t)
 
 	h, _ := setupPublishRepo(t)
 	prov := newFakePublishProvider()
@@ -543,6 +551,7 @@ func TestPRLiveADRLinkAfterClose(t *testing.T) {
 
 func TestPRWarnsWhenSquashDropsTheRecord(t *testing.T) {
 	t.Parallel()
+	testkit.WholeRun(t)
 
 	h, _ := setupPublishRepo(t)
 	prov := newFakePublishProvider()

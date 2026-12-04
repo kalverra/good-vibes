@@ -12,6 +12,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/fsx"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
+	"github.com/kalverra/good-vibes/internal/testkit"
 )
 
 // shipTestConfig is the config a done checkpoint run ships with.
@@ -27,6 +28,7 @@ func shipTestConfig(mode string) config.Config {
 // new tip, verifies, and only then fast-forwards the base branch.
 func TestShipResyncsMovedBaseBeforeMerge(t *testing.T) {
 	t.Parallel()
+	testkit.WholeRun(t)
 	h := newHarness(t)
 	_, run := checkpointedRun(t, h)
 	run.Status = orchestrate.Done

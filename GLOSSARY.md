@@ -280,6 +280,12 @@ binary may prepend a built-in fixing check, `gv-fix`, that runs `good-vibes fix`
 gate runs its full form. A project check named `gv-fix` keeps its own. The gate feeds its log to the worker and the
 reviewers.
 
+## Whole-run test
+
+A test that drives a whole orchestrated run, or a whole `implement`, `ship`, or `pr` flow, through a real repository. It
+calls `testkit.WholeRun`, which skips it under `-short`; the scoped `test-runs` check runs those tests again when a
+change touches the run loop.
+
 ## Failure fingerprint
 
 A hash of the failing check names and their normalized output. Each check's lines are trimmed, deduplicated, and sorted,
