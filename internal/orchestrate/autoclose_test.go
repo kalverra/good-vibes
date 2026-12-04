@@ -118,6 +118,7 @@ Add per-key limits.
 	cfg.DefaultHarness = "fake"
 	cfg.Implement.Runner = config.RunnerHeadless
 	cfg.Implement.CallTimeout = "10s"
+	cfg.Implement.RequireChecks = false
 	cfg.Implement.ReviewCadence = "task"
 	cfg.Implement.Closeout.Enabled = true
 	cfg.Implement.Closeout.AutoClose = true

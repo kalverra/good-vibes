@@ -211,9 +211,9 @@ drift check still covers generated docs, and every impact-list doc still needs a
 
 ## Overview
 
-Doc upkeep now follows the reader. Planners read docs and distill what workers need into the design. Workers write
-code, tests, and only the docs a task names. Generators own the mechanical reference facts. One docs pass per change
-judges the impact list, either at the final gate of a run or in the close skill of a manual change.
+Doc upkeep now follows the reader. Planners read docs and distill what workers need into the design. Workers write code,
+tests, and only the docs a task names. Generators own the mechanical reference facts. One docs pass per change judges
+the impact list, either at the final gate of a run or in the close skill of a manual change.
 
 ```mermaid
 flowchart LR
@@ -264,8 +264,8 @@ flowchart LR
   carries the same rule without a field that can drift.
 - **A docs pass that edits docs itself.** It would make the gate a second writer. The final worker already fixes
   `[Docs]` issues, and a reviewer that cannot write keeps the gate's roles clean.
-- **Skipping the docs pass in later rounds when no doc changed.** A code fix can make an unlisted doc stale, so the
-  pass stays until the cost data justifies the risk.
+- **Skipping the docs pass in later rounds when no doc changed.** A code fix can make an unlisted doc stale, so the pass
+  stays until the cost data justifies the risk.
 - **Making `hand-reference` an error.** It would fail `check` in every adopting repo the day it upgrades. A warning plus
   a recorded reason lets each repo close the gap in its own accepted prune change.
 - **Shipping generators for other stacks.** Every ecosystem already has native tools, and a good-vibes copy would lag
@@ -317,8 +317,8 @@ flowchart LR
 - Generate the status-feed JSON example from `feed.Document` or a golden fixture instead of maintaining it by hand.
 - Share the native tool table between the `docs` and `configure` skills through one template partial.
 - Remove or simplify the `docgen config-keys` subcommand, which now exists only for its own tests.
-- Add an index table to the generated commands reference, or move narrative `Long` help into a concept doc, if
-  `--help` grows too long.
+- Add an index table to the generated commands reference, or move narrative `Long` help into a concept doc, if `--help`
+  grows too long.
 - Handle generated high-level docs in the `max_prose_lines` budget path.
 - Make `hand-list` detect loose bullet lists with blank lines between items.
 - Run a docs-prune change in each adopting repo to wire native generators and retire docs with no reader.
@@ -327,8 +327,13 @@ flowchart LR
 
 ## Docs checked
 
-- docs/guides/agent-access.md — still true: it covers the stubs, `guide`, and version stamps, none of which changed; the skill rewrites alter text it does not quote. (claude@claude-sonnet-5-5)
-- docs/guides/analyze-reviews.md — still true: clusters, levers, and coverage are unchanged; `final-docs-r<k>.md` is just read as final scope. (claude@claude-sonnet-5-5)
-- docs/guides/git-hooks.md — still true: the only covered change is a test helper parameter, with no behavior change. (claude@claude-sonnet-5-5)
-- docs/guides/herdr.md — still true: `keys.go` records the existing dashboard keys, and the doc's hosted-layout claim (`u` and `q` only) matches them. (claude@claude-sonnet-5-5)
-- docs/guides/markdown.md — still true: the `internal/markdown` additions are lint helpers and do not change the rumdl standard or where it runs. (claude@claude-sonnet-5-5)
+- docs/guides/agent-access.md — still true: it covers the stubs, `guide`, and version stamps, none of which changed; the
+  skill rewrites alter text it does not quote. (claude@claude-sonnet-5-5)
+- docs/guides/analyze-reviews.md — still true: clusters, levers, and coverage are unchanged; `final-docs-r<k>.md` is
+  just read as final scope. (claude@claude-sonnet-5-5)
+- docs/guides/git-hooks.md — still true: the only covered change is a test helper parameter, with no behavior change.
+  (claude@claude-sonnet-5-5)
+- docs/guides/herdr.md — still true: `keys.go` records the existing dashboard keys, and the doc's hosted-layout claim
+  (`u` and `q` only) matches them. (claude@claude-sonnet-5-5)
+- docs/guides/markdown.md — still true: the `internal/markdown` additions are lint helpers and do not change the rumdl
+  standard or where it runs. (claude@claude-sonnet-5-5)

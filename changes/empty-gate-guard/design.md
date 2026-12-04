@@ -138,7 +138,7 @@ warnings)
 Risk: low (start, plan, form, and config tests cover each surface, a failed check already creates nothing, and resume is
 excluded so no saved run is stranded)
 
-- [ ] Add `implement.require_checks` (default `true`) to config and `defaults.toml`, add `orchestrate.GateChecksProblem`
+- [x] Add `implement.require_checks` (default `true`) to config and `defaults.toml`, add `orchestrate.GateChecksProblem`
       and a `project checks` built-in check that `Start` runs before the recipe checks for new runs only, with tests.
       Set `require_checks = false` in the shared test config helper where fixtures start runs without checks. Add the
       row to the built-in check table in `docs/concepts/orchestrated-runs.md` and the key to `docs/reference/config.md`.

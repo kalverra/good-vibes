@@ -560,6 +560,9 @@ Add per-key limits.
 	cfg.DefaultHarness = "fake"
 	cfg.Implement.Runner = config.RunnerHeadless
 	cfg.Implement.CallTimeout = "10s"
+	// Most loop tests start runs without project checks. The gate tests turn
+	// require_checks back on.
+	cfg.Implement.RequireChecks = false
 	// Most loop tests exercise the task loop. Close-out tests turn the close-out
 	// turn back on.
 	cfg.Implement.Closeout.Enabled = false

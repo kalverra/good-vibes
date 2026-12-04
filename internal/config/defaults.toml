@@ -103,6 +103,11 @@ herdr_split = "right"
 call_timeout = "30m"
 # A whole run. "0s" means no limit.
 max_run_duration = "0s"
+# Refuse a new orchestrated run when neither implement.verify nor
+# implement.final.verify has a check. A run with no checks would report a pass
+# it never earned. A resume keeps the run it started; false allows a new run
+# with no project checks.
+require_checks = true
 # Readiness checks that must pass before implement starts an agent. Each table
 # is one named check. run is a shell command from the project root; remedy is
 # shown when it fails; timeout defaults to 10s. A pre-check reads machine state
@@ -496,7 +501,7 @@ own_map = true
 # implement.prompts.final_reviewer | "" | Replacement whole-change final review prompt template; receives `.DocsMap`, `.TouchedDocs`, and `.ImpactDocs`
 # implement.prompts.final_worker | "" | Replacement final gate fix prompt template
 # implement.prompts.closeout | "" | Replacement close-out prompt template
-# implement.profiles.<name>.* | | Named run settings: `worker`, `reviewers`, `pair`, `max_rounds`, `reviewer_session`, `review_cadence`, `teams`, `review_context`, `prompts.*`, and `final.*`
+# implement.profiles.<name>.* | | Named run settings: `worker`, `reviewers`, `pair`, `max_rounds`, `reviewer_session`, `review_cadence`, `teams`, `require_checks`, `review_context`, `prompts.*`, and `final.*`
 # implement.pairs.<name>.* | | Named worker-and-reviewer pairs: `worker` and `reviewers`; reviewers inherit the worker's harness
 # implement.rating_pairs.<level> | | Maps `low`, `medium`, or `high` to the name of a pair in `implement.pairs`
 # implement.complexity.<level>.* | | Round-budget overrides for `low`, `medium`, or `high` complexity: `max_rounds`
@@ -747,9 +752,9 @@ own_map = true
 # 50 runs, then suggestions from installed models. A used lineup reads `used` and counts the runs that used it; a
 # suggestion reads `suggested`. A lineup with an uninstalled harness or an absent model is dropped. A choice reads
 # `Pair · <name> · <source>`. Each choice applies the pair to every phase and keeps each phase's cadence from
-# `implement.risk`. A change with no ratings cannot match `rating_pairs`; with no used or suggested pair it keeps the
-# base lineup. `--worker`, `--reviewer`, and `--no-reviewers` still fill every phase. `--no-pick` and `--print` resolve
-# the same roster; see [orchestrated runs](../concepts/orchestrated-runs.md#picking-agents).
+# `implement.risk`. A change with no ratings cannot match `rating_pairs`; with no used or suggested pair it keeps the base
+# lineup. `--worker`, `--reviewer`, and `--no-reviewers` still fill every phase. `--no-pick` and `--print` resolve the
+# same roster; see [orchestrated runs](../concepts/orchestrated-runs.md#picking-agents).
 #
 # `review_cadence = "change"` (the default) runs verify after every task but sends reviewers the whole change diff once,
 # after the last phase. `phase` sends the whole phase diff once, after the last task and before the handoff. `task`

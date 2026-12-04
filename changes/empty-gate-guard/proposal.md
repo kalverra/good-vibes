@@ -1,6 +1,6 @@
 ---
 slug: empty-gate-guard
-status: designed
+status: implementing
 created: "2026-12-04"
 accepted_by:
     - Adam Hamrick

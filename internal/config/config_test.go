@@ -75,6 +75,7 @@ func TestLoadDefaults(t *testing.T) {
 	assert.Equal(t, 1, got.Config.Implement.Teams)
 	assert.True(t, got.Config.Implement.Verify.AutoFix, "the built-in fix step is on")
 	assert.True(t, got.Config.Implement.Final.Verify.AutoFix)
+	assert.True(t, got.Config.Implement.RequireChecks, "a new run needs a project check")
 	assert.Equal(t, config.RunnerAuto, got.Config.Implement.Runner)
 	assert.Equal(t, config.HerdrSplitRight, got.Config.Implement.HerdrSplit)
 	assert.True(t, got.Config.Implement.Closeout.Enabled)
@@ -136,6 +137,69 @@ func TestVerifyAutoFixCanBeTurnedOff(t *testing.T) {
 	assert.False(t, got.Config.Implement.Verify.AutoFix)
 	assert.True(t, got.Config.Implement.Final.Verify.AutoFix,
 		"the final gate keeps its own value; the wrapper also reads the per-turn key")
+}
+
+func TestRequireChecksLayers(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name      string
+		project   string
+		environ   []string
+		flags     map[string]string
+		profile   string
+		want      bool
+		wantLayer config.Layer
+	}{
+		{
+			name:      "default",
+			want:      true,
+			wantLayer: config.LayerDefault,
+		},
+		{
+			name:      "project turns it off",
+			project:   "[implement]\nrequire_checks = false\n",
+			want:      false,
+			wantLayer: config.LayerProject,
+		},
+		{
+			name:      "env turns it back on",
+			project:   "[implement]\nrequire_checks = false\n",
+			environ:   []string{"GOOD_VIBES_IMPLEMENT__REQUIRE_CHECKS=true"},
+			want:      true,
+			wantLayer: config.LayerEnv,
+		},
+		{
+			name:      "flag turns it off",
+			flags:     map[string]string{"implement.require_checks": "false"},
+			want:      false,
+			wantLayer: config.LayerFlag,
+		},
+		{
+			name:      "profile turns it off",
+			project:   "[implement.profiles.fast]\nrequire_checks = false\n",
+			profile:   "fast",
+			want:      false,
+			wantLayer: config.LayerProfile,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			write(t, filepath.Join(dir, config.ProjectFile), tt.project)
+
+			got := load(t, config.Options{
+				Dir:            dir,
+				UserConfigPath: filepath.Join(dir, "absent.toml"),
+				Environ:        tt.environ,
+				Flags:          tt.flags,
+				Profile:        tt.profile,
+			})
+
+			assert.Equal(t, tt.want, got.Config.Implement.RequireChecks)
+			assert.Equal(t, tt.wantLayer, got.Origins["implement.require_checks"].Layer)
+		})
+	}
 }
 
 func TestLoadLayerOverDefaults(t *testing.T) {

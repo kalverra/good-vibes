@@ -95,6 +95,7 @@ environment names, and profile rules.
 | `implement.herdr_split` | `right` | Direction for new agent panes when runner = "herdr": right or down. |
 | `implement.call_timeout` | `30m` | One harness turn. A timeout stops the run and keeps it resumable. |
 | `implement.max_run_duration` | `0s` | A whole run. "0s" means no limit. |
+| `implement.require_checks` | `true` | Refuse a new orchestrated run when neither implement.verify nor implement.final.verify has a check. A run with no checks would report a pass it never earned. A resume keeps the run it started; false allows a new run with no project checks. |
 | `implement.pre_checks.<name>.*` |  | Named readiness checks run before implement starts: `run`, `remedy`, optional `timeout`, `each_turn`, and `disabled` |
 | `implement.verify.checks` | `[]` | Named checks, each with `name`, `run`, and optional `quick`, `paths`, and `fix` |
 | `implement.verify.max_fails` | `5` | Gate failures in a row before the run stops; a third identical failure stops earlier. A run saves the budget at start, so a resume keeps it even when config changes. |
@@ -122,7 +123,7 @@ environment names, and profile rules.
 | `implement.prompts.final_worker` | `""` | Replacement final gate fix prompt template |
 | `implement.prompts.final_reviewer` | `""` | Replacement whole-change final review prompt template; receives `.DocsMap`, `.TouchedDocs`, and `.ImpactDocs` |
 | `implement.prompts.closeout` | `""` | Replacement close-out prompt template |
-| `implement.profiles.<name>.*` |  | Named run settings: `worker`, `reviewers`, `pair`, `max_rounds`, `reviewer_session`, `review_cadence`, `teams`, `review_context`, `prompts.*`, and `final.*` |
+| `implement.profiles.<name>.*` |  | Named run settings: `worker`, `reviewers`, `pair`, `max_rounds`, `reviewer_session`, `review_cadence`, `teams`, `require_checks`, `review_context`, `prompts.*`, and `final.*` |
 | `implement.pair` | `""` | Pair a run starts from, by name. A profile may set it. |
 | `implement.pairs.<name>.*` |  | Named worker-and-reviewer pairs: `worker` and `reviewers`; reviewers inherit the worker's harness |
 | `implement.rating_pairs.<level>` |  | Maps `low`, `medium`, or `high` to the name of a pair in `implement.pairs` |
@@ -359,9 +360,9 @@ It lists every pair it can resolve in order: flag or profile, `rating_pairs`, up
 50 runs, then suggestions from installed models. A used lineup reads `used` and counts the runs that used it; a
 suggestion reads `suggested`. A lineup with an uninstalled harness or an absent model is dropped. A choice reads
 `Pair · <name> · <source>`. Each choice applies the pair to every phase and keeps each phase's cadence from
-`implement.risk`. A change with no ratings cannot match `rating_pairs`; with no used or suggested pair it keeps the
-base lineup. `--worker`, `--reviewer`, and `--no-reviewers` still fill every phase. `--no-pick` and `--print` resolve
-the same roster; see [orchestrated runs](../concepts/orchestrated-runs.md#picking-agents).
+`implement.risk`. A change with no ratings cannot match `rating_pairs`; with no used or suggested pair it keeps the base
+lineup. `--worker`, `--reviewer`, and `--no-reviewers` still fill every phase. `--no-pick` and `--print` resolve the
+same roster; see [orchestrated runs](../concepts/orchestrated-runs.md#picking-agents).
 
 `review_cadence = "change"` (the default) runs verify after every task but sends reviewers the whole change diff once,
 after the last phase. `phase` sends the whole phase diff once, after the last task and before the handoff. `task`

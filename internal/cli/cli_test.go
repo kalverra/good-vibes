@@ -90,11 +90,14 @@ func (h *harness) run(args ...string) error {
 	h.t.Helper()
 	h.out.Reset()
 	dir := h.dir
+	// Most command tests start orchestrated runs with no project checks. A test
+	// that needs the gate on sets the variable in h.env, which wins here.
+	environ := append([]string{"GOOD_VIBES_IMPLEMENT__REQUIRE_CHECKS=false"}, h.env...)
 	app := cli.App{
 		Version:    h.version,
 		Stdout:     h.out,
 		Stderr:     h.out,
-		Environ:    h.env,
+		Environ:    environ,
 		UserConfig: filepath.Join(dir, "no-user-config.toml"),
 		CachePath:  filepath.Join(dir, "cache", "models.json"),
 		Getwd:      func() (string, error) { return dir, nil },

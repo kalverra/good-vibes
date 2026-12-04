@@ -211,6 +211,9 @@ type ImplementConfig struct {
 	CallTimeout string `toml:"call_timeout"`
 	// MaxRunDuration bounds a whole run. Zero or empty means no limit.
 	MaxRunDuration string `toml:"max_run_duration"`
+	// RequireChecks refuses a new orchestrated run when neither gate has a
+	// check, so verify never reports a pass it did not earn (default true).
+	RequireChecks bool `toml:"require_checks"`
 	// PreChecks are named readiness commands that must pass before implement
 	// starts an agent.
 	PreChecks map[string]PreCheckConfig `toml:"pre_checks"`
@@ -376,6 +379,7 @@ type ProfileConfig struct {
 	ReviewerSession string       `toml:"reviewer_session"`
 	ReviewCadence   string       `toml:"review_cadence"`
 	Teams           int          `toml:"teams"`
+	RequireChecks   bool         `toml:"require_checks"`
 	ReviewContext   []string     `toml:"review_context"`
 	ReviewGenerated []string     `toml:"review_generated"`
 	Prompts         PromptConfig `toml:"prompts"`

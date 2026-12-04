@@ -149,7 +149,7 @@ func Start(ctx context.Context, opts Options) (*Run, error) {
 		Checks:  opts.Config.Implement.PreChecks,
 		Exec:    opts.PreCheckExec,
 		Warn:    func(line string) { warnPreCheck(opts, line) },
-		Builtin: recipeChecks(opts, savedRecipeRun(opts, runs)),
+		Builtin: append(gateCheck(opts), recipeChecks(opts, savedRecipeRun(opts, runs))...),
 		Now:     opts.Now,
 	}); err != nil {
 		return nil, err

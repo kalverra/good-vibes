@@ -48,8 +48,19 @@ final lineup, so a resume uses them even after config changes.
 
 Before a start or resume claims the run, the binary runs every enabled pre-check and the built-in checks the ship recipe
 needs. A failure stops before any worker turn and changes no saved run. A check opted into `each_turn` also runs from
-the worktree before every worker turn. The [configuration reference](../reference/config.md#pre-checks) lists the
-fields, merges, and built-in checks.
+the worktree before every worker turn. The [configuration reference](../reference/config.md#pre-checks) lists the fields
+and merges.
+
+A new orchestrated run is refused when neither gate has a check, unless `implement.require_checks = false`. A resume
+skips that gate and keeps the checks the run saved.
+
+| Built-in check | Runs when | Remedy |
+|---|---|---|
+| `project checks` | A new run, when neither `implement.verify` nor `implement.final.verify` has a check. | Add a check to either gate, run the `gv-configure` skill, or set `implement.require_checks = false`. |
+| `signing key` | The ship recipe signs, or `implement.commit = "sign"`. | Set `user.signingkey` and `gpg.format`, or load the key into the agent. |
+| `publish provider` | The ship recipe opens a pull request. | Run `gh auth login`, add a remote, or set `publish.base`. |
+| `base branch` | The ship recipe merges or pushes. | Check out the base branch. |
+| `base upstream` | The ship recipe pushes. | Set an upstream for the base branch. |
 
 ## The loop
 
