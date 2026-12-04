@@ -184,3 +184,44 @@ func TestBuildDoneProvenanceDocsCheckedSummary(t *testing.T) {
 	assert.Equal(t, []string{"internal/api"}, got.Touched)
 	assert.Equal(t, []string{"config-ref", "limits"}, got.Related)
 }
+
+func TestBuildDoneProvenanceDocsCheckedCloseout(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	store := change.NewStore(filepath.Join(root, "changes"))
+	ch, err := store.Create("rate-limit-api", []byte(proposalText))
+	require.NoError(t, err)
+
+	// A session change has no run summary; its doc verdicts live in the
+	// close-out. They must reach the related list the way they reach the ADR.
+	writeFile(t, ch.CloseoutPath(), "# Close-out\n\n## "+docshape.SummaryDocsChecked+"\n\n"+
+		"- `docs/reference/config.md` — verified defaults\n"+
+		"- docs/concepts/limits.md: checked\n",
+	)
+
+	scan := docs.Scan{
+		Docs: []*docs.Doc{
+			{
+				Rel:  "docs/concepts/limits.md",
+				Meta: docs.FrontMatter{ID: "limits", Type: "concept"},
+			},
+			{
+				Rel:  "docs/reference/config.md",
+				Meta: docs.FrontMatter{ID: "config-ref", Type: "reference"},
+			},
+		},
+	}
+
+	got := change.BuildDoneProvenance(
+		"changes",
+		"docs",
+		"rate-limit-api",
+		scan,
+		[]string{"internal/api/handler.go"},
+		ch,
+	)
+	assert.Equal(t, []string{"internal/api"}, got.Touched)
+	assert.Equal(t, []string{"config-ref", "limits"}, got.Related,
+		"a close-out-only change records its docs checked verdicts in related")
+}

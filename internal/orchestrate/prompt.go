@@ -785,11 +785,9 @@ type finalDocsPrompt struct {
 	TouchedDocs []string
 	// ImpactDocs are the docs whose coverage the run diff touched and that the
 	// diff did not edit.
-	ImpactDocs    []docs.ImpactDoc
-	Verify        string
-	VerifySkipped bool
-	Diff          diffView
-	VerdictPath   string
+	ImpactDocs  []docs.ImpactDoc
+	Diff        diffView
+	VerdictPath string
 }
 
 // TouchedDocList names the docs the run diff touched, or says none did.

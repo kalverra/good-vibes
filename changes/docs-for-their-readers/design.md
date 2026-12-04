@@ -425,3 +425,7 @@ Risk: low (docs and comments only; lint, names, and budgets check the result)
 - [x] Docs: rewrite `docs/concepts/orchestrated-runs.md` as a concept under the default budget, move mechanics into
       `orchestrate` package comments or the generated references, replace restated rules with links, drop its `budget`
       override, and fix `covers` and `related` on the docs that pointed into it.
+
+## Reviews
+
+- [x] Final review: claude@claude-sonnet-5-5

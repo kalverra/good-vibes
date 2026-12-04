@@ -322,7 +322,9 @@ func missingImpactDocs(verdicts []DocVerdict, impact []docs.ImpactDoc) []docs.Im
 
 // missingDocIssues adds one issue per reviewer whose docs are still without a
 // readable verdict after the re-ask. The doc stays out of the reviewer's Doc
-// verdicts, so the record marks it not judged.
+// verdicts, so the record marks it not judged. The issue names the verdict's
+// own reviewer, so a docs pass reads as docs:<spec> rather than a code
+// reviewer's number.
 func missingDocIssues(verdicts []Verdict, impact []docs.ImpactDoc) {
 	for i := range verdicts {
 		verdict := &verdicts[i]
@@ -334,9 +336,13 @@ func missingDocIssues(verdicts []Verdict, impact []docs.ImpactDoc) {
 		for _, doc := range missing {
 			paths = append(paths, doc.Rel)
 		}
+		label := verdict.Reviewer
+		if label == "" {
+			label = fmt.Sprintf("reviewer %d", i+1)
+		}
 		verdict.Issues = append(verdict.Issues, fmt.Sprintf(
-			"[Docs] reviewer %d gave no verdict for %s; check them against the diff",
-			i+1,
+			"[Docs] %s gave no verdict for %s; check them against the diff",
+			label,
 			strings.Join(paths, ", "),
 		))
 		verdict.Approved = false

@@ -276,11 +276,11 @@ func TestMissingDocIssuesNamesEverySkippedDoc(t *testing.T) {
 	t.Parallel()
 	impact := []docs.ImpactDoc{{Rel: "docs/a.md"}, {Rel: "docs/b.md"}}
 	verdicts := []Verdict{
-		{Approved: true, Docs: []DocVerdict{
+		{Reviewer: "claude:top", Approved: true, Docs: []DocVerdict{
 			{Path: "docs/a.md", Reason: "still true."},
 			{Path: "docs/b.md", Reason: "still true."},
 		}},
-		{Approved: true},
+		{Reviewer: "docs:claude:top", Approved: true},
 	}
 
 	missingDocIssues(verdicts, impact)
@@ -288,8 +288,8 @@ func TestMissingDocIssuesNamesEverySkippedDoc(t *testing.T) {
 	assert.Empty(t, verdicts[0].Issues, "a reviewer that judged every doc gets no issue")
 	assert.True(t, verdicts[0].Approved)
 	assert.Equal(t, []string{
-		"[Docs] reviewer 2 gave no verdict for docs/a.md, docs/b.md; check them against the diff",
-	}, verdicts[1].Issues, "one issue names every doc the reviewer skipped")
+		"[Docs] docs:claude:top gave no verdict for docs/a.md, docs/b.md; check them against the diff",
+	}, verdicts[1].Issues, "one issue names every doc the reviewer skipped and uses the verdict's own label")
 	assert.False(t, verdicts[1].Approved)
 }
 

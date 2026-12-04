@@ -2317,7 +2317,7 @@ func TestRunFinalReviewMissingDocBecomesOneIssue(t *testing.T) {
 	assert.Contains(t, run.StopReason, "max rounds (1) reached in the final gate")
 	assert.Len(t, docReasks(fake), 2, "one re-ask in each of the two review rounds")
 	assert.Contains(t, strings.Join(run.Gate.Issues, "\n"),
-		"[Docs] reviewer 1 gave no verdict for docs/concepts/work.md; check them against the diff")
+		"[Docs] fake gave no verdict for docs/concepts/work.md; check them against the diff")
 }
 
 // TestRunFinalReviewOverrideWithoutImpactDocsSkipsReask checks that a custom

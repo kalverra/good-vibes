@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/kalverra/good-vibes/internal/docs"
-	"github.com/kalverra/good-vibes/internal/docshape"
 	"github.com/kalverra/good-vibes/internal/markdown"
 )
 
@@ -152,13 +151,9 @@ func collectRelatedDocIDs(scan docs.Scan, changedPaths []string, ch *Change) []s
 			docPaths[p] = true
 		}
 	}
-	if ch != nil {
-		if content, err := os.ReadFile(ch.SummaryPath()); err == nil {
-			if section, ok := markdown.SectionBody(string(content), docshape.SummaryDocsChecked); ok {
-				for _, p := range extractBulletPaths(section) {
-					docPaths[p] = true
-				}
-			}
+	if section, err := docsChecked(ch); err == nil {
+		for _, p := range extractBulletPaths(section) {
+			docPaths[p] = true
 		}
 	}
 	ids := map[string]bool{}

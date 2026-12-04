@@ -124,15 +124,9 @@ func (s *Store) PlanDone(slug string, opts DoneOptions) (*DonePlan, error) {
 	} else {
 		closeout = sections
 	}
-	checked, err := summaryDocsChecked(c)
+	checked, err := docsChecked(c)
 	if err != nil {
 		return nil, err
-	}
-	if checked == "" {
-		checked, err = closeoutDocsChecked(c)
-		if err != nil {
-			return nil, err
-		}
 	}
 	if !opts.Skips[CheckExistingADR] {
 		if err := requireFree(opts.ADRPath, "ADR"); err != nil {
@@ -342,6 +336,21 @@ func summaryDocsChecked(c *Change) (string, error) {
 		return "", nil
 	}
 	return body, nil
+}
+
+// docsChecked returns the run's `## Docs checked` body, preferring the summary
+// and falling back to the close-out. A run change records its doc verdicts in
+// the summary; a session change records them in the close-out. Both the ADR's
+// Docs checked section and its related list read this one source.
+func docsChecked(c *Change) (string, error) {
+	if c == nil {
+		return "", nil
+	}
+	checked, err := summaryDocsChecked(c)
+	if err != nil || checked != "" {
+		return checked, err
+	}
+	return closeoutDocsChecked(c)
 }
 
 // closeoutDocsChecked reads the optional `## Docs checked` section from the
