@@ -1443,6 +1443,208 @@ func handTableDoc(rows ...string) string {
 	return body.String()
 }
 
+func TestLintHandLists(t *testing.T) {
+	t.Parallel()
+	cfg := testConfig()
+	cfg.Names.Vocab = map[string]config.Vocab{
+		"flags": {
+			Pattern: `^(--[a-z][a-z0-9-]*)`,
+			List:    []string{"printf", "%s\n", "--all"},
+		},
+		"config-keys": {
+			Pattern: `^((?:docs|change)\.[a-z0-9_.<>*-]+)`,
+			List:    []string{"printf", "%s\n", "docs.root"},
+			Match:   config.VocabMatchPrefix,
+		},
+	}
+	path := "docs/concepts/hand-list.md"
+	tests := []struct {
+		name    string
+		items   []string
+		exclude []string
+		message string
+	}{
+		{
+			name:    "three names fail",
+			items:   []string{"`docs.root`", "`docs.nav`", "`docs.lint.changed`"},
+			message: "line 10: list holds 3 config-keys names by hand; make it a generated region",
+		},
+		{
+			name:    "four names fail",
+			items:   []string{"`docs.root`", "`docs.nav`", "`docs.lint.changed`", "`docs.lint.existing`"},
+			message: "list holds 4 config-keys names by hand",
+		},
+		{
+			name:  "two names pass",
+			items: []string{"`docs.root`", "`docs.nav`"},
+		},
+		{
+			name:  "mixed vocabularies pass",
+			items: []string{"`--all`", "`--quiet`", "`docs.root`"},
+		},
+		{
+			name:  "prose beside a span passes",
+			items: []string{"`docs.root` root", "`docs.nav` nav", "`docs.lint.changed` level"},
+		},
+		{
+			name: "two spans in one item pass",
+			items: []string{
+				"`docs.root` or `docs.nav`",
+				"`docs.lint.changed` or `docs.lint.existing`",
+				"`docs.root`",
+			},
+		},
+		{
+			name:  "an unowned name passes",
+			items: []string{"`docs.root`", "`docs.nav`", "`not-a-name`"},
+		},
+		{
+			name:    "an excluded doc passes",
+			items:   []string{"`docs.root`", "`docs.nav`", "`docs.lint.changed`"},
+			exclude: []string{path},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			docCfg := cfg
+			if len(tt.exclude) > 0 {
+				docCfg = testConfig()
+				docCfg.Names.Vocab = cfg.Names.Vocab
+				docCfg.Names.Exclude = tt.exclude
+			}
+			root := newProject(t, map[string]string{path: handListDoc(tt.items...)})
+			findings := scanWith(t, root, docCfg).Lint(docCfg, docs.LintOptions{
+				Changed: map[string]bool{path: true},
+			})
+			if tt.message == "" {
+				assert.Empty(t, findings)
+				return
+			}
+			require.Len(t, findings, 1)
+			assert.Equal(t, "hand-list", findings[0].Rule)
+			assert.Contains(t, findings[0].Message, tt.message)
+			assert.Equal(t, docs.SeverityError, findings[0].Severity)
+		})
+	}
+}
+
+func TestLintHandListGeneratedAndFenced(t *testing.T) {
+	t.Parallel()
+	cfg := testConfig()
+	cfg.Names.Vocab = map[string]config.Vocab{
+		"config-keys": {
+			Pattern: `^((?:docs|change)\.[a-z0-9_.<>*-]+)`,
+			List:    []string{"printf", "%s\n", "docs.root"},
+		},
+	}
+	items := "- `docs.root`\n- `docs.nav`\n- `docs.lint.changed`\n"
+	doc := "---\nid: hand-list\ntitle: Hand list\ntype: concept\nsummary: A list of names.\n---\n\n## List\n\n" +
+		"<!-- good-vibes:generated demo -->\n" + items + "<!-- good-vibes:end demo -->\n\n" +
+		"```markdown\n" + items + "```\n"
+	root := newProject(t, map[string]string{"docs/concepts/hand-list.md": doc})
+
+	findings := scanWith(t, root, cfg).Lint(cfg, docs.LintOptions{
+		Changed: map[string]bool{"docs/concepts/hand-list.md": true},
+	})
+
+	assert.Empty(t, findings, "a generated list and a fenced example are not hand-written lists")
+}
+
+func TestLintGenerateFirst(t *testing.T) {
+	t.Parallel()
+	cfg := testConfig()
+	cfg.Types["reference"] = config.DocType{Dir: "reference", GenerateFirst: true}
+	path := "docs/reference/schema.md"
+
+	tests := []struct {
+		name  string
+		doc   string
+		rules []string
+	}{
+		{
+			name:  "no region warns",
+			doc:   referenceDoc("", ""),
+			rules: []string{"hand-reference"},
+		},
+		{
+			name: "a region clears the warning",
+			doc:  referenceDoc("", "<!-- good-vibes:generated schema -->\n| A |\n<!-- good-vibes:end schema -->\n"),
+		},
+		{
+			name: "a generated doc clears the warning",
+			doc: "---\nid: schema\ntitle: Schema\ntype: reference\nsummary: A schema.\ngenerated: true\n" +
+				"---\n\n# Schema\n",
+		},
+		{
+			name: "a handwritten reason clears the warning",
+			doc:  referenceDoc("handwritten: The external service owns the shape.\n", ""),
+		},
+		{
+			name: "a reason a region covers is reported",
+			doc: referenceDoc(
+				"handwritten: The external service owns the shape.\n",
+				"<!-- good-vibes:generated schema -->\n| A |\n<!-- good-vibes:end schema -->\n",
+			),
+			rules: []string{"handwritten"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			root := newProject(t, map[string]string{path: tt.doc})
+			findings := scanWith(t, root, cfg).Lint(cfg, docs.LintOptions{
+				Changed: map[string]bool{path: true},
+			})
+			if len(tt.rules) == 0 {
+				assert.Empty(t, findings)
+				return
+			}
+			require.Len(t, findings, 1)
+			assert.Equal(t, tt.rules[0], findings[0].Rule)
+			if tt.rules[0] == "hand-reference" {
+				assert.Equal(t, docs.SeverityWarn, findings[0].Severity)
+			}
+		})
+	}
+}
+
+func TestLintHandReferenceOnlyOnGenerateFirstTypes(t *testing.T) {
+	t.Parallel()
+	cfg := testConfig()
+	cfg.Types["reference"] = config.DocType{Dir: "reference", GenerateFirst: true}
+	root := newProject(t, map[string]string{
+		"docs/concepts/flow.md": "---\nid: flow\ntitle: Flow\ntype: concept\nsummary: How the flow works.\n---\n\n# Flow\n",
+	})
+
+	findings := scanWith(t, root, cfg).Lint(cfg, docs.LintOptions{
+		Changed: map[string]bool{"docs/concepts/flow.md": true},
+	})
+
+	assert.Empty(t, findings)
+}
+
+// handListDoc builds a concept doc whose body is one bullet list.
+func handListDoc(items ...string) string {
+	var body strings.Builder
+	body.WriteString("---\nid: hand-list\ntitle: Hand list\ntype: concept\nsummary: A list of names.\n---\n\n")
+	body.WriteString("## List\n\n")
+	for _, item := range items {
+		body.WriteString("- " + item + "\n")
+	}
+	return body.String()
+}
+
+// referenceDoc builds a reference doc with optional extra front matter and a
+// details body, so a test can add a generated region.
+func referenceDoc(extraFrontMatter, details string) string {
+	if details == "" {
+		details = "The schema is hand-written.\n"
+	}
+	return "---\nid: schema\ntitle: Schema\ntype: reference\nsummary: A schema for the API.\n" +
+		extraFrontMatter + "---\n\n# Schema\n\n## Details\n\n" + details
+}
+
 func TestLintDuplicateID(t *testing.T) {
 	t.Parallel()
 	root := newProject(t, map[string]string{

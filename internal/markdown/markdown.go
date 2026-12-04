@@ -225,6 +225,26 @@ func WrittenOutsideGenerated(body string) []int {
 	return out
 }
 
+// HasGeneratedRegion reports whether body carries a good-vibes:generated marker
+// outside a fence. A marker inside a fence is a sample, not a region.
+func HasGeneratedRegion(body string) bool {
+	inFence := false
+	for raw := range strings.SplitSeq(body, "\n") {
+		trimmed := strings.TrimSpace(raw)
+		switch {
+		case inFence:
+			if isFence(trimmed) {
+				inFence = false
+			}
+		case isFence(trimmed):
+			inFence = true
+		case generatedStart.MatchString(trimmed):
+			return true
+		}
+	}
+	return false
+}
+
 // CodeSpans returns the inline code spans in a body, in document order. It
 // skips fenced code blocks, HTML comments, and good-vibes:generated regions.
 // A span may wrap onto the next line of a paragraph; it keeps its first line

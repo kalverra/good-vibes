@@ -1002,6 +1002,10 @@ type DocType struct {
 	// OwnMap lists the type in its own <dir>/llms.txt instead of the main map.
 	// The main map holds one link to it.
 	OwnMap bool `toml:"own_map"`
+	// GenerateFirst marks a type whose docs should come from a generator. A
+	// hand-written doc with no generated region warns, and may record why in
+	// its handwritten front matter.
+	GenerateFirst bool `toml:"generate_first"`
 }
 
 // Layer names a source of configuration values, lowest precedence first.

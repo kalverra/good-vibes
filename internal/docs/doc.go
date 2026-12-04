@@ -38,6 +38,9 @@ type FrontMatter struct {
 	// only its H1 outside a generated region and skips its budgets, and the
 	// impact list skips it because the drift check already proves it true.
 	Generated bool `yaml:"generated,omitempty"`
+	// Handwritten records why a doc of a generate-first type has no generated
+	// region. Lint reports it once the doc gains one.
+	Handwritten string `yaml:"handwritten,omitempty"`
 }
 
 // Budget overrides one doc's type budget. Each cap that is set replaces the

@@ -25,7 +25,7 @@ func lintHandTables(doc *Doc, cfg config.DocsConfig, rules []vocabRule, add func
 		if len(table.First) < handTableFloor {
 			continue
 		}
-		vocab, ok := tableVocab(table.First, rules)
+		vocab, ok := namesVocab(table.First, rules)
 		if !ok {
 			continue
 		}
@@ -38,10 +38,10 @@ func lintHandTables(doc *Doc, cfg config.DocsConfig, rules []vocabRule, add func
 	}
 }
 
-// tableVocab returns the one vocabulary that owns every first-column cell of a
-// table. The bool is false when a cell is not exactly one code span or when the
-// cells belong to different vocabularies, an unconfigured pattern, or none.
-func tableVocab(cells []string, rules []vocabRule) (string, bool) {
+// namesVocab returns the one vocabulary that owns every name cell. The bool is
+// false when a cell is not exactly one code span or when the cells belong to
+// different vocabularies, an unconfigured pattern, or none.
+func namesVocab(cells []string, rules []vocabRule) (string, bool) {
 	owner := ""
 	for _, cell := range cells {
 		name, ok := soleSpan(cell)

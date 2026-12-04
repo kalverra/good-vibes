@@ -385,7 +385,7 @@ measures the noise)
 
 - [x] Add `generated: true` front matter, the `generated-prose` rule, the budget skip, and the `Scan.Impact` skip. Docs:
       update `docs/reference/doc-front-matter.md` and the Generated regions section of `docs/concepts/living-docs.md`.
-- [ ] Add `hand-list` beside `hand-table`. Add the `generate_first` doc-type key (on for `reference` in the embedded
+- [x] Add `hand-list` beside `hand-table`. Add the `generate_first` doc-type key (on for `reference` in the embedded
       defaults), the `hand-reference` warning, and the `handwritten` reason with its no-longer-needed report. Give the
       `reference.md` starter a generated-region placeholder. Docs: add the key to `docs/reference/config.md` and the
       rules to `docs/reference/doc-front-matter.md`.

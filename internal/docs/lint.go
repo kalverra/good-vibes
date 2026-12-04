@@ -171,6 +171,7 @@ func lintDoc(
 		lintSections(doc.Body, docType.RequiredSections, add)
 		lintDiagrams(doc.Body, docType.RequiredSections, docType.DiagramSections, add)
 		lintBudgets(doc, doc.Meta.Type, docType, add)
+		lintGenerateFirst(doc, docType, add, addAt)
 	default:
 		add("type", fmt.Sprintf("type %q is not configured; known types: %s", doc.Meta.Type, typeList(cfg)))
 	}
@@ -198,6 +199,7 @@ func lintDoc(
 	}
 	lintNames(doc, projectDir, cfg, opts.ChangeDir, add)
 	lintHandTables(doc, cfg, vocabs, add)
+	lintHandLists(doc, cfg, vocabs, add)
 	lintGeneratedProse(doc, add)
 	lintFenceMarkers(doc, add)
 	if !doc.NoFrontMatter {
@@ -365,6 +367,36 @@ func lintGeneratedProse(doc *Doc, add func(rule, message string)) {
 		"line %d is written outside a generated region; move it into the generator or drop generated: true",
 		fileLine(doc, lines[0]),
 	))
+}
+
+// lintGenerateFirst checks a generate-first doc type. A doc with no generated
+// region and no generated: true flag warns, because its facts should come from
+// a generator. A handwritten reason excuses it, and one the doc no longer needs
+// is reported so it does not linger.
+func lintGenerateFirst(
+	doc *Doc,
+	docType config.DocType,
+	add func(rule, message string),
+	addAt func(rule, message string, severity Severity),
+) {
+	if !docType.GenerateFirst {
+		return
+	}
+	hasRegion := markdown.HasGeneratedRegion(doc.Body)
+	if strings.TrimSpace(doc.Meta.Handwritten) != "" {
+		if hasRegion || doc.Meta.Generated {
+			add("handwritten", "the doc has a generated region; remove the handwritten reason")
+		}
+		return
+	}
+	if doc.Meta.Generated || hasRegion {
+		return
+	}
+	addAt(
+		"hand-reference",
+		"no generated region: register a generator under docs.generated, or record why in handwritten",
+		SeverityWarn,
+	)
 }
 
 // lintBudgets applies the line, span, and fence limits from a doc type, then a

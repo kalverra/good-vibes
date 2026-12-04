@@ -426,6 +426,7 @@ dir = "reference"
 required_sections = []
 template = "reference.md"
 max_lines = 600
+generate_first = true
 
 [docs.types.decision]
 dir = "decisions"
@@ -455,6 +456,7 @@ own_map = true
 # docs.types.<name>.allowed_fences | per type | Fence languages the type may use; empty allows any, and a bare fence counts as `text`
 # docs.types.<name>.diagram_sections | per type | Sections that must each hold at least one Mermaid fence
 # docs.types.<name>.own_map | false | List the type in `<dir>/llms.txt` and link it from the main map instead of listing its docs there
+# docs.types.<name>.generate_first | false | Warn when a doc of the type is hand-written with no generated region
 # docs.areas.<name>.summary | per area | One sentence that describes the area's decision docs in the map
 # docs.high_level.<name>.path | per doc | Project-relative file for one high-level doc; empty turns the doc off
 # docs.high_level.<name>.template | per doc | Embedded starter file `init` writes when the path is missing

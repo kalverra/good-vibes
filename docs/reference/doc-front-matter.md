@@ -38,6 +38,7 @@ and the Markdown linter requires it.
 | `builds_on` | list of strings | no | Decision doc ids this ADR builds on, from the proposal's `depends_on`; decision docs only |
 | `budget` | table | no | Per-doc limits that replace the type's; see [Budget overrides](#budget-overrides) |
 | `generated` | bool | no | The whole body is generator output; only the H1 may be hand-written |
+| `handwritten` | string | no | Why a doc of a generate-first type has no generated region; lint reports it once the doc gains one |
 
 ```yaml
 ---
@@ -83,6 +84,10 @@ each need a fenced `mermaid` block: a missing section is a `section` finding, an
 require none. A [`budget` override](#budget-overrides) cannot lift this rule, because a doc that cannot draw its parts
 belongs in another type.
 
+`generate_first` marks a type whose docs should come from a generator. The default sets it on `reference`. A doc of that
+type with no generated region warns [`hand-reference`](#lint-rules), and it may say why it has no source of truth in a
+[`handwritten`](#fields) reason.
+
 ## High-level docs
 
 Three docs are single files outside `docs.root`: `README.md` (`readme`), the architecture doc at `ARCHITECTURE.md`, and
@@ -101,7 +106,7 @@ summary: The system's parts, their boundaries, and the rules that hold across th
 YAML front matter is optional on high-level docs so files like `README.md` can omit it without GitHub rendering a
 metadata table at the top of the repository. When a high-level doc has no leading `---` block, lint skips
 front-matter-only checks (`id`, `title`, `type`, `summary`, `related`, `covers`, and duplicate `id`), and `llms.txt` and
-`good-vibes docs list` exclude it; shape and body checks (`names-path`, `names-<vocab>`, `hand-table`,
+`good-vibes docs list` exclude it; shape and body checks (`names-path`, `names-<vocab>`, `hand-table`, `hand-list`,
 `generated-prose`, `fence-marker`, `fences-<lang>`, and `generated`) still run. If a high-level doc starts with `---`,
 strict front matter rules apply.
 
@@ -212,6 +217,11 @@ skips the doc too: the drift check already proves it true, so nobody spends a tu
   cap off)
 - a table of three or more names from one configured vocabulary is hand-written (`hand-table`); make it a generated
   region
+- a bullet list of three or more names from one configured vocabulary is hand-written (`hand-list`); make it a generated
+  region
+- a doc of a generate-first type has a generated region or a `generated: true` flag, or records why in `handwritten`
+  (`hand-reference`; always a warning)
+- a `handwritten` reason on a doc that now has a generated region is reported (`handwritten`); remove it
 - every `good-vibes:unchecked` marker gives a reason and sits above a fence
 - top-level Markdown files outside `docs.root` (`root-doc`) are configured under `[docs.high_level.<name>]`, are
   standard repository meta-files (`AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, `CODE_OF_CONDUCT.md`,

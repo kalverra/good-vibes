@@ -19,63 +19,7 @@ type Table struct {
 // hand-written table.
 func Tables(body string) []Table {
 	lines := strings.Split(body, "\n")
-	// texts holds each line with comments removed; keep is false for a line
-	// that is code, generated output, or inside a comment.
-	texts := make([]string, len(lines))
-	keep := make([]bool, len(lines))
-	var (
-		inFence     bool
-		inComment   bool
-		inGenerated bool
-	)
-	for i, raw := range lines {
-		trimmed := strings.TrimSpace(raw)
-		switch {
-		case inGenerated:
-			if generatedEnd.MatchString(trimmed) {
-				inGenerated = false
-			}
-			continue
-		case inFence:
-			if isFence(trimmed) {
-				inFence = false
-			}
-			continue
-		case isFence(trimmed):
-			inFence = true
-			continue
-		case generatedStart.MatchString(trimmed):
-			inGenerated = true
-			continue
-		}
-		text := raw
-		if inComment {
-			end := strings.Index(text, "-->")
-			if end < 0 {
-				continue
-			}
-			text = text[end+3:]
-			inComment = false
-		}
-		for {
-			start := strings.Index(text, "<!--")
-			if start < 0 {
-				break
-			}
-			end := strings.Index(text[start+4:], "-->")
-			if end < 0 {
-				inComment = true
-				text = text[:start]
-				break
-			}
-			text = text[:start] + text[start+4+end+3:]
-		}
-		if isIndentedCode(raw) {
-			continue
-		}
-		texts[i] = text
-		keep[i] = true
-	}
+	texts, keep := visibleLines(body)
 	var tables []Table
 	for i := 0; i+1 < len(lines); i++ {
 		if !keep[i] || !keep[i+1] || !strings.Contains(texts[i], "|") || !isDelimiterRow(texts[i+1]) {

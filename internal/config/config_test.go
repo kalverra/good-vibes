@@ -100,6 +100,9 @@ func TestLoadDefaults(t *testing.T) {
 	assert.Equal(t, "runbook.md", got.Config.Docs.Types["runbook"].Template)
 	assert.Equal(t, []string{"Purpose", "Preconditions", "Steps", "Rollback", "Verify"},
 		got.Config.Docs.Types["runbook"].RequiredSections)
+	assert.True(t, got.Config.Docs.Types["reference"].GenerateFirst,
+		"reference docs are generated first by default")
+	assert.False(t, got.Config.Docs.Types["runbook"].GenerateFirst)
 	assert.Empty(t, got.Config.Docs.AreaNames())
 	assert.Equal(t, []string{"architecture", "glossary", "readme"}, got.Config.Docs.HighLevelNames())
 	architecture := got.Config.Docs.HighLevel["architecture"]
