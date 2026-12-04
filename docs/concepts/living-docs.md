@@ -253,11 +253,11 @@ When docs accumulate duplication, local code-retelling, or stray root files, run
 `gv-docs-prune` skill (`good-vibes guide docs-prune` or `.agents/skills/gv-docs-prune/SKILL.md`). Work inside a normal
 change so every edit and deletion is reviewed.
 
-1. Run `good-vibes docs lint --all` and read `docs/llms.txt` plus `GLOSSARY.md` to map the tree.
-2. Resolve `covers-overlap` and `root-doc` findings, move local invariants into code comments, replace restated
-   cross-doc rules with links, and drop stale `budget` overrides.
-3. Respect high-level doc guards: never remove or reword existing `GLOSSARY.md` terms, or edit `ARCHITECTURE.md` or
-   `README.md`, outside an accepted change that lists them in `amends`.
+Apply the reader test: name the person or planner who needs each doc (see [Readers](#readers)); delete a doc with no
+reader or move its facts into code comments. Audit generate-first: wire each `hand-reference` finding's native source as
+a `[docs.generated.<name>]` command or record a `handwritten` reason; the `docs` skill lists the tools. Resolve
+`covers-overlap` and `root-doc`, link restated rules, move local invariants into code comments, drop stale `budget`
+overrides, and respect the high-level doc guards the skill names.
 
 ## Coverage
 

@@ -14,9 +14,10 @@ only you can make.
 
 1. **Explain what code cannot.** A doc says why, not what the code already says. `budget-lines` and `budget-spans` flag
    a doc that retells mechanics; move the mechanics to a reference doc or split the concept.
-2. **Generate what can be.** A list of names, keys, or flags is a generator's job. `hand-table` flags a table of three
-   or more names from one configured vocabulary, and a stale generated region is a drift finding; make repeated facts
-   generated regions. Do not edit a region's body by hand.
+2. **Generate what can be.** A list of names, keys, or flags is a generator's job. `hand-table` and `hand-list` flag
+   three or more names from one configured vocabulary, `hand-reference` warns when a generate-first doc has no region,
+   and a stale generated region is a drift finding; make repeated facts generated regions. Do not edit a region's body
+   by hand.
 3. **Little code, tested code.** `budget-fences` keeps a doc to the fence languages its type expects, and the fence
    checks run each sample. Prefer a sample that runs; mark one `good-vibes:unchecked` only when it cannot be made true.
    Then ask whether the sample earns its place at all.
@@ -97,6 +98,29 @@ When a surprising constraint comes from an ADR, add a one-line code comment poin
 7. Run `good-vibes fix` before `good-vibes check <slug>`. It rewrites the docs maps, generated regions, and Markdown
    layout, including `docs/llms.txt`, so leave those files to it instead of running a second index or Markdown pass. Run
    `good-vibes docs lint` to report anything the fixers cannot.
+
+## Generate first
+
+A reference doc is a promise that its facts match the code. Generate them whenever a tool can print them. A doc type
+with `generate_first = true` warns `hand-reference` when a doc has no generated region and no `generated: true` flag.
+Either register a generator, or record why the doc has no source of truth in a `handwritten` front-matter reason. A
+table or list of names gets the same treatment: `hand-table` and `hand-list` flag three or more names from one
+vocabulary.
+
+Check the repo's own stack before writing a custom printer. An ecosystem tool already prints most facts as Markdown:
+
+| Fact | Native source |
+|---|---|
+| CLI commands and flags | The parser's help or doc output: cobra `doc`, click via `mkdocs-click` or `sphinx-click`, `clap-markdown`, commander or yargs help |
+| Config and data shapes | A JSON Schema from the type: pydantic `model_json_schema`, `schemars`, `zod-to-json-schema`; then `jsonschema2md` |
+| HTTP and RPC APIs | The OpenAPI, GraphQL, or protobuf spec: `redocly` or `widdershins`, `graphql-markdown`, `protoc-gen-doc` |
+| Database schema | The live or migrated schema: `tbls` |
+| Infrastructure | `terraform-docs` |
+| Library API | The language's doc tool: `go doc` or `gomarkdoc`, `pdoc`, TypeDoc with its Markdown plugin, rustdoc |
+
+A generator is any command that prints Markdown to stdout. Register it as `[docs.generated.<name>]` and mark the span
+with its name. When no native tool fits, print the fact from the code that owns it, such as a small command beside the
+code.
 
 ## Generated regions
 

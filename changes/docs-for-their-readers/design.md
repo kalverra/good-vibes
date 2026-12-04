@@ -389,7 +389,7 @@ measures the noise)
       defaults), the `hand-reference` warning, and the `handwritten` reason with its no-longer-needed report. Give the
       `reference.md` starter a generated-region placeholder. Docs: add the key to `docs/reference/config.md` and the
       rules to `docs/reference/doc-front-matter.md`.
-- [ ] Teach the `docs` and `configure` skills generate-first with the native tool table, and have `configure` offer to
+- [x] Teach the `docs` and `configure` skills generate-first with the native tool table, and have `configure` offer to
       wire a generator per hand-written reference doc. Add the reader test and the generate-first audit to the
       `docs-prune` skill. Run `good-vibes update`, then verify on throwaway copies of parlay-club and pr-triage. Docs:
       update the Pruning section of `docs/concepts/living-docs.md`.
