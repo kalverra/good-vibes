@@ -3,7 +3,7 @@ name: gv-docs
 description: Write or update good-vibes living docs in docs/. Use when a change touches behavior, and when the user asks for documentation.
 ---
 
-<!-- good-vibes v0.0.0-20261204183224-1cd5f724889a+dirty -->
+<!-- good-vibes dev -->
 # Write living docs
 
 `docs/` describes the system as it is now, not its history. A change updates the docs it invalidates.
@@ -129,10 +129,10 @@ A generated region is a span whose body a command produces. Two HTML comments on
 vanish when the doc renders:
 
 ```markdown
-<!-- good-vibes:generated commands-setup -->
+<!-- good-vibes:generated commands -->
 | Command | What it does |
 ...
-<!-- good-vibes:end commands-setup -->
+<!-- good-vibes:end commands -->
 ```
 
 The name matches a `[docs.generated.<name>]` table in `good-vibes.toml`. Its `run` argv prints the body and runs from

@@ -1,9 +1,9 @@
-// Command docgen prints the reference tables in docs/reference from the CLI
-// tree and the config schema. It is a repo-only tool: each table it prints
-// replaces the body of a region marked in a doc and registered under
-// [docs.generated] in good-vibes.toml.
+// Command docgen prints the reference docs in docs/reference from the CLI tree
+// and the config schema. It is a repo-only tool: each output replaces the body
+// of a region marked in a doc and registered under [docs.generated] in
+// good-vibes.toml.
 //
-//	docgen commands --group setup
+//	docgen commands
 //	docgen config-keys
 //	docgen names commands
 //	docgen sample toml
@@ -14,7 +14,6 @@ package main
 import (
 	"bytes"
 	"errors"
-	"flag"
 	"fmt"
 	"go/ast"
 	"go/doc"
@@ -27,12 +26,14 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 
 	"github.com/kalverra/good-vibes/internal/cli"
 	"github.com/kalverra/good-vibes/internal/config"
+	"github.com/kalverra/good-vibes/internal/tui"
 )
 
 // defaultsPath is the config file whose comments and defaults the key table
@@ -46,13 +47,19 @@ const (
 	extraEnd   = "# docgen:keys-end"
 )
 
-// tableGroup selects the commands for one doc table. The Changes table covers
-// two CLI groups, and Git hooks has no CLI group, so the doc names its tables
-// rather than exposing cobra group ids directly.
+// tableGroup selects the commands for one doc section. The Changes section
+// covers two CLI groups, and Git hooks has no CLI group, so the doc names its
+// sections rather than exposing cobra group ids directly.
 type tableGroup struct {
 	groupIDs []string
 	names    []string
 	exclude  []string
+}
+
+// docSection is one top-level part of the generated commands reference.
+type docSection struct {
+	title     string
+	selection tableGroup
 }
 
 // tomlExample matches a commented-out TOML key. A commented example interrupts
@@ -64,13 +71,13 @@ var tomlExample = regexp.MustCompile(`^[A-Za-z0-9_.-]+\s*=`)
 // go/doc reads it separately, so the rendered body drops it.
 var outputComment = regexp.MustCompile(`^(?:Output|Unordered output):`)
 
-// tableGroups maps each doc table name to the CLI commands it lists.
-var tableGroups = map[string]tableGroup{
-	// hooks shares the setup CLI group but has its own table in the docs.
-	"setup":   {groupIDs: []string{"setup"}, exclude: []string{"hooks"}},
-	"changes": {groupIDs: []string{"flow", "runs"}},
-	"docs":    {groupIDs: []string{"docs"}},
-	"hooks":   {names: []string{"hooks"}},
+// docSections maps each part of the commands reference to the CLI commands it
+// documents. hooks shares the setup CLI group but gets its own section.
+var docSections = []docSection{
+	{title: "Setup", selection: tableGroup{groupIDs: []string{"setup"}, exclude: []string{"hooks"}}},
+	{title: "Changes", selection: tableGroup{groupIDs: []string{"flow", "runs"}}},
+	{title: "Docs", selection: tableGroup{groupIDs: []string{"docs"}}},
+	{title: "Git hooks", selection: tableGroup{names: []string{"hooks"}}},
 }
 
 // keyRow is one rendered row of the config key table.
@@ -107,7 +114,7 @@ func (e *findingsError) Error() string {
 func run(args []string, stdin io.Reader, stdout io.Writer) error {
 	if len(args) == 0 {
 		return errors.New(
-			"usage: docgen commands --group <name> | docgen config-keys | " +
+			"usage: docgen commands | docgen config-keys | " +
 				"docgen names <vocabulary> | docgen sample <language> | " +
 				"docgen example <dir> <ExampleName>",
 		)
@@ -291,25 +298,207 @@ func stripBlock(printed string) string {
 	return strings.Join(lines, "\n") + "\n"
 }
 
-// runCommands prints one command table.
+// runCommands prints the whole commands reference: each section's commands
+// with their usage, long help, examples, and the TUI key tables.
 func runCommands(args []string, stdout io.Writer) error {
-	set := flag.NewFlagSet("commands", flag.ContinueOnError)
-	set.SetOutput(io.Discard)
-	group := set.String("group", "", "table to print")
-	if err := set.Parse(args); err != nil {
-		return err
+	if len(args) > 0 {
+		return fmt.Errorf("commands takes no arguments, got %q", strings.Join(args, " "))
 	}
-	if set.NArg() > 0 {
-		return fmt.Errorf("commands takes no arguments, got %q", strings.Join(set.Args(), " "))
+	return writeCommands(stdout)
+}
+
+// writeCommands renders the reference from the CLI tree. The root's Long help
+// opens the page, each section lists its commands in name order, and the TUI
+// key tables follow the commands that open those screens.
+func writeCommands(stdout io.Writer) error {
+	root := cli.New(cli.App{})
+	var b strings.Builder
+	writeln(&b, wrapProse(strings.TrimSpace(root.Long)))
+	for _, section := range docSections {
+		writeln(&b, "## "+section.title)
+		for _, top := range root.Commands() {
+			if !selected(top, section.selection) {
+				continue
+			}
+			writeCommand(&b, nil, top)
+		}
 	}
-	if *group == "" {
-		return fmt.Errorf("--group is required; choose one of %s", strings.Join(groupNames(), ", "))
+	writeln(&b, "## Exit codes")
+	writeln(&b, wrapProse(cli.ExitCodesHelp))
+	_, err := io.WriteString(stdout, b.String())
+	return err
+}
+
+// writeCommand prints one command and its children. A pure group command keeps
+// a short section so its help text stays reachable; a runnable parent such as
+// docs area keeps its own section above its subcommands.
+func writeCommand(b *strings.Builder, parents []string, cmd *cobra.Command) {
+	if cmd.Hidden || cmd.Name() == "help" || cmd.Name() == "completion" {
+		return
 	}
-	rows, err := commandRows(*group)
-	if err != nil {
-		return err
+	path := append(slices.Clone(parents), cmd.Name())
+	heading := "good-vibes " + strings.Join(path, " ")
+	writeln(b, "### `"+heading+"`")
+	writeln(b, "`"+commandUsage(path, cmd)+"`")
+	if text := strings.TrimSpace(cmd.Long); text != "" {
+		writeln(b, wrapProse(text))
+	} else if text := strings.TrimSpace(cmd.Short); text != "" {
+		writeln(b, wrapProse(text))
 	}
-	return writeTable(stdout, []string{"Command", "What it does"}, rows)
+	if example := strings.TrimSpace(cmd.Example); example != "" {
+		writeln(b, "```sh\n"+example+"\n```")
+	}
+	switch strings.Join(path, " ") {
+	case "implement":
+		writeKeyTable(b, "Dashboard keys", tui.DashboardKeys)
+	case "commit":
+		writeKeyTable(b, "Landing keys", tui.LandingKeys)
+		writeKeyTable(b, "Landing recovery keys", tui.LandingRecoveryKeys)
+	}
+	for _, child := range cmd.Commands() {
+		writeCommand(b, path, child)
+	}
+}
+
+// writeKeyTable prints one TUI key table.
+func writeKeyTable(b *strings.Builder, title string, keys []tui.KeyHelp) {
+	writeln(b, "#### "+title)
+	rows := make([]string, 0, len(keys))
+	for _, key := range keys {
+		rows = append(rows, row("`"+key.Key+"`", key.Action))
+	}
+	var table strings.Builder
+	if err := writeTable(&table, []string{"Key", "What it does"}, rows); err != nil {
+		return
+	}
+	writeln(b, strings.TrimRight(table.String(), "\n"))
+}
+
+// writeln adds one block and the blank line that separates it from the next.
+func writeln(b *strings.Builder, text string) {
+	b.WriteString(text)
+	b.WriteString("\n\n")
+}
+
+// proseWidth matches the repo's Markdown line length, so a generated paragraph
+// passes the same reflow rule as hand-written prose.
+const proseWidth = 120
+
+// wrapProse reflows each paragraph to proseWidth. The generator owns the
+// region body, so it must print the shape the Markdown linter would leave.
+func wrapProse(text string) string {
+	paragraphs := strings.Split(text, "\n\n")
+	for i, paragraph := range paragraphs {
+		var b strings.Builder
+		length := 0
+		for _, word := range proseWords(paragraph) {
+			width := utf8.RuneCountInString(word)
+			switch {
+			case length == 0:
+				b.WriteString(word)
+				length = width
+			case length+1+width > proseWidth:
+				b.WriteString("\n")
+				b.WriteString(word)
+				length = width
+			default:
+				b.WriteString(" ")
+				b.WriteString(word)
+				length += 1 + width
+			}
+		}
+		paragraphs[i] = b.String()
+	}
+	return strings.Join(paragraphs, "\n\n")
+}
+
+// proseWords splits a paragraph into wrap units. A code span or Markdown link
+// stays one unit even when it holds spaces, because the Markdown reflow rule
+// does not break inside it. Punctuation adjacent to a code span or link stays
+// attached, as it was written.
+func proseWords(text string) []string {
+	var words []string
+	var current strings.Builder
+	flush := func() {
+		if current.Len() == 0 {
+			return
+		}
+		words = append(words, current.String())
+		current.Reset()
+	}
+	for i := 0; i < len(text); {
+		switch text[i] {
+		case '`':
+			run := 1
+			for i+run < len(text) && text[i+run] == '`' {
+				run++
+			}
+			fence := strings.Repeat("`", run)
+			end := strings.Index(text[i+run:], fence)
+			if end < 0 {
+				current.WriteByte(text[i])
+				i++
+				continue
+			}
+			current.WriteString(text[i : i+run+end+run])
+			i += run + end + run
+		case '[':
+			end := linkEnd(text[i:])
+			if end <= 0 {
+				current.WriteByte(text[i])
+				i++
+				continue
+			}
+			current.WriteString(text[i : i+end])
+			i += end
+		case ' ', '\t', '\n', '\r':
+			flush()
+			i++
+		default:
+			current.WriteByte(text[i])
+			i++
+		}
+	}
+	flush()
+	return words
+}
+
+// linkEnd returns the length of the Markdown link that starts at text[0], or 0
+// when the bracket does not open a link. It accepts one level of nested
+// brackets in the label, which covers the links the reference uses.
+func linkEnd(text string) int {
+	if len(text) == 0 || text[0] != '[' {
+		return 0
+	}
+	depth := 0
+	for i := range len(text) {
+		switch text[i] {
+		case '[':
+			depth++
+		case ']':
+			depth--
+			if depth == 0 {
+				if i+1 >= len(text) || text[i+1] != '(' {
+					return 0
+				}
+				if end := strings.IndexByte(text[i+2:], ')'); end >= 0 {
+					return i + 2 + end + 1
+				}
+				return 0
+			}
+		}
+	}
+	return 0
+}
+
+// commandUsage renders one command's path and optional flags, the shape a
+// reader types.
+func commandUsage(path []string, cmd *cobra.Command) string {
+	name := "good-vibes " + cmd.Use
+	if len(path) > 1 {
+		name = "good-vibes " + strings.Join(path[:len(path)-1], " ") + " " + cmd.Use
+	}
+	return strings.TrimSpace(name + " " + flagSummary(cmd))
 }
 
 // runConfigKeys prints the config key table.
@@ -425,37 +614,7 @@ func defaultCell(value string) string {
 	return "`" + value + "`"
 }
 
-// groupNames lists the table names in a stable order for error messages.
-func groupNames() []string {
-	names := make([]string, 0, len(tableGroups))
-	for name := range tableGroups {
-		names = append(names, name)
-	}
-	slices.Sort(names)
-	return names
-}
-
-// commandRows returns the markdown rows for one doc table.
-func commandRows(group string) ([]string, error) {
-	selection, ok := tableGroups[group]
-	if !ok {
-		return nil, fmt.Errorf("unknown group %q; choose one of %s", group, strings.Join(groupNames(), ", "))
-	}
-	root := cli.New(cli.App{})
-	var rows []string
-	for _, top := range root.Commands() {
-		if !selected(top, selection) {
-			continue
-		}
-		rows = append(rows, leafRows(top, nil)...)
-	}
-	if len(rows) == 0 {
-		return nil, fmt.Errorf("group %q selected no commands", group)
-	}
-	return rows, nil
-}
-
-// selected reports whether a top-level command belongs to a table.
+// selected reports whether a top-level command belongs to a section.
 func selected(cmd *cobra.Command, selection tableGroup) bool {
 	if slices.Contains(selection.exclude, cmd.Name()) {
 		return false
@@ -463,45 +622,10 @@ func selected(cmd *cobra.Command, selection tableGroup) bool {
 	return slices.Contains(selection.groupIDs, cmd.GroupID) || slices.Contains(selection.names, cmd.Name())
 }
 
-// leafRows walks a command tree and renders one row per runnable leaf. A parent
-// command such as docs only groups its children, so it gets no row of its own.
-func leafRows(cmd *cobra.Command, parents []string) []string {
-	if cmd.Hidden || cmd.Name() == "help" || cmd.Name() == "completion" {
-		return nil
-	}
-	path := make([]string, 0, len(parents)+1)
-	path = append(path, parents...)
-	path = append(path, cmd.Name())
-	children := cmd.Commands()
-	if len(children) > 0 {
-		var rows []string
-		// A runnable parent, such as docs area, is a command in its own right
-		// and keeps its row above its subcommands.
-		if cmd.RunE != nil || cmd.Run != nil {
-			rows = append(rows, commandRow(path, cmd))
-		}
-		for _, child := range children {
-			rows = append(rows, leafRows(child, path)...)
-		}
-		return rows
-	}
-	return []string{commandRow(path, cmd)}
-}
-
-// commandRow renders one command: its use, its flags, and its short help.
-func commandRow(path []string, cmd *cobra.Command) string {
-	name := "good-vibes " + cmd.Use
-	if len(path) > 1 {
-		name = "good-vibes " + strings.Join(path[:len(path)-1], " ") + " " + cmd.Use
-	}
-	name = strings.TrimSpace(name + " " + flagSummary(cmd))
-	return row("`"+name+"`", cmd.Short)
-}
-
 // flagSummary lists a command's local flags in name order. A flag already
 // spelled out in the Use string is skipped, so ticket's usage line does not
 // repeat its own flags. Global flags such as --dir are documented once in the
-// page's intro and never repeated per row.
+// page's intro and never repeated per command.
 func flagSummary(cmd *cobra.Command) string {
 	var parts []string
 	cmd.LocalFlags().VisitAll(func(flag *pflag.Flag) {

@@ -214,3 +214,185 @@ not change because an older panel ignores an unknown field:
 `lane` is omitted for the sequential lane. `phase`, `task`, and `step` come from the blocking cursor. A run that saved
 no blocker omits the field, so a reader keeps the `pending` and `stop_reason` fallback. See the
 [command reference](commands.md) for the rest of the run record.
+
+## Status feed
+
+`status --json` prints the machine-readable feed the Herdr panel reads, and `status <slug> --json` prints one change.
+The document has a schema `version`, the absolute `project` path, and a `changes` list. Each change carries its title,
+status, `accepted`, task progress overall and per phase, absolute paths for the proposal, design, and latest handoff,
+`depends_on` (`slug`, `state`, `met` from the main tree), `waiting`, and its newest run including parallel lanes. A
+change also carries `complexity` and `risk` (max across phases, else proposal), omitting unrated axes; phases and
+uniform segments carry `complexity`, `complexity_reason`, `risk`, and `risk_reason` (levels `low`, `medium`, `high`).
+Unreadable changes carry an `error` string without failing the command. `version` bumps on breaking changes and a reader
+must refuse an unknown version.
+
+```json
+{
+  "version": 9,
+  "project": "/abs/project",
+  "changes": [{
+    "slug": "herdr-panel", "title": "A good-vibes panel", "status": "implementing",
+    "accepted": true, "tasks_done": 5, "tasks_total": 12,
+    "complexity": "medium", "risk": "low",
+    "depends_on": [{ "slug": "status-feed", "state": "done", "met": true }], "waiting": false,
+    "phases": [{
+      "number": 1, "name": "Phase 1: Feed", "tasks_done": 2, "tasks_total": 2,
+      "state": "done",
+      "complexity": "medium", "complexity_reason": "(the store and the handler share one model)",
+      "risk": "low", "risk_reason": "(unit-tested feed serializer)",
+      "usage": {"duration_seconds": 600, "cost_usd": 0.18, "has_cost": true,
+                "input_tokens": 240000, "fresh_input_tokens": 150000, "output_tokens": 18000,
+                "cache_read_tokens": 90000, "cache_write_tokens": 0, "cache_hit_rate": 0.375},
+      "cost_per_task": 0.09,
+      "tasks": [
+        {"number": 1, "text": "Add the feed", "state": "done",
+         "usage": {"duration_seconds": 300, "cost_usd": 0.09, "has_cost": true,
+                   "input_tokens": 120000, "fresh_input_tokens": 75000, "output_tokens": 9000,
+                   "cache_read_tokens": 45000, "cache_write_tokens": 0, "cache_hit_rate": 0.375}},
+        {"number": 2, "text": "Docs: update the status JSON", "state": "working",
+         "lane": 1, "round": 2, "blocked": false}
+      ],
+      "activity": null,
+      "roles": [{
+        "role": "worker", "harness": "claude", "model": "sonnet", "team": "p1",
+        "usage": {"duration_seconds": 360, "cost_usd": 0.12, "has_cost": true,
+                  "input_tokens": 160000, "fresh_input_tokens": 100000, "output_tokens": 12000,
+                  "cache_read_tokens": 60000, "cache_write_tokens": 0, "cache_hit_rate": 0.375},
+        "cost_share": 1.0, "time_share": 1.0
+      }]
+    }],
+    "segments": [{
+      "state": "done", "first": 1, "last": 1, "tasks_done": 2, "tasks_total": 2,
+      "unlanded": 0,
+      "complexity": "medium", "complexity_reason": "(the store and the handler share one model)",
+      "risk": "low", "risk_reason": "(unit-tested feed serializer)",
+      "usage": {"duration_seconds": 600, "cost_usd": 0.18, "has_cost": true,
+                "input_tokens": 240000, "fresh_input_tokens": 150000, "output_tokens": 18000,
+                "cache_read_tokens": 90000, "cache_write_tokens": 0, "cache_hit_rate": 0.375}
+    }],
+    "files": {"proposal": "/abs/proposal.md", "design": "/abs/design.md", "handoff": null},
+    "run": {
+      "id": "20261102-150405-herdr-panel", "project": "/abs/project",
+      "status": "stopped",
+      "stop_reason": "worker needs you: should this deploy to staging?", "pending": "worker-p1",
+      "phase": 1, "phase_name": "Phase 1: Feed", "task": 1,
+      "task_text": "Add the feed", "round": 1, "max_rounds": 2, "attempt": 1,
+      "verify_fails": 0, "max_verify_fails": 5, "verify": "passed",
+      "checks": [
+        {"name": "lint", "state": "passed", "duration_seconds": 2,
+         "log": "/abs/runs/20261102-150405-herdr-panel/verify-p1-t1-a1.log"},
+        {"name": "test", "state": "failed", "duration_seconds": 12,
+         "tail": "--- FAIL: TestFeed\n    feed_test.go:42: want 3 rows, got 2",
+         "log": "/abs/runs/20261102-150405-herdr-panel/verify-p1-t1-a1.log"},
+        {"name": "build", "state": "queued", "duration_seconds": 0,
+         "log": "/abs/runs/20261102-150405-herdr-panel/verify-p1-t1-a1.log"}
+      ],
+      "review": {"reviewer": "claude:top", "verdict": "approve",
+                 "intent": "Adds the feed and keeps the display seam clean.",
+                 "good": ["One loader feeds every view."], "issues": 0,
+                 "file": "/abs/review.md"},
+      "started": "2026-11-02T15:04:05Z", "updated": "2026-11-02T15:20:00Z",
+      "elapsed_seconds": 955,
+      "usage": {"duration_seconds": 955, "cost_usd": 0.42, "has_cost": true,
+                "input_tokens": 400000, "fresh_input_tokens": 250000, "output_tokens": 30000,
+                "cache_read_tokens": 150000, "cache_write_tokens": 0, "cache_hit_rate": 0.375,
+                "models": [{"model": "claude-sonnet-4-5", "input_tokens": 300000,
+                            "fresh_input_tokens": 190000, "cache_read_tokens": 110000,
+                            "cache_write_tokens": 0, "output_tokens": 24000,
+                            "cost_usd": 0.3, "has_cost": true},
+                           {"model": "gpt-5", "input_tokens": 100000,
+                            "fresh_input_tokens": 60000, "cache_read_tokens": 40000,
+                            "cache_write_tokens": 0, "output_tokens": 6000,
+                            "cost_usd": 0.12, "has_cost": true}]},
+      "cost_per_task": 0.084,
+      "worktree": "/abs/worktree", "branch": "gv/herdr-panel", "terminal": "t16",
+      "wall": {"space": "sp-1", "tab": "tb-1", "run_tab": true},
+      "resume": "good-vibes implement herdr-panel --run 20261102-150405-herdr-panel",
+      "roles": [{"role": "worker", "harness": "claude", "model": "sonnet", "team": "p1",
+                 "usage": {"duration_seconds": 720, "cost_usd": 0.3, "has_cost": true,
+                           "input_tokens": 300000, "fresh_input_tokens": 180000,
+                           "output_tokens": 24000, "cache_read_tokens": 120000,
+                           "cache_write_tokens": 0, "cache_hit_rate": 0.4},
+                 "cost_share": 1.0, "time_share": 1.0}],
+      "lanes": [{
+        "number": 1, "team": "p1", "phase": 1, "phase_name": "Phase 1: Feed",
+        "task": 1, "tasks_done": 1, "tasks_total": 2, "task_text": "Add the feed",
+        "round": 1, "max_rounds": 2, "attempt": 1,
+        "verify_fails": 0, "max_verify_fails": 5,
+        "status": "stopped", "verify": "passed",
+        "checks": [
+          {"name": "lint", "state": "passed", "duration_seconds": 2,
+           "log": "/abs/runs/20261102-150405-herdr-panel/verify-p1-t1-a1.log"}
+        ],
+        "pending": "worker", "worktree": "/abs/worktree-p1", "landed": false,
+        "usage": {"duration_seconds": 600, "cost_usd": 0.18, "has_cost": true,
+                  "input_tokens": 240000, "fresh_input_tokens": 150000, "output_tokens": 18000,
+                  "cache_read_tokens": 90000, "cache_write_tokens": 0, "cache_hit_rate": 0.375},
+        "review": {"reviewer": "claude:top", "verdict": "approve",
+                   "intent": "Adds the feed and keeps the display seam clean.",
+                   "good": ["One loader feeds every view."], "issues": 0,
+                   "file": "/abs/review-p1.md"},
+        "roles": [{"role": "worker", "harness": "claude", "model": "sonnet", "team": "p1",
+                   "usage": {"duration_seconds": 360, "cost_usd": 0.12, "has_cost": true,
+                             "input_tokens": 160000, "fresh_input_tokens": 100000,
+                             "output_tokens": 12000, "cache_read_tokens": 60000,
+                             "cache_write_tokens": 0, "cache_hit_rate": 0.375},
+                   "cost_share": 1.0, "time_share": 1.0}]
+      }]
+    }
+  }]
+}
+```
+
+A run's `review` is null until a reviewer writes a verdict, and `terminal` is null outside the Herdr desktop app. `wall`
+holds the Herdr space and tab that show the run's agents, or is null outside the app and when the wall could not be
+opened. `run_tab` marks a wall that shares the run terminal's tab; it is absent on an older separate-space wall. Run
+spend lives in `usage.cost_usd` as one live total, covering checkpointed work and open in-flight turns.
+
+Each phase carries `state`: `done`, `active`, or `queued`. The binary decides that state and the folding, so every
+reader shows the same phase marks. `segments` groups adjacent phases in one state: `done` and `queued` runs become one
+segment each, and every `active` phase is its own. A segment holds its `state`, `first` and `last` phase numbers, summed
+`tasks_done` and `tasks_total`, the count of `unlanded` lanes, and the summed `usage`.
+
+Each phase also carries `tasks` in design order and `activity`, the phase-level work no single task owns. A task has a
+`number`, `text`, and `state`: `done`, `working`, `review`, or `queued`. The task a run or lane cursor points at also
+carries its `lane`, `round`, and `blocked` when its pending role waits on a person, and any `usage` it recorded.
+`activity` is null unless the run is doing phase-level work; then it carries the `kind` (the saved step: `phase-review`,
+`phase-fix`, `handoff`, `handoff-review`, or `integrate`), its `state` (`working` or `review`), `round`, and `blocked`.
+The binary decides both from the run's saved step, so a finished run marks no task. The final gate carries its `state`
+too: `queued`, `working`, `review`, or `done`. A run also carries `project`, the absolute project folder that owns it,
+so a panel can read that project whatever space is active.
+
+`usage` is always present on the run. On a phase, lane, or role it is omitted when every field is zero. It carries
+`duration_seconds` of active time, `cost_usd`, `has_cost`, `input_tokens`, `output_tokens`, `cache_read_tokens`, and
+`cache_write_tokens`. `fresh_input_tokens` is `input_tokens` minus both cache kinds, floored at zero, and
+`cache_hit_rate` is the cache-read fraction of input, or null when input is zero. Input includes cache-read and
+cache-write tokens; both are subsets, not extra totals. Only Claude Code reports cache writes; every other harness
+reports zero and its writes stay inside fresh input. `models` lists one row per model with that model's tokens,
+`cost_usd`, and `has_cost`, in spend order, and is omitted when the usage records no model. A scope with an unpriced
+model keeps the priced models' spend, so its cost is a lower bound. Run usage sums checkpointed work, unlanded lane
+checkpoints, and any open in-flight window. Phase and lane usage stay scoped to that phase, and a landed lane's source
+checkpoints are already folded into the run. `cost_per_task` on the run and each phase is spend per finished task, or
+null when spend or finished tasks are unknown.
+
+In a parallel group `roles` holds one entry per agent slot per lane: `role` is always the base role (`worker`,
+`reviewer-1`) and `team` is the lane's phase marker (`p3`). Each role also carries `cost_share` and `time_share`, that
+role's fraction of the summed role spend and time, or zero when its cost or time is unknown. Run-wide role usage repeats
+a role name across lanes, so read a lane's or phase's `roles` when you need one agent's numbers. `lanes` holds one entry
+per phase in design order and is `[]` outside a group. Each lane carries its phase number, name, and `team` marker, the
+next `task` and its text, the phase's done and total tasks, the round and limit, a status (`pending`, `running`, `done`,
+or `stopped`), its own `verify` and `pending` role, its worktree, whether it has `landed`, a `usage` block, its newest
+`review`, and the phase's `roles` with per-role usage. A landed lane's worktree is already removed, so its `worktree` is
+empty. When a lane waits on an agent, `run.pending` adds the lane suffix (`reviewer-1-p3`) to the base role so a reader
+can tell two lanes apart. `resume` is the exact command that continues the run. Older runs without `roles` or in-flight
+windows still report checkpoint totals; a missing role split is simply absent.
+
+A run and each lane also carry an optional `blocker` when the turn waits for a person. See
+[Run state](#pending-and-blocker) for its fields and the old-run fallback.
+
+`checks` holds one row per configured verify check on the run cursor, each lane, and the final gate. A row carries its
+`name`, `state` (`queued`, `running`, `passed`, `failed`, `skipped`, or `canceled`), `duration_seconds`, the last lines
+of a failed check's output in `tail`, and the absolute path of the verify log in `log`. A running row's seconds are the
+time it has spent so far. A reused pass adds `reused: true` and `reused_from`, the source that recorded it, such as
+`gate` or `agent p2 t3`, and keeps the original `duration_seconds`. `canceled` is a running row read while the run is
+not running, so a crash mid-check does not show a check running forever; it is never saved.

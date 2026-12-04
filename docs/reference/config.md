@@ -971,17 +971,17 @@ A generated region is a span of a doc whose body a command produces. Two HTML co
 the markers vanish when the doc renders. The name in the markers is the config table name:
 
 ```markdown
-<!-- good-vibes:generated commands-setup -->
+<!-- good-vibes:generated commands -->
 | Command | What it does |
 ...
-<!-- good-vibes:end commands-setup -->
+<!-- good-vibes:end commands -->
 ```
 
 ```toml
-[docs.generated.commands-setup]
+[docs.generated.commands]
 # Argv, not a shell string. It runs from the project root.
-run = ["go", "run", "./tools/docgen", "commands", "--group", "setup"]
-timeout = "60s"   # optional; default 60s
+run = ["go", "run", "./tools/docgen", "commands"]
+timeout = "120s"   # optional; default 60s
 ```
 
 A marker inside a code fence or an indented code block is an example, not a region. `run` prints the region body on

@@ -183,6 +183,7 @@ good-vibes commit rate-limit-api --per task`,
 			sub.GroupID = group
 		}
 	}
+	applyReferenceLong(root)
 	return root
 }
 

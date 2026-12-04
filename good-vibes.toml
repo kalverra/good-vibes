@@ -125,8 +125,9 @@ name = "race"
 run = "go test -race ./..."
 paths = ["**/*.go", "go.mod", "go.sum"]
 
-# The reference tables are generated from the CLI tree and the config schema.
-# `go run` checks the source in this worktree, not a binary installed earlier.
+# The reference docs are generated from the CLI tree, the TUI key maps, and the
+# config schema. `go run` checks the source in this worktree, not a binary
+# installed earlier.
 [[implement.final.verify.checks]]
 name = "docs-generated"
 run = "go run ./cmd/good-vibes docs generate --check"
@@ -258,21 +259,10 @@ list = ["go", "run", "./tools/docgen", "names", "config-keys"]
 match = "prefix"
 timeout = "60s"
 
-[docs.generated.commands-setup]
-# Argv, not a shell string. It runs from the project root.
-run = ["go", "run", "./tools/docgen", "commands", "--group", "setup"]
-timeout = "120s"
-
-[docs.generated.commands-changes]
-run = ["go", "run", "./tools/docgen", "commands", "--group", "changes"]
-timeout = "120s"
-
-[docs.generated.commands-docs]
-run = ["go", "run", "./tools/docgen", "commands", "--group", "docs"]
-timeout = "120s"
-
-[docs.generated.commands-hooks]
-run = ["go", "run", "./tools/docgen", "commands", "--group", "hooks"]
+[docs.generated.commands]
+# The whole commands reference, from the CLI tree and the TUI key maps. Argv,
+# not a shell string. It runs from the project root.
+run = ["go", "run", "./tools/docgen", "commands"]
 timeout = "120s"
 
 [docs.generated.config-keys]

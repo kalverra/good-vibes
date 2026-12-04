@@ -239,8 +239,9 @@ flowchart LR
 
 ### Generate this repo's references
 
-`tools/docgen` gains whole-doc generators. Each prints front matter, an H1, a short intro, and the body, so
-`docs/reference/*.md` becomes one region per doc. Each doc's facts move to the code that owns them:
+`tools/docgen` gains whole-doc generators. Each prints the region body for one doc: a short intro and every section, so
+`docs/reference/*.md` becomes one region per doc. The doc keeps its front matter and H1, which lint allows outside the
+region. Each doc's facts move to the code that owns them:
 
 | Doc | Source of truth | Where its prose moves |
 |---|---|---|
@@ -401,7 +402,7 @@ and key maps)
 
 Risk: low (the drift check and docgen golden tests catch every mismatch; help text is user-visible but reviewable)
 
-- [ ] Move each command's reference prose into its `Long` help, generate `docs/reference/commands.md` whole from the CLI
+- [x] Move each command's reference prose into its `Long` help, generate `docs/reference/commands.md` whole from the CLI
       tree and the TUI key maps with `generated: true`, and drop the per-group regions from `good-vibes.toml`.
 
 ### Phase 6: Generate the config, run-state, and front-matter references

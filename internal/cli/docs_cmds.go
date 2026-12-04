@@ -816,7 +816,7 @@ func (c *command) docsIndexCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:     "index",
 		Short:   "Write the docs index",
-		Long:    "Writes docs/llms.txt, one <type dir>/llms.txt per type with own_map set, one <type dir>/areas/<area>.txt per ADR area when docs.areas is declared, and, when docs.nav is set, the site nav file.",
+		Long:    "Writes `docs/llms.txt`, one `<type dir>/llms.txt` per type with `own_map` set, one `<type dir>/areas/<area>.txt` per ADR area when `docs.areas` is declared, and, when `docs.nav` is set, the site nav file.",
 		Example: `good-vibes docs index`,
 		Args:    cobra.NoArgs,
 		RunE: func(_ *cobra.Command, _ []string) error {
@@ -845,7 +845,7 @@ func (c *command) docsGenerateCmd() *cobra.Command {
 			"With no names it regenerates every region; names select docs.generated\n" +
 			"tables. --check reports drift and exits non-zero without writing.",
 		Example: `good-vibes docs generate
-good-vibes docs generate commands-setup
+good-vibes docs generate commands
 good-vibes docs generate --check`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			tree, loaded, dir, err := c.docsTree()

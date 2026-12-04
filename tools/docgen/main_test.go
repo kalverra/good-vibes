@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -87,51 +86,37 @@ tickets.<system>.fetch | [] | arg
 	assert.Contains(t, err.Error(), "tickets.<system>.fetch")
 }
 
-func TestLeafRowsKeepsRunnableParent(t *testing.T) {
+func TestWriteCommands(t *testing.T) {
 	t.Parallel()
-	parent := &cobra.Command{
-		Use:   "area",
-		Short: "Show areas",
-		RunE:  func(*cobra.Command, []string) error { return nil },
-	}
-	parent.AddCommand(&cobra.Command{
-		Use:   "set <area>",
-		Short: "Set an area",
-		RunE:  func(*cobra.Command, []string) error { return nil },
-	})
+	var out strings.Builder
+	require.NoError(t, writeCommands(&out))
+	doc := out.String()
 
-	rows := leafRows(parent, []string{"docs"})
-
-	require.Len(t, rows, 2)
-	assert.Contains(t, rows[0], "good-vibes docs area")
-	assert.NotContains(t, rows[0], "good-vibes docs area set")
-	assert.Contains(t, rows[1], "good-vibes docs area set")
+	assert.Contains(t, doc, "## Setup")
+	assert.Contains(t, doc, "### `good-vibes init`")
+	assert.Contains(t, doc, "### `good-vibes skills install`")
+	assert.Contains(t, doc, "## Changes")
+	assert.Contains(t, doc, "### `good-vibes implement`")
+	assert.Contains(t, doc, "### `good-vibes watch`")
+	assert.Contains(t, doc, "## Docs")
+	assert.Contains(t, doc, "### `good-vibes docs area set`")
+	assert.Contains(t, doc, "## Git hooks")
+	assert.Contains(t, doc, "### `good-vibes hooks print`")
+	assert.Contains(t, doc, "## Exit codes")
+	assert.NotContains(t, doc, "### `good-vibes help`")
+	assert.NotContains(t, doc, "### `good-vibes completion`")
 }
 
-func TestCommandRows(t *testing.T) {
+func TestWriteCommandsLongHelpAndKeys(t *testing.T) {
 	t.Parallel()
-	setup, err := commandRows("setup")
-	require.NoError(t, err)
-	joined := strings.Join(setup, "\n")
-	assert.Contains(t, joined, "| `good-vibes init")
-	assert.Contains(t, joined, "| `good-vibes skills install")
-	assert.NotContains(t, joined, "good-vibes docs list")
-	assert.NotContains(t, joined, "good-vibes hooks print")
+	var out strings.Builder
+	require.NoError(t, writeCommands(&out))
+	doc := out.String()
 
-	changes, err := commandRows("changes")
-	require.NoError(t, err)
-	joined = strings.Join(changes, "\n")
-	assert.Contains(t, joined, "good-vibes implement")
-	assert.Contains(t, joined, "good-vibes watch")
-	assert.Contains(t, joined, "good-vibes accept <slug> --by <names> [--in <url>]")
-
-	hooks, err := commandRows("hooks")
-	require.NoError(t, err)
-	assert.Len(t, hooks, 1)
-	assert.Contains(t, hooks[0], "good-vibes hooks print")
-
-	_, err = commandRows("nope")
-	require.Error(t, err)
+	assert.Contains(t, doc, "Checks one change, or every active change")
+	assert.Contains(t, doc, "#### Dashboard keys")
+	assert.Contains(t, doc, "#### Landing keys")
+	assert.Contains(t, doc, "#### Landing recovery keys")
 }
 
 func TestRunNames(t *testing.T) {
