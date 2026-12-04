@@ -6,6 +6,7 @@ import (
 	"flag"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -214,6 +215,47 @@ func TestBuildCountsEveryFinalRound(t *testing.T) {
 	assert.Equal(t, 2, digest.Coverage.Findings)
 	require.Len(t, digest.Clusters, 1)
 	assert.Equal(t, 1, digest.Clusters[0].RepeatedNextRound, "the round-1 final finding came back in round 2")
+}
+
+func TestBuildCountsDocsPassFindingsApart(t *testing.T) {
+	t.Parallel()
+
+	project := t.TempDir()
+	runID := "20261101-090000-docs-pass"
+	dir := filepath.Join(project, ".good-vibes", "runs", runID)
+	require.NoError(t, os.MkdirAll(dir, 0o750))
+	state := `{"id":"` + runID + `","slug":"docs-pass","started":"2026-11-01T09:00:00Z",` +
+		`"updated":"2026-11-01T09:30:00Z"}`
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "state.json"), []byte(state), 0o600))
+
+	files := map[string]string{
+		"final-review-r1-1.md": "---\nverdict: changes\nreviewer: claude@sonnet\n---\n\n## Bad\n\n" +
+			"- [Correctness] internal/api/server.go:42 — Handler drops a write error. Fix: return it.\n",
+		"final-docs-r1.md": "---\nverdict: changes\nreviewer: docs:claude@sonnet\n---\n\n## Bad\n\n" +
+			"- [Docs] docs/concepts/api.md — Says the gateway retries; it now fails fast. Fix: update the retry paragraph.\n",
+	}
+	for name, verdict := range files {
+		require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(verdict), 0o600))
+	}
+
+	digest, err := Build(orchestrate.NewStore(project), Options{Now: fixedNow, ProjectDir: project, Full: true})
+	require.NoError(t, err)
+	assert.Equal(t, 2, digest.Coverage.ReviewFiles)
+	assert.Equal(t, 2, digest.Coverage.Findings)
+
+	var docsFinding *Finding
+	for _, cluster := range digest.Clusters {
+		for i := range cluster.Findings {
+			if strings.HasSuffix(cluster.Findings[i].File, "final-docs-r1.md") {
+				docsFinding = &cluster.Findings[i]
+			}
+		}
+	}
+	require.NotNil(t, docsFinding, "the docs pass verdict is a review file analyze reads")
+	assert.Equal(t, scopeFinal, docsFinding.Scope)
+	assert.Equal(t, 1, docsFinding.Round)
+	assert.Equal(t, "docs:claude@sonnet", docsFinding.Reviewer)
+	assert.Equal(t, "Docs", docsFinding.Category)
 }
 
 func TestBuildWithoutRuns(t *testing.T) {

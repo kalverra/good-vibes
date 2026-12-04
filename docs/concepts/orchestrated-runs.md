@@ -502,8 +502,8 @@ handoff, and final reviews; set it in the user config to use the same file every
 front matter is dropped, and a missing file stops the run. A reviewer sees that context on the first turn of its
 conversation only, like the design. Resumed turns carry the new task, diff packet, and verify summary without repeating
 the documents or the standards. Review-stage lenses join that block after the files, one `### Lens: <title>` section
-each. A lens with `review` in `stages`, or no `stages`, reaches every reviewer; unusable guidance stops the run, and a
-custom template must render it.
+each. A lens with `review` in `stages`, or no `stages`, reaches every code reviewer; unusable guidance stops the run,
+and a custom template must render it.
 
 The default templates tell reviewers not to re-run test suites, linters, or check commands, and to stop immediately
 after writing the verdict instead of reading the file back. Reviewers still read the worktree and may cite files.
@@ -515,16 +515,17 @@ as `<stem>-<n>.prompt.md` beside its verdict and archived with it, so a cut prom
 
 `implement.prompts.reviewer` and `implement.prompts.handoff_reviewer` replace the task and handoff prompt templates.
 `implement.prompts.final_reviewer` replaces the whole-change review template, and `implement.prompts.final_worker`
-replaces the final fix template. The final reviewer template also receives `.DocsMap`, `.TouchedDocs`, and
+replaces the final fix template. A custom final reviewer template also receives `.DocsMap`, `.TouchedDocs`, and
 `.ImpactDocs`: the docs map scanned from the worktree, the docs paths the run diff changed, and the docs whose `covers`
 entries the diff touched without editing the doc. `.DocsMap` is empty on a resumed reviewer conversation and when the
-scan fails; `.TouchedDocs` and `.ImpactDocs` are set on every turn. A template that renders `.ImpactDocs` opts into doc
-verdicts: each listed doc needs a `## Docs checked` line, and a `stale` one becomes a `[Docs]` issue. A template that
-never renders the list keeps today's behavior, and its docs are not judged. The reviewer templates receive the prompt
-fields plus `.Context`; the task-review template also receives `.Scope`, which is `task` or `phase`. An override must
-render `.Context` when review context or a review-stage lens is set. Templates no longer receive `.Mode`: a custom
-template that still uses it fails to render. An override that drops the verdict instructions makes reviewers write no
-usable verdict, which sends the work back. See [configuration](../reference/config.md#reviewer-standards-and-prompts).
+scan fails; `.TouchedDocs` and `.ImpactDocs` are set on every turn. The embedded default no longer renders them, because
+the docs pass owns that judgment. A custom template that renders `.ImpactDocs` opts into doc verdicts: each listed doc
+needs a `## Docs checked` line, and a `stale` one becomes a `[Docs]` issue. A template that never renders the list keeps
+today's behavior, and its docs are not judged. The reviewer templates receive the prompt fields plus `.Context`; the
+task-review template also receives `.Scope`, which is `task` or `phase`. An override must render `.Context` when review
+context or a review-stage lens is set. Templates no longer receive `.Mode`: a custom template that still uses it fails
+to render. An override that drops the verdict instructions makes reviewers write no usable verdict, which sends the work
+back. See [configuration](../reference/config.md#reviewer-standards-and-prompts).
 
 ### Review verdicts
 
@@ -1300,8 +1301,8 @@ The summary covers:
 - **Ship**: the base sync (`main a1b2c3 → d4e5f6`, resolved files, folded checkpoints), the branch's commit count and
   signature state, and what the recipe did: merged base tip, checked-out or kept branch, pushed base, or the PR link.
 - **Docs checked**: each doc whose coverage the diff touched, with `updated` when the final diff edits it, or
-  `still true:` and the reasons the final reviewers gave, or `not judged` when no reviewer settled it. The section is
-  absent when the gate had no docs on its list.
+  `still true:` and the reasons the docs pass or a custom reviewer gave, or `not judged` when none settled it. The
+  section is absent when the gate had no docs on its list.
 
 The summary is folded into the last checkpoint, so it lands with the branch when the run is replayed. A copy stays in
 `.good-vibes/runs/<id>/summary.md`. A run that stops inside the gate also writes a summary, to the run folder only, with

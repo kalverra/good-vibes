@@ -148,8 +148,8 @@ sequenceDiagram
   rules, and its ranking drops `Docs`. `finalDocsAsked` then reads false for the default template, so the gate ignores
   stray doc verdicts from code reviewers. A custom template that still renders `.ImpactDocs` keeps working, and its
   verdicts merge beside the docs pass.
-- **Config.** `implement.final.docs_pass` defaults to `true`. With `false`, the gate behaves as before: doc verdicts
-  come only from a reviewer template that asks for them.
+- **Config.** `implement.final.docs_pass` defaults to `true`. With `false`, doc verdicts come only from a reviewer
+  template that asks for them; the embedded default asks for none.
 - **analyze.** `parseReviewName` reads `final-docs-r<k>.md` as final scope with reviewer 0 and round `k`, so doc
   findings stay countable on their own.
 
@@ -369,7 +369,7 @@ round)
       `implement.final.docs_pass` key, and verdict merging through `applyDocVerdicts`, `missingDocIssues`, and the
       re-ask. Docs: update the final gate section of `docs/concepts/orchestrated-runs.md` and the key in
       `docs/reference/config.md`.
-- [ ] Drop the docs map, touched docs, impact list, doc rules, and the `Docs` rank from the default `final-reviewer.md`,
+- [x] Drop the docs map, touched docs, impact list, doc rules, and the `Docs` rank from the default `final-reviewer.md`,
       and teach `analyze` to parse `final-docs-r<k>.md`. Amend `GLOSSARY.md`: **Impact list** and **Doc verdict** name
       the docs pass as the judge. Amend `ARCHITECTURE.md`: add the docs pass to the reviewer roles in the Lenses diagram
       and the invariant on who keeps docs true. Amend the README flow diagram so the docs pass judges doc impact and the

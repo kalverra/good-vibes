@@ -546,7 +546,7 @@ func (l *lane) finalReview(
 }
 
 // finalDocsPass runs the round's one docs-only review. It owns the doc judgment
-// the code reviewers hold today: it reads the impact list, the touched docs,
+// the code reviewers used to hold: it reads the impact list, the touched docs,
 // the docs map, and the doc rules, then writes final-docs-r<k>.md. A listed doc
 // without a verdict gets one re-ask in the same session, as the code reviewer
 // doc re-ask does. The verdict joins the round with the label docs:<spec>.

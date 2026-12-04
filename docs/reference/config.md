@@ -693,15 +693,15 @@ receives `.Scope`, which is `task` or `phase`. The task, phase, and final review
 file is generated. A template that reads `.Diff` as patch text, or still uses `.DiffStat`, `.DiffPath`, or `.LargeDiff`,
 fails to render. The final reviewer template also receives `.DocsMap`, the docs map scanned from the run worktree,
 `.TouchedDocs`, the docs paths the run diff changed, and `.ImpactDocs`, the docs whose `covers` entries the diff touched
-without editing the doc. `.DocsMap` is empty on a resumed reviewer conversation and when the docs scan fails, so render
-the section conditionally. `.TouchedDocs` and `.ImpactDocs` are set on every turn. A custom final reviewer template opts
-into doc verdicts by rendering `.ImpactDocs`: each listed doc then needs a `## Docs checked` line, and a `stale` one
-becomes a `[Docs]` issue. A listed doc left without a readable line is re-asked once in the reviewer's own session with
-the embedded, non-configurable `final-reviewer-docs` prompt. A template that never renders the list keeps working, and
-its docs are not judged. An override must render `{{.Context}}` when `review_context` or a review-stage lens is set; the
-error names whichever one is missing. Otherwise the run stops at start. Templates no longer receive `.Mode`; remove it
-from a custom template or rendering fails. An override that drops the verdict instructions makes reviewers write no
-usable verdict, which sends the work back to the worker.
+without editing the doc. `.DocsMap` is empty on a resumed turn or a failed scan, so render it conditionally.
+`.TouchedDocs` and `.ImpactDocs` are set on every turn, but the embedded default renders none of them; the docs pass
+owns that judgment. A custom template opts into doc verdicts by rendering `.ImpactDocs`: each listed doc then needs a
+`## Docs checked` line, and a `stale` one becomes a `[Docs]` issue. A listed doc left without a readable line is
+re-asked once in the reviewer's own session with the embedded, non-configurable `final-reviewer-docs` prompt. A template
+that never renders the list keeps working, and its docs are not judged. An override must render `{{.Context}}` when
+`review_context` or a review-stage lens is set; the error names whichever one is missing. Otherwise the run stops at
+start. Templates no longer receive `.Mode`; remove it from a custom template or rendering fails. An override that drops
+the verdict instructions makes reviewers write no usable verdict, which sends the work back to the worker.
 
 `implement.ui` chooses what the terminal shows: `auto` uses the live dashboard on a terminal and plain output otherwise,
 `dashboard` forces the live view, and `plain` streams runner lines and harness output. `--ui` overrides it for one run.

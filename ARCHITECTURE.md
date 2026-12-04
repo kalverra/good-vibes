@@ -148,7 +148,9 @@ flowchart TD
 ```
 
 The design is the contract; a handoff carries state between phases. A guarded high-level doc changes only under an
-accepted proposal that lists it in `amends`.
+accepted proposal that lists it in `amends`. The final gate's docs pass judges the impact list; a code reviewer does not
+judge docs unless a custom template renders `.ImpactDocs`. A stale doc verdict becomes a `[Docs]` issue the final worker
+fixes.
 
 ## Cross-cutting concerns
 
@@ -174,10 +176,11 @@ flowchart LR
   FILE[repo guidance file] --> LENS
   LENS -->|"what sections does this stage add?"| SCAFFOLD[scaffold: a ## section with the guidance in a comment]
   LENS -->|"is each lens section filled?"| CHECK[check: status gate, then a finding per gap]
-  LENS -->|"what guidance do reviewers get?"| REVIEW[reviewer, handoff-reviewer, final-reviewer: a Lens block in Context]
+  LENS -->|"what guidance do reviewers get?"| REVIEW[reviewer, handoff-reviewer, final-reviewer: a Lens block in Context;<br/>final-docs: the embedded doc rules]
 ```
 
-A lens feeds the scaffold, `check`, and every reviewer; no lenses leaves all three unchanged.
+A lens feeds the scaffold, `check`, and every code reviewer; the docs pass carries its own doc rules. No lenses leaves
+all three unchanged.
 
 ### Harness adapters
 

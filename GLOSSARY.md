@@ -135,16 +135,16 @@ _Avoid:_ mapping, sources
 ## Impact list
 
 The docs a diff must re-check: docs whose `covers` entries hold a changed path and that the diff did not edit. Decision
-docs never appear. `good-vibes docs impact` prints the list in a session, and a run's final reviewer judges every doc on
-it.
+docs never appear. `good-vibes docs impact` prints the list in a session, and a run's docs pass judges every doc on it.
 
 _Avoid:_ affected docs, touched docs
 
 ## Doc verdict
 
-A final reviewer's line for one doc on the impact list: `still true: <why>` or `stale: <what is wrong and the fix>`.
-Verdicts live under `## Docs checked`. A stale verdict becomes a `[Docs]` issue. A missing one is the reviewer's gap:
-the binary asks that reviewer again once, then raises one `[Docs]` issue naming the docs it still skipped.
+The docs pass's line for one doc on the impact list: `still true: <why>` or `stale: <what is wrong and the fix>`.
+Verdicts live under `## Docs checked`. A stale verdict becomes a `[Docs]` issue. A missing one is the pass's gap: the
+binary asks the docs pass again once, then raises one `[Docs]` issue naming the docs it still skipped. A custom final
+reviewer template that renders `.ImpactDocs` is held to the same verdicts.
 
 _Avoid:_ doc check, doc finding
 

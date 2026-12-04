@@ -48,7 +48,7 @@ two halves: the cheap check that catches the common failure, and the judgment on
 | Explain what code cannot | `budget-lines`, `budget-spans` | Is this a concept, or a retelling of the code? |
 | Generate what can be | `hand-table`, a stale generated region | Which other facts are mechanical? |
 | Little code, tested code | `budget-fences`, the fence checks | Does this example earn its place? |
-| Stay true | `names-path`, vocabulary names, generated drift, the final reviewer | Does the prose match the code? |
+| Stay true | `names-path`, vocabulary names, generated drift, the docs pass | Does the prose match the code? |
 | Easy to find | `summary`, the ADR map, `good-vibes docs get` | Do the title and summary say what a reader seeks? |
 | One home per fact | `covers-overlap` | Does another doc already own this rule, or does it belong in a code comment? |
 
@@ -233,13 +233,14 @@ fine by hand and change rarely; a curated subset can still be generated, since a
 A doc is the system as it is now, so the question is not when someone last read it but whether the current diff makes it
 wrong.
 
-- **In a run**, the final reviewer gets the impact list on every turn: the docs whose `covers` entries hold a changed
-  path and that the diff did not edit. It opens each one and writes `still true: <why>` or
+- **In a run**, the docs pass gets the impact list on every round: the docs whose `covers` entries hold a changed path
+  and that the diff did not edit. It opens each one and writes `still true: <why>` or
   `stale: <what is wrong and the fix>` under `## Docs checked`. A stale doc becomes a `[Docs]` finding and starts a fix
   round; once the worker edits it, the doc is in the diff and drops off the next list. An added or raised
   [`budget` override](../reference/doc-front-matter.md#budget-overrides) is a `[Docs]` finding too, unless its reason
   holds: the doc still needs the room, and the reason says what for. The docs map and the list of docs the run touched
-  are the fallback for docs with no `covers` entry; a reviewer sees them on its first turn only.
+  are the fallback for docs with no `covers` entry; the docs pass sees them on every round, and a custom final reviewer
+  sees them on its first turn only.
 - **In a session**, run `good-vibes docs impact --base <change base>` before writing the close-out. It lists the docs
   whose `covers` entries the change touched and that the change did not edit. Open each one, update the ones the change
   made wrong, and list each verdict in the close-out's `Docs checked` section as `updated` or `still true: <why>`.

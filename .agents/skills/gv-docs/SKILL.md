@@ -22,7 +22,7 @@ only you can make.
    checks run each sample. Prefer a sample that runs; mark one `good-vibes:unchecked` only when it cannot be made true.
    Then ask whether the sample earns its place at all.
 4. **Stay true.** `names-path` and the vocabulary findings (`names-<vocab>`) catch a name that no longer exists, and
-   `good-vibes check` reports a stale generated region and a stale map. The final reviewer reads the docs a diff leaves
+   `good-vibes check` reports a stale generated region and a stale map. The docs pass reads the docs a diff leaves
    alone. After lint passes, judge whether the prose still matches the code.
 5. **Easy to find.** `summary` keeps the one sentence the map shows, and the ADR map keeps history out of the living
    docs. Judge whether the title and summary use the words a reader would search for.

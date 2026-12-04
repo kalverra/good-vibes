@@ -40,7 +40,7 @@ flowchart LR
 
     subgraph I["3. Implement (isolated worktree)"]
         I1["Binary: Run pre-checks and dispatch<br/>next task (or parallel lanes)"]
-        I2["Worker Agent: Implement vertical slice<br/>(code, tests, docs) + task note"]
+        I2["Worker Agent: Implement vertical slice<br/>(code, tests, named docs) + task note"]
         I3["Binary: Turn guard and verify gate<br/>(fixers, linters, tests)"]
         I4["Reviewer Agent: Review diff packet<br/>(per task, phase, or final gate)"]
         I5["Binary: Tick box, checkpoint,<br/>phase handoff, and final gate"]
@@ -54,7 +54,7 @@ flowchart LR
     end
 
     subgraph DOC["4. Document and Close"]
-        DOC1["Final Reviewer + Worker: Judge doc impact<br/>and update stale docs in docs/"]
+        DOC1["Docs Pass + Worker: Judge doc impact<br/>and update stale docs in docs/"]
         DOC2["Binary: Lint docs, refresh llms.txt,<br/>fold into ADR, and delete changes/slug/"]
         DOC3["Binary / Human: Ship branch<br/>(merge, checkout, or PR)"]
         DOC1 --> DOC2
@@ -138,7 +138,7 @@ See [Orchestrated runs](docs/concepts/orchestrated-runs.md) and
   domain terms and `_Avoid:_` words so code and docs share one vocabulary. Both (and `README.md`) are guarded and fail
   `good-vibes check` unless an accepted proposal lists them in `amends`.
 - **Coverage, impact, and drift checks.** Every doc carries YAML front matter (`id`, `title`, `type`, one-sentence
-  `summary`, and optional `covers` paths). In the final gate, the final reviewer receives the **impact list** of
+  `summary`, and optional `covers` paths). In the final gate, the **docs pass** receives the **impact list** of
   untouched docs whose `covers` paths changed and writes a verdict (`still true` or `stale`) for each; stale docs
   trigger a fix round. Generated regions, backticked paths, and code fences are verified automatically.
 - **Permanent ADRs in `docs/decisions/`.** When a change finishes, auto-close (or `good-vibes done <slug>`) folds

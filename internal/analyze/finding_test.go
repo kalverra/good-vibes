@@ -131,7 +131,12 @@ func TestParseReviewName(t *testing.T) {
 		{"final-review-2.md", reviewMeta{scope: scopeFinal, reviewer: 2}, true},
 		{"final-review-r1-1.md", reviewMeta{scope: scopeFinal, round: 1, reviewer: 1}, true},
 		{"final-review-r10-2.md", reviewMeta{scope: scopeFinal, round: 10, reviewer: 2}, true},
+		{"final-docs-r1.md", reviewMeta{scope: scopeFinal, round: 1}, true},
+		{"final-docs-r10.md", reviewMeta{scope: scopeFinal, round: 10}, true},
 		{"final-review-r1-1-docs.md", reviewMeta{}, false},
+		{"final-docs-r1-docs.md", reviewMeta{}, false},
+		{"final-docs-r1.log", reviewMeta{}, false},
+		{"final-docs-r1.prompt.md", reviewMeta{}, false},
 		{"review-t1-a1-1.prompt.md", reviewMeta{}, false},
 		{"review-t1-a1-1.log", reviewMeta{}, false},
 	}

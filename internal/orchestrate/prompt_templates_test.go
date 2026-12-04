@@ -283,72 +283,37 @@ Name the rule in every finding.
 	assert.Contains(t, handoff, "## Verdict")
 }
 
-// TestDefaultFinalReviewerTemplateDocsSection checks that a fresh prompt
-// carries the map and the touched docs, while a turn without a fresh map omits
-// the section and the docs ranking still names Docs.
-func TestDefaultFinalReviewerTemplateDocsSection(t *testing.T) {
+// TestDefaultFinalReviewerTemplateOmitsDocs checks that the embedded final
+// reviewer leaves docs to the docs pass: no map, no impact list, no doc rules,
+// and no Docs rank.
+func TestDefaultFinalReviewerTemplateOmitsDocs(t *testing.T) {
 	t.Parallel()
 	prompts, err := loadConfigPrompts(config.Config{}, t.TempDir())
 	require.NoError(t, err)
+	assert.False(t, prompts.finalDocsAsked, "the default template is not held to doc verdicts")
 
-	base := finalReviewerPrompt{
+	prompt, err := renderPrompt(prompts.finalReviewer, finalReviewerPrompt{
 		Slug:        "rate-limit-api",
 		Reviewer:    "claude:top",
 		Number:      1,
 		VerdictPath: "/tmp/final.md",
+		DocsMap:     "# demo\n\n## Concept\n\n- [Limits](concepts/limits.md): How limits apply.\n",
 		TouchedDocs: []string{"docs/concepts/limits.md"},
-	}
-	fresh := base
-	fresh.DocsMap = "# demo\n\n## Concept\n\n- [Limits](concepts/limits.md): How limits apply.\n"
-	prompt, err := renderPrompt(prompts.finalReviewer, fresh)
-	require.NoError(t, err)
-	assert.Contains(t, prompt, "## Docs\n")
-	assert.Contains(t, prompt, "This change touched: docs/concepts/limits.md")
-	assert.Contains(t, prompt, "[Limits](concepts/limits.md)")
-	assert.Contains(t, prompt, "Cross-doc duplication")
-	assert.Contains(t, prompt, "Code-retelling in `docs/`")
-	assert.Contains(t, prompt, "Glossary scope")
-	assert.Contains(t, prompt, "Tests, Docs, Performance")
-
-	resumed := base
-	resumed.DocsMap = ""
-	prompt, err = renderPrompt(prompts.finalReviewer, resumed)
-	require.NoError(t, err)
-	assert.NotContains(t, prompt, "## Docs\n")
-	assert.NotContains(t, prompt, "This change touched: docs/concepts/limits.md")
-	assert.NotContains(t, prompt, "Cross-doc duplication")
-}
-
-// TestDefaultFinalReviewerTemplateImpactDocs checks that the impact list
-// reaches a reviewer on every turn, fresh or resumed, and that the stale
-// verdict shape appears in the verdict instructions.
-func TestDefaultFinalReviewerTemplateImpactDocs(t *testing.T) {
-	t.Parallel()
-	prompts, err := loadConfigPrompts(config.Config{}, t.TempDir())
-	require.NoError(t, err)
-	assert.True(t, prompts.finalDocsAsked)
-
-	base := finalReviewerPrompt{
-		Slug:        "rate-limit-api",
-		Reviewer:    "claude:top",
-		Number:      1,
-		VerdictPath: "/tmp/final.md",
 		ImpactDocs: []docs.ImpactDoc{{
 			Rel:     "docs/concepts/living-docs.md",
 			Entries: []string{"internal/docs"},
 			Changed: []string{"internal/docs/lint.go", "internal/docs/names.go"},
 		}},
-	}
-	fresh := base
-	fresh.DocsMap = "# demo\n\n## Concept\n\n- [Limits](concepts/limits.md): How limits apply.\n"
-	for name, data := range map[string]finalReviewerPrompt{"fresh": fresh, "resumed": base} {
-		prompt, err := renderPrompt(prompts.finalReviewer, data)
-		require.NoError(t, err)
-		assert.Contains(t, prompt, "## Docs to check\n\nEach doc below covers code this diff changed", name)
-		assert.Contains(t, prompt, "- docs/concepts/living-docs.md (internal/docs: lint.go, names.go)", name)
-		assert.Contains(t, prompt, "still true: <why>", name)
-		assert.Contains(t, prompt, "## Docs checked", name)
-	}
+	})
+	require.NoError(t, err)
+	assert.NotContains(t, prompt, "## Docs to check")
+	assert.NotContains(t, prompt, "## Docs checked")
+	assert.NotContains(t, prompt, "## Docs\n")
+	assert.NotContains(t, prompt, "[Limits](concepts/limits.md)")
+	assert.NotContains(t, prompt, "Cross-doc duplication")
+	assert.NotContains(t, prompt, "Code-retelling in `docs/`")
+	assert.NotContains(t, prompt, "Glossary scope")
+	assert.Contains(t, prompt, "Correctness, Architecture/Design, Tests, Performance, Naming/Comments")
 }
 
 // TestDefaultFinalReviewerDocsTemplate checks that the doc re-ask prompt names

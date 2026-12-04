@@ -576,6 +576,48 @@ Add per-key limits.
 	return dir, cfg
 }
 
+// finalReviewerDocsCustom keeps the code reviewer on the doc re-ask path. The
+// embedded default leaves doc verdicts to the docs pass, so a test that covers
+// a reviewer's own doc verdicts installs this template instead.
+const finalReviewerDocsCustom = `# Final review: {{printf "%q" .Slug}}
+
+You are final reviewer {{.Number}} ({{.Reviewer}}) for the change {{printf "%q" .Slug}}.
+
+## Verdict
+
+Write the verdict file: {{.VerdictPath}}
+
+Use verdict: approve only when the change is ready. Use verdict: changes when it is not, and add a ## Bad section.
+Rank findings: Correctness, Architecture/Design, Tests, Docs.
+
+## Docs to check
+
+{{if .ImpactDocs}}{{.ImpactDocList}}{{else}}No doc covers the changed code.{{end}}
+
+Give each listed doc one line under ## Docs checked, still true: <why> or stale: <what is wrong and the fix>.
+{{if .DocsMap}}
+## Docs
+
+{{.DocsMap}}{{end}}
+
+## Diff since the run base
+
+{{.Diff.Files}} files changed. Read {{.Diff.SourcePath}}.
+
+## Before you stop
+
+Write {{.VerdictPath}}, then stop your turn. Do not call read_file to inspect the written file.
+`
+
+// useFinalReviewerDocs switches a run to a custom final reviewer template that
+// still asks for doc verdicts.
+func useFinalReviewerDocs(t *testing.T, dir string, cfg *config.Config) {
+	t.Helper()
+	const name = "final-reviewer-docs.md"
+	require.NoError(t, fsx.WriteFile(filepath.Join(dir, name), []byte(finalReviewerDocsCustom)))
+	cfg.Implement.Prompts.FinalReviewer = name
+}
+
 // startRun starts a default run against a fake harness.
 func startRun(
 	t *testing.T,
@@ -1638,7 +1680,7 @@ func finalGatePrompt(t *testing.T, fake *fakeHarness) string {
 	return prompt
 }
 
-func TestRunFinalReviewPromptCarriesDocs(t *testing.T) {
+func TestRunFinalReviewPromptOmitsDocs(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProject(t)
 	commitLimitsDoc(t, dir)
@@ -1660,24 +1702,28 @@ func TestRunFinalReviewPromptCarriesDocs(t *testing.T) {
 
 	prompt := finalGatePrompt(t, fake)
 	require.NotEmpty(t, prompt)
-	assert.Contains(t, prompt, "## Docs")
-	assert.Contains(t, prompt, "docs/concepts/limits.md", "the touched-docs list names the doc")
-	assert.Contains(
-		t,
-		prompt,
-		"[Limits](concepts/limits.md): How limits apply per key.",
-		"the map comes from a fresh scan of the worktree",
-	)
-	assert.Contains(t, prompt, "Tests, Docs, Performance")
+	assert.NotContains(t, prompt, "## Docs", "the code reviewer leaves docs to the docs pass")
+	assert.NotContains(t, prompt, "Cross-doc duplication")
+	assert.NotContains(t, prompt, "Tests, Docs, Performance")
+	assert.Contains(t, prompt, "Tests, Performance", "the ranking drops Docs")
 }
 
-func TestRunFinalReviewDocsMapOmitsADRs(t *testing.T) {
+func TestRunFinalDocsPassMapOmitsADRs(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProject(t)
+	commitWorkDoc(t, dir)
 	commitLimitsDoc(t, dir)
 	commitADR(t, dir)
 	cfg.Implement.Final.Reviewers = []string{"fake"}
+	cfg.Implement.Final.DocsPass = true
 	fake := &fakeHarness{}
+	fake.onReviewer = func(_ *fakeHarness, path string) error {
+		if strings.HasSuffix(path, "final-docs-r1.md") {
+			return writeVerdictWithDocs(path, "approve",
+				"docs/concepts/work.md — still true: the docs pass read it.")
+		}
+		return nil
+	}
 
 	run, output, err := startRun(t, dir, cfg, fake, false)
 	require.NoError(t, err, output)
@@ -1685,6 +1731,7 @@ func TestRunFinalReviewDocsMapOmitsADRs(t *testing.T) {
 
 	prompt := finalGatePrompt(t, fake)
 	require.NotEmpty(t, prompt)
+	assert.Contains(t, prompt, "You are the docs pass")
 	assert.Contains(t, prompt, "## Docs\n")
 	assert.Contains(
 		t,
@@ -1693,7 +1740,7 @@ func TestRunFinalReviewDocsMapOmitsADRs(t *testing.T) {
 		"the main map links the ADR map",
 	)
 	assert.NotContains(t, prompt, "Rate limits in the gateway", "the ADR title stays out of the main map")
-	assert.NotContains(t, prompt, "decisions/rate-limits.md", "no ADR entry reaches the final reviewer's map")
+	assert.NotContains(t, prompt, "decisions/rate-limits.md", "no ADR entry reaches the docs pass's map")
 }
 
 func TestRunFinalReviewOmitsDocsMapOnResumedTurn(t *testing.T) {
@@ -1701,6 +1748,7 @@ func TestRunFinalReviewOmitsDocsMapOnResumedTurn(t *testing.T) {
 	dir, cfg := newRunProject(t)
 	commitLimitsDoc(t, dir)
 	cfg.Implement.Final.Reviewers = []string{"fake"}
+	useFinalReviewerDocs(t, dir, &cfg)
 	fake := &fakeHarness{}
 	finalReviews := 0
 	fake.onReviewer = func(_ *fakeHarness, path string) error {
@@ -1802,8 +1850,7 @@ reviewer: docs:fake
 - docs/concepts/work.md — still true: the docs pass read it.
 `))
 		case strings.Contains(path, "final-review-"):
-			return writeVerdictWithDocs(path, "approve",
-				"docs/concepts/work.md — still true: the code reviewer read it.")
+			return writeVerdict(path, "approve", "")
 		}
 		return nil
 	}
@@ -1816,15 +1863,17 @@ reviewer: docs:fake
 	require.Len(t, run.Gate.Checked, 1)
 	assert.Equal(t, "docs/concepts/work.md", run.Gate.Checked[0].Path)
 	assert.ElementsMatch(t, []string{
-		"the code reviewer read it. (fake)",
 		"the docs pass read it. (docs:fake)",
 	}, run.Gate.Checked[0].Reasons)
 
 	fake.mu.Lock()
-	var docsPrompt string
+	var codePrompt, docsPrompt string
 	for _, req := range fake.reviewerRequests {
-		if strings.HasSuffix(req.Step.Output, "final-docs-r1.md") {
+		switch {
+		case strings.HasSuffix(req.Step.Output, "final-docs-r1.md"):
 			docsPrompt = req.Prompt
+		case strings.Contains(req.Step.Output, "final-review-"):
+			codePrompt = req.Prompt
 		}
 	}
 	fake.mu.Unlock()
@@ -1832,10 +1881,52 @@ reviewer: docs:fake
 	assert.Contains(t, docsPrompt, "You are the docs pass")
 	assert.Contains(t, docsPrompt, "## Docs to check")
 	assert.Contains(t, docsPrompt, "- docs/concepts/work.md")
+	assert.NotContains(t, codePrompt, "## Docs", "the code reviewer leaves docs to the docs pass")
 
 	summary := readDesign(t, filepath.Join(runWorktree(t, dir), "changes", runSlug, change.SummaryFile))
 	assert.Contains(t, summary, "## Docs checked\n")
 	assert.Contains(t, summary, "the docs pass read it. (docs:fake)")
+}
+
+// TestRunFinalDocsPassMergesACustomReviewer checks that a custom final reviewer
+// template that still renders .ImpactDocs keeps its verdicts beside the docs
+// pass, and that both reasons reach the gate record.
+func TestRunFinalDocsPassMergesACustomReviewer(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	commitWorkDoc(t, dir)
+	cfg.Implement.Final.Reviewers = []string{"fake"}
+	cfg.Implement.Final.DocsPass = true
+	useFinalReviewerDocs(t, dir, &cfg)
+	fake := &fakeHarness{}
+	fake.onReviewer = func(_ *fakeHarness, path string) error {
+		switch {
+		case strings.HasSuffix(path, "final-docs-r1.md"):
+			return fsx.WriteFile(path, []byte(`---
+verdict: approve
+reviewer: docs:fake
+---
+## Docs checked
+
+- docs/concepts/work.md — still true: the docs pass read it.
+`))
+		case strings.Contains(path, "final-review-"):
+			return writeVerdictWithDocs(path, "approve",
+				"docs/concepts/work.md — still true: the custom reviewer read it.")
+		}
+		return nil
+	}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+	assert.Empty(t, run.Gate.Issues)
+
+	require.Len(t, run.Gate.Checked, 1)
+	assert.ElementsMatch(t, []string{
+		"the custom reviewer read it. (fake)",
+		"the docs pass read it. (docs:fake)",
+	}, run.Gate.Checked[0].Reasons)
 }
 
 // TestRunFinalDocsPassReasksAnUnreadableDoc checks that the docs pass gets one
@@ -1885,6 +1976,7 @@ func TestRunFinalReviewListsImpactDocs(t *testing.T) {
 	dir, cfg := newRunProject(t)
 	commitWorkDoc(t, dir)
 	cfg.Implement.Final.Reviewers = []string{"fake"}
+	useFinalReviewerDocs(t, dir, &cfg)
 	fake := &fakeHarness{}
 	fake.onReviewer = func(_ *fakeHarness, path string) error {
 		if !strings.Contains(path, "final-review-") {
@@ -1902,7 +1994,7 @@ func TestRunFinalReviewListsImpactDocs(t *testing.T) {
 
 	prompt := finalGatePrompt(t, fake)
 	require.NotEmpty(t, prompt)
-	assert.Contains(t, prompt, "## Docs to check\n\nEach doc below covers code this diff changed")
+	assert.Contains(t, prompt, "## Docs to check")
 	assert.Contains(t, prompt, "- docs/concepts/work.md")
 	assert.Contains(t, prompt, "work.txt")
 
@@ -1924,6 +2016,7 @@ func TestRunFinalReviewStaleDocStartsFixRound(t *testing.T) {
 	dir, cfg := newRunProject(t)
 	docPath := commitWorkDoc(t, dir)
 	cfg.Implement.Final.Reviewers = []string{"fake"}
+	useFinalReviewerDocs(t, dir, &cfg)
 	fake := &fakeHarness{}
 	finalReviews := 0
 	fake.onReviewer = func(_ *fakeHarness, path string) error {
@@ -1971,9 +2064,9 @@ func TestRunFinalReviewStaleDocStartsFixRound(t *testing.T) {
 	}
 	fake.mu.Unlock()
 	require.Len(t, prompts, 2)
-	assert.Contains(t, prompts[0], "Each doc below covers code this diff changed")
+	assert.Contains(t, prompts[0], "## Docs to check")
 	assert.Contains(t, prompts[0], "- docs/concepts/work.md")
-	assert.NotContains(t, prompts[1], "Each doc below covers code this diff changed",
+	assert.NotContains(t, prompts[1], "- docs/concepts/work.md",
 		"an edited doc drops off the list")
 	assert.Contains(t, fixPrompt,
 		"[Docs] docs/concepts/work.md — the doc still describes the old worker.")
@@ -2005,6 +2098,7 @@ func TestRunFinalReviewReasksAnUnreadableDoc(t *testing.T) {
 	dir, cfg := newRunProject(t)
 	commitWorkDoc(t, dir)
 	cfg.Implement.Final.Reviewers = []string{"fake@alpha", "fake@beta"}
+	useFinalReviewerDocs(t, dir, &cfg)
 	fake := &fakeHarness{}
 	fake.onReviewer = func(_ *fakeHarness, path string) error {
 		switch {
@@ -2062,6 +2156,7 @@ func TestRunFinalReviewDocReaskUsesRound(t *testing.T) {
 	dir, cfg := newRunProject(t)
 	commitWorkDoc(t, dir)
 	cfg.Implement.Final.Reviewers = []string{"fake"}
+	useFinalReviewerDocs(t, dir, &cfg)
 	fake := &fakeHarness{}
 	reviews := 0
 	fake.onReviewer = func(_ *fakeHarness, path string) error {
@@ -2118,6 +2213,7 @@ func TestRunFinalReviewReaskFailureNamesItsReviewer(t *testing.T) {
 	dir, cfg := newRunProject(t)
 	commitWorkDoc(t, dir)
 	cfg.Implement.Final.Reviewers = []string{"fake@alpha", "fake@beta"}
+	useFinalReviewerDocs(t, dir, &cfg)
 	fake := &fakeHarness{}
 	fake.onReviewer = func(_ *fakeHarness, path string) error {
 		switch {
@@ -2152,6 +2248,7 @@ func TestRunFinalReviewReaskStaleStartsFixRound(t *testing.T) {
 	dir, cfg := newRunProject(t)
 	docPath := commitWorkDoc(t, dir)
 	cfg.Implement.Final.Reviewers = []string{"fake"}
+	useFinalReviewerDocs(t, dir, &cfg)
 	fake := &fakeHarness{}
 	reviews := 0
 	fake.onReviewer = func(_ *fakeHarness, path string) error {
@@ -2210,6 +2307,7 @@ func TestRunFinalReviewMissingDocBecomesOneIssue(t *testing.T) {
 	commitWorkDoc(t, dir)
 	cfg.Implement.Final.Reviewers = []string{"fake"}
 	cfg.Implement.Final.MaxRounds = 1
+	useFinalReviewerDocs(t, dir, &cfg)
 	fake := &fakeHarness{}
 
 	run, output, err := startRun(t, dir, cfg, fake, false)
@@ -2541,6 +2639,7 @@ func TestRunDiffPacketKeepsReviewerPromptsSmall(t *testing.T) {
 	commitWorkDoc(t, dir)
 	cfg.Implement.ReviewCadence = config.CadenceChange
 	cfg.Implement.Final.Reviewers = []string{"fake"}
+	useFinalReviewerDocs(t, dir, &cfg)
 	fake := &fakeHarness{}
 	fake.onWorker = func(_ *fakeHarness, req harness.Request) error {
 		if req.Step.Kind != orchestrate.StepTask || req.Step.Task != 1 {

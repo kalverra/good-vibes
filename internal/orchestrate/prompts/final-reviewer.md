@@ -43,17 +43,6 @@ One or two sentences: what the change does and whether it meets the proposal's g
 - One to three one-line bullets on patterns or decisions worth keeping.
 ```
 
-When `## Docs to check` names docs, add `## Docs checked` with exactly one line per doc, as `still true: <why>` or
-`stale: <what is wrong and the fix>`:
-
-```markdown
-## Docs checked
-
-- docs/concepts/x.md — still true: why the doc still holds.
-```
-
-This section records your check. It is not a finding list: a stale doc belongs here, not repeated under `## Bad`.
-
 Use `verdict: changes` when the change as a whole is not ready. Keep `## Intent` and `## Good`, and add:
 
 ```markdown
@@ -62,7 +51,7 @@ Use `verdict: changes` when the change as a whole is not ready. Keep `## Intent`
 - [Category] path/to/file.go:42 — Violated rule or defect. Fix: concrete change to make.
 ```
 
-Rank findings in this order: Correctness, Architecture/Design, Tests, Docs, Performance, Naming/Comments.
+Rank findings in this order: Correctness, Architecture/Design, Tests, Performance, Naming/Comments.
 
 Every finding is mandatory. There is no optional or nit tier. If an issue is worth writing down, it goes under `## Bad`
 and the final worker must fix it; otherwise omit it. Each finding may wrap across indented continuation lines. Omit
@@ -91,43 +80,9 @@ the patch beside each line is under the packet. Read each source patch, or all o
 ```text
 {{.Diff.Index}}
 ```
+
 {{if .Diff.More}}
 {{.Diff.More}} more files are listed in {{.Diff.IndexPath}}.
-{{end}}
-{{if .ImpactDocs}}
-
-## Docs to check
-
-Each doc below covers code this diff changed, and the diff did not edit it. Open every one and judge it against the
-diff. Give each one line under `## Docs checked` in your verdict file, `still true: <why>` or
-`stale: <what is wrong and the fix>`. Do not repeat a stale doc under `## Bad`.
-
-{{.ImpactDocList}}
-{{end}}
-{{if .DocsMap}}
-
-## Docs
-
-The docs map lists every living doc and its summary. This change touched: {{.TouchedDocList}}.
-
-{{.DocsMap}}
-Each doc on the impact list above already has its own line. For any other doc whose summary covers behavior this diff
-changes, open it and check whether it is still true. A doc the change makes wrong and does not update is a finding:
-
-- [Docs] docs/concepts/x.md — Says <old behavior>; the change now <new behavior>. Fix: update `<section>`.
-
-An added or raised `budget` override is a `[Docs]` finding unless its reason holds: the doc still needs the room, and
-the reason says what for.
-
-Also flag as `[Docs]` findings:
-
-- **Cross-doc duplication:** a touched doc restates rules already owned by another living doc instead of linking to it.
-- **Code-retelling in `docs/`:** a touched doc explains local function-level invariants, constants, or branch-by-branch
-  control flow that belong in code comments next to the code.
-- **Glossary scope:** `GLOSSARY.md` adds internal helper or struct names that are not domain vocabulary.
-
-Do not ask for docs on internal refactors with no visible behavior change. ADRs under decisions/ are history; never ask
-to edit them.
 {{end}}
 {{if .Handoffs}}
 

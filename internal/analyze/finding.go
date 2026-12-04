@@ -144,6 +144,9 @@ var (
 	// finalFilePattern matches one final reviewer's verdict. A legacy name has
 	// no round, so it reports 0 and stays out of the repeat count.
 	finalFilePattern = regexp.MustCompile(`^final-review-(?:r(\d+)-)?(\d+)\.md$`)
+	// finalDocsFilePattern matches the docs pass verdict. It has no numbered
+	// reviewer, so it reports 0 and its round stays on its own.
+	finalDocsFilePattern = regexp.MustCompile(`^final-docs-r(\d+)\.md$`)
 	// lineRangePattern reports a bare line or line range.
 	lineRangePattern = regexp.MustCompile(`^\d+(?:-\d+)?$`)
 	// labelPattern matches a legacy blocker or nit label at the start of a bullet.
@@ -153,6 +156,9 @@ var (
 // parseReviewName reads what a verdict file name says. Files that are prompts,
 // logs, docs re-asks, or unrelated markdown report false.
 func parseReviewName(name string) (reviewMeta, bool) {
+	if match := finalDocsFilePattern.FindStringSubmatch(name); match != nil {
+		return reviewMeta{scope: scopeFinal, round: atoi(match[1])}, true
+	}
 	if match := finalFilePattern.FindStringSubmatch(name); match != nil {
 		return reviewMeta{scope: scopeFinal, round: atoi(match[1]), reviewer: atoi(match[2])}, true
 	}
