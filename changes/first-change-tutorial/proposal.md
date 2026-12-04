@@ -9,6 +9,7 @@ depends_on:
     - trial-mode
     - adopt-existing-repo
     - build-version
+    - uninstall
 area: docs
 amends:
     - readme

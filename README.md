@@ -104,9 +104,8 @@ spend the night implementing.
 
 ![good-vibes implement TUI dashboard](docs/assets/implement-tui.png)
 
-- **Pick workers and reviewers.** Choose agents across harnesses (`claude`, `opencode`, `agy`, or `generic`) via saved
-  pairs, profiles, or model tiers (`fast`, `mid`, `top`). The start screen shows live pricing and quality scores and
-  warns about weak or same-family reviewers.
+- **Pick workers and reviewers.** Choose agents across harnesses to do the work and the reviews. Use your cheap, fast
+  agents to do the work, and the slower, more expensive agents to review it.
 - **Isolated worktrees and parallel lanes.** Runs execute in `.good-vibes/worktrees/<slug>`, leaving your main checkout
   clean. Parallel phase groups run in separate lane worktrees (`implement.teams`) and land back in design order with
   automatic conflict integration.

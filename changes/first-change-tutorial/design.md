@@ -30,13 +30,13 @@ The hard-coded places are the Hugo sidebar and index order lists, and the prose 
 `good-vibes update`), `docs/concepts/living-docs.md`, `docs/reference/doc-front-matter.md`, `docs/reference/config.md`,
 and `docs/guides/docs-site.md`.
 
-The tutorial depends on commands its three dependencies build, and their designs are being written now:
+The tutorial depends on commands its four dependencies build:
 
 - `trial-mode`: the switch that turns trial mode on, where trial changes and ADRs live, how `status` reports it, and the
   promote command.
 - `adopt-existing-repo`: `init` in a repo with existing docs and a `CLAUDE.md` gives a clean first `check`.
 - `build-version`: `good-vibes --version` prints a real version after `go install`.
-- `uninstall` (not a dependency, but the "drop it" step names it): removes what `init` wrote.
+- `uninstall`: removes what `init` wrote, for the "drop it" step and its end-to-end walk.
 
 `sh` fences in docs are checked by `go run ./tools/docgen sample sh`, which parses each `good-vibes` command line
 against the CLI tree. That check is the automated proof that every command the tutorial shows exists with those flags.
