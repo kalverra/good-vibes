@@ -205,3 +205,7 @@ Risk: low (warnings only; check and implement CLI tests cover stale, current, an
       section of `docs/guides/git-hooks.md`.
 - [x] Print the same lines as `note:` from `implement` before the plan or start screen. Run `update` in this repo so its
       copies are stamped. Docs: update `docs/concepts/implement-sessions.md`.
+
+## Reviews
+
+- [x] Final review: claude@claude-sonnet-5-5

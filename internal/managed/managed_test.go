@@ -39,8 +39,7 @@ func writeCopy(t *testing.T, dir string, entry Copy, version string) {
 // writeBlock writes an AGENTS.md file around a block body.
 func writeBlock(t *testing.T, dir string, block []byte) {
 	t.Helper()
-	content := "# Agents\n\n" + AgentsBlockBegin + "\n" +
-		string(block) + "\n" + AgentsBlockEnd + "\n"
+	content := "# Agents\n\n" + string(WrapBlock(block))
 	require.NoError(t,
 		os.WriteFile(filepath.Join(dir, AgentsFile), []byte(content), 0o600))
 }
@@ -263,6 +262,52 @@ func TestStampRoundTrip(t *testing.T) {
 		assert.Equal(t, entry.Want, Body(stamped, entry.Kind), entry.Path)
 		assert.Equal(t, "v0.5.0", copyStamp(stamped, entry.Kind), entry.Path)
 	}
+}
+
+// TestWrapBlock checks a stamped block round-trips through the markers and
+// back to its body.
+func TestWrapBlock(t *testing.T) {
+	t.Parallel()
+	copies, err := Copies()
+	require.NoError(t, err)
+	for _, entry := range copies {
+		if entry.Kind != KindAgentsBlock {
+			continue
+		}
+		stamped := Stamp(entry.Want, "v0.5.0")
+		wrapped := string(WrapBlock(stamped))
+		assert.Equal(t,
+			AgentsBlockBegin+"\n"+string(stamped)+"\n"+AgentsBlockEnd+"\n", wrapped)
+
+		block, ok, err := blockBody([]byte("# Agents\n\n" + wrapped))
+		require.NoError(t, err)
+		require.True(t, ok)
+		assert.Equal(t, entry.Want, Body(block, KindAgentsBlock))
+	}
+}
+
+// TestNeedsWrite checks the shared decision: a matching stamped copy stays, an
+// unstamped match gains a stamp, and a differing body is replaced.
+func TestNeedsWrite(t *testing.T) {
+	t.Parallel()
+	copies, err := Copies()
+	require.NoError(t, err)
+	skill := proposeCopy(t, copies)
+	changed := append(append([]byte{}, skill.Want...), []byte("old rule\n")...)
+	assert.False(t, NeedsWrite(Stamp(skill.Want, "v0.5.0"), skill))
+	assert.True(t, NeedsWrite(skill.Want, skill))
+	assert.True(t, NeedsWrite(Stamp(changed, "v0.5.0"), skill))
+
+	var block Copy
+	for _, entry := range copies {
+		if entry.Kind == KindAgentsBlock {
+			block = entry
+		}
+	}
+	changedBlock := append(append([]byte{}, block.Want...), []byte("old rule\n")...)
+	assert.False(t, NeedsWrite(Stamp(block.Want, "v0.5.0"), block))
+	assert.True(t, NeedsWrite(block.Want, block))
+	assert.True(t, NeedsWrite(Stamp(changedBlock, "v0.5.0"), block))
 }
 
 // TestStampLeavesGuideTextClean checks the embedded skill body the guide prints

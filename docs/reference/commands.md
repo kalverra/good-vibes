@@ -265,8 +265,8 @@ reason or has no fence below it. The rule runs under `--fast` too, because it re
 version stamp second, and prints one `managed-<state>` warning per state: `managed-missing`, `managed-older`,
 `managed-newer`, `managed-differs`, or `managed-edited`. A repo with no repo skills and no managed block is absent, not
 stale, because it uses the guide stubs. The warning names the first file, lists up to five more, and runs under `--fast`
-too. Run `good-vibes update` to refresh older, missing, or edited copies, and upgrade good-vibes when the repo copies
-are newer.
+too. Run `good-vibes update` to refresh older, missing, or edited copies, adding `--harness claude` for a stale copied
+harness skill, and upgrade good-vibes when the repo copies are newer.
 
 `check` also validates `## Reviews` syntax when the section is present, errors when `status: done` leaves any `## TODO`
 or `## Reviews` checkbox unchecked, and warns when all tasks are checked while `## Reviews` boxes remain open.

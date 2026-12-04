@@ -71,8 +71,8 @@ attribution where models and scores are chosen, so the start screen does not rep
 without a terminal also skips the screen, so scripts behave as before.
 
 Before it writes the plan or opens the screen, `implement` compares the repo's managed copies with the binary. A stale
-repo prints one `note: managed-older: ...` line per state on stderr and names `good-vibes update`. The note never blocks
-the run, so a repo can start before its copies are refreshed.
+repo prints one `note: managed-older: ...` line per state on stderr and names the update that refreshes it, with
+`--harness claude` for a copied harness skill. The note never blocks, so a repo can start before its copies are current.
 
 The screen opens immediately. good-vibes probes `PATH` for known harnesses and asks each installed one for its models in
 the background. When the results land, the harness and model lists fill in; an open agent editor rebuilds without

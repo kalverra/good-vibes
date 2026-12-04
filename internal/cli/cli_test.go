@@ -1475,8 +1475,7 @@ func writeStaleManaged(t *testing.T, dir, version string) {
 		full := filepath.Join(dir, filepath.FromSlash(entry.Path))
 		require.NoError(t, fsx.MkdirAll(filepath.Dir(full)))
 		if entry.Kind == managed.KindAgentsBlock {
-			file := "# Agents\n\n" + managed.AgentsBlockBegin + "\n" +
-				string(content) + "\n" + managed.AgentsBlockEnd + "\n"
+			file := "# Agents\n\n" + string(managed.WrapBlock(content))
 			require.NoError(t, fsx.WriteFile(full, []byte(file)))
 			continue
 		}

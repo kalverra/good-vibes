@@ -477,8 +477,7 @@ func writeManagedCopy(t *testing.T, dir string, entry managed.Copy, content []by
 	full := filepath.Join(dir, filepath.FromSlash(entry.Path))
 	require.NoError(t, fsx.MkdirAll(filepath.Dir(full)))
 	if entry.Kind == managed.KindAgentsBlock {
-		file := "# Agents\n\n" + managed.AgentsBlockBegin + "\n" +
-			string(content) + "\n" + managed.AgentsBlockEnd + "\n"
+		file := "# Agents\n\n" + string(managed.WrapBlock(content))
 		require.NoError(t, fsx.WriteFile(full, []byte(file)))
 		return
 	}
@@ -645,6 +644,66 @@ func TestManagedOlderOneLine(t *testing.T) {
 		"9 skills and the AGENTS.md block are older than this binary (v0.4.2 < v0.5.0)")
 	assert.Contains(t, finding.Message, "run good-vibes update")
 	assert.Contains(t, finding.Message, "and 4 more")
+}
+
+func TestManagedOlderWithoutStamp(t *testing.T) {
+	t.Parallel()
+
+	writeStale := func(t *testing.T, dir string, copies []managed.Copy) {
+		t.Helper()
+		for _, entry := range copies {
+			body := append(append([]byte{}, entry.Want...), []byte("old rule\n")...)
+			writeManagedCopy(t, dir, entry, body)
+		}
+	}
+
+	t.Run("every copy unstamped", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		copies := writeCurrentManaged(t, dir, "v0.5.0")
+		writeStale(t, dir, copies)
+
+		findings, err := check.Managed(check.Options{ProjectDir: dir, Version: "v0.5.0"})
+		require.NoError(t, err)
+		require.Len(t, findings, 1)
+		assert.Contains(t, findings[0].Message,
+			"9 skills and the AGENTS.md block are older than this binary (no stamp < v0.5.0)")
+	})
+
+	t.Run("first stamped copy names the version", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		copies := writeCurrentManaged(t, dir, "v0.5.0")
+		writeStale(t, dir, copies[:len(copies)-1])
+		block := copies[len(copies)-1]
+		body := append(append([]byte{}, block.Want...), []byte("old rule\n")...)
+		writeManagedCopy(t, dir, block, managed.Stamp(body, "v0.4.2"))
+
+		findings, err := check.Managed(check.Options{ProjectDir: dir, Version: "v0.5.0"})
+		require.NoError(t, err)
+		require.Len(t, findings, 1)
+		assert.Contains(t, findings[0].Message,
+			"older than this binary (v0.4.2 < v0.5.0)")
+	})
+}
+
+func TestManagedHarnessCopyAdvice(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	copies := writeCurrentManaged(t, dir, "v0.5.0")
+	entry := proposeManagedCopy(t, copies)
+	body := append(append([]byte{}, entry.Want...), []byte("old harness rule\n")...)
+	harness := filepath.Join(".claude", "skills", "gv-propose", "SKILL.md")
+	full := filepath.Join(dir, harness)
+	require.NoError(t, fsx.MkdirAll(filepath.Dir(full)))
+	require.NoError(t, fsx.WriteFile(full, managed.Stamp(body, "v0.4.0")))
+
+	findings, err := check.Managed(check.Options{ProjectDir: dir, Version: "v0.5.0"})
+	require.NoError(t, err)
+	require.Len(t, findings, 1)
+	assert.Equal(t, "managed-older", findings[0].Rule)
+	assert.Equal(t, filepath.Join(dir, harness), findings[0].Path)
+	assert.Contains(t, findings[0].Message, "run good-vibes update --harness claude")
 }
 
 func TestDocsADRFolderRule(t *testing.T) {

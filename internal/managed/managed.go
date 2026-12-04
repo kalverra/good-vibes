@@ -36,6 +36,9 @@ const (
 	// AgentsBlockBegin and AgentsBlockEnd mark the text init owns.
 	AgentsBlockBegin = "<!-- good-vibes:begin -->"
 	AgentsBlockEnd   = "<!-- good-vibes:end -->"
+	// HarnessSkillsRoot is where a copied harness skill lives when the harness
+	// cannot link the repo skill folder.
+	HarnessSkillsRoot = ".claude/skills"
 
 	skillsRoot = ".agents/skills"
 )
@@ -104,6 +107,29 @@ func Stamp(content []byte, version string) []byte {
 	out = append(out, '\n', '\n')
 	out = append(out, content...)
 	return out
+}
+
+// WrapBlock wraps a stamped AGENTS.md block body in the markers good-vibes
+// owns, with one trailing newline.
+func WrapBlock(stamped []byte) []byte {
+	out := make([]byte, 0, len(AgentsBlockBegin)+len(stamped)+len(AgentsBlockEnd)+3)
+	out = append(out, AgentsBlockBegin...)
+	out = append(out, '\n')
+	out = append(out, bytes.TrimSpace(stamped)...)
+	out = append(out, '\n')
+	out = append(out, AgentsBlockEnd...)
+	out = append(out, '\n')
+	return out
+}
+
+// NeedsWrite reports whether an existing copy must be written from this
+// binary. An equal body with a stamp is current, so an update leaves it alone;
+// an equal body without a stamp gains one, and a differing body is replaced.
+func NeedsWrite(existing []byte, entry Copy) bool {
+	if !bytes.Equal(Body(existing, entry.Kind), entry.Want) {
+		return true
+	}
+	return StampVersion(existing, entry.Kind) == ""
 }
 
 // Body returns a repo copy without its stamp line, ready to compare with Want.
@@ -199,6 +225,12 @@ func (r Report) WithState(state State) []Result {
 // HasState reports whether any copy is in the given state.
 func (r Report) HasState(state State) bool {
 	return len(r.WithState(state)) > 0
+}
+
+// IsHarnessPath reports whether a project-relative path is a copied harness
+// skill rather than a repo skill.
+func IsHarnessPath(name string) bool {
+	return strings.HasPrefix(name, HarnessSkillsRoot+"/")
 }
 
 // Inspect compares the repo's copies with this binary. It reads the body first,
@@ -311,14 +343,13 @@ func classify(entry Copy, content []byte, version string) Result {
 // inspectHarness inspects a copied harness skill folder, skipping a symlinked
 // root, skill folder, or file. update --harness refreshes these copies.
 func inspectHarness(dir string, copies []Copy, version string) ([]Result, error) {
-	const harnessRoot = ".claude/skills"
-	root := filepath.Join(dir, filepath.FromSlash(harnessRoot))
+	root := filepath.Join(dir, filepath.FromSlash(HarnessSkillsRoot))
 	info, err := os.Lstat(root)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("check %s: %w", harnessRoot, err)
+		return nil, fmt.Errorf("check %s: %w", HarnessSkillsRoot, err)
 	}
 	if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
 		return nil, nil
@@ -335,7 +366,7 @@ func inspectHarness(dir string, copies []Copy, version string) ([]Result, error)
 			continue
 		}
 		if err != nil {
-			return nil, fmt.Errorf("check %s: %w", path.Join(harnessRoot, name), err)
+			return nil, fmt.Errorf("check %s: %w", path.Join(HarnessSkillsRoot, name), err)
 		}
 		if dirInfo.Mode()&os.ModeSymlink != 0 || !dirInfo.IsDir() {
 			continue
@@ -346,17 +377,17 @@ func inspectHarness(dir string, copies []Copy, version string) ([]Result, error)
 			continue
 		}
 		if err != nil {
-			return nil, fmt.Errorf("check %s: %w", path.Join(harnessRoot, name, "SKILL.md"), err)
+			return nil, fmt.Errorf("check %s: %w", path.Join(HarnessSkillsRoot, name, "SKILL.md"), err)
 		}
 		if fileInfo.Mode()&os.ModeSymlink != 0 || !fileInfo.Mode().IsRegular() {
 			continue
 		}
 		content, err := os.ReadFile(file) //nolint:gosec // project file
 		if err != nil {
-			return nil, fmt.Errorf("read %s: %w", path.Join(harnessRoot, name, "SKILL.md"), err)
+			return nil, fmt.Errorf("read %s: %w", path.Join(HarnessSkillsRoot, name, "SKILL.md"), err)
 		}
 		harnessCopy := entry
-		harnessCopy.Path = path.Join(harnessRoot, name, "SKILL.md")
+		harnessCopy.Path = path.Join(HarnessSkillsRoot, name, "SKILL.md")
 		results = append(results, classify(harnessCopy, content, version))
 	}
 	return results, nil

@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -21,14 +20,6 @@ import (
 
 // claudeHarness links skills into .claude/skills.
 const claudeHarness = "claude"
-
-// init owns only the block between these markers in AGENTS.md. Hand-written
-// instructions outside it survive every run, including --force.
-const (
-	agentsFile       = managed.AgentsFile
-	agentsBlockBegin = managed.AgentsBlockBegin
-	agentsBlockEnd   = managed.AgentsBlockEnd
-)
 
 // initWriter writes files while reporting what it created or skipped.
 type initWriter struct {
@@ -334,26 +325,26 @@ func (w *initWriter) ensureAgents() error {
 		return errors.New("managed copies have no AGENTS.md block")
 	}
 	stamped := managed.Stamp(block.Want, w.version)
-	path := filepath.Join(w.dir, agentsFile)
+	path := filepath.Join(w.dir, managed.AgentsFile)
 	content, err := os.ReadFile(path) //nolint:gosec // project file
 	if errors.Is(err, fs.ErrNotExist) {
 		return w.writeFileBytes(path, []byte("# Agents\n\n"+agentsBlock(string(stamped))))
 	}
 	if err != nil {
-		return fmt.Errorf("read %s: %w", agentsFile, err)
+		return fmt.Errorf("read %s: %w", managed.AgentsFile, err)
 	}
 	next, changed, err := mergeAgentsBlock(string(content), string(block.Want), string(stamped))
 	if err != nil {
 		return err
 	}
 	if !changed {
-		writef(w.out, "unchanged %s\n", agentsFile)
+		writef(w.out, "unchanged %s\n", managed.AgentsFile)
 		return nil
 	}
 	if err := fsx.WriteFile(path, []byte(next)); err != nil {
-		return fmt.Errorf("write %s: %w", agentsFile, err)
+		return fmt.Errorf("write %s: %w", managed.AgentsFile, err)
 	}
-	writef(w.out, "updated  %s\n", agentsFile)
+	writef(w.out, "updated  %s\n", managed.AgentsFile)
 	return nil
 }
 
@@ -369,48 +360,43 @@ func agentsCopy(copies []managed.Copy) (managed.Copy, bool) {
 
 // agentsBlock wraps the stamped notice and instructions in the markers init
 // owns.
-func agentsBlock(body string) string {
-	return agentsBlockBegin + "\n" +
-		strings.TrimSpace(body) + "\n" +
-		agentsBlockEnd + "\n"
+func agentsBlock(stamped string) string {
+	return string(managed.WrapBlock([]byte(stamped)))
 }
 
 // mergeAgentsBlock replaces the managed block in content or appends one. It
 // reports whether the result differs from what was there. body is the
 // instructions without a stamp, and stamped is this binary's notice plus the
-// same instructions. A block whose instructions already match is left alone, so
-// a stamp-only difference never rewrites the file.
+// same instructions. An equal body keeps its existing stamp; only a differing
+// body, or an unstamped one, rewrites the block.
 func mergeAgentsBlock(content, body, stamped string) (string, bool, error) {
 	body = strings.TrimSpace(body)
-	begin := strings.Index(content, agentsBlockBegin)
-	end := strings.Index(content, agentsBlockEnd)
+	begin := strings.Index(content, managed.AgentsBlockBegin)
+	end := strings.Index(content, managed.AgentsBlockEnd)
 	switch {
 	case begin >= 0 && end > begin:
-		existing := content[begin+len(agentsBlockBegin) : end]
-		if bytes.Equal(managed.Body([]byte(existing), managed.KindAgentsBlock), []byte(body)) {
-			if managed.StampVersion([]byte(existing), managed.KindAgentsBlock) != "" {
-				return content, false, nil
-			}
-			// A matching block with no version gets this binary's notice once,
-			// so an equal body keeps its existing stamp on later updates.
-			end += len(agentsBlockEnd)
-			block := agentsBlock(stamped)
-			merged := content[:begin] + strings.TrimRight(block, "\n") + content[end:]
-			return merged, merged != content, nil
+		existing := content[begin+len(managed.AgentsBlockBegin) : end]
+		entry := managed.Copy{
+			Path: managed.AgentsFile,
+			Kind: managed.KindAgentsBlock,
+			Want: []byte(body),
 		}
-		end += len(agentsBlockEnd)
-		block := agentsBlock(stamped)
-		merged := content[:begin] + strings.TrimRight(block, "\n") + content[end:]
+		if !managed.NeedsWrite([]byte(existing), entry) {
+			return content, false, nil
+		}
+		end += len(managed.AgentsBlockEnd)
+		block := strings.TrimRight(agentsBlock(stamped), "\n")
+		merged := content[:begin] + block + content[end:]
 		return merged, merged != content, nil
 	case begin >= 0 || end >= 0:
 		return "", false, fmt.Errorf(
 			"%s has an incomplete good-vibes block: keep both %q and %q, or remove both",
-			agentsFile, agentsBlockBegin, agentsBlockEnd,
+			managed.AgentsFile, managed.AgentsBlockBegin, managed.AgentsBlockEnd,
 		)
 	}
 	if body != "" && strings.Contains(content, body) {
-		block := agentsBlock(stamped)
-		wrapped := strings.Replace(content, body, strings.TrimRight(block, "\n"), 1)
+		block := strings.TrimRight(agentsBlock(stamped), "\n")
+		wrapped := strings.Replace(content, body, block, 1)
 		return ensureTrailingNewline(wrapped), true, nil
 	}
 	return appendAgentsBlock(content, agentsBlock(stamped)), true, nil
@@ -627,17 +613,8 @@ func (w *initWriter) refreshManaged(entry managed.Copy) error {
 	if err != nil {
 		return fmt.Errorf("read %s: %w", rel, err)
 	}
-	if bytes.Equal(managed.Body(existing, entry.Kind), entry.Want) {
-		if managed.StampVersion(existing, entry.Kind) != "" {
-			writef(w.out, "unchanged %s\n", rel)
-			return nil
-		}
-		// A matching copy with no stamp gets one now, so a later release can
-		// tell which side is newer. An equal body keeps its existing stamp.
-		if err := fsx.WriteFile(path, managed.Stamp(entry.Want, w.version)); err != nil {
-			return fmt.Errorf("write %s: %w", rel, err)
-		}
-		writef(w.out, "updated  %s\n", rel)
+	if !managed.NeedsWrite(existing, entry) {
+		writef(w.out, "unchanged %s\n", rel)
 		return nil
 	}
 	if err := fsx.MkdirAll(filepath.Dir(path)); err != nil {

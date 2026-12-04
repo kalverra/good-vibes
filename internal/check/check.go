@@ -213,32 +213,58 @@ func managedMessage(report managed.Report, state managed.State, results []manage
 	if plural {
 		verb, was, pronoun = "are", "were", "them"
 	}
+	stamp := managedStamp(results)
+	update := managedUpdateCommand(results)
 	var message string
 	switch state {
 	case managed.Missing:
-		message = fmt.Sprintf("%s %s missing; run good-vibes update", subject, verb)
+		message = fmt.Sprintf("%s %s missing; run %s", subject, verb, update)
 	case managed.Older:
 		message = fmt.Sprintf(
-			"%s %s older than this binary (%s < %s); run good-vibes update",
-			subject, verb, results[0].Stamp, report.BinaryVersion)
+			"%s %s older than this binary (%s < %s); run %s",
+			subject, verb, stamp, report.BinaryVersion, update)
 	case managed.Newer:
 		message = fmt.Sprintf(
 			"%s %s newer than this binary (%s > %s); upgrade good-vibes",
-			subject, verb, results[0].Stamp, report.BinaryVersion)
+			subject, verb, stamp, report.BinaryVersion)
 	case managed.Differs:
 		message = fmt.Sprintf(
 			"%s %s not comparable with this binary (%s vs %s); "+
-				"run good-vibes update if this binary is newer",
-			subject, verb, results[0].Stamp, report.BinaryVersion)
+				"run %s if this binary is newer",
+			subject, verb, stamp, report.BinaryVersion, update)
 	case managed.Edited:
 		message = fmt.Sprintf(
 			"%s %s edited since this binary wrote %s; "+
-				"run good-vibes update to overwrite",
-			subject, was, pronoun)
+				"run %s to overwrite",
+			subject, was, pronoun, update)
 	default:
 		message = fmt.Sprintf("%s %s %s", subject, verb, state)
 	}
 	return message + managedOtherPaths(results)
+}
+
+// managedStamp reports the first version a copy in the state records. A state
+// can hold only unstamped copies, so an empty stamp gets a readable label
+// rather than a blank before the comparison.
+func managedStamp(results []managed.Result) string {
+	for _, result := range results {
+		if result.Stamp != "" {
+			return result.Stamp
+		}
+	}
+	return "no stamp"
+}
+
+// managedUpdateCommand names the update that refreshes every copy in the
+// state. Plain update leaves a copied harness skill alone, so a harness copy
+// asks for the harness flag.
+func managedUpdateCommand(results []managed.Result) string {
+	for _, result := range results {
+		if managed.IsHarnessPath(result.Copy.Path) {
+			return "good-vibes update --harness claude"
+		}
+	}
+	return "good-vibes update"
 }
 
 // managedSubject names the copies in one state, with a plural flag that picks
