@@ -54,9 +54,23 @@ type StartChoice struct {
 	// PairRating is the change's pair rating, the higher of its complexity and
 	// risk. A run-wide edit saves it on the edited pair so history can offer the
 	// person's own lineup for the same rating next time.
-	PairRating   string
+	PairRating string
+	// Gate explains why this choice would be refused for having no project
+	// checks, evaluated against the choice's own final-gate config.
+	Gate         *Warning
 	cfg          config.Config // plans the final gate for an edited roster
 	canPlanFinal bool          // true when PlanStart populated cfg for StyleOrchestrated
+}
+
+// gateProblem reports why this choice would be refused for having no project
+// checks. It reads the choice's final-gate config, which may carry a risk
+// overlay or profile checks, so it agrees with the run this choice starts.
+func (c StartChoice) gateProblem() *Warning {
+	cfg := c.cfg
+	if c.FinalConfig != nil {
+		cfg.Implement.Final = *c.FinalConfig
+	}
+	return GateChecksProblem(cfg)
 }
 
 // PlanFinal plans the final gate for a roster under this choice's config.
@@ -220,6 +234,7 @@ func PlanStart(in StartInput) (StartPlan, error) {
 		if err != nil {
 			return StartPlan{}, err
 		}
+		pairChoice.Gate = pairChoice.gateProblem()
 		pairIndexes = append(pairIndexes, len(choices))
 		choices = append(choices, pairChoice)
 	}
@@ -238,6 +253,7 @@ func PlanStart(in StartInput) (StartPlan, error) {
 	if err != nil {
 		return StartPlan{}, err
 	}
+	orchChoice.Gate = orchChoice.gateProblem()
 	choices = append(choices, orchChoice)
 
 	for _, name := range names {
@@ -268,6 +284,7 @@ func PlanStart(in StartInput) (StartPlan, error) {
 		if err != nil {
 			return StartPlan{}, fmt.Errorf("profile %q: %w", name, err)
 		}
+		pChoice.Gate = pChoice.gateProblem()
 		choices = append(choices, pChoice)
 	}
 
@@ -318,7 +335,6 @@ type PreparedStart struct {
 	Brief    *implement.Brief // full brief: the screen, the ratings line, and the warning risk
 	Todo     *change.Todo     // --print's groups, task count, and next task
 	Warnings []Warning        // for Plan.Default().Pair at the brief's risk
-	Gate     *Warning         // why a new run would be refused for having no project checks
 }
 
 // PrepareStart reads a change and plans every way to start it. It is the one
@@ -358,7 +374,7 @@ func PrepareStart(in StartRequest) (PreparedStart, error) {
 		return PreparedStart{}, err
 	}
 
-	prepared := PreparedStart{Plan: plan, Brief: brief, Todo: brief.Todo(), Gate: GateChecksProblem(in.Config)}
+	prepared := PreparedStart{Plan: plan, Brief: brief, Todo: brief.Todo()}
 	if pair := plan.Default().Pair; pair != nil {
 		prepared.Warnings = PairWarnings(in.Machine, Pair{
 			Worker:    pair.Worker,

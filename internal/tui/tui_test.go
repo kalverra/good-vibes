@@ -6844,21 +6844,25 @@ func TestRoleFormGateWarningFollowsTheReviewLine(t *testing.T) {
 	t.Parallel()
 	warning := &orchestrate.Warning{Text: "no project checks in implement.verify or implement.final.verify"}
 
+	orchestrated := testFinalStartPlan(t, testRoles(), nil)
+	orchestrated.Choices[orchestrated.Initial].Gate = warning
+	profile := planStart(1)
+	profile.Choices[1].Gate = warning
+
 	for _, tc := range []struct {
 		name  string
 		start *orchestrate.StartPlan
 	}{
-		{"orchestrated", testFinalStartPlan(t, testRoles(), nil)},
-		{"profile", planStart(1)},
+		{"orchestrated", orchestrated},
+		{"profile", profile},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			form := newRoleForm(formOptions{
-				catalog:     testCatalog(),
-				change:      "rate-limit-api",
-				start:       tc.start,
-				brief:       rosterBrief(),
-				gateWarning: warning,
+				catalog: testCatalog(),
+				change:  "rate-limit-api",
+				start:   tc.start,
+				brief:   rosterBrief(),
 			})
 
 			header := plain(form.renderHeader(160))
@@ -6868,15 +6872,41 @@ func TestRoleFormGateWarningFollowsTheReviewLine(t *testing.T) {
 		})
 	}
 
-	single := newRoleForm(formOptions{
-		catalog:     testCatalog(),
-		change:      "rate-limit-api",
-		start:       planStart(0),
-		brief:       rosterBrief(),
-		gateWarning: warning,
+	single := planStart(0)
+	single.Choices[1].Gate = warning
+	form := newRoleForm(formOptions{
+		catalog: testCatalog(),
+		change:  "rate-limit-api",
+		start:   single,
+		brief:   rosterBrief(),
 	})
-	header := plain(single.renderHeader(160))
+	header := plain(form.renderHeader(160))
 	assert.NotContains(t, header, "⛔", "the single-session choice hides the gate warning")
+}
+
+func TestRoleFormGateWarningClearsOnAProfileWithChecks(t *testing.T) {
+	t.Parallel()
+	warning := &orchestrate.Warning{Text: "no project checks in implement.verify or implement.final.verify"}
+	plan := planStart(1)
+	plan.Choices[1].Gate = warning
+	plan.Choices = append(plan.Choices, orchestrate.StartChoice{
+		Style:   StyleOrchestrated,
+		Label:   "checked",
+		Profile: "checked",
+		Roles:   testRoles(),
+	})
+
+	form := newRoleForm(formOptions{
+		catalog: testCatalog(),
+		change:  "rate-limit-api",
+		start:   plan,
+		brief:   rosterBrief(),
+	})
+	require.Contains(t, plain(form.renderHeader(160)), "⛔ "+warning.Text)
+
+	form.changeStyle(1)
+	assert.NotContains(t, plain(form.renderHeader(160)), "⛔",
+		"a profile that adds a check clears the gate warning")
 }
 
 func TestRoleFormRunPillsHideChangeCadenceReviewers(t *testing.T) {

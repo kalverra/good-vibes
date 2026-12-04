@@ -11,6 +11,10 @@ import (
 // gateChecksName labels the built-in check in failures and plans.
 const gateChecksName = "project checks"
 
+// gateChecksCause is the short reason the check reports; the remedy says how
+// to fix it.
+const gateChecksCause = "neither implement.verify nor implement.final.verify has a check"
+
 // gateChecksRemedy says how a person adds a check or turns the refusal off.
 const gateChecksRemedy = "no project checks in implement.verify or implement.final.verify; " +
 	"run the gv-configure skill (good-vibes guide configure), or set implement.require_checks = false"
@@ -39,8 +43,8 @@ func gateCheck(opts Options) []implement.BuiltinCheck {
 		Name:   gateChecksName,
 		Remedy: gateChecksRemedy,
 		Run: func(context.Context) error {
-			if problem := GateChecksProblem(opts.Config); problem != nil {
-				return errors.New(problem.Text)
+			if GateChecksProblem(opts.Config) != nil {
+				return errors.New(gateChecksCause)
 			}
 			return nil
 		},

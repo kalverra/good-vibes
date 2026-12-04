@@ -550,14 +550,15 @@ failed resume leaves the saved run unchanged. Both paths read the current merged
 run settings, and `--print` never runs a check. See [pre-checks](config.md#pre-checks) for the fields and validation.
 
 With `--style orchestrated`, or with a profile, the start screen opens an orchestrated run: a worktree, a worker,
-verify, and reviewers under the configured review cadence. The header's `Review:` line says where review happens. The
-phase list shows each phase as a three-line block: the phase with its `c:<badge> r:<badge>` rating tags, the task count,
-and labeled pills such as `build claude · Claude Sonnet 4.5 · final review`. `tab` moves from the agent controls to the
-phase list, where `↑/↓` select the `All phases` row, a phase, or the final gate and `enter` edits the selected row. Run
-scope sets the worker and reviewers for every phase; selecting a phase edits it alone, `c` cycles that phase's review
-cadence, and `A` copies its worker, reviewers, and cadence to every phase. A one-phase run focuses the same controls
-without the `All phases` row. An edited or resumed roster reads `mixed across phases`; a confirmed run-wide edit
-replaces the saved agents. [Final gate](../concepts/orchestrated-runs.md#final-gate) covers the picker, resume, and
+verify, and reviewers under the configured review cadence. The header's `Review:` line says where review happens. A new
+run whose gates both lack a check shows its remedy as a `⛔` line under `Review:`, matching the `--print` blocked line.
+The phase list shows each phase as a three-line block: the phase with its `c:<badge> r:<badge>` rating tags, the task
+count, and labeled pills such as `build claude · Claude Sonnet 4.5 · final review`. `tab` moves from the agent controls
+to the phase list, where `↑/↓` select the `All phases` row, a phase, or the final gate and `enter` edits the selected
+row. Run scope sets the worker and reviewers for every phase; selecting a phase edits it alone, `c` cycles that phase's
+review cadence, and `A` copies its worker, reviewers, and cadence to every phase. A one-phase run focuses the same
+controls without the `All phases` row. An edited or resumed roster reads `mixed across phases`; a confirmed run-wide
+edit replaces the saved agents. [Final gate](../concepts/orchestrated-runs.md#final-gate) covers the picker, resume, and
 dismissal behavior.
 
 `--profile` selects a saved set of run settings, and `--max-rounds` overrides the round limit for one run (also on
@@ -572,7 +573,9 @@ change's rating maps to one through `implement.rating_pairs`. Agent flags, `--pr
 `--print` resolves the run settings and prints the pair and its source when one applies, the roles, roster with each
 phase's badge, cadence, and prefilling profile, the final gate and where its reviewers came from, UI, rounds, team count
 when the design has a parallel group, and next task without creating one. When neither the run nor the final gate has a
-reviewer it prints `no review`.
+reviewer it prints `no review`. A new run whose gates both lack a check prints a `blocked: <remedy>` line after the
+final plan lines when `implement.require_checks` is true. See
+[readiness checks](../concepts/orchestrated-runs.md#readiness-checks).
 
 `--resume` continues the newest stopped run; `--run <id>` continues the run with that id. A resume opens the same start
 screen with the run's plan, position, stop reason, and saved roster. A run stopped in the final gate or parallel-group

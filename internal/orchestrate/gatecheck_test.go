@@ -71,8 +71,8 @@ func TestStartRefusesNewRunWithNoChecks(t *testing.T) {
 	run, _, err := startRun(t, dir, cfg, &fakeHarness{}, false)
 
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "project checks: no project checks")
-	assert.Contains(t, err.Error(), "next: no project checks")
+	assert.Contains(t, err.Error(), "project checks: neither implement.verify nor implement.final.verify has a check")
+	assert.Contains(t, err.Error(), "next: no project checks in implement.verify")
 	assert.Nil(t, run)
 	assert.NoDirExists(t, filepath.Join(dir, ".good-vibes", "worktrees"))
 	assert.NoFileExists(t, filepath.Join(dir, ".good-vibes", "runs", runSlug+".lock"))
@@ -99,7 +99,7 @@ func TestStartListsProjectChecksWithFailingPreCheck(t *testing.T) {
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "focus: exit status 1")
-	assert.Contains(t, err.Error(), "project checks: no project checks")
+	assert.Contains(t, err.Error(), "project checks: neither implement.verify nor implement.final.verify has a check")
 	assert.Nil(t, run)
 	assert.Len(t, calls, 1)
 	assert.NoDirExists(t, filepath.Join(dir, ".good-vibes", "worktrees"))

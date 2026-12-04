@@ -204,6 +204,58 @@ Risk: high (data loss risk)
 				"next Phase 1: Storage: Add the rate_limits table\n",
 		},
 		{
+			name: "a risk overlay adds the final check",
+			toml: `
+[implement]
+style = "orchestrated"
+worker = "claude:mid"
+reviewers = ["claude:top"]
+review_cadence = "change"
+max_rounds = 2
+
+[implement.pairs.careful]
+worker = "claude@careful-worker"
+reviewers = ["claude@careful-reviewer"]
+
+[implement.rating_pairs]
+high = "careful"
+
+[implement.complexity.high]
+max_rounds = 5
+
+[implement.risk.high]
+review_cadence = "phase"
+
+[[implement.risk.high.final.verify.checks]]
+name = "test"
+run = "go test ./..."
+`,
+			design: `# Design
+
+## TODO
+
+### Phase 1: Storage
+Complexity: high (complex migration)
+Risk: high (data loss risk)
+- [ ] Add the rate_limits table
+- [ ] Docs: update docs/reference/schema.md
+`,
+			wantPrint: "complexity high, risk high\n" +
+				"style orchestrated\n" +
+				"pair careful (from config)\n" +
+				"worker claude@careful-worker\n" +
+				"reviewer 1 claude@careful-reviewer\n" +
+				"roster 1\n" +
+				"Phase 1: Storage · [c:high r:high] · worker claude@careful-worker; reviewers claude@careful-reviewer; review per phase\n" +
+				"final gate · worker claude@careful-worker; reviewers none\n" +
+				"final verify go test ./...\n" +
+				"ship ask\n" +
+				"ui plain\n" +
+				"max rounds 5\n" +
+				"tasks 0/2\n" +
+				"next Phase 1: Storage: Add the rate_limits table\n",
+		},
+		{
 			name: "ratings mapped for some phases",
 			toml: `
 [implement]
@@ -522,9 +574,9 @@ func assertPreviewMatchesPrint(t *testing.T, seen tui.PickOptions, out string) {
 	assert.Len(t, def.FillRoster(seen.Brief.Phases), roster)
 
 	blocked := strings.Contains(out, "blocked: ")
-	assert.Equal(t, blocked, seen.GateWarning != nil, "preview carries the blocked line --print writes")
+	assert.Equal(t, blocked, def.Gate != nil, "preview carries the blocked line --print writes")
 	if blocked {
-		assert.Contains(t, out, "blocked: "+seen.GateWarning.Text)
+		assert.Contains(t, out, "blocked: "+def.Gate.Text)
 	}
 }
 

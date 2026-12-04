@@ -42,9 +42,6 @@ type PickOptions struct {
 	// the per-phase picker.
 	Brief *implement.Brief
 	Start *orchestrate.StartPlan
-	// GateWarning explains why a new orchestrated run would be refused for
-	// having no project checks.
-	GateWarning *orchestrate.Warning
 	// Resume describes the run a resume preview is continuing.
 	Resume *ResumeInfo
 	// Plan is the resume plan the form edits. Nil for a new run.
@@ -119,7 +116,6 @@ func Pick(ctx context.Context, opts PickOptions) (*Selection, error) {
 		finalVerify:   opts.FinalVerify,
 		brief:         opts.Brief,
 		start:         opts.Start,
-		gateWarning:   opts.GateWarning,
 		profile:       opts.Profile,
 		profileName:   opts.ProfileName,
 		profileSource: opts.ProfileSource,

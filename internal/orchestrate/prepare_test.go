@@ -1265,10 +1265,12 @@ reviewers = ["claude@risky-reviewer"]
 func TestPrepareStartReportsGateProblem(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		name  string
-		toml  string
-		flags map[string]string
-		want  bool
+		name    string
+		toml    string
+		design  string
+		profile string
+		flags   map[string]string
+		want    bool
 	}{
 		{name: "no checks", toml: startPlainTOML, want: true},
 		{
@@ -1292,24 +1294,66 @@ run = "go test ./..."
 			toml:  startPlainTOML,
 			flags: map[string]string{"implement.require_checks": "false"},
 		},
+		{
+			name: "a risk overlay adds the final check",
+			toml: startPlainTOML + `
+[implement.pairs.careful]
+worker = "claude@careful-worker"
+reviewers = ["claude@careful-reviewer"]
+
+[implement.rating_pairs]
+high = "careful"
+
+[[implement.risk.high.final.verify.checks]]
+name = "test"
+run = "go test ./..."
+`,
+			design: startRatingDesign,
+		},
+		{
+			name:    "a profile adds the final check",
+			profile: "checked",
+			toml: startPlainTOML + `
+[implement.profiles.checked]
+worker = "claude@checked-worker"
+reviewers = ["claude@checked-reviewer"]
+
+[[implement.profiles.checked.final.verify.checks]]
+name = "test"
+run = "go test ./..."
+`,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
+			design := tt.design
+			if design == "" {
+				design = startDesign
+			}
 			cfg := startConfig(t, tt.toml, "", tt.flags)
+			var profiles map[string]config.Config
+			if tt.profile != "" {
+				cfg.Implement.Profile = tt.profile
+				profiles = map[string]config.Config{
+					tt.profile: startConfig(t, tt.toml, tt.profile, tt.flags),
+				}
+			}
 			prepared, err := PrepareStart(StartRequest{
-				Config:  cfg,
-				Changes: startChangeStore(t, startDesign),
-				Slug:    "rate-limit-api",
-				Machine: startMachine(),
+				Config:   cfg,
+				Changes:  startChangeStore(t, design),
+				Slug:     "rate-limit-api",
+				Profiles: profiles,
+				Machine:  startMachine(),
 			})
 			require.NoError(t, err)
+			gate := prepared.Plan.Default().Gate
 			if !tt.want {
-				assert.Nil(t, prepared.Gate)
+				assert.Nil(t, gate)
 				return
 			}
-			require.NotNil(t, prepared.Gate)
-			assert.Contains(t, prepared.Gate.Text, "no project checks")
+			require.NotNil(t, gate)
+			assert.Contains(t, gate.Text, "no project checks")
 		})
 	}
 }

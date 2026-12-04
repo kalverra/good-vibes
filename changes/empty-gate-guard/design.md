@@ -145,3 +145,7 @@ excluded so no saved run is stranded)
 - [x] Add `PreparedStart.Gate`, print it as a `blocked:` line in `printRunPlan`, and render it on the start screen for
       orchestrated and profile choices, with characterization and form tests. Mention the refusal and `gv-configure` in
       step 5 of `docs/guides/getting-started.md`.
+
+## Reviews
+
+- [x] Final review: claude@claude-sonnet-5-5
