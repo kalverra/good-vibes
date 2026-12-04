@@ -219,7 +219,10 @@ Implement %s cleanly.
 	require.NoError(t, store.Save(run))
 }
 
-func TestPRSinglePublishReplayCleanupAndRevisionAwareBody(t *testing.T) {
+// TestPRReplayPublishesCheckpoints covers the cli wire into ship's replay and
+// the publish that follows: pr writes the branch from the run's checkpoints,
+// pushes it, opens a PR with a revision-aware body, and cleans up.
+func TestPRReplayPublishesCheckpoints(t *testing.T) {
 	t.Parallel()
 	testkit.WholeRun(t)
 
@@ -251,6 +254,7 @@ API endpoints lack throttling.
 
 Add token bucket middleware.
 `)))
+	require.NoError(t, fsx.WriteFile(filepath.Join(wt.Dir, "changes", "rate-limit", "design.md"), []byte("# Design\n")))
 	cp1, err := wt.Snapshot("refs/good-vibes/rate-limit/task-1", "Add proposal")
 	require.NoError(t, err)
 
@@ -297,56 +301,96 @@ Add token bucket middleware.
 	}
 	require.NoError(t, store.Save(run))
 
+	// The fixture covers a task checkpoint and a close checkpoint.
+	require.Len(t, run.Checkpoints, 2)
+	assert.Equal(t, baseSHA, run.Base)
+
 	// Main checkout is still on main; ADR does not exist on disk.
 	_, statErr := os.Stat(h.path("docs", "decisions", "rate-limit.md"))
 	require.ErrorIs(t, statErr, os.ErrNotExist)
 
 	// Dry-run does not push, create PR, replay, or delete checkpoint refs.
 	dryOut := h.mustRun("pr", "rate-limit", "--dry-run")
-	assert.Contains(t, dryOut, "[dry-run] rate-limit: gv/rate-limit -> main (fast-forward, draft)")
-	assert.Empty(t, prov.created)
-	assert.NotEmpty(t, gitIn(t, h.dir, "for-each-ref", "refs/good-vibes/rate-limit/"))
+	createdAfterDryRun := len(prov.created)
+	checkpointRefsAfterDryRun := gitIn(t, h.dir, "for-each-ref", "refs/good-vibes/rate-limit/")
 
-	// Real publish replays checkpoints, pushes branch, opens draft PR with revision-aware ADR body,
-	// cleans up checkpoint refs, and keeps the local branch.
+	// Real publish replays checkpoints, pushes branch, opens a draft PR with the
+	// revision-aware ADR body, cleans up checkpoint refs, and keeps the local branch.
 	out := h.mustRun("pr", "rate-limit")
-	assert.Contains(
-		t,
-		out,
-		"opened PR #11 for rate-limit (gv/rate-limit -> main): https://github.com/acme/widget/pull/11",
-	)
-	require.Len(t, prov.created, 1)
-	assert.True(t, prov.created[0].Draft)
-	assert.Equal(t, "docs: Rate limit API", prov.created[0].Title,
-		"the run's checkpoints only touch docs, so the title carries the docs type")
-	assert.Contains(t, prov.created[0].Body, "API endpoints lack throttling.")
-	assert.Contains(t, prov.created[0].Body, "Add token bucket middleware.")
-	assert.NotContains(t, prov.created[0].Body, "(docs/decisions/rate-limit.md)")
-	assert.Regexp(
-		t,
-		`https://github\.com/acme/widget/blob/[0-9a-f]{40}/changes/rate-limit/proposal\.md`,
-		prov.created[0].Body,
-	)
-	assert.Regexp(
-		t,
-		`https://github\.com/acme/widget/blob/[0-9a-f]{40}/docs/decisions/rate-limit\.md`,
-		prov.created[0].Body,
-	)
-	assert.Positive(t, prov.repoURLCalls, "the PR body links must come from the injected provider")
-
-	// Checkpoint refs deleted; local and remote branches exist.
-	assert.Empty(t, gitIn(t, h.dir, "for-each-ref", "refs/good-vibes/rate-limit/"))
 	localSHA := gitIn(t, h.dir, "rev-parse", "refs/heads/gv/rate-limit")
 	remoteSHA := gitIn(t, bare, "rev-parse", "refs/heads/gv/rate-limit")
-	assert.Equal(t, localSHA, remoteSHA)
 
-	// Run state updated with PublishedHead and PR.
-	saved, err := store.Latest("rate-limit")
-	require.NoError(t, err)
-	assert.Equal(t, localSHA, saved.PublishedHead)
-	require.NotNil(t, saved.PR)
-	assert.Equal(t, 11, saved.PR.Number)
-	assert.True(t, saved.PR.Draft)
+	t.Run("TestPRReplaysCheckpointsBeforePublishing", func(t *testing.T) {
+		t.Parallel()
+		assert.Contains(t, out, "committed gv/rate-limit")
+		assert.Contains(t, out, "opened PR #11 for rate-limit")
+		assert.Less(
+			t,
+			strings.Index(out, "committed gv/rate-limit"),
+			strings.Index(out, "opened PR #11"),
+			"the replay writes the branch before the push",
+		)
+		require.Len(t, prov.created, 1)
+		assert.Equal(t, "gv/rate-limit", prov.created[0].Head)
+		assert.Equal(t, localSHA, remoteSHA, "the replayed branch reached the remote")
+		assert.Len(
+			t,
+			strings.Fields(gitIn(t, h.dir, "rev-list", baseSHA+"..refs/heads/gv/rate-limit")),
+			2,
+			"the replay writes one commit per checkpoint",
+		)
+		assert.Contains(
+			t,
+			gitIn(t, h.dir, "show", cp1.Commit+":changes/rate-limit/design.md"),
+			"# Design",
+			"the task checkpoint's design file reached the branch",
+		)
+		assert.NoDirExists(t, wtPath)
+	})
+
+	t.Run("TestPRSinglePublishReplayCleanupAndRevisionAwareBody", func(t *testing.T) {
+		t.Parallel()
+		assert.Contains(t, dryOut, "[dry-run] rate-limit: gv/rate-limit -> main (fast-forward, draft)")
+		assert.Zero(t, createdAfterDryRun)
+		assert.NotEmpty(t, checkpointRefsAfterDryRun)
+
+		assert.Contains(
+			t,
+			out,
+			"opened PR #11 for rate-limit (gv/rate-limit -> main): https://github.com/acme/widget/pull/11",
+		)
+		require.Len(t, prov.created, 1)
+		assert.True(t, prov.created[0].Draft)
+		assert.Equal(t, "docs: Rate limit API", prov.created[0].Title,
+			"the run's checkpoints only touch docs, so the title carries the docs type")
+		assert.Contains(t, prov.created[0].Body, "API endpoints lack throttling.")
+		assert.Contains(t, prov.created[0].Body, "Add token bucket middleware.")
+		assert.NotContains(t, prov.created[0].Body, "(docs/decisions/rate-limit.md)")
+		assert.Regexp(
+			t,
+			`https://github\.com/acme/widget/blob/[0-9a-f]{40}/changes/rate-limit/proposal\.md`,
+			prov.created[0].Body,
+		)
+		assert.Regexp(
+			t,
+			`https://github\.com/acme/widget/blob/[0-9a-f]{40}/docs/decisions/rate-limit\.md`,
+			prov.created[0].Body,
+		)
+		assert.Positive(t, prov.repoURLCalls, "the PR body links must come from the injected provider")
+
+		// Checkpoint refs deleted; local and remote branches exist.
+		assert.Empty(t, gitIn(t, h.dir, "for-each-ref", "refs/good-vibes/rate-limit/"))
+		assert.Equal(t, localSHA, remoteSHA)
+
+		// Run state updated with PublishedHead and PR.
+		saved, err := store.Latest("rate-limit")
+		require.NoError(t, err)
+		assert.Equal(t, localSHA, saved.PublishedHead)
+		assert.Equal(t, orchestrate.Done, saved.Status)
+		require.NotNil(t, saved.PR)
+		assert.Equal(t, 11, saved.PR.Number)
+		assert.True(t, saved.PR.Draft)
+	})
 }
 
 // TestPRCurrentUsesInjectedProviderLinks proves the current-branch flow hands
@@ -517,13 +561,22 @@ func TestPRRefusesStoppedRunWithoutPushingOrDeletingCheckpoints(t *testing.T) {
 	assert.Empty(t, gitIn(t, bare, "for-each-ref", "refs/heads/gv/stopped-change"))
 }
 
-func TestPRLiveADRLinkAfterClose(t *testing.T) {
+// TestPRPublishesDoneRun publishes one finished run in the state a person
+// ships it: the change is already merged, so the PR body links the live ADR,
+// and the repository's squash settings add the one merge warning.
+func TestPRPublishesDoneRun(t *testing.T) {
 	t.Parallel()
 	testkit.WholeRun(t)
 
 	h, _ := setupPublishRepo(t)
 	prov := newFakePublishProvider()
 	prov.repoURL = "https://github.com/acme/widget"
+	prov.squash = publish.SquashSettings{
+		AllowSquash: true,
+		Title:       "COMMIT_OR_PR_TITLE",
+		Message:     "COMMIT_MESSAGES",
+	}
+	prov.squashOK = true
 	h.publishProvider = func(config.PublishConfig) (publish.Provider, error) {
 		return prov, nil
 	}
@@ -537,37 +590,24 @@ func TestPRLiveADRLinkAfterClose(t *testing.T) {
 	gitIn(t, h.dir, "push", "origin", "main")
 	setOriginsDefaultBranch(t, h.dir, "main")
 
-	h.mustRun("pr", "rate-limit-api")
-
-	require.Len(t, prov.created, 1)
-	body := prov.created[0].Body
-	assert.Contains(t, body,
-		"[ADR](https://github.com/acme/widget/blob/main/docs/decisions/rate-limit-api.md)")
-	assert.Contains(t, body,
-		"[Proposal](https://github.com/acme/widget/blob/"+changeSHA+"/changes/rate-limit-api/proposal.md)")
-	assert.Contains(t, body,
-		"[Design](https://github.com/acme/widget/blob/"+changeSHA+"/changes/rate-limit-api/design.md)")
-}
-
-func TestPRWarnsWhenSquashDropsTheRecord(t *testing.T) {
-	t.Parallel()
-	testkit.WholeRun(t)
-
-	h, _ := setupPublishRepo(t)
-	prov := newFakePublishProvider()
-	prov.squash = publish.SquashSettings{
-		AllowSquash: true,
-		Title:       "COMMIT_OR_PR_TITLE",
-		Message:     "COMMIT_MESSAGES",
-	}
-	prov.squashOK = true
-	h.publishProvider = func(config.PublishConfig) (publish.Provider, error) {
-		return prov, nil
-	}
-	createRunBranchWithADR(t, h, "rate-limit-api", "Rate limit API", "main", nil)
-
 	out := h.mustRun("pr", "rate-limit-api")
-	assert.Contains(t, out, "warning: squash merges will not use the pull request title and body")
-	assert.Contains(t, out, publish.SquashFixCommand)
-	assert.Equal(t, 1, strings.Count(out, "warning: squash merges"))
+
+	t.Run("TestPRLiveADRLinkAfterClose", func(t *testing.T) {
+		t.Parallel()
+		require.Len(t, prov.created, 1)
+		body := prov.created[0].Body
+		assert.Contains(t, body,
+			"[ADR](https://github.com/acme/widget/blob/main/docs/decisions/rate-limit-api.md)")
+		assert.Contains(t, body,
+			"[Proposal](https://github.com/acme/widget/blob/"+changeSHA+"/changes/rate-limit-api/proposal.md)")
+		assert.Contains(t, body,
+			"[Design](https://github.com/acme/widget/blob/"+changeSHA+"/changes/rate-limit-api/design.md)")
+	})
+
+	t.Run("TestPRWarnsWhenSquashDropsTheRecord", func(t *testing.T) {
+		t.Parallel()
+		assert.Contains(t, out, "warning: squash merges will not use the pull request title and body")
+		assert.Contains(t, out, publish.SquashFixCommand)
+		assert.Equal(t, 1, strings.Count(out, "warning: squash merges"))
+	})
 }

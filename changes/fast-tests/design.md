@@ -306,4 +306,8 @@ most of it)
 
 - [x] Merge whole-run tests in orchestrate that share one run path into one run with a subtest per former test, and list
       every merge in the handoff
-- [ ] Do the same for cli whole-flow tests, and record the before-and-after suite timings and git counts in the handoff
+- [x] Do the same for cli whole-flow tests, and record the before-and-after suite timings and git counts in the handoff
+
+## Reviews
+
+- [x] Final review: claude@claude-opus-5-5

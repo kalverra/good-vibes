@@ -20,7 +20,6 @@ import (
 	"github.com/kalverra/good-vibes/internal/gitx"
 	agent "github.com/kalverra/good-vibes/internal/harness"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
-	"github.com/kalverra/good-vibes/internal/publish"
 	"github.com/kalverra/good-vibes/internal/ship"
 	"github.com/kalverra/good-vibes/internal/testkit"
 )
@@ -343,67 +342,6 @@ func TestShipPrintsTheRecipeCommandsWithoutAScreen(t *testing.T) {
 			)
 		})
 	}
-}
-
-// TestPRReplaysCheckpointsBeforePublishing covers the cli wire into ship's
-// replay: pr writes the branch from the run's checkpoints before it publishes.
-func TestPRReplaysCheckpointsBeforePublishing(t *testing.T) {
-	t.Parallel()
-	testkit.WholeRun(t)
-	h, bare := setupPublishRepo(t)
-	prov := newFakePublishProvider()
-	h.publishProvider = func(config.PublishConfig) (publish.Provider, error) {
-		return prov, nil
-	}
-
-	base := gitIn(t, h.dir, "rev-parse", "main")
-	worktreeDir := h.path(".good-vibes", "worktrees", "rate-limit-api")
-	worktree, err := gitx.New(h.dir).EnsureWorktree(worktreeDir, "gv/rate-limit-api", base)
-	require.NoError(t, err)
-	require.NoError(t, fsx.WriteFile(
-		filepath.Join(worktreeDir, "changes", "rate-limit-api", "proposal.md"),
-		[]byte(landingProposal),
-	))
-	require.NoError(t, fsx.WriteFile(
-		filepath.Join(worktreeDir, "changes", "rate-limit-api", "design.md"),
-		[]byte(landingDesign),
-	))
-	snapshot, err := worktree.Snapshot("refs/good-vibes/rate-limit-api/task-1", "First task")
-	require.NoError(t, err)
-
-	store := orchestrate.NewStore(h.dir)
-	run, err := store.New("rate-limit-api", "", fixedNow)
-	require.NoError(t, err)
-	run.Branch = "gv/rate-limit-api"
-	run.Base = base
-	run.BaseBranch = "main"
-	run.Worktree = worktreeDir
-	run.Status = orchestrate.Done
-	run.Checkpoints = []orchestrate.Checkpoint{{
-		Name: "task-1", Ref: snapshot.Ref, Commit: snapshot.Commit, Tree: snapshot.Tree,
-		Message: "First task", Task: 1, Phase: 1,
-	}}
-	require.NoError(t, store.Save(run))
-
-	out := h.mustRun("pr", "rate-limit-api")
-
-	assert.Contains(t, out, "committed gv/rate-limit-api")
-	assert.Contains(t, out, "opened PR #11 for rate-limit-api")
-	assert.Less(
-		t,
-		strings.Index(out, "committed gv/rate-limit-api"),
-		strings.Index(out, "opened PR #11"),
-		"the replay writes the branch before the push",
-	)
-	require.Len(t, prov.created, 1)
-	assert.Equal(t, "gv/rate-limit-api", prov.created[0].Head)
-	assert.Equal(
-		t,
-		gitIn(t, h.dir, "rev-parse", "refs/heads/gv/rate-limit-api"),
-		gitIn(t, bare, "rev-parse", "refs/heads/gv/rate-limit-api"),
-		"the replayed branch reached the remote",
-	)
-	assert.NoDirExists(t, worktreeDir)
 }
 
 // autoClosedRun extends untrackedChangeRun with a close checkpoint that writes
