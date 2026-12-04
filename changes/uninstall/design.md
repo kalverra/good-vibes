@@ -43,8 +43,10 @@ Constraints the design keeps:
 
 ### Shape
 
-One command, `good-vibes uninstall [--dry-run] [--yes]`, in a new `internal/cli/uninstall.go`. It works in two steps:
-build a plan with no writes, then apply it.
+One command, `good-vibes uninstall [--all] [--dry-run] [--yes]`, in a new `internal/cli/uninstall.go`. It works in two
+steps: build a plan with no writes, then apply it. By default it plans only repo-level cleanup; `--all` adds repo
+runtime state (`.good-vibes/`), user-level managed skill stubs, and user config/cache directories, and prints the binary
+removal commands at the end.
 
 ```mermaid
 flowchart TD
@@ -171,13 +173,31 @@ flowchart LR
   H -->|yes| DROPH[drop header and its blank line]
 ```
 
-### Runtime state and trial folders
+### Runtime state, trial folders, and `--all`
 
-`.good-vibes/` is kept. It holds run history and git worktrees, and removing those safely needs `git worktree remove`
-per run, which is a separate concern. Uninstall names it and prints the cleanup hint. `good-vibes.local.toml` is a
-person's private config, so it is kept. A trial folder from the sibling change `trial-mode` is private and untracked; it
-is person-written, so it is kept and named. If it lives under `.good-vibes/`, the rule above covers it. If it lives
-elsewhere behind its own ignore entry, the "entry stays while its path exists" rule keeps it hidden from git.
+By default, `.good-vibes/` is kept. It holds run history and git worktrees, and removing those safely needs
+`git worktree remove` per run. Default uninstall names `.good-vibes/` and prints the cleanup hint (including `--all`).
+`good-vibes.local.toml` is a person's private config, so default uninstall keeps it. A trial folder from the sibling
+change `trial-mode` is private and untracked; it is person-written, so it is kept and named. If it lives under
+`.good-vibes/`, the rule above covers it. If it lives elsewhere behind its own ignore entry, the "entry stays while its
+path exists" rule keeps it hidden from git.
+
+When `--all` is passed:
+
+- **Repo runtime state.** Inside a repo, `.good-vibes/` moves from keep to remove. Before deleting `.good-vibes/`, apply
+  unregisters each stopped worktree under `.good-vibes/worktrees/` via `gitx` (followed by `git worktree prune`) so
+  git's worktree bookkeeping stays clean. Because `.good-vibes/` is gone after apply, its `.gitignore` entry is dropped
+  too.
+- **User-level skill stubs.** Every harness folder in `userSkillDirs` that exists is scanned with the same managed
+  marker rule as `skills remove`. Managed `gv-*` and legacy `good-vibes-*` stubs are removed and empty folders pruned;
+  foreign files are kept and reported.
+- **User config and cache.** The user config directory (`os.UserConfigDir()/good-vibes`) and user cache directory
+  (`os.UserCacheDir()/good-vibes`) are listed in the plan and removed when present.
+- **Outside a repo.** `good-vibes uninstall --all` still works outside a git repo: it skips the repo plan and cleans
+  user-level stubs, config, and cache.
+- **Binary removal hints.** After apply (or in `--dry-run` output), `--all` prints the one-line commands to remove the
+  binary for Homebrew (`brew uninstall good-vibes`), Go (`rm "$(command -v good-vibes)"`), and `mise`
+  (`mise uninstall ...`).
 
 ### Active runs
 
@@ -212,7 +232,10 @@ sequenceDiagram
 - **A manifest written at init.** It drifts: `update` adds skills later, and a person can delete it. Matching content
   needs no state.
 - **Reverting the init commit.** Many repos never commit init on its own, and later commits edit the same files.
-- **Deleting `.good-vibes/`.** It would orphan registered worktrees and drop run history a person may still want.
+- **Deleting `.good-vibes/` by default.** Removing it without `--all` would drop run history a person may still want.
+  Under `--all`, worktrees are unregistered through git before the folder is removed so git bookkeeping stays clean.
+- **Self-deleting the binary.** Deleting a binary managed by Homebrew or `mise` leaves package-manager metadata broken;
+  printing the exact removal commands under `--all` is safer and works across every install method.
 - **A new setup package for init and uninstall.** Cleaner long term, but it moves code this change does not need to
   move. The round-trip test guards drift instead.
 
@@ -241,6 +264,11 @@ on temp repos through the `App` seam with an injected `Ask`:
 - **No terminal.** Without a TTY and without `--yes`, uninstall prints the plan and exits non-zero with nothing written.
 - **Rerun.** A second `uninstall` on a cleaned repo prints "nothing to remove" and exits 0.
 - **Custom layout.** A config with a moved `changes_dir` and doc type dirs removes `.gitkeep` from the configured paths.
+- **Full uninstall (`--all`).** With `--all --yes`, stopped worktrees under `.good-vibes/worktrees/` are unregistered
+  (`git worktree list` shows only the main tree), `.good-vibes/` and its `.gitignore` entry are gone, managed user stubs
+  under temp `HOME` are removed while foreign stubs stay, user config and cache dirs are removed, and the binary removal
+  commands for Homebrew, Go, and `mise` are printed. Running `--all` outside a git repo cleans user-level state without
+  error.
 
 ## Risks
 
@@ -297,3 +325,18 @@ Risk: medium (rewrites `AGENTS.md`, `CLAUDE.md`, and `.gitignore`; byte-equality
 - [ ] Docs: add a "Remove good-vibes" section to `docs/guides/getting-started.md` after "Update an existing repo", and
       finish the `uninstall` paragraph in `docs/reference/commands.md` with blocks, ignore entries, runtime state, and
       trial folders; link it from the `skills remove` text in `docs/guides/agent-access.md`.
+
+### Phase 4: Full uninstall with `--all`
+
+Complexity: medium (coordinates git worktree unregistration via `gitx`, user-level harness stub removal, user config and
+cache cleanup, and running outside a git repo)
+
+Risk: high (deletes `.good-vibes/` worktrees, run history, and user-level config/cache outside the repo; guarded by
+active-run refusal, dry-run preview, confirmation, and temp-dir fixture tests)
+
+- [ ] Add `--all` to `good-vibes uninstall`: extend the plan and apply steps to unregister stopped worktrees under
+      `.good-vibes/worktrees/` and remove `.good-vibes/`, remove managed user-level skill stubs across harness folders
+      (keeping foreign files), remove user config and cache directories, allow `--all` outside a git repo, and print the
+      Homebrew, Go, and `mise` binary removal commands; test `--all` with `--dry-run`, stopped worktrees, user stubs,
+      user config/cache, and outside-repo runs, and document `--all` in `docs/reference/commands.md` and
+      `docs/guides/getting-started.md`.
