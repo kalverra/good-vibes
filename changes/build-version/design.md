@@ -129,7 +129,7 @@ Complexity: low (one pure function in one file, a standard Go pattern with a cle
 Risk: low (only the printed version and the min_version input change; table tests cover every branch and ldflags still
 win for releases)
 
-- [ ] Add `resolveVersion` in `cmd/good-vibes/main.go` with the ldflags, module version, VCS revision, `dev` order, call
+- [x] Add `resolveVersion` in `cmd/good-vibes/main.go` with the ldflags, module version, VCS revision, `dev` order, call
   it once in `main` for both `cli.App.Version` and `fang.WithVersion`, and table-test every branch in
   `cmd/good-vibes/main_test.go`. Add the pseudo-version and `dev-<hash>` cases to the `RequireVersion` table test in
   `internal/config/config_test.go`.

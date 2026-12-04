@@ -226,8 +226,8 @@ and `internal/orchestrate` git processes fell from 27,519 to 20,911. No test was
 - **In-process git library (such as go-git):** Would remove spawn cost entirely but rewrite the whole git layer and lose
   the guarantee that behavior matches the user's real git. Rejected in the proposal and the earlier `fast-test-suites`
   ADR.
-- **A long-lived `git cat-file --batch-check` per `Repo`:** Keeps real git and avoids repeated lookups, but `Repo` has no
-  lifetime to close the child against, so idle processes would pile up across a test binary and a long run. The file
+- **A long-lived `git cat-file --batch-check` per `Repo`:** Keeps real git and avoids repeated lookups, but `Repo` has
+  no lifetime to close the child against, so idle processes would pile up across a test binary and a long run. The file
   reader with a git fallback avoids both.
 - **Caching the forecast tip:** A person can move the base branch at any time, so the cache would need invalidation that
   costs the same lookup it saves.
@@ -257,8 +257,8 @@ and `internal/orchestrate` git processes fell from 27,519 to 20,911. No test was
   built, so fixture `init`/`add`/`commit` calls stay out of the pinned 65. `TestRunGitBudget` is itself a whole-run test
   and skips under `-short`.
 - **The cli skip list is a judgement.** Tests over 1 s that drive a whole flow are marked, plus two PR refusal tests
-  just under 1 s that drive the same flow. Print-only, preview-only, resume-validation, and body-rendering tests stay
-  in the short tier even when their setup builds a run.
+  just under 1 s that drive the same flow. Print-only, preview-only, resume-validation, and body-rendering tests stay in
+  the short tier even when their setup builds a run.
 - **The guard checks files, not just packages.** It requires the calling package to appear in `run` and the calling
   `_test.go` file to match `paths`, slightly stronger than the design's package-level wording. `internal/testkit` is
   treated as the marker package and skipped.
@@ -282,7 +282,12 @@ and `internal/orchestrate` git processes fell from 27,519 to 20,911. No test was
 
 ## Docs checked
 
-- docs/concepts/implement-sessions.md — still true: the pre-check section describes order, timeouts, and failure handling; the injectable clock changes no behavior it states. (claude@claude-opus-5-5)
-- docs/concepts/orchestrated-runs.md — still true: it describes the gate's fixing and reading checks and the may-touch policy, not the internal `git status` snapshots, the worker turn's tree, or how `gitx` resolves refs. (claude@claude-opus-5-5)
-- docs/reference/commands.md — still true: the cli diff touches only tests (whole-run markers, merged `pr` tests, a fake discovery catalog); no command, flag, or output changed. (claude@claude-opus-5-5)
-- docs/reference/run-state.md — still true: the run record, blocker fields, and read model are unchanged. `turnResult.before` and the change-copy hashes keep their saved shape. (claude@claude-opus-5-5)
+- docs/concepts/implement-sessions.md — still true: the pre-check section describes order, timeouts, and failure
+  handling; the injectable clock changes no behavior it states. (claude@claude-opus-5-5)
+- docs/concepts/orchestrated-runs.md — still true: it describes the gate's fixing and reading checks and the may-touch
+  policy, not the internal `git status` snapshots, the worker turn's tree, or how `gitx` resolves refs.
+  (claude@claude-opus-5-5)
+- docs/reference/commands.md — still true: the cli diff touches only tests (whole-run markers, merged `pr` tests, a fake
+  discovery catalog); no command, flag, or output changed. (claude@claude-opus-5-5)
+- docs/reference/run-state.md — still true: the run record, blocker fields, and read model are unchanged.
+  `turnResult.before` and the change-copy hashes keep their saved shape. (claude@claude-opus-5-5)

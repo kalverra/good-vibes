@@ -2274,6 +2274,18 @@ func TestRequireVersion(t *testing.T) {
 		{name: "same version", min: "0.2.0", have: "0.2.0"},
 		{name: "newer binary", min: "0.2.0", have: "1.0.0"},
 		{name: "dev build", min: "9.0.0", have: "dev"},
+		{name: "vcs dev build", min: "9.0.0", have: "dev-bb781e028b5b"},
+		{
+			name: "pseudo-version above minimum",
+			min:  "0.2.0",
+			have: "v0.2.1-0.20261201195411-bb781e028b5b",
+		},
+		{
+			name:    "pseudo-version of an older base",
+			min:     "0.3.0",
+			have:    "v0.2.1-0.20261201195411-bb781e028b5b",
+			wantErr: true,
+		},
 		{name: "invalid minimum", min: "soon", have: "1.0.0", wantErr: true},
 	}
 	for _, tt := range tests {

@@ -1,6 +1,6 @@
 ---
 slug: build-version
-status: designed
+status: implementing
 created: "2026-12-01"
 accepted_by:
     - adam

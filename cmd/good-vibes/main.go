@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime/debug"
 
 	"charm.land/fang/v2"
 
@@ -18,8 +19,10 @@ import (
 var version = "dev"
 
 func main() {
+	info, ok := debug.ReadBuildInfo()
+	resolved := resolveVersion(version, info, ok)
 	root := cli.New(cli.App{
-		Version: version,
+		Version: resolved,
 		// Only the binary reads the real environment. Library and test
 		// callers that leave it nil never report to a Herdr terminal.
 		Environ: os.Environ(),
@@ -29,7 +32,7 @@ func main() {
 	err := fang.Execute(
 		context.Background(),
 		root,
-		fang.WithVersion(version),
+		fang.WithVersion(resolved),
 		fang.WithErrorHandler(printError),
 	)
 	switch {
@@ -39,6 +42,42 @@ func main() {
 	default:
 		os.Exit(1)
 	}
+}
+
+// resolveVersion picks the version to print. stamped is the ldflags value from
+// GoReleaser, which wins whenever it is set. A build without one reads the
+// module version Go stamped into its build info, then the VCS revision, then
+// falls back to dev.
+func resolveVersion(stamped string, info *debug.BuildInfo, ok bool) string {
+	if stamped != "" && stamped != "dev" {
+		return stamped
+	}
+	if !ok || info == nil {
+		return "dev"
+	}
+	if info.Main.Version != "" && info.Main.Version != "(devel)" {
+		return info.Main.Version
+	}
+	revision := ""
+	modified := false
+	for _, setting := range info.Settings {
+		switch setting.Key {
+		case "vcs.revision":
+			revision = setting.Value
+		case "vcs.modified":
+			modified = setting.Value == "true"
+		}
+	}
+	if revision == "" {
+		return "dev"
+	}
+	if len(revision) > 12 {
+		revision = revision[:12]
+	}
+	if modified {
+		return "dev-" + revision + "-dirty"
+	}
+	return "dev-" + revision
 }
 
 // printError reports one failure. Findings and a refused batch `done` are
