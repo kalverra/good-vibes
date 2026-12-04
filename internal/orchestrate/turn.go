@@ -72,6 +72,9 @@ type turnSpec struct {
 // for its caller to word, because one batch can have several failures.
 type turnResult struct {
 	harness.Result
+	// before is the worktree tree the turn started from. It is set for path
+	// turns and reviewer batches only, the kinds that compare trees. A worker
+	// turn leaves it empty because nothing reads it.
 	before string
 	err    error
 }
@@ -284,21 +287,24 @@ func (l *lane) runTurn(ctx context.Context, spec turnSpec) (harness.Result, erro
 // checked after it.
 type turnGuard struct {
 	touch      mayTouch
-	before     string // the worktree tree before the turn
+	before     string // path turns and reviewer batches: the worktree tree before the turn
 	head       string // the branch head before the turn
 	design     string // touchWork: the design text before the turn
 	designPath string // touchWork: the design file
 }
 
-// snapshotTurn reads the state a turn's may-touch policy protects.
+// snapshotTurn reads the state a turn's may-touch policy protects. A worker
+// guard needs the head and the design text but never the tree, because only a
+// path turn or a reviewer batch compares trees. Writing that tree costs a git
+// process per worker turn for an answer nobody reads.
 func (l *lane) snapshotTurn(touch mayTouch) (turnGuard, error) {
 	guard := turnGuard{touch: touch, head: l.store.head()}
-	before, err := l.worktree.Tree()
-	if err != nil {
-		return guard, err
-	}
-	guard.before = before
 	if touch.kind != touchWork {
+		before, err := l.worktree.Tree()
+		if err != nil {
+			return guard, err
+		}
+		guard.before = before
 		return guard, nil
 	}
 	guard.designPath = filepath.Join(l.changes.Dir(l.r.opts.Slug), change.DesignFile)

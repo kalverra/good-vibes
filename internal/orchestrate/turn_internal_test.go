@@ -289,7 +289,7 @@ func TestTakeTurnWorkerPolicy(t *testing.T) {
 
 	result, err := l.takeTurn(context.Background(), turnSpecFor(tickAndCommit("work.txt"), "worker-p1-t1-a1.log"))
 	require.NoError(t, err)
-	assert.NotEmpty(t, result.before, "the turn reports the tree it started from")
+	assert.Empty(t, result.before, "a worker turn writes no pre-turn tree because nothing reads it")
 	assert.Equal(t, head, turnGit(t, dir, "rev-parse", "HEAD"), "an agent commit is rewound")
 	assert.NotContains(t, turnGit(t, dir, "show", "HEAD:"+filepath.ToSlash(
 		mustRel(t, dir, designPath),
@@ -331,8 +331,9 @@ func TestTakeTurnPathPolicy(t *testing.T) {
 		})
 		spec := turnSpecFor(adapter, "worker-closeout-a1.log")
 		spec.touch = mayTouchPath(path)
-		_, err := l.takeTurn(context.Background(), spec)
+		result, err := l.takeTurn(context.Background(), spec)
 		require.NoError(t, err)
+		assert.NotEmpty(t, result.before, "a path turn reports the tree it started from")
 		assert.Equal(t, "# Close-out\n", readTurnFile(t, path))
 		assert.NoFileExists(t, filepath.Join(dir, "stray.txt"))
 	})

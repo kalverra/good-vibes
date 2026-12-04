@@ -266,7 +266,7 @@ check mix)
 Risk: high (the turn guard protects the branch and the worktree from agents; a wrong skip lets a forbidden change
 through, caught only by turn and gate tests)
 
-- [ ] Write the pre-turn tree only for path turns and reviewer batches, document `turnResult.before` accordingly, and
+- [x] Write the pre-turn tree only for path turns and reviewer batches, document `turnResult.before` accordingly, and
       update the worker policy test
 - [ ] Take the gate's before and after status snapshots only when a reading check runs, and hash the change copy's files
       in one `hash-object` call
