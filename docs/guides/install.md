@@ -71,8 +71,14 @@ You need one of:
 good-vibes --version
 ```
 
-A released build prints its tag, for example `good-vibes --version` prints 0.3.0. A `go build` from a checkout prints
-`dev`.
+The version names the build you are running:
+
+- A GoReleaser release prints its tag without the `v`, for example `0.3.0`.
+- `go install ...@v0.3.0` prints the tag verbatim, `v0.3.0`.
+- A build from a git checkout prints Go's pseudo-version, which carries the commit:
+  `v0.3.1-0.20261201195411-bb781e028b5b`, with `+dirty` when the tree has changes. A checkout with no tags yet reports
+  `v0.0.0-...`.
+- `dev` means the build carries no version at all, such as a `go build -buildvcs=false` where Go cannot read the VCS.
 
 Downloads also ship with `checksums.txt`. To verify a manual download:
 

@@ -12,7 +12,7 @@ rumdl = "latest"
 description = "Install the local source as good-vibes on PATH"
 # Pin Go's default bin ($GOPATH/bin, on PATH in every project) so a shell that
 # still carries the old per-version GOBIN updates the shared copy anyway.
-run = 'GOBIN="$(go env GOPATH)/bin" go install -ldflags "-X main.version=$(git describe --tags --always --dirty)" ./cmd/good-vibes'
+run = 'GOBIN="$(go env GOPATH)/bin" go install ./cmd/good-vibes'
 
 [tasks."test:implement"]
 description = "Install the implement E2E fixture and start an interactive session"

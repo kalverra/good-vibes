@@ -133,8 +133,12 @@ win for releases)
   it once in `main` for both `cli.App.Version` and `fang.WithVersion`, and table-test every branch in
   `cmd/good-vibes/main_test.go`. Add the pseudo-version and `dev-<hash>` cases to the `RequireVersion` table test in
   `internal/config/config_test.go`.
-- [ ] Drop `-ldflags` from the `install:local` task in `mise.toml` so local installs carry Go's pseudo-version, and
+- [x] Drop `-ldflags` from the `install:local` task in `mise.toml` so local installs carry Go's pseudo-version, and
       update `docs/guides/install.md` ("Check your work": `go install @tag` prints the tag, a checkout build prints a
       pseudo-version with its commit, `dev` only without VCS), `docs/reference/commands.md` (`--version` line), and the
       Pinning section of `docs/reference/config.md` (which builds the guard skips and that local builds are now
       checked), and add a `go install ...@<tag>` check to the verify list in `docs/runbooks/release.md`.
+
+## Reviews
+
+- [x] Final review: claude@claude-sonnet-5-5

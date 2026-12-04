@@ -10,18 +10,19 @@ covers:
   - internal/fix
   - internal/templates/templates.go
 budget:
-  max_lines: 777
+  max_lines: 782
   reason: Each section maps to one command group; splitting it would break the generated command tables and their
     anchors. The headroom covers 120-column reflow of the prose, the pair prose, the area and replaces fields, the
-    three docs area commands, the docs why fetch and output fields, the fix command paragraph, and the analyze
-    task-time split.
+    three docs area commands, the docs why fetch and output fields, the fix command paragraph, the resolved --version
+    line, and the analyze task-time split.
 ---
 
 # Commands
 
 Every command accepts `--dir` to point at another project and `--set key=value` to override a config setting. Help is
 styled by fang, grouped by task, and includes examples for the common paths. Run `good-vibes <command> --help` for the
-full text. `good-vibes --version` prints the build version, which the release stamps into the binary.
+full text. `good-vibes --version` prints the resolved build version: the release tag from a release build, a
+pseudo-version with its commit from a checkout build, or `dev` when the binary carries no version.
 `good-vibes completion <shell>` prints a completion script.
 
 ## Setup

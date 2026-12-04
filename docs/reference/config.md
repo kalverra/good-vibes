@@ -7,8 +7,8 @@ tags: [config]
 covers:
   - internal/config
 budget:
-  max_lines: 930
-  reason: Each section maps to one config table; splitting it would break the key tables and their anchors, including pre-checks, close-out, publishing, generated-file, and ADR-area entries.
+  max_lines: 936
+  reason: Each section maps to one config table; splitting it would break the key tables and their anchors, including pre-checks, close-out, publishing, generated-file, and ADR-area entries, plus the pinning note.
 ---
 
 # Configuration
@@ -1045,5 +1045,10 @@ Project config can pin a minimum binary version:
 ```toml
 min_version = "0.2.0"
 ```
+
+The guard compares the version the binary resolved at startup. A release build reports its tag, and an install or
+checkout build reports Go's module version: the tag, or a pseudo-version that carries the commit and sorts above the
+release it follows. Local builds are checked, so a checkout behind the pin is refused with the version it found. A build
+that reports `dev` or `dev-<hash>` has no valid semantic version, so the guard skips it and lets the binary run.
 
 Pin the binary itself with Go's `tool` directive, [mise](https://mise.jdx.dev), or aqua.

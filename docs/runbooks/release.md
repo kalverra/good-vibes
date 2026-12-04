@@ -69,4 +69,6 @@ Publish one version of good-vibes: GitHub release archives, `checksums.txt`, and
 
 - The release page lists four archives (darwin and linux, amd64 and arm64) plus `checksums.txt`.
 - `brew update && brew upgrade good-vibes` installs the new version, and `good-vibes --version` prints the tag.
+- `go install github.com/kalverra/good-vibes/cmd/good-vibes@<tag>` in a clean `GOBIN` prints that tag from
+  `good-vibes --version`, which proves the published module stamps its version.
 - `good-vibes check` passes in a repo that uses the release.

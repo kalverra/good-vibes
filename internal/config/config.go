@@ -2750,8 +2750,8 @@ func (c Config) validateHighLevelDocs() error {
 	return nil
 }
 
-// RequireVersion fails when the binary is older than min_version. Unversioned
-// builds are allowed so `go run` and local builds keep working.
+// RequireVersion fails when the binary is older than min_version. Builds with
+// no valid semantic version are allowed so a binary Go cannot stamp still runs.
 func (c Config) RequireVersion(have string) error {
 	if c.MinVersion == "" || have == "" {
 		return nil
