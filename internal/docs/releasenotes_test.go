@@ -87,10 +87,11 @@ func TestPlanReleaseBreakingPrintsOnce(t *testing.T) {
 	body := notes.Markdown(func(rel string) string { return rel })
 	assert.Equal(t,
 		"## Breaking changes\n\n"+
-			"- **Boom** - Break it. ([ADR](docs/decisions/boom.md))\n\n"+
+			"- **Boom** - Run the migration. ([ADR](docs/decisions/boom.md))\n\n"+
 			"## docs\n\n"+
 			"- **Calm** - Stay calm. ([ADR](docs/decisions/calm.md))\n",
 		body)
+	assert.NotContains(t, body, "Break it.", "the breaking note replaces the summary")
 }
 
 func TestPlanReleaseReplacesResolvesAndSkipsMissing(t *testing.T) {

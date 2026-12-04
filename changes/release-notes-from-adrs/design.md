@@ -247,7 +247,7 @@ Risk: low (it only prints text, and pure planner tests plus a real-git fixture p
       `docs.PlanRelease` and `ReleaseNotes.Markdown` (entries by area with title, summary, and repo-relative link;
       slug-set difference so moves are not new; recursive walk), and the `release` parent command in `cli`. Add the
       command to `docs/reference/commands.md` and a `Release notes` term to `GLOSSARY.md`.
-- [ ] Add the Breaking section, `Replaces:` lines, forge permalinks pinned to the tag (or sha), parse warnings on
+- [x] Add the Breaking section, `Replaces:` lines, forge permalinks pinned to the tag (or sha), parse warnings on
   stderr, and the empty-range line, with the fixture-repo CLI test.
 
 ### Phase 3: Use the notes as the GitHub release body

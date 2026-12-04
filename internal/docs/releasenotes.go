@@ -142,13 +142,15 @@ func writeReleaseSection(body *strings.Builder, heading string, entries []Releas
 	}
 }
 
-// writeReleaseEntry writes one bullet, then its Replaces line.
+// writeReleaseEntry writes one bullet, then its Replaces line. A breaking entry
+// prints its breaking note, which says what broke and what to do, in place of
+// the summary.
 func writeReleaseEntry(body *strings.Builder, entry ReleaseEntry, link func(rel string) string) {
 	doc := entry.Doc
 	title := releaseTitle(doc)
 	fmt.Fprintf(body, "- **%s**", title)
-	if summary := strings.TrimSpace(doc.Meta.Summary); summary != "" {
-		fmt.Fprintf(body, " - %s", summary)
+	if detail := releaseDetail(doc); detail != "" {
+		fmt.Fprintf(body, " - %s", detail)
 	}
 	if ref := releaseLink(doc, link); ref != "" {
 		fmt.Fprintf(body, " ([ADR](%s))", ref)
@@ -166,6 +168,15 @@ func writeReleaseEntry(body *strings.Builder, entry ReleaseEntry, link func(rel 
 		links = append(links, label)
 	}
 	fmt.Fprintf(body, "  - Replaces: %s\n", strings.Join(links, ", "))
+}
+
+// releaseDetail returns the breaking note when set, so the Breaking section
+// tells a reader what to do, then the summary.
+func releaseDetail(doc *Doc) string {
+	if breaking := strings.TrimSpace(doc.Meta.Breaking); breaking != "" {
+		return breaking
+	}
+	return strings.TrimSpace(doc.Meta.Summary)
 }
 
 // releaseLink asks link for the doc's URL and returns "" when the callback does.

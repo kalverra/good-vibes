@@ -136,7 +136,7 @@ func TestReleaseNotesWithForgeLinks(t *testing.T) {
 
 	out := h.mustRun("release", "notes", "--to", "v0.2.0")
 	assert.Equal(t, "## Breaking changes\n\n"+
-		"- **New** - The new way. ([ADR](https://github.com/acme/repo/blob/v0.2.0/docs/decisions/docs/new.md))\n"+
+		"- **New** - Run the migration before upgrading. ([ADR](https://github.com/acme/repo/blob/v0.2.0/docs/decisions/docs/new.md))\n"+
 		"  - Replaces: [Old](https://github.com/acme/repo/blob/v0.2.0/docs/decisions/docs/replaced/old.md)\n\n"+
 		"## docs\n\n"+
 		"- **Calm** - The calm way. ([ADR](https://github.com/acme/repo/blob/v0.2.0/docs/decisions/docs/calm.md))\n",
@@ -177,4 +177,30 @@ func TestReleaseNotesEmptyRange(t *testing.T) {
 
 	out := h.mustRun("release", "notes", "--from", "v0.2.0", "--to", "v0.2.0")
 	assert.Equal(t, "No changes closed in this release.\n", out)
+}
+
+func TestReleaseNotesPinsLinksToCommitWhenToIsNotATag(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	setupReleaseRepo(t, h, "https://github.com/acme/repo.git")
+	sha := h.gitOutput("rev-parse", "HEAD")
+
+	out := h.mustRun("release", "notes", "--from", "v0.1.0", "--to", "HEAD")
+	assert.Contains(t, out, "([ADR](https://github.com/acme/repo/blob/"+sha+"/docs/decisions/docs/new.md))")
+	assert.NotContains(t, out, "/blob/v0.2.0/", "HEAD names no tag, so the link pins the commit")
+}
+
+func TestReleaseNotesWarnsOnMalformedADR(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	setupReleaseRepo(t, h, "")
+
+	require.NoError(t, os.WriteFile(
+		h.path("docs/decisions/docs/bad.md"), []byte("no front matter\n"), 0o600))
+	h.git("add", "-A")
+	h.git("commit", "-q", "-m", "bad ADR")
+
+	out := h.mustRun("release", "notes", "--from", "v0.2.0", "--to", "HEAD")
+	assert.Contains(t, out, "warning: docs/decisions/docs/bad.md", "the warning prints while the release still renders")
+	assert.Contains(t, out, "No changes closed in this release.")
 }
