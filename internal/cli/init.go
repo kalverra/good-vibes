@@ -388,7 +388,15 @@ func mergeAgentsBlock(content, body, stamped string) (string, bool, error) {
 	case begin >= 0 && end > begin:
 		existing := content[begin+len(agentsBlockBegin) : end]
 		if bytes.Equal(managed.Body([]byte(existing), managed.KindAgentsBlock), []byte(body)) {
-			return content, false, nil
+			if managed.StampVersion([]byte(existing), managed.KindAgentsBlock) != "" {
+				return content, false, nil
+			}
+			// A matching block with no version gets this binary's notice once,
+			// so an equal body keeps its existing stamp on later updates.
+			end += len(agentsBlockEnd)
+			block := agentsBlock(stamped)
+			merged := content[:begin] + strings.TrimRight(block, "\n") + content[end:]
+			return merged, merged != content, nil
 		}
 		end += len(agentsBlockEnd)
 		block := agentsBlock(stamped)
@@ -620,7 +628,16 @@ func (w *initWriter) refreshManaged(entry managed.Copy) error {
 		return fmt.Errorf("read %s: %w", rel, err)
 	}
 	if bytes.Equal(managed.Body(existing, entry.Kind), entry.Want) {
-		writef(w.out, "unchanged %s\n", rel)
+		if managed.StampVersion(existing, entry.Kind) != "" {
+			writef(w.out, "unchanged %s\n", rel)
+			return nil
+		}
+		// A matching copy with no stamp gets one now, so a later release can
+		// tell which side is newer. An equal body keeps its existing stamp.
+		if err := fsx.WriteFile(path, managed.Stamp(entry.Want, w.version)); err != nil {
+			return fmt.Errorf("write %s: %w", rel, err)
+		}
+		writef(w.out, "updated  %s\n", rel)
 		return nil
 	}
 	if err := fsx.MkdirAll(filepath.Dir(path)); err != nil {

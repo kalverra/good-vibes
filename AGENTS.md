@@ -22,7 +22,7 @@ compatibility freely whenever that improves quality.
 - **Terminal.** Keep a light TUI that works in a plain terminal, without herdr-app.
 
 <!-- good-vibes:begin -->
-<!-- Managed by `good-vibes init`. Edits inside this block are overwritten. -->
+<!-- Managed by good-vibes dev. Edits inside this block are overwritten. -->
 
 ## good-vibes
 

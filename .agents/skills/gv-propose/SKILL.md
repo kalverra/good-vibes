@@ -3,6 +3,7 @@ name: gv-propose
 description: Write a good-vibes proposal in changes/<slug>/proposal.md. Use when the user wants to propose a change, start a new feature, or asks for a proposal.
 ---
 
+<!-- good-vibes dev -->
 # Propose a change
 
 A proposal explains why a change is worth making and sets the direction. It includes a brief high-level how and why this

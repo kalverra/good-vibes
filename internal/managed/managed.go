@@ -119,6 +119,12 @@ func Body(content []byte, kind Kind) []byte {
 	}
 }
 
+// StampVersion returns the version recorded in a copy's stamp, or "" when the
+// copy has none. A legacy AGENTS.md notice without a version returns "".
+func StampVersion(content []byte, kind Kind) string {
+	return copyStamp(content, kind)
+}
+
 // State is where one managed copy stands relative to the running binary.
 type State int
 

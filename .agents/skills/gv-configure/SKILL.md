@@ -3,6 +3,7 @@ name: gv-configure
 description: Configure good-vibes for a repository. Use for good-vibes setup, editing the project config, choosing verify and final-gate checks, or adding repo lenses.
 ---
 
+<!-- good-vibes dev -->
 # Configure good-vibes
 
 Write only the project configuration this repository needs. The full key reference is `docs/reference/config.md` in the

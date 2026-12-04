@@ -3,6 +3,7 @@ name: gv-docs
 description: Write or update good-vibes living docs in docs/. Use when a change touches behavior, and when the user asks for documentation.
 ---
 
+<!-- good-vibes dev -->
 # Write living docs
 
 `docs/` describes the system as it is now, not its history. A change updates the docs it invalidates.

@@ -141,6 +141,21 @@ func TestImplementPrint(t *testing.T) {
 	assert.Equal(t, change.StatusDesigned, proposal.Meta.Status, "--print must not change the status")
 }
 
+func TestImplementPrintNotesStaleManagedCopies(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+	h.version = "0.2.0"
+	writeStaleManaged(t, h.dir, "0.1.0")
+
+	out := h.mustRun("implement", "rate-limit-api", "--print")
+
+	assert.Contains(t, out, "note: managed-older:")
+	assert.Contains(t, out, "run good-vibes update")
+	assert.Contains(t, out, "Implement phase 1 of the change", "the note must not replace the plan")
+}
+
 func TestImplementPrintRefusesEmptiedDesign(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

@@ -3,6 +3,7 @@ name: gv-design
 description: Write a good-vibes design in changes/<slug>/design.md, including the TODO phases. Use when a proposal is accepted and the user wants to plan the implementation.
 ---
 
+<!-- good-vibes dev -->
 # Design a change
 
 The design says how the change works. The TODO section says what to do, in order.

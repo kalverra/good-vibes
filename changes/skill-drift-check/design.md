@@ -151,7 +151,8 @@ under the same states. `update --harness` already refreshes it.
 - **Stamp round-trip.** `init`, then `Inspect`, gives current. `good-vibes guide design` output carries no stamp. A
   second `update` reports `unchanged` for every file.
 - **`update`.** A repo stamped `v9.0.0` refuses under binary `v0.5.0` and proceeds with `--allow-downgrade`. Differs and
-  edited states do not block. The `AGENTS.md` merge still wraps and replaces old unstamped blocks.
+  edited states do not block. The `AGENTS.md` merge still wraps and replaces old unstamped blocks. A matching copy with
+  no stamp gains one and reports `updated`; a second update reports `unchanged`.
 - **`check`.**
   - A stale repo prints one `managed-older` warning, exits 0, and names `good-vibes update`.
   - `--fast` prints it too.
@@ -169,8 +170,9 @@ under the same states. `update --harness` already refreshes it.
 - **Every repo warns once after the first release with stamps.** Their copies are unstamped and differ, so all of them
   report `older` until someone runs `update`. That is the point, and it is one warning line.
 - **A stamp-only diff on every update.** A new release with unchanged skill text still rewrites the stamp line, so
-  `update` touches nine files with one-line diffs. Write a new stamp only when the body changes or the copy is missing,
-  so the stamp records the version that last changed the text.
+  `update` touches nine files with one-line diffs. Write a new stamp when the body changes, the copy is missing, or a
+  matching copy has no stamp. An existing stamp stays on an unchanged body, so a release never rewrites all nine files
+  just to record its version.
 - **Teams on mixed binaries.** Two people on different releases can flip a repo's copies back and forth. The `newer`
   refusal stops the downgrade half of that loop.
 - **A harness that rejects HTML comments in skills.** None of the supported harnesses do today. The harness adapter
@@ -201,5 +203,5 @@ Risk: low (warnings only; check and implement CLI tests cover stale, current, an
 - [x] Add `check.Options.Version` and `check.Managed`, run it in both `check` paths including `--fast`, and print one
       `managed-*` warning per state. Docs: update the `check` entry in `docs/reference/commands.md` and the hooks
       section of `docs/guides/git-hooks.md`.
-- [ ] Print the same lines as `note:` from `implement` before the plan or start screen. Run `update` in this repo so its
+- [x] Print the same lines as `note:` from `implement` before the plan or start screen. Run `update` in this repo so its
       copies are stamped. Docs: update `docs/concepts/implement-sessions.md`.

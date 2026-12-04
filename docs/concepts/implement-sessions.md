@@ -70,6 +70,10 @@ attribution where models and scores are chosen, so the start screen does not rep
 `--no-pick` skips the screen and uses the flags and config. `--print` writes the prompt or run plan and exits. A start
 without a terminal also skips the screen, so scripts behave as before.
 
+Before it writes the plan or opens the screen, `implement` compares the repo's managed copies with the binary. A stale
+repo prints one `note: managed-older: ...` line per state on stderr and names `good-vibes update`. The note never blocks
+the run, so a repo can start before its copies are refreshed.
+
 The screen opens immediately. good-vibes probes `PATH` for known harnesses and asks each installed one for its models in
 the background. When the results land, the harness and model lists fill in; an open agent editor rebuilds without
 closing. A failed discovery keeps the configured tiers and shows a quiet "discovery unavailable" hint. A harness that is

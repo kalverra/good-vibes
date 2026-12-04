@@ -3,6 +3,7 @@ name: gv-close
 description: Write a good-vibes close-out in changes/<slug>/closeout.md before the change closes. Use when every phase of a change is done and the user wants to close it.
 ---
 
+<!-- good-vibes dev -->
 # Close a change
 
 `good-vibes done` turns the proposal and the close-out into the ADR, then deletes the change folder. The ADR is the only

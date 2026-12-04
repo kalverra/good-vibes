@@ -14,6 +14,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/kalverra/good-vibes/internal/change"
+	"github.com/kalverra/good-vibes/internal/check"
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/harness"
 	"github.com/kalverra/good-vibes/internal/herdr"
@@ -106,6 +107,9 @@ good-vibes implement rate-limit-api --style orchestrated --print`,
 				return err
 			}
 			store := c.store(loaded, dir)
+			if err := c.writeManagedNotes(dir); err != nil {
+				return err
+			}
 			if flags.print {
 				if flags.resume || loaded.Config.Implement.Style == config.StyleOrchestrated {
 					return c.printRunPlan(loaded.Config, dir, slug, flags)
@@ -605,6 +609,20 @@ func (c *command) printPrompt(
 		return err
 	}
 	writef(c.app.Stdout, "%s\n", plan.Prompt)
+	return nil
+}
+
+// writeManagedNotes reports stale repo copies on stderr before the plan or the
+// start screen. The lines match `check`, but they never stop a run: the copies
+// only say which binary wrote the skills and the AGENTS.md block.
+func (c *command) writeManagedNotes(dir string) error {
+	findings, err := check.Managed(check.Options{ProjectDir: dir, Version: c.app.Version})
+	if err != nil {
+		return err
+	}
+	for _, finding := range findings {
+		writef(c.app.Stderr, "note: %s: %s\n", finding.Rule, finding.Message)
+	}
 	return nil
 }
 

@@ -118,9 +118,8 @@ func TestRootAgentsBlockMatchesTemplate(t *testing.T) {
 	require.NoError(t, err)
 
 	const (
-		begin  = "<!-- good-vibes:begin -->"
-		end    = "<!-- good-vibes:end -->"
-		notice = "<!-- Managed by `good-vibes init`. Edits inside this block are overwritten. -->"
+		begin = "<!-- good-vibes:begin -->"
+		end   = "<!-- good-vibes:end -->"
 	)
 	text := string(content)
 	start := strings.Index(text, begin)
@@ -129,8 +128,11 @@ func TestRootAgentsBlockMatchesTemplate(t *testing.T) {
 	stop := strings.Index(rest, end)
 	require.NotEqual(t, -1, stop, "AGENTS.md missing %s", end)
 	block := strings.TrimSpace(rest[:stop])
-	require.True(t, strings.HasPrefix(block, notice), "AGENTS.md block missing managed notice")
-	body := strings.TrimSpace(strings.TrimPrefix(block, notice))
+	notice, body, found := strings.Cut(block, "\n")
+	require.True(t, found, "AGENTS.md block has no notice line")
+	require.True(t, strings.HasPrefix(notice, "<!-- Managed by "), "AGENTS.md block missing managed notice")
+	require.Contains(t, notice, "good-vibes")
+	body = strings.TrimSpace(body)
 
 	normalize := func(s string) string {
 		return strings.Join(strings.Fields(s), " ")

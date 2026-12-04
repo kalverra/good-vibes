@@ -3,6 +3,7 @@ name: gv-implement
 description: Implement one phase of a good-vibes change, following changes/<slug>/design.md. Use when the user asks to implement a change or continue a phase.
 ---
 
+<!-- good-vibes dev -->
 # Implement a change
 
 ## Steps

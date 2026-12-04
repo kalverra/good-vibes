@@ -290,10 +290,11 @@ func TestUpdateSecondRunIsUnchanged(t *testing.T) {
 	assert.NotContains(t, out, "created ")
 }
 
-// TestUpdateLeavesMatchingUnstampedCopiesAlone checks update does not rewrite a
-// copy whose body already matches just to add a stamp. The stamp records the
-// version that last changed the text, so an equal body keeps the old stamp.
-func TestUpdateLeavesMatchingUnstampedCopiesAlone(t *testing.T) {
+// TestUpdateStampsMatchingUnstampedCopies checks update adds this binary's
+// stamp to a copy whose body already matches, so the repo records a version
+// without rewriting the text. A stamped copy keeps its stamp when the body is
+// unchanged.
+func TestUpdateStampsMatchingUnstampedCopies(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	h.mustRun("init")
@@ -313,14 +314,20 @@ func TestUpdateLeavesMatchingUnstampedCopiesAlone(t *testing.T) {
 
 	out := h.mustRun("update")
 
-	assert.Contains(t, out, "unchanged .agents/skills/gv-propose/SKILL.md")
-	assert.Contains(t, out, "unchanged AGENTS.md")
+	assert.Contains(t, out, "updated  .agents/skills/gv-propose/SKILL.md")
+	assert.Contains(t, out, "updated  AGENTS.md")
 	got, err := os.ReadFile(skillPath) //nolint:gosec // test temp path
 	require.NoError(t, err)
-	assert.Equal(t, string(raw), string(got), "an equal skill body keeps its unstamped text")
+	assert.Equal(t, renderedSkill(t, "propose"), string(got), "a matching body gains a stamp")
 	got, err = os.ReadFile(agentsPath) //nolint:gosec // test temp path
 	require.NoError(t, err)
-	assert.Equal(t, agents, string(got), "an equal block keeps its old notice")
+	assert.Contains(t, string(got), "<!-- Managed by good-vibes v0.1.0.")
+	assert.Contains(t, string(got), strings.TrimSpace(string(rendered)))
+
+	again := h.mustRun("update")
+	assert.Contains(t, again, "unchanged .agents/skills/gv-propose/SKILL.md")
+	assert.Contains(t, again, "unchanged AGENTS.md")
+	assert.NotContains(t, again, "updated ")
 }
 
 // TestInitAndUpdateInstallAreasSkill checks the areas skill lands with init and

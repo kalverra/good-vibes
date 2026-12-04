@@ -136,8 +136,9 @@ that ship the same wording never warn. Only a differing body reads the stamp, to
 a pseudo-version, and the binary's own version are compared as semantic versions. A build Go cannot stamp, such as a
 commit hash or `dev`, reports that the copies differ instead of guessing a direction.
 
-`good-vibes update` writes a new stamp only when it changes the text or creates a missing copy. A release whose skill
-text did not change leaves the old stamp in place, so the stamp names the version that last changed the copy.
+`good-vibes update` writes a new stamp when it changes the text, creates a missing copy, or finds a matching copy with
+no stamp. A release whose skill text did not change leaves an existing stamp in place, so the stamp names the version
+that last changed the copy or first stamped it.
 
 ## Remove
 

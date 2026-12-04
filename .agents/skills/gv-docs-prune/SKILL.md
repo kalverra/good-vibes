@@ -3,6 +3,7 @@ name: gv-docs-prune
 description: Audit and compact living docs across the repository to remove duplication, stray root docs, and local code-retelling. Use when docs feel bloated or after docs lint surfaces overlap or root-doc warnings.
 ---
 
+<!-- good-vibes dev -->
 # Prune living docs
 
 Run a whole-tree audit to keep living docs concise, non-duplicative, and in the right layer. Work inside a normal change

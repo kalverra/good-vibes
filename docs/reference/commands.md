@@ -10,11 +10,12 @@ covers:
   - internal/fix
   - internal/templates/templates.go
 budget:
-  max_lines: 792
+  max_lines: 793
   reason: Each section maps to one command group; splitting it would break the generated command tables and their
     anchors. The headroom covers 120-column reflow of the prose, the pair prose, the area and replaces fields, the
     three docs area commands, the docs why fetch and output fields, the fix command paragraph, the resolved --version
-    line, the analyze task-time split, the update downgrade refusal, and the check managed-copy warning.
+    line, the analyze task-time split, the update downgrade refusal, the update stamp on an unstamped matching copy,
+    and the check managed-copy warning.
 ---
 
 # Commands
@@ -67,18 +68,18 @@ place instead of gaining a duplicate copy.
 [configuration](config.md#high-level-docs).
 
 `update` refreshes only the files good-vibes owns in a repo: the managed block in `AGENTS.md` and every
-`.agents/skills/gv-*/SKILL.md`. It creates a missing skill, reports `updated` when it replaces stale bytes, and reports
-`unchanged` when a file already matches the embedded text. A hand edit to a repo skill is replaced, so the repo carries
-the skill text from the installed release; text outside the `AGENTS.md` block is kept. An older bare skill folder is
-migrated to its `gv-` name first, then replaced by the refresh. Every other file stays byte for byte: `good-vibes.toml`,
-`rumdl.toml`, the high-level docs, site files, and the `changes/` and `docs/` folders. With `--harness claude`, update
-relinks `.claude/skills/gv-*` to the refreshed folders; without the flag, harness folders stay as they are. When a hook
-manager file runs `good-vibes check` without `good-vibes fix`, update prints one line naming the file and
-`good-vibes hooks print <manager>`, and never edits that file. It reads `lefthook.yml`, `.lefthook.yml`,
-`.pre-commit-config.yaml`, and `.husky/pre-commit`. When a repo copy is stamped by a release newer than the running
-binary, `update` writes nothing and names the versions; pass `--allow-downgrade` to replace it anyway. A non-semver
-stamp, such as a local build, and an equal stamp over edited text do not block, because the newer side is unknown. Run
-it after upgrading the binary.
+`.agents/skills/gv-*/SKILL.md`. It creates a missing skill, reports `updated` when it replaces stale bytes or stamps a
+matching copy that had no stamp, and reports `unchanged` when a stamped file already matches the embedded text. A hand
+edit to a repo skill is replaced, so the repo carries the skill text from the installed release; text outside the
+`AGENTS.md` block is kept. An older bare skill folder is migrated to its `gv-` name first, then replaced by the refresh.
+Every other file stays byte for byte: `good-vibes.toml`, `rumdl.toml`, the high-level docs, site files, and the
+`changes/` and `docs/` folders. With `--harness claude`, update relinks `.claude/skills/gv-*` to the refreshed folders;
+without the flag, harness folders stay as they are. When a hook manager file runs `good-vibes check` without
+`good-vibes fix`, update prints one line naming the file and `good-vibes hooks print <manager>`, and never edits that
+file. It reads `lefthook.yml`, `.lefthook.yml`, `.pre-commit-config.yaml`, and `.husky/pre-commit`. When a repo copy is
+stamped by a release newer than the running binary, `update` writes nothing and names the versions; pass
+`--allow-downgrade` to replace it anyway. A non-semver stamp, such as a local build, and an equal stamp over edited text
+do not block, because the newer side is unknown. Run it after upgrading the binary.
 
 `skills install` writes a `gv-<skill>/SKILL.md` stub for every embedded skill into a harness's user-level skills folder,
 so agents can find the flow in repos that never ran `init`. The set covers the five lifecycle steps plus `gv-configure`
