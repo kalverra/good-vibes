@@ -59,7 +59,9 @@ The design says how the change works. The TODO section says what to do, in order
          external integrations, security, or UI/DOM behavior that tests do not fully exercise.
      - Phrase every `<reason>` in terms of reasoning/context demands (`Complexity`) or blast radius and verification
        coverage (`Risk`).
-6. Run `good-vibes design <slug>` again. It validates the TODO grammar and moves the status to `designed`.
+6. Run `good-vibes design <slug>` again. It validates the TODO grammar and moves the status to `designed`. It refuses
+   and names each one when a proposal or design core section still holds only its comment, a design lens section is
+   empty, or `## TODO` still holds the starter phase.
 7. Run `good-vibes fix` before `good-vibes check <slug>`. Leave `docs/llms.txt` to `fix`.
 
 ## Rules
