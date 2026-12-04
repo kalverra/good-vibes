@@ -270,7 +270,7 @@ through, caught only by turn and gate tests)
       update the worker policy test
 - [x] Take the gate's before and after status snapshots only when a reading check runs, and hash the change copy's files
       in one `hash-object` call
-- [ ] Add the run-level git budget test with a counting `git` shim on `PATH`, pinned to the measured count
+- [x] Add the run-level git budget test with a counting `git` shim on `PATH`, pinned to the measured count
 
 ### Phase 3: Read refs without starting git
 
