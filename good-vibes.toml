@@ -51,6 +51,29 @@ run = "go test -short ./..."
 quick = "go test ./path/to/pkg/"
 paths = ["**/*.go", "go.mod", "go.sum", "**/testdata/**"]
 
+# The per-task test check runs with -short, which skips every whole-run test.
+# This check runs those tests again whenever a change touches the run loop, so
+# a regression there still fails the task round instead of waiting for the
+# final gate.
+[[implement.verify.checks]]
+name = "test-runs"
+run = "go test ./internal/orchestrate/ ./internal/cli/"
+quick = "go test ./path/to/pkg/"
+paths = [
+  "internal/orchestrate/**/*.go",
+  "internal/cli/**/*.go",
+  "internal/gitx/**/*.go",
+  "internal/gate/**/*.go",
+  "internal/ship/**/*.go",
+  "internal/implement/**/*.go",
+  "internal/runner/**/*.go",
+  "internal/harness/**/*.go",
+  "internal/closing/**/*.go",
+  "internal/publish/**/*.go",
+  "go.mod",
+  "go.sum",
+]
+
 [[implement.verify.checks]]
 name = "mod"
 run = "GOOD_VIBES_HERDR_CHECK=1 go test -count=1 -run '^TestCheckEmbeddedMod$' ./internal/herdr/"

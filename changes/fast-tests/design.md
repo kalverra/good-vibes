@@ -294,7 +294,7 @@ and the final gate catch most of it)
 
 - [x] Add a new `internal/testkit` package with `WholeRun`, call it from orchestrate's run project helper and from each
       cli whole-flow test, and add "whole-run test" to `GLOSSARY.md`
-- [ ] Add the `test-runs` check to `good-vibes.toml` with the run-loop `paths`, and add the guard test that ties
+- [x] Add the `test-runs` check to `good-vibes.toml` with the run-loop `paths`, and add the guard test that ties
       `WholeRun` callers to that check
 
 ### Phase 5: Merge duplicate whole-run tests
