@@ -21,6 +21,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/frontmatter"
 	"github.com/kalverra/good-vibes/internal/gitx"
 	"github.com/kalverra/good-vibes/internal/lens"
+	"github.com/kalverra/good-vibes/internal/managed"
 	"github.com/kalverra/good-vibes/internal/markdown"
 )
 
@@ -61,6 +62,9 @@ type Options struct {
 	// Fast skips the generated index and region checks, so a pre-commit hook
 	// stays quick. Change structure and doc lint still run.
 	Fast bool
+	// Version is the running binary's version, used to judge the repo copies
+	// good-vibes writes, such as skills and the AGENTS.md block.
+	Version string
 }
 
 // All validates every active change and the docs tree.
@@ -162,6 +166,141 @@ func Docs(opts Options) ([]Finding, error) {
 		findings = append(findings, docFinding(finding))
 	}
 	return findings, nil
+}
+
+// Managed warns when the copies good-vibes writes into the project, the repo
+// skills and the AGENTS.md block, are not the ones this binary would write. It
+// prints one warning per state, never one per file, and an absent copy is
+// quiet: a repo with no repo skills uses the guide stubs. The rule runs in fast
+// mode too, because it reads only a few files.
+func Managed(opts Options) ([]Finding, error) {
+	report, err := managed.Inspect(opts.ProjectDir, opts.Version)
+	if err != nil {
+		return nil, err
+	}
+	states := []managed.State{
+		managed.Missing,
+		managed.Older,
+		managed.Newer,
+		managed.Differs,
+		managed.Edited,
+	}
+	findings := make([]Finding, 0, len(states))
+	for _, state := range states {
+		results := report.WithState(state)
+		if len(results) == 0 {
+			continue
+		}
+		findings = append(findings, Finding{
+			Path:     filepath.Join(opts.ProjectDir, filepath.FromSlash(results[0].Copy.Path)),
+			Rule:     "managed-" + state.String(),
+			Severity: Warn,
+			Message:  managedMessage(report, state, results),
+		})
+	}
+	return findings, nil
+}
+
+// managedPathCap caps the other paths a managed warning lists. The remainder
+// becomes a count, so one stale repo stays one readable line.
+const managedPathCap = 5
+
+// managedMessage describes one state for every copy in it. The subject and
+// verb agree whether the state covers one skill, one block, or both.
+func managedMessage(report managed.Report, state managed.State, results []managed.Result) string {
+	subject, plural := managedSubject(results)
+	verb, was, pronoun := "is", "was", "it"
+	if plural {
+		verb, was, pronoun = "are", "were", "them"
+	}
+	var message string
+	switch state {
+	case managed.Missing:
+		message = fmt.Sprintf("%s %s missing; run good-vibes update", subject, verb)
+	case managed.Older:
+		message = fmt.Sprintf(
+			"%s %s older than this binary (%s < %s); run good-vibes update",
+			subject, verb, results[0].Stamp, report.BinaryVersion)
+	case managed.Newer:
+		message = fmt.Sprintf(
+			"%s %s newer than this binary (%s > %s); upgrade good-vibes",
+			subject, verb, results[0].Stamp, report.BinaryVersion)
+	case managed.Differs:
+		message = fmt.Sprintf(
+			"%s %s not comparable with this binary (%s vs %s); "+
+				"run good-vibes update if this binary is newer",
+			subject, verb, results[0].Stamp, report.BinaryVersion)
+	case managed.Edited:
+		message = fmt.Sprintf(
+			"%s %s edited since this binary wrote %s; "+
+				"run good-vibes update to overwrite",
+			subject, was, pronoun)
+	default:
+		message = fmt.Sprintf("%s %s %s", subject, verb, state)
+	}
+	return message + managedOtherPaths(results)
+}
+
+// managedSubject names the copies in one state, with a plural flag that picks
+// the verb. Harness copies count as skills.
+func managedSubject(results []managed.Result) (string, bool) {
+	var skills, blocks int
+	for _, result := range results {
+		switch result.Copy.Kind {
+		case managed.KindSkill:
+			skills++
+		case managed.KindAgentsBlock:
+			blocks++
+		}
+	}
+	skillText := managedSkillCount(skills)
+	blockText := managedBlockCount(blocks)
+	switch {
+	case skills > 0 && blocks > 0:
+		return skillText + " and " + blockText, true
+	case blocks > 0:
+		return blockText, blocks > 1
+	default:
+		return skillText, skills > 1
+	}
+}
+
+// managedSkillCount names a number of skill copies.
+func managedSkillCount(n int) string {
+	if n == 1 {
+		return "1 skill"
+	}
+	return fmt.Sprintf("%d skills", n)
+}
+
+// managedBlockCount names a number of AGENTS.md blocks.
+func managedBlockCount(n int) string {
+	if n == 1 {
+		return "the AGENTS.md block"
+	}
+	return fmt.Sprintf("%d AGENTS.md blocks", n)
+}
+
+// managedOtherPaths lists the files after the first, capped with a count.
+func managedOtherPaths(results []managed.Result) string {
+	if len(results) <= 1 {
+		return ""
+	}
+	other := results[1:]
+	extra := 0
+	if len(other) > managedPathCap {
+		extra = len(other) - managedPathCap
+		other = other[:managedPathCap]
+	}
+	paths := make([]string, 0, len(other))
+	for _, result := range other {
+		paths = append(paths, result.Copy.Path)
+	}
+	message := "; also " + strings.Join(paths, ", ")
+	if extra > 0 {
+		message += fmt.Sprintf(", and %d more", extra)
+	}
+	return message
 }
 
 // generatedDocFindings checks the marked regions whose body a generator

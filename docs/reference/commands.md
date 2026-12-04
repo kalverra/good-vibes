@@ -10,11 +10,11 @@ covers:
   - internal/fix
   - internal/templates/templates.go
 budget:
-  max_lines: 785
+  max_lines: 792
   reason: Each section maps to one command group; splitting it would break the generated command tables and their
     anchors. The headroom covers 120-column reflow of the prose, the pair prose, the area and replaces fields, the
     three docs area commands, the docs why fetch and output fields, the fix command paragraph, the resolved --version
-    line, the analyze task-time split, and the update downgrade refusal.
+    line, the analyze task-time split, the update downgrade refusal, and the check managed-copy warning.
 ---
 
 # Commands
@@ -121,7 +121,7 @@ user config. See [configuration](config.md#herdr-app).
 |---|---|
 | `good-vibes accept <slug> --by <names> [--in <url>]` | Record proposal acceptance and the review |
 | `good-vibes analyze [--change <name>] [--full] [--json] [--min-count <n>] [--min-runs <n>] [--runs <n>] [--since <name>]` | Summarize review findings across finished runs |
-| `good-vibes check [slug] [--fast]` | Check proposals, designs, and living docs |
+| `good-vibes check [slug] [--fast]` | Check proposals, designs, living docs, and managed copies |
 | `good-vibes commit <slug> [--checkout] [--merge] [--per <name>] [--sign]` | Turn run checkpoints into commits |
 | `good-vibes design <slug>` | Scaffold or validate a design |
 | `good-vibes done <slug>... [--force]` | Close changes and write their ADRs |
@@ -259,6 +259,13 @@ without `--fast`, because a check may compile code. `good-vibes docs fences` run
 `check` and `good-vibes docs lint` report a `fence-marker` finding for a `good-vibes:unchecked` marker that gives no
 reason or has no fence below it. The rule runs under `--fast` too, because it reads the doc and runs no commands. See
 [code fences](../concepts/living-docs.md#code-fences).
+
+`check` warns when a repo skill or the `AGENTS.md` block came from another release. It compares the text first and the
+version stamp second, and prints one `managed-<state>` warning per state: `managed-missing`, `managed-older`,
+`managed-newer`, `managed-differs`, or `managed-edited`. A repo with no repo skills and no managed block is absent, not
+stale, because it uses the guide stubs. The warning names the first file, lists up to five more, and runs under `--fast`
+too. Run `good-vibes update` to refresh older, missing, or edited copies, and upgrade good-vibes when the repo copies
+are newer.
 
 `check` also validates `## Reviews` syntax when the section is present, errors when `status: done` leaves any `## TODO`
 or `## Reviews` checkbox unchecked, and warns when all tasks are checked while `## Reviews` boxes remain open.

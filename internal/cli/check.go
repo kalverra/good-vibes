@@ -14,10 +14,10 @@ func (c *command) checkCmd() *cobra.Command {
 	var fast bool
 	cmd := &cobra.Command{
 		Use:   "check [slug]",
-		Short: "Check proposals, designs, and living docs",
-		Long: "Checks one change, or every active change, plus living docs. Exits non-zero\n" +
-			"on errors; warnings are printed but pass. --fast skips the generated index\n" +
-			"and doc generator checks for a commit hook.",
+		Short: "Check proposals, designs, living docs, and managed copies",
+		Long: "Checks one change, or every active change, plus living docs and the repo copies\n" +
+			"good-vibes writes. Exits non-zero on errors; warnings are printed but pass.\n" +
+			"--fast skips the generated index and doc generator checks for a commit hook.",
 		Example: `good-vibes check
 good-vibes check rate-limit-api
 good-vibes check --fast`,
@@ -36,6 +36,7 @@ good-vibes check --fast`,
 				Config:     loaded.Config,
 				Changed:    changed,
 				Fast:       fast,
+				Version:    c.app.Version,
 			}
 			var findings []check.Finding
 			store := c.store(loaded, dir)
@@ -67,6 +68,13 @@ good-vibes check --fast`,
 					return err
 				}
 			}
+			// The copies good-vibes writes drift independently of the changes,
+			// so both paths report them, and --fast reads a few files only.
+			managedFindings, err := check.Managed(opts)
+			if err != nil {
+				return err
+			}
+			findings = append(findings, managedFindings...)
 			// The fast check is the pre-commit hook, where rumdl already runs
 			// on the staged files. The full check is the agent's end step, so
 			// it lints the change docs it just wrote.

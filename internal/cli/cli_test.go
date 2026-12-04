@@ -25,6 +25,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/fsx"
 	"github.com/kalverra/good-vibes/internal/gitx"
 	agent "github.com/kalverra/good-vibes/internal/harness"
+	"github.com/kalverra/good-vibes/internal/managed"
 	"github.com/kalverra/good-vibes/internal/markdown"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
 	"github.com/kalverra/good-vibes/internal/pricing"
@@ -1460,6 +1461,60 @@ func TestCheckFails(t *testing.T) {
 	err := h.run("check")
 	require.ErrorIs(t, err, cli.ErrFindings)
 	assert.Contains(t, h.out.String(), "missing \"## Context\" section")
+}
+
+// writeStaleManaged makes every repo copy differ from this binary and carry
+// the given older stamp.
+func writeStaleManaged(t *testing.T, dir, version string) {
+	t.Helper()
+	copies, err := managed.Copies()
+	require.NoError(t, err)
+	for _, entry := range copies {
+		body := append(append([]byte{}, entry.Want...), []byte("old rule\n")...)
+		content := managed.Stamp(body, version)
+		full := filepath.Join(dir, filepath.FromSlash(entry.Path))
+		require.NoError(t, fsx.MkdirAll(filepath.Dir(full)))
+		if entry.Kind == managed.KindAgentsBlock {
+			file := "# Agents\n\n" + managed.AgentsBlockBegin + "\n" +
+				string(content) + "\n" + managed.AgentsBlockEnd + "\n"
+			require.NoError(t, fsx.WriteFile(full, []byte(file)))
+			continue
+		}
+		require.NoError(t, fsx.WriteFile(full, content))
+	}
+}
+
+func TestCheckWarnsOnOlderManagedCopies(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.version = "0.2.0"
+	writeStaleManaged(t, h.dir, "0.1.0")
+
+	out := h.mustRun("check")
+	assert.Contains(t, out, "warn: managed-older:")
+	assert.Contains(t, out, "older than this binary")
+	assert.Contains(t, out, "run good-vibes update")
+	assert.Contains(t, out, "warning(s)")
+
+	fast := h.mustRun("check", "--fast")
+	assert.Contains(t, fast, "warn: managed-older:")
+}
+
+func TestCheckWarnsOnManagedCopiesForOneChange(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.mustRun("propose", "rate-limit-api")
+	fillProposal(t, h, "rate-limit-api")
+	h.mustRun("accept", "rate-limit-api", "--by", "adam", "--in", "https://example.com/pr/1")
+	h.mustRun("design", "rate-limit-api")
+	fillDesign(t, h, "rate-limit-api")
+	h.version = "0.2.0"
+	writeStaleManaged(t, h.dir, "0.1.0")
+
+	out := h.mustRun("check", "rate-limit-api")
+	assert.Contains(t, out, "warn: managed-older:")
 }
 
 func TestCheckLintsChangeMarkdown(t *testing.T) {

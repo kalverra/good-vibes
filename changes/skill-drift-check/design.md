@@ -198,7 +198,7 @@ Complexity: low (one more finding source in check and one stderr note in impleme
 
 Risk: low (warnings only; check and implement CLI tests cover stale, current, and guide-only repos)
 
-- [ ] Add `check.Options.Version` and `check.Managed`, run it in both `check` paths including `--fast`, and print one
+- [x] Add `check.Options.Version` and `check.Managed`, run it in both `check` paths including `--fast`, and print one
       `managed-*` warning per state. Docs: update the `check` entry in `docs/reference/commands.md` and the hooks
       section of `docs/guides/git-hooks.md`.
 - [ ] Print the same lines as `note:` from `implement` before the plan or start screen. Run `update` in this repo so its

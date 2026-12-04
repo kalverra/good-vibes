@@ -18,6 +18,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/fsx"
 	"github.com/kalverra/good-vibes/internal/gitx"
 	"github.com/kalverra/good-vibes/internal/lens"
+	"github.com/kalverra/good-vibes/internal/managed"
 )
 
 const (
@@ -467,6 +468,183 @@ func TestAll(t *testing.T) {
 	require.Len(t, findings, 1)
 	assert.Equal(t, filepath.Join(root, "bad", change.ProposalFile), findings[0].Path)
 	assert.Equal(t, check.Error, findings[0].Severity)
+}
+
+// writeManagedCopy writes one managed copy into dir, wrapping the AGENTS.md
+// block in its markers.
+func writeManagedCopy(t *testing.T, dir string, entry managed.Copy, content []byte) {
+	t.Helper()
+	full := filepath.Join(dir, filepath.FromSlash(entry.Path))
+	require.NoError(t, fsx.MkdirAll(filepath.Dir(full)))
+	if entry.Kind == managed.KindAgentsBlock {
+		file := "# Agents\n\n" + managed.AgentsBlockBegin + "\n" +
+			string(content) + "\n" + managed.AgentsBlockEnd + "\n"
+		require.NoError(t, fsx.WriteFile(full, []byte(file)))
+		return
+	}
+	require.NoError(t, fsx.WriteFile(full, content))
+}
+
+// writeCurrentManaged writes every managed copy as this binary would.
+func writeCurrentManaged(t *testing.T, dir, version string) []managed.Copy {
+	t.Helper()
+	copies, err := managed.Copies()
+	require.NoError(t, err)
+	for _, entry := range copies {
+		writeManagedCopy(t, dir, entry, managed.Stamp(entry.Want, version))
+	}
+	return copies
+}
+
+// proposeManagedCopy finds the propose skill copy.
+func proposeManagedCopy(t *testing.T, copies []managed.Copy) managed.Copy {
+	t.Helper()
+	const target = ".agents/skills/gv-propose/SKILL.md"
+	for _, entry := range copies {
+		if entry.Path == target {
+			return entry
+		}
+	}
+	require.FailNow(t, "no managed copy at "+target)
+	return managed.Copy{}
+}
+
+// changedCopy returns a copy whose body differs from this binary's text.
+func changedCopy(t *testing.T, entry managed.Copy, stamp string) []byte {
+	t.Helper()
+	body := append(append([]byte{}, entry.Want...), []byte("old rule\n")...)
+	return managed.Stamp(body, stamp)
+}
+
+func TestManagedStates(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name    string
+		binary  string
+		rule    string
+		message string
+		mutate  func(t *testing.T, dir string, copies []managed.Copy)
+	}{
+		{
+			name:    "older",
+			binary:  "v0.5.0",
+			rule:    "managed-older",
+			message: "older than this binary (v0.4.0 < v0.5.0)",
+			mutate: func(t *testing.T, dir string, copies []managed.Copy) {
+				t.Helper()
+				entry := proposeManagedCopy(t, copies)
+				writeManagedCopy(t, dir, entry, changedCopy(t, entry, "v0.4.0"))
+			},
+		},
+		{
+			name:    "newer",
+			binary:  "v0.5.0",
+			rule:    "managed-newer",
+			message: "newer than this binary (v0.6.0 > v0.5.0)",
+			mutate: func(t *testing.T, dir string, copies []managed.Copy) {
+				t.Helper()
+				entry := proposeManagedCopy(t, copies)
+				writeManagedCopy(t, dir, entry, changedCopy(t, entry, "v0.6.0"))
+			},
+		},
+		{
+			name:    "differs",
+			binary:  "v0.5.0",
+			rule:    "managed-differs",
+			message: "not comparable with this binary",
+			mutate: func(t *testing.T, dir string, copies []managed.Copy) {
+				t.Helper()
+				entry := proposeManagedCopy(t, copies)
+				writeManagedCopy(t, dir, entry, changedCopy(t, entry, "dev"))
+			},
+		},
+		{
+			name:    "edited",
+			binary:  "v0.5.0",
+			rule:    "managed-edited",
+			message: "edited since this binary wrote it",
+			mutate: func(t *testing.T, dir string, copies []managed.Copy) {
+				t.Helper()
+				entry := proposeManagedCopy(t, copies)
+				writeManagedCopy(t, dir, entry, changedCopy(t, entry, "v0.5.0"))
+			},
+		},
+		{
+			name:    "block older",
+			binary:  "v0.5.0",
+			rule:    "managed-older",
+			message: "the AGENTS.md block is older than this binary",
+			mutate: func(t *testing.T, dir string, copies []managed.Copy) {
+				t.Helper()
+				for _, entry := range copies {
+					if entry.Kind != managed.KindAgentsBlock {
+						continue
+					}
+					writeManagedCopy(t, dir, entry, changedCopy(t, entry, "v0.4.0"))
+				}
+			},
+		},
+		{
+			name:    "missing",
+			binary:  "v0.5.0",
+			rule:    "managed-missing",
+			message: "missing",
+			mutate: func(t *testing.T, dir string, copies []managed.Copy) {
+				t.Helper()
+				entry := proposeManagedCopy(t, copies)
+				require.NoError(t,
+					os.Remove(filepath.Join(dir, filepath.FromSlash(entry.Path))))
+			},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			copies := writeCurrentManaged(t, dir, "v0.5.0")
+			tc.mutate(t, dir, copies)
+
+			findings, err := check.Managed(check.Options{ProjectDir: dir, Version: tc.binary})
+			require.NoError(t, err)
+			require.Len(t, findings, 1)
+			assert.Equal(t, check.Warn, findings[0].Severity)
+			assert.Equal(t, tc.rule, findings[0].Rule)
+			assert.Contains(t, findings[0].Message, tc.message)
+		})
+	}
+}
+
+func TestManagedAbsentAndCurrentAreQuiet(t *testing.T) {
+	t.Parallel()
+
+	absent, err := check.Managed(check.Options{ProjectDir: t.TempDir(), Version: "v0.5.0"})
+	require.NoError(t, err)
+	assert.Empty(t, absent)
+
+	dir := t.TempDir()
+	writeCurrentManaged(t, dir, "v0.5.0")
+	current, err := check.Managed(check.Options{ProjectDir: dir, Version: "v0.5.0"})
+	require.NoError(t, err)
+	assert.Empty(t, current)
+}
+
+func TestManagedOlderOneLine(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	copies := writeCurrentManaged(t, dir, "v0.5.0")
+	for _, entry := range copies {
+		writeManagedCopy(t, dir, entry, changedCopy(t, entry, "v0.4.2"))
+	}
+
+	findings, err := check.Managed(check.Options{ProjectDir: dir, Version: "v0.5.0"})
+	require.NoError(t, err)
+	require.Len(t, findings, 1)
+	finding := findings[0]
+	assert.Equal(t, filepath.Join(dir, filepath.FromSlash(copies[0].Path)), finding.Path)
+	assert.Contains(t, finding.Message,
+		"9 skills and the AGENTS.md block are older than this binary (v0.4.2 < v0.5.0)")
+	assert.Contains(t, finding.Message, "run good-vibes update")
+	assert.Contains(t, finding.Message, "and 4 more")
 }
 
 func TestDocsADRFolderRule(t *testing.T) {
