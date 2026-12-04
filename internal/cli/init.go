@@ -67,6 +67,7 @@ good-vibes init --force`,
 
 func (c *command) updateCmd() *cobra.Command {
 	var harnesses []string
+	var allowDowngrade bool
 	cmd := &cobra.Command{
 		Use:   "update",
 		Short: "Refresh the managed agent instructions and repo skills",
@@ -74,31 +75,45 @@ func (c *command) updateCmd() *cobra.Command {
 			".agents/skills with the embedded versions. Missing skills are created and an\n" +
 			"older bare skill folder is migrated first. Hand edits to repo skills are\n" +
 			"overwritten; text outside the AGENTS.md managed block is kept.\n" +
-			"Project-owned files are never touched: good-vibes.toml, rumdl.toml, the\n" +
-			"high-level docs, site files, and folders all stay as they are. A hook file\n" +
-			"that runs good-vibes check without good-vibes fix gets one notice, never an\n" +
-			"edit.",
+			"Copies stamped by a newer release refuse the downgrade until\n" +
+			"--allow-downgrade is passed. Project-owned files are never touched:\n" +
+			"good-vibes.toml, rumdl.toml, the high-level docs, site files, and folders all\n" +
+			"stay as they are. A hook file that runs good-vibes check without good-vibes\n" +
+			"fix gets one notice, never an edit.",
 		Example: `good-vibes update
-good-vibes update --harness claude`,
+good-vibes update --harness claude
+good-vibes update --allow-downgrade`,
 		Args: cobra.NoArgs,
 		RunE: func(_ *cobra.Command, _ []string) error {
-			return c.runUpdate(harnesses)
+			return c.runUpdate(harnesses, allowDowngrade)
 		},
 	}
 	cmd.Flags().StringSliceVar(&harnesses, "harness", nil,
 		"also relink skills for this harness; supported: "+claudeHarness)
+	cmd.Flags().BoolVar(&allowDowngrade, "allow-downgrade", false,
+		"replace repo copies written by a newer release")
 	return cmd
 }
 
 // runUpdate refreshes only the files update owns: the managed AGENTS.md block
 // and the repo skills. Unlike init --force, it leaves project-owned files alone.
-func (c *command) runUpdate(harnesses []string) error {
+func (c *command) runUpdate(harnesses []string, allowDowngrade bool) error {
 	if err := validateHarnesses(harnesses); err != nil {
 		return err
 	}
 	_, dir, err := c.load()
 	if err != nil {
 		return err
+	}
+	report, err := managed.Inspect(dir, c.app.Version)
+	if err != nil {
+		return err
+	}
+	if newer := report.WithState(managed.Newer); len(newer) > 0 && !allowDowngrade {
+		return fmt.Errorf(
+			"repo copies were written by %s, newer than this binary (%s); "+
+				"upgrade good-vibes, or pass --allow-downgrade",
+			newer[0].Stamp, report.BinaryVersion)
 	}
 	if err := fsx.MkdirAll(dir); err != nil {
 		return fmt.Errorf("create %s: %w", dir, err)

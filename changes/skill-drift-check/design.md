@@ -188,7 +188,7 @@ Risk: low (files good-vibes already owns; table tests cover every state, and `up
 - [x] Add `internal/managed` with `Copies`, `Stamp`, and `Inspect`. Have `init` and `update` write stamped skills and a
       stamped `AGENTS.md` notice, restamping only when the body changes. Docs: add the **Managed copy** term to
       `GLOSSARY.md`, and describe the stamp in `docs/guides/agent-access.md`.
-- [ ] Make `update` refuse when any copy is newer than the binary, with `--allow-downgrade` to override. Docs: update
+- [x] Make `update` refuse when any copy is newer than the binary, with `--allow-downgrade` to override. Docs: update
       the `update` entry in `docs/reference/commands.md` and the "Update an existing repo" section of
       `docs/guides/getting-started.md`.
 

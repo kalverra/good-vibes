@@ -145,3 +145,7 @@ missing skills, and migrates an older bare skill folder before replacing it. Eac
 `unchanged`. Hand edits to the block or a repo skill are lost, so move anything you want to keep outside them. Project
 files stay as they are: `good-vibes.toml`, `rumdl.toml`, the high-level docs, site files, and the `changes/` and `docs/`
 folders. Add `--harness claude` to relink `.claude/skills/` to the refreshed folders.
+
+If the repo's copies carry a stamp from a newer good-vibes release, `update` refuses before writing anything, so an
+older binary cannot silently downgrade a teammate's work. Upgrade good-vibes and run it again, or pass
+`--allow-downgrade` to replace the copies anyway.

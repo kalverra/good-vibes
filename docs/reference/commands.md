@@ -10,11 +10,11 @@ covers:
   - internal/fix
   - internal/templates/templates.go
 budget:
-  max_lines: 782
+  max_lines: 785
   reason: Each section maps to one command group; splitting it would break the generated command tables and their
     anchors. The headroom covers 120-column reflow of the prose, the pair prose, the area and replaces fields, the
     three docs area commands, the docs why fetch and output fields, the fix command paragraph, the resolved --version
-    line, and the analyze task-time split.
+    line, the analyze task-time split, and the update downgrade refusal.
 ---
 
 # Commands
@@ -37,7 +37,7 @@ pseudo-version with its commit from a checkout build, or `dev` when the binary c
 | `good-vibes models [--refresh]` | List installed harnesses and the models they can run |
 | `good-vibes skills install [--dir <name>] [--force] [--harness <name>]` | Write managed skill stubs into your harness folders |
 | `good-vibes skills remove [--dir <name>] [--harness <name>]` | Remove the managed skill stubs you installed |
-| `good-vibes update [--harness <name>]` | Refresh the managed agent instructions and repo skills |
+| `good-vibes update [--allow-downgrade] [--harness <name>]` | Refresh the managed agent instructions and repo skills |
 <!-- good-vibes:end commands-setup -->
 
 `init` writes `good-vibes.toml`, `AGENTS.md`, the `.agents/skills/gv-*/` skills, the `changes/` and `docs/` folders, and
@@ -75,7 +75,10 @@ migrated to its `gv-` name first, then replaced by the refresh. Every other file
 relinks `.claude/skills/gv-*` to the refreshed folders; without the flag, harness folders stay as they are. When a hook
 manager file runs `good-vibes check` without `good-vibes fix`, update prints one line naming the file and
 `good-vibes hooks print <manager>`, and never edits that file. It reads `lefthook.yml`, `.lefthook.yml`,
-`.pre-commit-config.yaml`, and `.husky/pre-commit`. Run it after upgrading the binary.
+`.pre-commit-config.yaml`, and `.husky/pre-commit`. When a repo copy is stamped by a release newer than the running
+binary, `update` writes nothing and names the versions; pass `--allow-downgrade` to replace it anyway. A non-semver
+stamp, such as a local build, and an equal stamp over edited text do not block, because the newer side is unknown. Run
+it after upgrading the binary.
 
 `skills install` writes a `gv-<skill>/SKILL.md` stub for every embedded skill into a harness's user-level skills folder,
 so agents can find the flow in repos that never ran `init`. The set covers the five lifecycle steps plus `gv-configure`

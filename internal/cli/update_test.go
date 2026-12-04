@@ -359,6 +359,69 @@ func TestUpdateCreatesMissingSkill(t *testing.T) {
 	assert.Equal(t, renderedSkill(t, "docs"), string(got))
 }
 
+// TestUpdateRefusesNewerCopies checks update will not downgrade a repo stamped
+// by a newer release, and that --allow-downgrade replaces the copy.
+func TestUpdateRefusesNewerCopies(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	path := h.path(".agents", "skills", "gv-propose", "SKILL.md")
+	content, err := templates.Render(templates.SkillFile("propose"), templates.Data{})
+	require.NoError(t, err)
+	newer := managed.Stamp(append(content, []byte("newer rule\n")...), "9.0.0")
+	require.NoError(t, fsx.WriteFile(path, newer))
+
+	err = h.run("update")
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "repo copies were written by v9.0.0")
+	assert.Contains(t, err.Error(), "newer than this binary (v0.1.0)")
+	assert.Contains(t, err.Error(), "--allow-downgrade")
+	got, err := os.ReadFile(path) //nolint:gosec // test temp path
+	require.NoError(t, err)
+	assert.Equal(t, string(newer), string(got), "a refused update writes nothing")
+
+	out := h.mustRun("update", "--allow-downgrade")
+
+	assert.Contains(t, out, "updated  .agents/skills/gv-propose/SKILL.md")
+	got, err = os.ReadFile(path) //nolint:gosec // test temp path
+	require.NoError(t, err)
+	assert.Equal(t, renderedSkill(t, "propose"), string(got))
+}
+
+// TestUpdateProceedsWhenDirectionIsUnknownOrLocal checks a local edit or a
+// non-semver stamp does not block a refresh, because the newer side is unknown
+// or the edit is not a release that should be preserved.
+func TestUpdateProceedsWhenDirectionIsUnknownOrLocal(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name  string
+		stamp string
+	}{
+		{name: "edited", stamp: "0.1.0"},
+		{name: "differs", stamp: "dev"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h := newHarness(t)
+			h.mustRun("init")
+			path := h.path(".agents", "skills", "gv-propose", "SKILL.md")
+			content, err := templates.Render(templates.SkillFile("propose"), templates.Data{})
+			require.NoError(t, err)
+			edited := managed.Stamp(append(content, []byte("local rule\n")...), tc.stamp)
+			require.NoError(t, fsx.WriteFile(path, edited))
+
+			out := h.mustRun("update")
+
+			assert.Contains(t, out, "updated  .agents/skills/gv-propose/SKILL.md")
+			got, err := os.ReadFile(path) //nolint:gosec // test temp path
+			require.NoError(t, err)
+			assert.Equal(t, renderedSkill(t, "propose"), string(got))
+		})
+	}
+}
+
 // TestUpdateRejectsUnknownHarnessBeforeWriting checks a bad flag fails before
 // any file changes.
 func TestUpdateRejectsUnknownHarnessBeforeWriting(t *testing.T) {
