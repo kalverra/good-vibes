@@ -325,7 +325,8 @@ func missingImpactDocs(verdicts []DocVerdict, impact []docs.ImpactDoc) []docs.Im
 // verdicts, so the record marks it not judged.
 func missingDocIssues(verdicts []Verdict, impact []docs.ImpactDoc) {
 	for i := range verdicts {
-		missing := missingImpactDocs(verdicts[i].Docs, impact)
+		verdict := &verdicts[i]
+		missing := missingImpactDocs(verdict.Docs, impact)
 		if len(missing) == 0 {
 			continue
 		}
@@ -333,12 +334,12 @@ func missingDocIssues(verdicts []Verdict, impact []docs.ImpactDoc) {
 		for _, doc := range missing {
 			paths = append(paths, doc.Rel)
 		}
-		verdicts[i].Issues = append(verdicts[i].Issues, fmt.Sprintf(
+		verdict.Issues = append(verdict.Issues, fmt.Sprintf(
 			"[Docs] reviewer %d gave no verdict for %s; check them against the diff",
 			i+1,
 			strings.Join(paths, ", "),
 		))
-		verdicts[i].Approved = false
+		verdict.Approved = false
 	}
 }
 

@@ -365,7 +365,7 @@ Complexity: medium (a new reviewer turn threaded through the round loop, verdict
 Risk: medium (every run with a final reviewer changes; orchestrate tests cover merging, and a run fixture covers the
 round)
 
-- [ ] Add the docs pass turn with `prompts/final-docs.md`, the `docs-final` session, `final-docs-r<k>` files, the
+- [x] Add the docs pass turn with `prompts/final-docs.md`, the `docs-final` session, `final-docs-r<k>` files, the
       `implement.final.docs_pass` key, and verdict merging through `applyDocVerdicts`, `missingDocIssues`, and the
       re-ask. Docs: update the final gate section of `docs/concepts/orchestrated-runs.md` and the key in
       `docs/reference/config.md`.

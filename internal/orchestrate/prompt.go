@@ -773,6 +773,39 @@ func impactDocLines(impact []docs.ImpactDoc) string {
 	return strings.Join(lines, "\n")
 }
 
+// finalDocsPrompt is the context for the docs pass after the code reviewers.
+// It names the docs the change touched and the docs whose coverage it hit,
+// plus the map and rules for judging them.
+type finalDocsPrompt struct {
+	Slug     string
+	Reviewer string
+	// DocsMap is the docs map (llms.txt) scanned from the worktree.
+	DocsMap string
+	// TouchedDocs are docs-root paths the run diff adds, edits, or deletes.
+	TouchedDocs []string
+	// ImpactDocs are the docs whose coverage the run diff touched and that the
+	// diff did not edit.
+	ImpactDocs    []docs.ImpactDoc
+	Verify        string
+	VerifySkipped bool
+	Diff          diffView
+	VerdictPath   string
+}
+
+// TouchedDocList names the docs the run diff touched, or says none did.
+func (p finalDocsPrompt) TouchedDocList() string {
+	if len(p.TouchedDocs) == 0 {
+		return "no docs"
+	}
+	return strings.Join(p.TouchedDocs, ", ")
+}
+
+// ImpactDocList is one bullet per doc on the impact list, with the covers
+// entries and changed paths that put it there.
+func (p finalDocsPrompt) ImpactDocList() string {
+	return impactDocLines(p.ImpactDocs)
+}
+
 // finalReviewerDocsPrompt is the context for one doc re-ask turn. It names the
 // docs the reviewer skipped and the file to write, so it works on a resumed
 // session and on a harness that starts a fresh conversation.

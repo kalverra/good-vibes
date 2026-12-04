@@ -535,7 +535,151 @@ func (l *lane) finalReview(
 	if l.r.prompts.finalDocsAsked {
 		missingDocIssues(verdicts, impactDocs)
 	}
+	if l.r.policy.DocsPass && (len(impactDocs) > 0 || len(touchedDocs) > 0) {
+		docsVerdict, err := l.finalDocsPass(ctx, view, docsMap, touchedDocs, impactDocs, review)
+		if err != nil {
+			return nil, nil, l.recorder().Stop(err.Error())
+		}
+		verdicts = append(verdicts, docsVerdict)
+	}
 	return verdicts, impactDocs, nil
+}
+
+// finalDocsPass runs the round's one docs-only review. It owns the doc judgment
+// the code reviewers hold today: it reads the impact list, the touched docs,
+// the docs map, and the doc rules, then writes final-docs-r<k>.md. A listed doc
+// without a verdict gets one re-ask in the same session, as the code reviewer
+// doc re-ask does. The verdict joins the round with the label docs:<spec>.
+func (l *lane) finalDocsPass(
+	ctx context.Context,
+	view diffView,
+	docsMap string,
+	touched []string,
+	impact []docs.ImpactDoc,
+	review int,
+) (Verdict, error) {
+	role := l.lineup().Reviewers[0]
+	reviewer := "docs:" + role.String()
+	name := fmt.Sprintf("final-docs-r%d.md", review)
+	path := l.runFile(name)
+	_ = os.Remove(path)
+	stage := fmt.Sprintf("final-docs-r%d", review)
+	reviewerView, promptPath, promptArchivePath := l.finalDocsPromptPaths(stage, view)
+	l.r.report("final review: docs pass")
+	prompt, err := renderPrompt(l.r.prompts.finalDocs, finalDocsPrompt{
+		Slug:        l.r.opts.Slug,
+		Reviewer:    reviewer,
+		DocsMap:     docsMap,
+		TouchedDocs: touched,
+		ImpactDocs:  impact,
+		Diff:        reviewerView,
+		VerdictPath: path,
+	})
+	if err != nil {
+		return Verdict{}, err
+	}
+	if err := fsx.WriteFile(promptPath, []byte(prompt)); err != nil {
+		return Verdict{}, fmt.Errorf("write final docs prompt: %w", err)
+	}
+	verdicts, err := l.runReviewers(ctx, []reviewerTurn{{
+		role:              "docs",
+		spec:              role,
+		adapter:           l.reviewerAdapters()[0],
+		prompt:            prompt,
+		step:              harness.Step{Kind: StepFinalReview, Output: path},
+		sessionKey:        "docs-final",
+		logName:           fmt.Sprintf("final-docs-r%d.log", review),
+		touch:             mayTouchNothing(),
+		reviewer:          reviewer,
+		path:              path,
+		archivePath:       filepath.Join(l.r.runs.Dir(l.runID()), name),
+		promptPath:        promptPath,
+		promptArchivePath: promptArchivePath,
+	}})
+	if err != nil {
+		return Verdict{}, err
+	}
+	if len(verdicts) == 0 {
+		return Verdict{}, errors.New("the docs pass wrote no verdict")
+	}
+	verdict := verdicts[0]
+	if missing := missingImpactDocs(verdict.Docs, impact); len(missing) > 0 {
+		verdict, err = l.reaskFinalDocs(ctx, verdict, missing, view, review)
+		if err != nil {
+			return Verdict{}, err
+		}
+	}
+	pass := []Verdict{verdict}
+	applyDocVerdicts(pass, impact, true)
+	if len(impact) > 0 {
+		missingDocIssues(pass, impact)
+	}
+	return pass[0], nil
+}
+
+// finalDocsPromptPaths names the saved prompt for the docs pass. It mirrors
+// reviewerPromptPaths, which expects a numbered reviewer.
+func (l *lane) finalDocsPromptPaths(stage string, view diffView) (diffView, string, string) {
+	name := stage + ".prompt.md"
+	path := l.runFile(name)
+	_ = os.Remove(path)
+	view.PromptPath = path
+	return view, path, filepath.Join(l.r.runs.Dir(l.runID()), name)
+}
+
+// reaskFinalDocs asks the docs pass once for the listed docs it left without a
+// readable verdict. It resumes the docs pass session and keeps only the docs
+// from the re-ask file, so the re-ask cannot change the pass's other findings.
+func (l *lane) reaskFinalDocs(
+	ctx context.Context,
+	verdict Verdict,
+	missing []docs.ImpactDoc,
+	view diffView,
+	review int,
+) (Verdict, error) {
+	name := fmt.Sprintf("final-docs-r%d-docs.md", review)
+	path := l.runFile(name)
+	_ = os.Remove(path)
+	stage := fmt.Sprintf("final-docs-r%d-docs", review)
+	reviewerView, promptPath, promptArchivePath := l.finalDocsPromptPaths(stage, view)
+	l.r.report("final review: docs pass left %d doc(s) without a verdict; asking again", len(missing))
+	prompt, err := renderPrompt(l.r.prompts.finalReviewerDocs, finalReviewerDocsPrompt{
+		Slug:        l.r.opts.Slug,
+		Reviewer:    verdict.Reviewer,
+		Number:      0,
+		MissingDocs: missing,
+		Diff:        reviewerView,
+		OutputPath:  path,
+	})
+	if err != nil {
+		return Verdict{}, err
+	}
+	if err := fsx.WriteFile(promptPath, []byte(prompt)); err != nil {
+		return Verdict{}, fmt.Errorf("write final docs re-ask prompt: %w", err)
+	}
+	answers, err := l.runReviewers(ctx, []reviewerTurn{{
+		role:              "docs",
+		spec:              l.lineup().Reviewers[0],
+		adapter:           l.reviewerAdapters()[0],
+		prompt:            prompt,
+		step:              harness.Step{Kind: StepFinalReview, Output: path},
+		sessionKey:        "docs-final",
+		logName:           fmt.Sprintf("final-docs-r%d-docs.log", review),
+		touch:             mayTouchNothing(),
+		reviewer:          verdict.Reviewer,
+		path:              path,
+		archivePath:       filepath.Join(l.r.runs.Dir(l.runID()), name),
+		promptPath:        promptPath,
+		promptArchivePath: promptArchivePath,
+		docsOnly:          true,
+	}})
+	if err != nil {
+		return Verdict{}, err
+	}
+	if len(answers) > 0 {
+		verdict.Docs = append(verdict.Docs, answers[0].Docs...)
+	}
+	return verdict, nil
 }
 
 // reaskDocVerdicts runs one doc re-ask turn for each reviewer that left listed

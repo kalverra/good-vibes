@@ -18,6 +18,9 @@ const (
 	finalWorkerTemplate     = "final-worker"
 	finalReviewerTemplate   = "final-reviewer"
 	closeoutTemplate        = "closeout"
+	// finalDocsTemplate is the embedded docs pass prompt. It owns the doc
+	// judgment the code reviewers used to hold. It is not configurable.
+	finalDocsTemplate = "final-docs"
 	// finalReviewerDocsTemplate is the embedded doc re-ask prompt. It is not
 	// configurable, so it keeps its own name.
 	finalReviewerDocsTemplate = "final-reviewer-docs"
@@ -36,6 +39,9 @@ type promptSet struct {
 	finalReviewer *template.Template
 	// closeout drafts the close-out after the final gate.
 	closeout *template.Template
+	// finalDocs is the embedded docs pass prompt. It is not configurable: it is
+	// one mechanical turn after the code reviewers.
+	finalDocs *template.Template
 	// finalReviewerDocs is the embedded doc re-ask prompt. It is not
 	// configurable: it is a mechanical follow-up to the final review.
 	finalReviewerDocs *template.Template
@@ -121,6 +127,11 @@ func loadReviewPrompts(cfg config.Config, policy Policy, projectDir string) (pro
 		return promptSet{}, fmt.Errorf("final reviewer docs prompt: %w", err)
 	}
 
+	finalDocs, _, err := loadPromptTemplate(finalDocsTemplate, "", projectDir)
+	if err != nil {
+		return promptSet{}, fmt.Errorf("final docs prompt: %w", err)
+	}
+
 	closeout, _, err := loadPromptTemplate(
 		closeoutTemplate,
 		policy.Prompts.Closeout,
@@ -136,6 +147,7 @@ func loadReviewPrompts(cfg config.Config, policy Policy, projectDir string) (pro
 		integration:       integration,
 		finalWorker:       finalWorker,
 		finalReviewer:     finalReviewer,
+		finalDocs:         finalDocs,
 		finalReviewerDocs: finalReviewerDocs,
 		closeout:          closeout,
 		context:           context,

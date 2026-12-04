@@ -1,7 +1,7 @@
 # Final review: doc verdicts for {{printf "%q" .Slug}}
 
-You are final reviewer {{.Number}} ({{.Reviewer}}). Your final review left these docs from `## Docs to check` without a
-readable line under `## Docs checked`:
+You are {{if .Number}}final reviewer {{.Number}} ({{.Reviewer}}){{else}}{{.Reviewer}}{{end}}. Your final review left
+these docs from `## Docs to check` without a readable line under `## Docs checked`:
 
 {{.MissingDocList}}
 

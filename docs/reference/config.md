@@ -128,6 +128,7 @@ already uses the XDG path, and Windows uses `%AppData%\good-vibes\config.toml`.
 | `implement.final.verify.env.<name>` | `{}` | Extra environment variables for the final gate only; a pin replaces an inherited value |
 | `implement.final.worker` | `""` | Final worker role: harness, harness:tier, harness@model, or a bare tier on default_harness. Empty inherits the last phase's worker. |
 | `implement.final.reviewers` | `[]` | Final reviewer roles. A bare tier uses the final worker's harness. Empty falls back to the run's pair or reviewers when a phase uses change cadence. |
+| `implement.final.docs_pass` | `true` | Run one docs-only review turn after the code reviewers. It judges the docs whose coverage the run diff touched. False leaves doc verdicts to a custom final reviewer template that renders .ImpactDocs. |
 | `implement.final.max_rounds` | `0` | Fix rounds in the final gate before the run stops. Zero inherits implement.max_rounds. |
 | `implement.final.ship` | `["ask"]` | What happens when an approved run ends: an ordered recipe of ask, sign, merge, checkout, push, or pr. ask opens the landing screen and must be alone. sign replays the branch signed and comes first. merge fast-forwards the base branch in the main checkout, checkout switches to the run branch, push pushes the base branch after merge, and pr pushes the run branch and opens or updates its pull request. An empty recipe keeps the branch. |
 | `implement.closeout.enabled` | `true` | Write closeout.md in the change folder after the final gate approves. |
@@ -583,11 +584,13 @@ approved review carries no `## Bad` section. A reviewer that edits the worktree 
 writes its own packet and saves the prompt beside the verdict; see
 [reviewer prompts](../concepts/orchestrated-runs.md#reviewer-prompts) for the layout.
 
-A profile can set `final.verify`, `final.worker`, `final.reviewers`, `final.max_rounds`, and `final.ship`; keys it omits
-keep their plain value. The run saves the final worker, the final reviewers, the final gate config, the ship recipe, and
-the gate stage. A resume keeps them even when config changed, continues at the saved stage with the failed output or
-issues, and gets a fresh fix budget without repeating the last handoff or a phase. See
-[orchestrated runs](../concepts/orchestrated-runs.md#final-gate).
+`final.docs_pass` defaults to `true` and adds one docs-only turn after the code reviewers when the impact list or
+touched docs are non-empty; `false` leaves doc verdicts to a custom reviewer template that renders `.ImpactDocs`.
+
+A profile can set `final.verify`, `final.worker`, `final.reviewers`, `final.docs_pass`, `final.max_rounds`, and
+`final.ship`; keys it omits keep their plain value. The run saves the final worker, the final reviewers, the final gate
+config, the ship recipe, and the gate stage. A resume keeps them even when config changed, continues at the saved stage
+with the failed output or issues, and gets a fresh fix budget without repeating the last handoff or a phase.
 
 `final.ship` applies after an approved run ends. It is an ordered recipe. `ask` opens the landing screen and must be the
 only step. `sign` replays the branch with signed commits and comes first. `merge` fast-forwards the base branch in the

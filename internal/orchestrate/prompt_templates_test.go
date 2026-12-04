@@ -383,6 +383,43 @@ func TestDefaultFinalReviewerDocsTemplate(t *testing.T) {
 	assert.Contains(t, prompt, "## Docs checked")
 }
 
+// TestDefaultFinalDocsTemplate checks that the docs pass names the impact list,
+// the touched docs, the map, the doc rules, and the verdict file.
+func TestDefaultFinalDocsTemplate(t *testing.T) {
+	t.Parallel()
+	prompts, err := loadConfigPrompts(config.Config{}, t.TempDir())
+	require.NoError(t, err)
+
+	prompt, err := renderPrompt(prompts.finalDocs, finalDocsPrompt{
+		Slug:        "rate-limit-api",
+		Reviewer:    "docs:claude:top",
+		DocsMap:     "# demo\n\n## Concept\n\n- [Limits](concepts/limits.md): How limits apply.\n",
+		TouchedDocs: []string{"docs/concepts/limits.md"},
+		ImpactDocs: []docs.ImpactDoc{{
+			Rel:     "docs/concepts/living-docs.md",
+			Entries: []string{"internal/docs"},
+			Changed: []string{"internal/docs/lint.go"},
+		}},
+		Diff: diffView{
+			Dir:        "/tmp/diffs/final-r1",
+			IndexPath:  "/tmp/diffs/final-r1/index.md",
+			SourcePath: "/tmp/diffs/final-r1/source.diff",
+		},
+		VerdictPath: "/tmp/final-docs-r1.md",
+	})
+	require.NoError(t, err)
+	assert.Contains(t, prompt, "## Docs to check")
+	assert.Contains(t, prompt, "- docs/concepts/living-docs.md (internal/docs: lint.go)")
+	assert.Contains(t, prompt, "This change touched: docs/concepts/limits.md")
+	assert.Contains(t, prompt, "Cross-doc duplication")
+	assert.Contains(t, prompt, "Code-retelling in `docs/`")
+	assert.Contains(t, prompt, "Glossary scope")
+	assert.Contains(t, prompt, "/tmp/final-docs-r1.md")
+	assert.Contains(t, prompt, "docs:claude:top")
+	assert.Contains(t, prompt, "done file")
+	assert.Contains(t, prompt, "written last")
+}
+
 // TestDefaultReviewPromptsAllowDoneFile pins that every review template leaves
 // room for the done file the runner appends to a hosted turn. A reviewer that
 // follows its template writes the done file last instead of stopping at its
@@ -435,11 +472,19 @@ func TestDefaultReviewPromptsAllowDoneFile(t *testing.T) {
 	})
 	require.NoError(t, err)
 
+	docsPass, err := renderPrompt(prompts.finalDocs, finalDocsPrompt{
+		Slug:     "rate-limit-api",
+		Reviewer: "docs:claude:top",
+		Diff:     testDiffView(),
+	})
+	require.NoError(t, err)
+
 	for name, prompt := range map[string]string{
 		"reviewer":   reviewer,
 		"handoff":    handoff,
 		"final":      final,
 		"final docs": finalDocs,
+		"docs pass":  docsPass,
 	} {
 		assert.NotContains(t, prompt, "nothing else", name)
 		assert.NotContains(t, prompt, "stop your turn immediately", name)

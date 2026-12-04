@@ -570,6 +570,9 @@ Add per-key limits.
 	// built-in fix step would call. A test for gv-fix turns this back on.
 	cfg.Implement.Verify.AutoFix = false
 	cfg.Implement.Final.Verify.AutoFix = false
+	// Most loop tests exercise the code review and fake its verdicts. Docs-pass
+	// tests turn this back on.
+	cfg.Implement.Final.DocsPass = false
 	return dir, cfg
 }
 
@@ -1777,6 +1780,106 @@ func commitWorkDoc(t *testing.T, dir string) string {
 	return path
 }
 
+// TestRunFinalDocsPassJudgesImpactDocs checks that one docs pass runs after the
+// code reviewers, writes final-docs-r1.md, and its verdict reaches the gate's
+// doc record and the run summary.
+func TestRunFinalDocsPassJudgesImpactDocs(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	commitWorkDoc(t, dir)
+	cfg.Implement.Final.Reviewers = []string{"fake"}
+	cfg.Implement.Final.DocsPass = true
+	fake := &fakeHarness{}
+	fake.onReviewer = func(_ *fakeHarness, path string) error {
+		switch {
+		case strings.HasSuffix(path, "final-docs-r1.md"):
+			return fsx.WriteFile(path, []byte(`---
+verdict: approve
+reviewer: docs:fake
+---
+## Docs checked
+
+- docs/concepts/work.md — still true: the docs pass read it.
+`))
+		case strings.Contains(path, "final-review-"):
+			return writeVerdictWithDocs(path, "approve",
+				"docs/concepts/work.md — still true: the code reviewer read it.")
+		}
+		return nil
+	}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+	assert.Empty(t, run.Gate.Issues)
+
+	require.Len(t, run.Gate.Checked, 1)
+	assert.Equal(t, "docs/concepts/work.md", run.Gate.Checked[0].Path)
+	assert.ElementsMatch(t, []string{
+		"the code reviewer read it. (fake)",
+		"the docs pass read it. (docs:fake)",
+	}, run.Gate.Checked[0].Reasons)
+
+	fake.mu.Lock()
+	var docsPrompt string
+	for _, req := range fake.reviewerRequests {
+		if strings.HasSuffix(req.Step.Output, "final-docs-r1.md") {
+			docsPrompt = req.Prompt
+		}
+	}
+	fake.mu.Unlock()
+	require.NotEmpty(t, docsPrompt, "the docs pass ran with its own verdict path")
+	assert.Contains(t, docsPrompt, "You are the docs pass")
+	assert.Contains(t, docsPrompt, "## Docs to check")
+	assert.Contains(t, docsPrompt, "- docs/concepts/work.md")
+
+	summary := readDesign(t, filepath.Join(runWorktree(t, dir), "changes", runSlug, change.SummaryFile))
+	assert.Contains(t, summary, "## Docs checked\n")
+	assert.Contains(t, summary, "the docs pass read it. (docs:fake)")
+}
+
+// TestRunFinalDocsPassReasksAnUnreadableDoc checks that the docs pass gets one
+// re-ask in its own session when it leaves a listed doc without a verdict.
+func TestRunFinalDocsPassReasksAnUnreadableDoc(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	commitWorkDoc(t, dir)
+	cfg.Implement.Final.Reviewers = []string{"fake"}
+	cfg.Implement.Final.DocsPass = true
+	fake := &fakeHarness{}
+	fake.onReviewer = func(_ *fakeHarness, path string) error {
+		switch {
+		case strings.HasSuffix(path, "final-docs-r1-docs.md"):
+			return writeVerdictWithDocs(path, "approve",
+				"docs/concepts/work.md — still true: the re-ask read it.")
+		case strings.HasSuffix(path, "final-docs-r1.md"):
+			return writeVerdictWithDocs(path, "approve")
+		case strings.Contains(path, "final-review-"):
+			return writeVerdictWithDocs(path, "approve",
+				"docs/concepts/work.md — still true: the code reviewer read it.")
+		}
+		return nil
+	}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+	assert.Empty(t, run.Gate.Issues, "the re-ask answers the only missing doc")
+
+	fake.mu.Lock()
+	var docsReask string
+	for _, req := range fake.reviewerRequests {
+		if strings.HasSuffix(req.Step.Output, "final-docs-r1-docs.md") {
+			docsReask = req.Prompt
+		}
+	}
+	fake.mu.Unlock()
+	require.NotEmpty(t, docsReask, "the docs pass re-asked in its own session")
+	assert.Contains(t, docsReask, "- docs/concepts/work.md")
+	assert.Contains(t, docsReask, "final-docs-r1-docs.md")
+}
+
+// TestRunFinalReviewListsImpactDocs covers a code reviewer's doc verdicts.
 func TestRunFinalReviewListsImpactDocs(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProject(t)

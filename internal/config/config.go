@@ -496,6 +496,10 @@ type FinalConfig struct {
 	// Reviewers are the final gate's reviewer roles. Empty means no final
 	// review. Each one inherits the final worker's harness unless it names one.
 	Reviewers []string `toml:"reviewers"`
+	// DocsPass runs one docs-only review turn after the code reviewers. It
+	// judges the docs whose coverage the run diff touched. False leaves doc
+	// verdicts to a custom final reviewer template that renders .ImpactDocs.
+	DocsPass bool `toml:"docs_pass"`
 	// MaxRounds bounds fix rounds in the gate. Zero inherits
 	// implement.max_rounds.
 	MaxRounds int `toml:"max_rounds"`

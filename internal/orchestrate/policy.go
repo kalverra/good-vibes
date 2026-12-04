@@ -25,6 +25,8 @@ type Policy struct {
 	ReviewContext   []string
 	Prompts         config.PromptConfig
 	FinalVerify     config.VerifyConfig
+	// DocsPass runs one docs-only review turn after the final code reviewers.
+	DocsPass bool
 	// Ship is the ordered recipe the run follows when it ends. It is never
 	// nil: saved, else implement.final.ship, else ["ask"]. An empty recipe
 	// keeps the branch.
@@ -45,6 +47,7 @@ func PolicyFor(run *Run, cfg config.Config) Policy {
 		ReviewContext:   append([]string(nil), cfg.Implement.ReviewContext...),
 		Prompts:         cfg.Implement.Prompts,
 		FinalVerify:     cfg.Implement.Final.Verify.Clone(),
+		DocsPass:        cfg.Implement.Final.DocsPass,
 		Ship:            slices.Clone(cfg.Implement.Final.Ship),
 		Teams:           max(1, cfg.Implement.Teams),
 	}

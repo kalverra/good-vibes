@@ -238,6 +238,10 @@ worker = ""
 # Final reviewer roles. A bare tier uses the final worker's harness. Empty falls
 # back to the run's pair or reviewers when a phase uses change cadence.
 reviewers = []
+# Run one docs-only review turn after the code reviewers. It judges the docs
+# whose coverage the run diff touched. False leaves doc verdicts to a custom
+# final reviewer template that renders .ImpactDocs.
+docs_pass = true
 # Fix rounds in the final gate before the run stops. Zero inherits
 # implement.max_rounds.
 max_rounds = 0

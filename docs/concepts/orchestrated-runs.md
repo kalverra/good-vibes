@@ -1177,27 +1177,33 @@ instead, and three identical failures stop early. When a budget runs out the run
 `final.verify.max_fails = 0` inherits `implement.verify.max_fails`.
 
 When verify passes, each final reviewer reviews the entire change: the diff since the run base, every phase handoff's
-forward-looking sections, the proposal, the design without its TODO, the verify summary, the docs map, the docs paths
-the run diff touched, the impact list, and any review context or review-stage lens guidance. The docs map and impact
-list come from a fresh scan of the run worktree, so a run that forgot `docs index` still shows the true map; a scan that
-fails drops both and logs the reason instead of stopping the run. The impact list is every doc whose `covers` entries
-hold a path the run diff changed and that the diff did not edit. The default template shows the map and the touched list
-only on a reviewer's first turn, like the other documents, but it shows the impact list on every turn, because a fix
-round can change it. Each listed doc gets one line under `## Docs checked`, either `still true: <why>` or
-`stale: <what is wrong and the fix>`. A stale doc becomes a `[Docs]` finding and starts a fix round; once the worker
-edits the doc, it is in the diff and drops off the next list. A reviewer that leaves a listed doc without a readable
-line is asked again once, in its own session, with `prompts/final-reviewer-docs.md` against the same round's packet;
-that mechanical turn writes `final-review-r<k>-<n>-docs.md` with only `## Docs checked`, and the binary merges its doc
-verdicts in before it decides the gate. A doc still missing after the re-ask is `not judged` and becomes one `[Docs]`
-issue per reviewer naming every doc that reviewer skipped, so the gate cannot approve on silence. The map's summaries
-remain the fallback for docs the impact list does not name. The default prompt tells reviewers to skip internal
-refactors with no visible behavior change and never to ask for edits to an ADR. A custom final reviewer template opts
-into doc verdicts by rendering `.ImpactDocs`; one that does not is not held to them. The final review is not skipped for
-a diff that only touches tests and docs, because the whole change is what these reviewers judge. Their prompt asks
-whether the change meets the proposal's goals and calls out problems that cross phases, such as duplicated helpers, a
-seam added in one phase and bypassed later, or docs that contradict each other. When `final.reviewers` is empty and
-every phase reviews early, the run approves after verify. `--no-reviewers` clears both the run's reviewers and the final
-reviewers, so a run can turn every reviewer off.
+forward-looking sections, the proposal, the design without its TODO, the verify summary, and any review context or
+review-stage lens guidance. Their prompt asks whether the change meets the proposal's goals and calls out problems that
+cross phases, such as duplicated helpers, a seam added in one phase and bypassed later, or a result that drifts from the
+proposal. The final review is not skipped for a diff that only touches tests and docs, because the whole change is what
+these reviewers judge.
+
+After the code reviewers, the round runs one docs pass when the impact list or the touched docs are non-empty. It uses
+the first final reviewer's role in its own session keyed `docs-final`, so its context never mixes with the code review.
+Its prompt (`prompts/final-docs.md`) carries the docs map, the docs paths the run diff touched, the impact list, the doc
+rules, and the diff packet. The map and impact list come from a fresh scan of the run worktree, so a run that forgot
+`docs index` still shows the true map; a scan that fails drops both and logs the reason instead of stopping the run. The
+impact list is every doc whose `covers` entries hold a path the run diff changed and that the diff did not edit. Each
+listed doc gets one line under `## Docs checked`, either `still true: <why>` or `stale: <what is wrong and the fix>`. A
+stale doc becomes a `[Docs]` finding and starts a fix round; once the worker edits the doc, it is in the diff and drops
+off the next list. A docs pass that leaves a listed doc without a readable line is asked again once in the same
+`docs-final` session against the same round's packet; that mechanical turn writes `final-docs-r<k>-docs.md` with only
+`## Docs checked`, and the binary merges its doc verdicts in before it decides the gate. A doc still missing after the
+re-ask is `not judged` and becomes one `[Docs]` issue, so the gate cannot approve on silence. The docs pass writes
+`final-docs-r<k>.md` and `final-docs-r<k>.log`. Its verdict joins the round with the label `docs:<spec>`, so the run
+summary and the ADR record it exactly as they record a code reviewer's doc verdicts.
+
+`implement.final.docs_pass` defaults to `true`. Set it to `false` to leave doc verdicts to a custom final reviewer
+template that renders `.ImpactDocs`; that template's verdicts merge beside the docs pass when both run, and a template
+that does not render the list is not held to doc verdicts. The map's summaries remain the fallback for docs the impact
+list does not name. The docs pass tells its reviewer to skip internal refactors with no visible behavior change and
+never to ask for edits to an ADR. When `final.reviewers` is empty and every phase reviews early, the run approves after
+verify. `--no-reviewers` clears both the run's reviewers and the final reviewers, so a run can turn every reviewer off.
 
 Before the reviewers run, and before a run with no final reviewers approves, the gate applies the high-level doc guards
 to the run diff. Each configured `[docs.high_level.<name>]` doc the diff touches is compared with its copy at the run

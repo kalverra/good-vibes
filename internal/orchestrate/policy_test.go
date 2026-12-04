@@ -19,6 +19,7 @@ func configPolicy() orchestrate.Policy {
 		Cadence:         config.CadenceChange,
 		ReviewerSession: "task",
 		FinalVerify:     config.VerifyConfig{MaxFails: 5, Parallel: true, AutoFix: true},
+		DocsPass:        true,
 		Ship:            config.DefaultShip(),
 		Teams:           1,
 	}
@@ -136,8 +137,9 @@ func TestPolicyFor(t *testing.T) {
 					Checks:   []config.CheckConfig{{Name: "saved", Run: "true"}},
 					MaxFails: 2,
 				},
-				Ship:  []string{config.ShipCheckout},
-				Teams: 6,
+				DocsPass: true,
+				Ship:     []string{config.ShipCheckout},
+				Teams:    6,
 			},
 		},
 		{

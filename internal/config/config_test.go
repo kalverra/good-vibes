@@ -1074,6 +1074,21 @@ ship = ["checkout"]
 	)
 }
 
+func TestLoadFinalDocsPassDefaultsTrue(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+
+	got := load(t, config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
+	assert.True(t, got.Config.Implement.Final.DocsPass, "the docs pass runs unless a repo turns it off")
+
+	write(t, filepath.Join(dir, config.ProjectFile), `
+[implement.final]
+docs_pass = false
+`)
+	off := load(t, config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
+	assert.False(t, off.Config.Implement.Final.DocsPass)
+}
+
 func TestLoadVerifyGateDefaults(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
