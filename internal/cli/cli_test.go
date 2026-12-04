@@ -580,6 +580,37 @@ func TestProposeWithoutAreaOrReplacesOmitsKeys(t *testing.T) {
 	assert.NotContains(t, string(content), "replaces:")
 }
 
+func TestProposeBreaking(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+
+	note := "Rename [review] to [reviews]: edit good-vibes.toml, or run good-vibes update."
+	h.mustRun("propose", "review-rename", "--breaking", note)
+
+	proposal, err := change.LoadProposal(h.path("changes/review-rename/proposal.md"))
+	require.NoError(t, err)
+	assert.Equal(t, note, proposal.Meta.Breaking)
+
+	content, err := os.ReadFile(h.path("changes/review-rename/proposal.md"))
+	require.NoError(t, err)
+	assert.Contains(t, string(content), "breaking:")
+
+	// A note with a colon must stay one YAML string when the scaffold writes it.
+	assert.Contains(t, string(content), "Rename [review] to [reviews]")
+}
+
+func TestProposeWithoutBreakingOmitsKey(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.mustRun("propose", "rate-limit-api")
+
+	content, err := os.ReadFile(h.path("changes/rate-limit-api/proposal.md"))
+	require.NoError(t, err)
+	assert.NotContains(t, string(content), "breaking")
+}
+
 func TestProposePrintsDeclaredAreas(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

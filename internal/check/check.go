@@ -679,6 +679,11 @@ func proposalFindings(c *change.Change, proposal *change.Proposal, cfg config.Co
 			addWarn("summary-short", problem)
 		}
 	}
+	if breaking := strings.TrimSpace(proposal.Meta.Breaking); breaking != "" {
+		if problem := docs.SummaryProblem(breaking, cfg.Docs.Lint.SummaryMax); problem != "" {
+			add("breaking", problem)
+		}
+	}
 	return findings
 }
 

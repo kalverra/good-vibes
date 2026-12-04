@@ -1,6 +1,6 @@
 ---
 slug: release-notes-from-adrs
-status: designed
+status: implementing
 created: "2026-12-01"
 accepted_by:
     - adam

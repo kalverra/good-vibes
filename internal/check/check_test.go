@@ -419,6 +419,28 @@ func TestChangeProposalSummary(t *testing.T) {
 	assert.Contains(t, findings[0].Message, "shorter than 40")
 }
 
+func TestChangeProposalBreaking(t *testing.T) {
+	t.Parallel()
+	c := newChange(t, proposal("proposed", "breaking: \"Rename [review] to [reviews]:\"\n"), "")
+
+	findings := check.Change(c, config.Config{}, noDependencies(c), lens.New())
+	require.Len(t, findings, 1)
+	assert.Equal(t, "breaking", findings[0].Rule)
+	assert.Equal(t, check.Error, findings[0].Severity)
+	assert.Contains(t, findings[0].Message, "summary ends with a colon")
+
+	good := newChange(t, proposal("proposed", "breaking: Rename [review] to [reviews].\n"), "")
+	assert.Empty(t, check.Change(good, config.Config{}, noDependencies(good), lens.New()))
+
+	// The note uses the summary cap, so a long one fails the same way.
+	cfg := config.Config{Docs: config.DocsConfig{Lint: config.LintConfig{SummaryMax: 20}}}
+	over := newChange(t, proposal("proposed", "breaking: This breaking note is far too long.\n"), "")
+	findings = check.Change(over, cfg, noDependencies(over), lens.New())
+	require.Len(t, findings, 1)
+	assert.Equal(t, "breaking", findings[0].Rule)
+	assert.Contains(t, findings[0].Message, "max 20")
+}
+
 func TestChangeAcceptanceGate(t *testing.T) {
 	t.Parallel()
 	tests := []struct {

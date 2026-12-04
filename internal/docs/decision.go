@@ -30,6 +30,8 @@ type Decision struct {
 	Closed   string
 	Tickets  []string
 	BuildsOn []string
+	// Breaking is one sentence on a breaking change: what broke and what to do.
+	Breaking string
 	Sections []Section
 }
 
@@ -52,6 +54,7 @@ func RenderDecision(d Decision) ([]byte, error) {
 		Closed:   d.Closed,
 		Tickets:  d.Tickets,
 		BuildsOn: d.BuildsOn,
+		Breaking: d.Breaking,
 	}
 	header, err := yaml.Marshal(meta)
 	if err != nil {

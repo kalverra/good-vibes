@@ -66,6 +66,7 @@ var LintRules = []LintRule{
 	{"closed", "only decision docs carry `closed`, and every decision doc carries one as a `YYYY-MM-DD` date"},
 	{"tickets", "only decision docs carry `tickets`"},
 	{"builds_on", "only decision docs carry `builds_on`, and every entry resolves to another decision doc"},
+	{"breaking", "only decision docs carry `breaking`"},
 	{
 		"adr-folder",
 		"a decision doc sits where its `area` and `replaces` fields put it; a wrong folder names the expected path and `good-vibes docs area sync`",

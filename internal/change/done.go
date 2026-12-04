@@ -444,6 +444,7 @@ func renderADR(
 		Closed:   closed.UTC().Format(docs.DateLayout),
 		Tickets:  proposal.Meta.Tickets,
 		BuildsOn: provenance.BuildsOn,
+		Breaking: strings.TrimSpace(proposal.Meta.Breaking),
 		Sections: sections,
 	})
 }

@@ -37,6 +37,9 @@ type Meta struct {
 	Area string `yaml:"area,omitempty"`
 	// Replaces names the closed changes whose ADRs this change supersedes.
 	Replaces []string `yaml:"replaces,omitempty"`
+	// Breaking names the user-visible break and what to do about it. A set
+	// value marks the change breaking.
+	Breaking string `yaml:"breaking,omitempty"`
 	// Amends names the high-level docs this change is allowed to edit, such as
 	// architecture or glossary. check reads it to guard those docs.
 	Amends     []string `yaml:"amends,omitempty"`

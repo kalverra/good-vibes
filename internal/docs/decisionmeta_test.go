@@ -64,6 +64,14 @@ func TestLintDecisionFields(t *testing.T) {
 			wantMsg: "only decision docs carry builds_on",
 		},
 		{
+			name: "breaking on a living doc",
+			files: map[string]string{
+				"docs/concepts/live.md": conceptDoc("live-doc", "breaking: Remove the old flag.\n"),
+			},
+			want:    []string{"breaking"},
+			wantMsg: "only decision docs carry breaking",
+		},
+		{
 			name: "builds_on a missing doc",
 			files: map[string]string{
 				"docs/decisions/lone.md": adr("adr-lone", "closed: 2026-11-25\nbuilds_on: [adr-gone]\n"),
@@ -89,6 +97,16 @@ func TestLintDecisionFields(t *testing.T) {
 			wantMsg: `doc "adr-lone" cannot build on itself`,
 		},
 		{
+			name: "breaking on a decision doc",
+			files: map[string]string{
+				"docs/decisions/lone.md": adr(
+					"adr-lone",
+					"closed: 2026-11-25\nbreaking: Rename [review] to [reviews].\n",
+				),
+			},
+			absent: []string{"breaking"},
+		},
+		{
 			name: "valid fields",
 			files: map[string]string{
 				"docs/decisions/base.md": adr("adr-base", "closed: 2026-11-01\n"),
@@ -97,7 +115,7 @@ func TestLintDecisionFields(t *testing.T) {
 					"closed: 2026-11-25\ntickets: [gh:12]\nbuilds_on: [adr-base]\n",
 				),
 			},
-			absent: []string{"closed", "tickets", "builds_on"},
+			absent: []string{"closed", "tickets", "builds_on", "breaking"},
 		},
 	}
 	for _, tc := range tests {
@@ -110,7 +128,7 @@ func TestLintDecisionFields(t *testing.T) {
 			var got []docs.Finding
 			for _, finding := range findings {
 				switch finding.Rule {
-				case "closed", "tickets", "builds_on":
+				case "closed", "tickets", "builds_on", "breaking":
 					got = append(got, finding)
 				}
 			}
@@ -138,6 +156,7 @@ func TestRenderDecisionCarriesCloseFields(t *testing.T) {
 		Closed:   "2026-11-25",
 		Tickets:  []string{"gh:12", "jira:ABC-1"},
 		BuildsOn: []string{"adr-base"},
+		Breaking: "Rename [review] to [reviews].",
 		Sections: []docs.Section{{Heading: "Decision", Body: "Use the flow."}},
 	})
 	require.NoError(t, err)
@@ -149,4 +168,5 @@ func TestRenderDecisionCarriesCloseFields(t *testing.T) {
 	assert.Equal(t, "2026-11-25", doc.Meta.Closed)
 	assert.Equal(t, []string{"gh:12", "jira:ABC-1"}, doc.Meta.Tickets)
 	assert.Equal(t, []string{"adr-base"}, doc.Meta.BuildsOn)
+	assert.Equal(t, "Rename [review] to [reviews].", doc.Meta.Breaking)
 }

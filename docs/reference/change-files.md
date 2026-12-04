@@ -34,6 +34,7 @@ Every proposal starts with YAML front matter, a blank line, and an H1 title. The
 | `amends` | list of names | `propose`, hand | High-level docs the change may edit |
 | `area` | string | `propose`, hand | Declared `docs.areas` name the ADR belongs to |
 | `replaces` | list of slugs | `propose`, hand | Closed changes whose ADRs this one supersedes |
+| `breaking` | string | `propose`, hand | One sentence naming the user-visible break and what to do |
 | `complexity` | string | hand | `low`, `medium`, or `high` |
 | `risk` | string | hand | `low`, `medium`, or `high` |
 
@@ -73,6 +74,20 @@ Leave it out to use the Decision section's first sentence. `good-vibes check` ap
 to a doc summary: one plain sentence, no code fence or second line, no trailing colon or list marker, and no more than
 `docs.lint.summary_max` characters. It warns under `docs.lint.summary_min` characters. A summary that fails the sentence
 rule falls back to the title when the ADR renders, so write it in the proposal where a person can see it.
+
+### `breaking`
+
+`breaking` marks a change that breaks something a user depends on, and says what a user must do about it. A set value
+means breaking; leave the key out for a change that is not. `good-vibes done` copies it into the ADR, and release notes
+list the ADR under Breaking:
+
+```yaml
+breaking: Rename [review] to [reviews] in good-vibes.toml, or run good-vibes update.
+```
+
+Write one sentence naming the break and the fix. `good-vibes check` applies the same rules docs lint applies to a doc
+summary: one plain sentence, no code fence or second line, no trailing colon or list marker, and no more than
+`docs.lint.summary_max` characters. `good-vibes propose <slug> --breaking "..."` writes the key.
 
 ### `depends_on`
 

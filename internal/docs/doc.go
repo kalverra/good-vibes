@@ -53,6 +53,9 @@ type FrontMatter struct {
 	// BuildsOn lists decision doc ids this ADR builds on, from the proposal's
 	// `depends_on`; decision docs only.
 	BuildsOn []string `yaml:"builds_on,omitempty"`
+	// Breaking is one sentence on a breaking change: what broke and what to do;
+	// decision docs only.
+	Breaking string `yaml:"breaking,omitempty"`
 	// Budget holds per-doc limits that replace the type's.
 	Budget *Budget `yaml:"budget,omitempty"`
 	// Generated marks a doc whose whole body is generator output. Lint allows

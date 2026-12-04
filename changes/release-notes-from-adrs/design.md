@@ -227,7 +227,7 @@ Complexity: medium (one field must flow through change, check, docs render, and 
 
 Risk: low (strict decoders and unit tests fail loudly on a missed copy, and an absent field keeps old ADRs valid)
 
-- [ ] Add `breaking` to proposal front matter with `propose --breaking`, a `check` finding that reuses the summary rule,
+- [x] Add `breaking` to proposal front matter with `propose --breaking`, a `check` finding that reuses the summary rule,
       and the `done.go` copy into a new `docs.Decision`/`FrontMatter` field that `RenderDecision` writes; lint rejects
       `breaking` on non-decision docs. Update `docs/reference/change-files.md` (new `### breaking` section and table
       row), `docs/reference/doc-front-matter.md` (field and lint rule), and the `propose` flags in

@@ -21,6 +21,9 @@ func lintDecisionFields(doc *Doc, idTypes map[string][]string, add func(rule, me
 		if len(doc.Meta.BuildsOn) > 0 {
 			add("builds_on", "only decision docs carry builds_on")
 		}
+		if strings.TrimSpace(doc.Meta.Breaking) != "" {
+			add("breaking", "only decision docs carry breaking")
+		}
 		return
 	}
 	lintClosed(doc.Meta.Closed, add)

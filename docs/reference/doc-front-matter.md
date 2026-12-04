@@ -38,6 +38,7 @@ and the Markdown linter requires it.
 | `closed` | string | yes on decision docs | Closed is the UTC date the change closed, `YYYY-MM-DD`; `good-vibes done` writes it. |
 | `tickets` | list of strings | no | Tickets are `<system>:<key>` ticket references copied from the proposal; decision docs only. |
 | `builds_on` | list of strings | no | BuildsOn lists decision doc ids this ADR builds on, from the proposal's `depends_on`; decision docs only. |
+| `breaking` | string | no | Breaking is one sentence on a breaking change: what broke and what to do; decision docs only. |
 | `budget` | table | no | Budget holds per-doc limits that replace the type's. |
 | `generated` | bool | no | Generated marks a doc whose whole body is generator output. Lint allows only its H1 outside a generated region and skips its budgets, and the impact list skips it because the drift check already proves it true. |
 | `handwritten` | string | no | Handwritten records why a doc of a generate-first type has no generated region. Lint reports it once the doc gains one. |
@@ -216,6 +217,7 @@ skips the doc too: the drift check already proves it true, so nobody spends a tu
 - `closed`: only decision docs carry `closed`, and every decision doc carries one as a `YYYY-MM-DD` date
 - `tickets`: only decision docs carry `tickets`
 - `builds_on`: only decision docs carry `builds_on`, and every entry resolves to another decision doc
+- `breaking`: only decision docs carry `breaking`
 - `adr-folder`: a decision doc sits where its `area` and `replaces` fields put it; a wrong folder names the expected
   path and `good-vibes docs area sync`
 - `area-size`: no declared area holds more live ADRs than `docs.lint.area_max_live` (25 by default, and `0` turns the

@@ -97,6 +97,7 @@ func TestDoneCarriesAreaAndReplacesIntoADR(t *testing.T) {
 	require.NoError(t, err)
 	proposal.Meta.Area = "api"
 	proposal.Meta.Replaces = []string{"old-limits", "older-limits"}
+	proposal.Meta.Breaking = "  Rename the limits flag to --max-requests.  "
 	require.NoError(t, proposal.Save())
 
 	_, err = store.Done("rate-limit-api", change.DoneOptions{
@@ -109,6 +110,7 @@ func TestDoneCarriesAreaAndReplacesIntoADR(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "api", doc.Meta.Area)
 	assert.Equal(t, []string{"adr-old-limits", "adr-older-limits"}, doc.Meta.Replaces)
+	assert.Equal(t, "Rename the limits flag to --max-requests.", doc.Meta.Breaking)
 }
 
 func TestDoneAreaCheck(t *testing.T) {

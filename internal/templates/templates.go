@@ -43,6 +43,9 @@ type Data struct {
 	// Replaces names the closed changes whose ADRs this change supersedes. An
 	// empty list omits the replaces key from the front matter.
 	Replaces []string
+	// Breaking is one sentence naming the break and what to do about it. Empty
+	// omits the breaking key from the front matter.
+	Breaking string
 	// Guide points the flow at `good-vibes guide` instead of repo skills.
 	Guide bool
 	// Lenses are the repo-owned sections the scaffold adds, in name order. An

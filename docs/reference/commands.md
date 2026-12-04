@@ -716,10 +716,14 @@ remote HEAD and falls back to relative paths offline; pr may query the remote an
 
 ### `good-vibes propose`
 
-`good-vibes propose <slug> [--amends <name>] [--area <name>] [--depends-on <name>] [--replaces <name>] [--ticket <name>] [--title <name>]`
+`good-vibes propose <slug> [--amends <name>] [--area <name>] [--breaking <name>] [--depends-on <name>] [--replaces <name>] [--ticket <name>] [--title <name>]`
 
 Writes changes/<slug>/proposal.md. Fill in Why, Problem, and Decision before asking for acceptance. When the project
 declares ADR areas, the declared names and their summaries print after the new file.
+
+--breaking records one sentence naming the user-visible break and what to do about it. A set value marks the change
+breaking for the ADR and release notes, and check reports a breaking error when the note is not one plain sentence under
+docs.lint.summary_max characters.
 
 `--depends-on a,b` writes `depends_on: [a, b]` into the scaffolded front matter. Edit the list by hand at any time. A
 dependency does not need to exist yet; `check` reports one that is missing.
@@ -752,6 +756,7 @@ good-vibes propose usage-rollup --depends-on rate-limit-api
 good-vibes propose billing-export --ticket jira:PLAT-123
 good-vibes propose guarded-shape --amends architecture,glossary
 good-vibes propose area-rename --area docs --replaces adr-template
+good-vibes propose review-rename --breaking "Rename [review] to [reviews], or run good-vibes update."
 ```
 
 ### `good-vibes sign`

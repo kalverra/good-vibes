@@ -21,6 +21,9 @@ area: {{.Area}}
 {{- if .Replaces}}
 replaces: [{{join .Replaces ", "}}]
 {{- end}}
+{{- if .Breaking}}
+breaking: {{yaml .Breaking}}
+{{- end}}
 ---
 
 # {{.Title}}
@@ -39,8 +42,9 @@ replaces: [{{join .Replaces ", "}}]
 it beats obvious alternatives. Say why the `complexity` and `risk` ratings fit: name the reasoning depth and context
 breadth for `complexity`, and the failure blast radius and automated verification coverage for `risk`, not time or diff
 size. Detailed file paths, schemas, and signatures belong in design.md. -->
-{{range .Lenses}}
+
+{{- range .Lenses}}
+
 ## {{.Title}}
 
-<!-- {{.Guidance}} -->
-{{end -}}
+<!-- {{.Guidance}} -->{{end}}

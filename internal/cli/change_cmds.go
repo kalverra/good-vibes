@@ -34,18 +34,23 @@ func (c *command) proposeCmd() *cobra.Command {
 	var amends []string
 	var area string
 	var replaces []string
+	var breaking string
 	cmd := &cobra.Command{
 		Use:   "propose <slug>",
 		Short: "Scaffold a proposal",
 		Long: "Writes changes/<slug>/proposal.md. Fill in Why, Problem, and Decision\n" +
 			"before asking for acceptance. When the project declares ADR areas, the\n" +
-			"declared names and their summaries print after the new file.",
+			"declared names and their summaries print after the new file.\n\n" +
+			"--breaking records one sentence naming the user-visible break and what to do about it. A set value marks the\n" +
+			"change breaking for the ADR and release notes, and check reports a breaking error when the note is not one\n" +
+			"plain sentence under docs.lint.summary_max characters.",
 		Example: `good-vibes propose rate-limit-api
 good-vibes propose rate-limit-api --title "Rate limit the API"
 good-vibes propose usage-rollup --depends-on rate-limit-api
 good-vibes propose billing-export --ticket jira:PLAT-123
 good-vibes propose guarded-shape --amends architecture,glossary
-good-vibes propose area-rename --area docs --replaces adr-template`,
+good-vibes propose area-rename --area docs --replaces adr-template
+good-vibes propose review-rename --breaking "Rename [review] to [reviews], or run good-vibes update."`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
 			loaded, dir, err := c.load()
@@ -89,6 +94,7 @@ good-vibes propose area-rename --area docs --replaces adr-template`,
 				Amends:    amended,
 				Area:      area,
 				Replaces:  superseded,
+				Breaking:  strings.TrimSpace(breaking),
 				Lenses:    lenses.Sections(lens.StageProposal),
 			})
 			if err != nil {
@@ -119,6 +125,8 @@ good-vibes propose area-rename --area docs --replaces adr-template`,
 		"declared docs area for the resulting ADR")
 	cmd.Flags().StringSliceVar(&replaces, "replaces", nil,
 		"closed changes whose ADRs this change supersedes (comma-separated)")
+	cmd.Flags().StringVar(&breaking, "breaking", "",
+		"one sentence naming the user-visible break and what to do about it")
 	return cmd
 }
 
