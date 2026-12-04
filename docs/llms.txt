@@ -35,10 +35,6 @@
 ## Reference
 
 - [Change files](reference/change-files.md): The proposal front matter fields and the design TODO, parallel group, and complexity/risk grammar a change must follow.
-- [Commands](reference/commands.md): Every good-vibes command, its flags, and what it writes.
-- [Configuration](reference/config.md): The config keys, their defaults, and the rules that override them.
-- [Doc front matter](reference/doc-front-matter.md): The fields, doc types, and lint rules for files under docs/.
-- [Run state](reference/run-state.md): The saved run record, its blocker fields, and the one read model every run view uses.
 
 ## Runbook
 

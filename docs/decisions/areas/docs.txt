@@ -4,6 +4,7 @@
 
 ## Live
 
+- [Write docs for the readers who use them](../docs/docs-for-their-readers.md) (2026-12-04): Living docs serve people and planning agents, so good-vibes generates what code can produce and moves the rest of doc upkeep from every worker task into one docs pass per change.
 - [File ADRs in area folders](../docs/adr-area-folders.md) (2026-12-03): Add one ADR resolver that maps slugs to files by scanning the decisions tree, and route every command through it.
 - [Add a fix command for mechanical drift](../docs/fix-command.md) (2026-12-03): Add `good-vibes fix`, one command that rewrites every mechanical drift good-vibes can name, and run it in the implement gate and the pre-commit hook before any check reports.
 - [Lead readers from code to the change behind it](../docs/commit-provenance.md) (2026-12-02): Make the change and ADR trailers good-vibes already writes survive squash merges and renames, and add a lookup that goes from any line of code to the change, ADR, and plan behind it.

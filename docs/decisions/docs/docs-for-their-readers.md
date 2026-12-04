@@ -1,0 +1,334 @@
+---
+id: adr-docs-for-their-readers
+title: Write docs for the readers who use them
+type: decision
+summary: Living docs serve people and planning agents, so good-vibes generates what code can produce and moves the rest of doc upkeep from every worker task into one docs pass per change.
+area: docs
+touched:
+    - .agents/skills/gv-close
+    - .agents/skills/gv-configure
+    - .agents/skills/gv-design
+    - .agents/skills/gv-docs
+    - .agents/skills/gv-docs-prune
+    - .agents/skills/gv-implement
+    - .agents/skills/gv-propose
+    - AGENTS.md
+    - ARCHITECTURE.md
+    - GLOSSARY.md
+    - README.md
+    - good-vibes.toml
+    - internal/analyze
+    - internal/change
+    - internal/check
+    - internal/cli
+    - internal/config
+    - internal/docs
+    - internal/markdown
+    - internal/orchestrate
+    - internal/orchestrate/prompts
+    - internal/templates/files
+    - internal/templates/files/docs
+    - internal/templates/files/skills/close
+    - internal/templates/files/skills/configure
+    - internal/templates/files/skills/design
+    - internal/templates/files/skills/docs
+    - internal/templates/files/skills/docs-prune
+    - internal/templates/files/skills/implement
+    - internal/templates/files/skills/propose
+    - internal/tui
+    - tools/docgen
+related:
+    - agent-access
+    - analyze-reviews
+    - architecture
+    - change-lifecycle
+    - configuration
+    - git-hooks
+    - glossary
+    - herdr
+    - implement-sessions
+    - living-docs
+    - markdown
+    - orchestrated-runs
+closed: "2026-12-04"
+builds_on:
+    - adr-keep-review-rounds
+    - adr-skill-drift-check
+---
+
+# Write docs for the readers who use them
+
+## Context
+
+good-vibes asks every change to keep `docs/` true, and it spreads that work across every role. Each worker task checks
+the docs its diff touched and edits the stale ones. The final reviewer writes a verdict for every doc on the impact
+list. A project's reference docs are mostly hand-written. Nobody asked who actually reads the docs.
+
+This repo's history answers that. It splits cleanly by role.
+
+**Workers barely read docs for context.** Across 581 recent worker sessions:
+
+| | Count |
+|---|---|
+| Code file reads | 2,902 |
+| Doc reads | 964 |
+| …of a doc the same session then edited | 765 (79%) |
+| …for context only | 199, in 104 of 581 sessions |
+| `good-vibes docs for` calls, which the implement skill asks for | 0 |
+| Doc edits, against 3,808 code and test edits | 934 |
+
+Workers learn from the code and the design. Most of their doc reads exist to edit the doc. About a fifth of their edits
+are doc upkeep.
+
+**Planners read docs heavily.** In 35 propose and design sessions with Claude Code, the main thread made 466 doc reads
+for context and 97 ADR reads, against 27 code reads. Subagents did the code reading: about 1,600 code reads. The
+glossary (62 reads in design sessions) and architecture doc (42) were the most-read files. Planners ran `docs for` 18
+times. Designs cite docs both as context (40 references) and as upkeep to schedule (59 TODO references).
+
+**Upkeep crowds out code review.** About 40% of round-one final-review findings were `[Docs]` findings (69 of about
+170). The final reviewer owes one line per impact-list doc before it can approve, so docs take a fixed share of every
+review. Code review gets what is left. A separate change covers the code-review side.
+
+**Facts a generator could produce are typed by hand.**
+
+| Reference doc | Lines | Generated |
+|---|---|---|
+| Config | 1,054 | 109 |
+| Commands | 848 | 51 |
+| Run state | 208 | 0 |
+| Doc front matter | 226 | 0 |
+
+The orchestrated-runs concept doc runs 1,385 lines, and 162 commits touched it in the last month. It has become the
+place every run detail lands.
+
+```mermaid
+flowchart LR
+  PLAN[planner: propose, design] -->|reads heavily| DOCS[docs, ADRs, high-level docs]
+  WORKER[worker: every task] -->|reads to edit, sweeps impact| DOCS
+  WORKER -->|learns from| CODE[code and design]
+  FINAL[final reviewer] -->|one verdict per doc, then code| DOCS
+  HAND[hand-typed reference facts] --> DOCS
+```
+
+## Goals and non-goals
+
+**Why now:** the team release asks other repos to adopt this flow. Each one would inherit doc upkeep in every worker
+task and a final reviewer split between code and docs. Fixing the defaults now keeps that cost out of every new repo.
+
+**Success looks like:**
+
+- Every repo that uses good-vibes gets the audience rule, not only this one. The text the binary ships states it: the
+  docs, design, implement, close, and docs-prune skills, the `AGENTS.md` managed block, and the `guide` overview. This
+  repo's concept doc and README say it too. Docs are for people and planning agents. Workers rarely read them, because
+  the planner already distilled what the worker needs into the design and the binary puts it in the prompt.
+- Every doc type names its readers. A doc no person or planner needs is a pruning candidate, not upkeep.
+- Reference facts with a source of truth in code are generated by default, in every repo:
+  - A project can generate a whole reference doc, not only a marked region.
+  - A doc type can be marked generate-first, and the reference type is by default. `check` then warns on a doc of that
+    type with no generated content, unless the doc gives a reason.
+  - The skills point each repo at its own ecosystem's native tools. Examples include CLI help, schema and API
+    generators, and doc comments.
+  - In this repo, the commands, config, run-state, and front-matter references are generated from code, apart from their
+    short intros.
+- Each repo can bring its existing docs in line. The docs-prune skill audits a doc tree against the reader test and the
+  generate-first rule, so a repo's first prune change after upgrading finds what to cut, generate, or move into code
+  comments.
+- Workers stop the per-task doc sweep and the instruction to read docs for context. They edit the docs the design's TODO
+  names, and generators handle the rest.
+- One docs pass per change judges the impact list and fixes stale docs before the change lands. The final code
+  reviewer's prompt has no docs duty.
+- Accuracy holds where it matters. Every impact-list doc still gets a verdict before landing. Generated docs still fail
+  `check` on drift. High-level docs and ADRs keep their guards.
+- This repo follows the new rules. The orchestrated-runs concept doc shrinks to a concept, and the run mechanics move to
+  code comments or a generated reference. Measured the same way as above, doc edits drop below 10% of worker edits.
+
+**Non-goals:**
+
+- Improving the code-review prompt. That is a separate change. Keeping every round's verdict is `keep-review-rounds`,
+  which this change waits on so its success can be measured.
+- Removing ADRs or high-level docs. Planners read them most.
+- Generating concept or guide prose. Their value is judgment.
+- Measuring doc reads inside `analyze`. The numbers above came from harness transcripts, which good-vibes does not own.
+- The `REVIEW.md` and `SECURITY.md` work in `review-and-security-docs`.
+- Writing generators for other repos. good-vibes points at native tools and checks the result; each repo wires its own.
+- Getting skill updates into each repo. `skill-drift-check` makes a stale repo visible, and this change waits on it.
+
+## Decision
+
+Match each doc job to the role that benefits from it. Planners read docs and distill them into the design. Generators
+own mechanical facts. One docs pass per change keeps the remaining prose true. Workers write code.
+
+```mermaid
+flowchart LR
+  subgraph Before
+    BP[planner] -->|reads| BD[docs]
+    BW[worker, every task] -->|reads to edit, sweeps impact, edits| BD
+    BF[final reviewer] -->|code review + one verdict per doc| BD
+    BH[hand-typed reference] --> BD
+  end
+  subgraph After
+    AP[planner] -->|reads, distills into design| AD[docs]
+    AW[worker, every task] -->|edits only docs the TODO names| AD
+    AG[generators]:::new -->|whole reference docs| AD
+    AX[docs pass, once per change]:::new -->|verdicts and fixes for the impact list| AD
+    AF[final reviewer] -->|code only| AC[code]:::new
+  end
+  classDef new stroke-width:3px
+```
+
+**What moves.**
+
+- **Audience.** Each doc type declares who reads it. The concept doc and skills say plainly that workers are not a doc
+  audience.
+- **Generate first.** Reference docs become generated by default. Lint points at hand-typed facts that a configured
+  generator could produce.
+- **One docs pass per change.** It takes over the doc verdicts from the code reviewer and the doc sweep from each worker
+  task, and it runs where the final gate already judges the whole change.
+- **Prune this repo.** The doc tree here gets a pass under the new rules.
+
+**Why this beats the alternatives.**
+
+- **Stopping doc upkeep** would leave planners, the step that matters most, working from stale context.
+- **Keeping per-task upkeep and trimming it** still charges the readers who do not read.
+- **Making workers read docs more** adds context cost with no evidence it helps, since the design already carries what
+  they need.
+- **Leaving upkeep to a person after each run** spends the costliest reader's time on mechanical work.
+
+**Why `medium` complexity.** The work spans doc lint and generation, worker and reviewer prompts, the skills, and this
+repo's doc tree. Its one real trade-off is moving the accuracy check without losing coverage. It touches no concurrent
+or git state.
+
+**Why `medium` risk.** Prompt changes reach every run, and no test catches a stale doc that a planner later trusts. The
+drift check still covers generated docs, and every impact-list doc still needs a verdict before landing.
+
+**Why amend the high-level docs.**
+
+- **Architecture:** doc verdicts move from the final reviewer to a docs pass, which changes a cross-cutting rule about
+  who keeps docs true.
+- **Glossary:** "Impact list" and "Doc verdict" name the final reviewer as the judge, so those terms need rewording. The
+  change also adds a term for the planning role.
+- **README:** its flow diagram has the worker writing "code, tests, docs" and the final reviewer judging doc impact.
+
+## Overview
+
+Doc upkeep now follows the reader. Planners read docs and distill what workers need into the design. Workers write
+code, tests, and only the docs a task names. Generators own the mechanical reference facts. One docs pass per change
+judges the impact list, either at the final gate of a run or in the close skill of a manual change.
+
+```mermaid
+flowchart LR
+  subgraph Before
+    BP["planner"] -->|reads| BD["docs"]
+    BW["worker, every task"] -->|reads to edit, sweeps impact, edits| BD
+    BF["final reviewer"] -->|code review plus one verdict per doc| BD
+    BH["hand-typed reference facts"] --> BD
+  end
+  subgraph After
+    AP["planner"] -->|reads and distills into design| AD["docs"]
+    AW["worker, every task"] -->|edits only the docs the TODO names| AD
+    AG["generators: commands, config, run state, front matter"]:::new -->|render whole reference docs| AD
+    AX["one docs pass: final gate or close skill"]:::new -->|verdicts and fixes for the impact list| AD
+    AF["final reviewer"] -->|code only| AC["code"]
+  end
+  classDef new stroke-width:3px
+```
+
+## Consequences
+
+- **Easier:** workers stop reading docs for context and sweeping `docs impact` every task. They work from the design,
+  the code, and the checks the binary puts in their prompt.
+- **Easier:** code reviewers spend their turn on code. The docs pass holds the impact list, the touched docs, and the
+  doc rules, and its verdict merges through the same path the reviewer used.
+- **Easier:** reference facts with a source of truth change with the code. `docs generate --check` fails a stale
+  `commands`, `config`, `run-state`, or `doc-front-matter` region.
+- **Easier:** every repo gets the reader rule and the generate-first defaults through the binary, not through this
+  repo's `docs/`. `hand-reference` makes a hand-typed reference visible without failing `check`.
+- **Easier:** `docs/concepts/orchestrated-runs.md` reads as a concept again at 194 lines, and the run mechanics live in
+  package comments or the generated reference.
+- **Harder:** an adopting repo sees `hand-reference` on every hand-written reference doc until its first docs-prune
+  change wires a generator or records a `handwritten` reason.
+- **Harder:** the config reference's prose now sits in a roughly 900-line comment block in `defaults.toml`. Editing that
+  block and the key comments is how a maintainer changes the reference.
+- **Harder:** each final review round pays one more turn when the impact or touched lists are non-empty. The docs pass
+  also sees less code context than the code reviewer did.
+- **Revisit:** whether later rounds can skip the docs pass when no doc changed. The change keeps it for safety until
+  `analyze` shows the docs-pass cost per round.
+- **Revisit:** a resumed run reads `docs_pass` from current config because `RunSettings` does not save it.
+- **Revisit:** `runview` and `status` still show only a code reviewer's final verdict, so a round whose only final
+  verdict is the docs pass is invisible there.
+- **Revisit:** `hand-list` sees adjacent bullet lines only, so a loose list with blank lines between items escapes it.
+
+## Alternatives considered
+
+- **A `readers` field on doc types.** Code would never read it. One sentence per type in the concept doc and the skill
+  carries the same rule without a field that can drift.
+- **A docs pass that edits docs itself.** It would make the gate a second writer. The final worker already fixes
+  `[Docs]` issues, and a reviewer that cannot write keeps the gate's roles clean.
+- **Skipping the docs pass in later rounds when no doc changed.** A code fix can make an unlisted doc stale, so the
+  pass stays until the cost data justifies the risk.
+- **Making `hand-reference` an error.** It would fail `check` in every adopting repo the day it upgrades. A warning plus
+  a recorded reason lets each repo close the gap in its own accepted prune change.
+- **Shipping generators for other stacks.** Every ecosystem already has native tools, and a good-vibes copy would lag
+  them. good-vibes owns the contract (a command that prints Markdown) and the check.
+- **Generating whole docs through a region that spans the body without a front-matter flag.** Regions already support
+  that, but `Scan.Impact` could not tell a fully generated doc from one with prose. `generated: true` gives the impact
+  list and the budget rules the distinction.
+- **Keeping per-task doc upkeep, stopping upkeep, making workers read more, or leaving cleanup to a person after each
+  run.** Per-task upkeep charges workers who do not read. Stopping it leaves planners, the heaviest readers, with stale
+  context. More reading adds cost with no evidence it helps. A person doing mechanical cleanup spends the costliest
+  reader's time on the cheapest work.
+
+## Implementation notes
+
+- **Whole-doc generators print the region body only.** The doc keeps its front matter and H1, which `generated-prose`
+  allows. The design expected the generator to print them; the shipped contract is simpler.
+- **Prose sources differ by reference.** Command prose lives in `Long` help through `internal/cli/reference.go`, config
+  prose in a marked block in `defaults.toml`, run-state prose in `internal/orchestrate/doc.go`, and lint rules in
+  `docs.LintRules`. The status-feed JSON example is still hand-maintained inside the run-state prose block.
+- **The `status --json` example moved to `run-state.md`, not into `status --help`.** Embedding the schema in help would
+  be unusable; the help now links to the reference section.
+- **The config layering narrative moved to a new concept doc.** `living-docs.md` was at its concept budget, so
+  `docs/concepts/configuration.md` owns the layer order and the config reference links to it.
+- **Round-one review fixes tightened the seam.** `docsChecked` is now the one source for the ADR's `Docs checked` and
+  its `related` list, `missingDocIssues` prints the verdict's own reviewer label, and the unused docs-pass verify fields
+  were removed. The docs pass reuses `applyDocVerdicts`, the re-ask, and `docChecks` rather than adding a second path.
+- **A `generated: true` doc with no region at all passes `generated-prose`.** Only a region proves the doc's body is
+  generated, so the drift check cannot verify an empty claim.
+- **The budget skip reaches configured doc types only.** High-level docs still use `max_prose_lines`, so a generated
+  high-level doc would need separate handling.
+- **Fences and code spans inside a generated doc are skipped by `docs fences`, `docs names`, and the hand rules.** The
+  config reference's TOML samples are therefore unchecked; its key table is still checked against `config.Keys()`.
+- **A custom final reviewer template that renders `.ImpactDocs` still asks code reviewers for doc verdicts.** Its
+  verdicts merge beside the docs pass, which produces harmless duplicates because `applyDocVerdicts` keys by path.
+- **`docs/reference/change-files.md` remains hand-written.** It still warns `hand-reference`; the change generated the
+  four references the design named.
+- **The native tool table lives in both the `docs` and `configure` skills.** They must be edited together until a shared
+  partial exists.
+- **The `reference.md` starter's placeholder region is unregistered.** `docs lint` passes, but a repo's `check` asks for
+  a `docs.generated` table before that region checks clean. `configure` now offers to wire one.
+
+## Follow-ups
+
+- Register a generator for `docs/reference/change-files.md`, or record a `handwritten` reason, so its `hand-reference`
+  warning clears.
+- Surface a docs-pass-only final verdict in `runview` and `status`, so a round with no code-review verdict is still
+  visible.
+- Save `docs_pass` in `RunSettings` so a resumed run keeps the docs behavior it started with.
+- Generate the status-feed JSON example from `feed.Document` or a golden fixture instead of maintaining it by hand.
+- Share the native tool table between the `docs` and `configure` skills through one template partial.
+- Remove or simplify the `docgen config-keys` subcommand, which now exists only for its own tests.
+- Add an index table to the generated commands reference, or move narrative `Long` help into a concept doc, if
+  `--help` grows too long.
+- Handle generated high-level docs in the `max_prose_lines` budget path.
+- Make `hand-list` detect loose bullet lists with blank lines between items.
+- Run a docs-prune change in each adopting repo to wire native generators and retire docs with no reader.
+- After landing, measure doc edits against worker edits on the next ten runs. If they stay above 10%, revisit how much
+  doc work remains in the design TODO.
+
+## Docs checked
+
+- docs/guides/agent-access.md — still true: it covers the stubs, `guide`, and version stamps, none of which changed; the skill rewrites alter text it does not quote. (claude@claude-sonnet-5-5)
+- docs/guides/analyze-reviews.md — still true: clusters, levers, and coverage are unchanged; `final-docs-r<k>.md` is just read as final scope. (claude@claude-sonnet-5-5)
+- docs/guides/git-hooks.md — still true: the only covered change is a test helper parameter, with no behavior change. (claude@claude-sonnet-5-5)
+- docs/guides/herdr.md — still true: `keys.go` records the existing dashboard keys, and the doc's hosted-layout claim (`u` and `q` only) matches them. (claude@claude-sonnet-5-5)
+- docs/guides/markdown.md — still true: the `internal/markdown` additions are lint helpers and do not change the rumdl standard or where it runs. (claude@claude-sonnet-5-5)

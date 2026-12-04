@@ -6,7 +6,7 @@
 
 - [Agents](areas/agents.txt): Harnesses, models, skills, and how agents reach good-vibes. 11 live.
 - [Changes](areas/changes.txt): The change lifecycle from proposal and design through close-out, plus lenses. 13 live.
-- [Docs](areas/docs.txt): Living docs, the ADR shape, and the docs commands and checks. 20 live, 1 replaced.
+- [Docs](areas/docs.txt): Living docs, the ADR shape, and the docs commands and checks. 21 live, 1 replaced.
 - [Herdr](areas/herdr.txt): The Herdr app, its panel, agents, and the good-vibes mod. 11 live, 2 replaced.
 - [Orchestration](areas/orchestration.txt): The implement loop, its phases, lanes, teams, and guards. 23 live.
 - [Release](areas/release.txt): PRs, CI, hooks, releases, and site starters. 10 live.
