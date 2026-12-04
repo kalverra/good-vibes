@@ -1,5 +1,9 @@
 // Package gitx wraps the git commands good-vibes needs. It shells out to git
 // rather than linking a library, so it behaves exactly like the user's git.
+// The one exception is reading a ref's hash: RefHash, Head, Worktree.Head,
+// refExists, and CurrentBranch read the plain files layout under the git dir
+// and fall back to git for any other layout, such as reftable, a revision
+// expression, or a file they cannot parse.
 package gitx
 
 import (

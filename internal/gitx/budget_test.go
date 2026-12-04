@@ -80,6 +80,19 @@ func TestGitProcessBudgets(t *testing.T) {
 	require.NoError(t, err)
 	_, err = repo.ChangedFiles()
 	require.NoError(t, err)
-	assert.LessOrEqual(t, repo.GitCalls(), int64(4),
+	assert.LessOrEqual(t, repo.GitCalls(), int64(3),
 		"ChangedFiles asks for the project prefix once")
+
+	// One call supplies both git dirs, so a later ref read starts nothing.
+	repo.ResetGitCalls()
+	_, err = repo.CommonDir()
+	require.NoError(t, err)
+	_, err = repo.CommonDir()
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), repo.GitCalls(), "CommonDir resolves both git dirs once")
+
+	repo.ResetGitCalls()
+	_, _, err = repo.RefHash("refs/heads/gv/budget")
+	require.NoError(t, err)
+	assert.Zero(t, repo.GitCalls(), "a warm ref read starts no git process")
 }

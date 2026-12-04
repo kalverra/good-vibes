@@ -18,7 +18,7 @@ import (
 // Each one costs a process spawn whatever it does, so the count is the suite's
 // wall time. Lower it when a change removes calls; never raise it to make a
 // regression pass.
-const runGitBudget = 75
+const runGitBudget = 65
 
 // countGitCalls puts a git shim first on PATH that records one byte per git
 // process and forwards to the real git. The returned func reports the count.
