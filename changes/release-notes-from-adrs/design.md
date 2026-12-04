@@ -264,3 +264,7 @@ Risk: medium (the workflow only runs on a real tag push; the snapshot check cove
   filters from `.goreleaser.yaml`, and prove it with a local `goreleaser release --snapshot --skip=publish` run.
 - [x] Docs: update `docs/runbooks/release.md` with a preview step before tagging, where the notes come from, and how to
   fix a wrong note on the release page.
+
+## Reviews
+
+- [x] Final review: claude@claude-sonnet-5-5

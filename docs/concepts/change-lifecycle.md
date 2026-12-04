@@ -78,6 +78,9 @@ acts on, and each can be edited by hand at any point:
 - **`replaces`** lists closed changes whose ADRs this one supersedes. When the change closes, each slug becomes the
   `adr-<slug>` id the ADR carries, and the docs maps mark the old ADRs replaced. See
   [the field reference](../reference/change-files.md#replaces).
+- **`breaking`** marks a user-visible break and says what to do about it. `propose --breaking` writes it, `check`
+  applies the summary sentence rule, and `done` copies it into the ADR that release notes read. See
+  [the field reference](../reference/change-files.md#breaking).
 - **`complexity`** and **`risk`** rate the change's implementation difficulty and blast radius (`low`, `medium`, or
   `high`) as an initial guess before the design rates each phase. `implement.complexity` and `implement.risk` use them
   to route workers, round budgets, reviewers, and review cadence.
@@ -190,8 +193,8 @@ is `adr-<slug>`, so it cannot collide with a doc named after the change; `done` 
 taken. `done` also stamps `closed` with the UTC close date, copies the proposal's `tickets`, and sets `builds_on` from
 the `depends_on` changes whose ADRs already exist. It stamps `touched` with the code directories the change modified
 (from the latest run's diff, falling back to handoff `Files touched` bullets) and `related` with the ids of touched or
-checked living docs. It copies the proposal's area onto the ADR and turns each `replaces` slug into the `adr-<slug>` id
-of the ADR it supersedes.
+checked living docs. It copies the proposal's area and `breaking` note onto the ADR and turns each `replaces` slug into
+the `adr-<slug>` id of the ADR it supersedes.
 
 ## Drafting a PR body
 

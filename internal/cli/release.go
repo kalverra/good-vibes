@@ -2,7 +2,6 @@ package cli
 
 import (
 	"fmt"
-	"path"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -58,8 +57,7 @@ func (c *command) runReleaseNotes(cmd *cobra.Command, from, to string) error {
 	if err != nil {
 		return err
 	}
-	decisions, ok := docs.DecisionsFor(loaded.Config, dir)
-	if !ok {
+	if _, ok := docs.DecisionsFor(loaded.Config, dir); !ok {
 		return docs.ErrNoDecisionType
 	}
 	repo := gitx.New(dir)
@@ -88,6 +86,7 @@ func (c *command) runReleaseNotes(cmd *cobra.Command, from, to string) error {
 			fromRef = tag
 		}
 	}
+	rel := recordLayout(loaded.Config, dir).Decisions.Root
 	fromSlugs := map[string]bool{}
 	if fromRef != "" {
 		fromSHA, ok, err := repo.RefHash(fromRef)
@@ -97,20 +96,18 @@ func (c *command) runReleaseNotes(cmd *cobra.Command, from, to string) error {
 		if !ok {
 			return fmt.Errorf("unknown ref %q", fromRef)
 		}
-		fromRel := decisionsRel(dir, decisions.Root)
-		paths, err := repo.FilesAt(fromSHA).List(fromRel)
+		paths, err := repo.FilesAt(fromSHA).List(rel)
 		if err != nil {
 			return err
 		}
 		for _, rel := range paths {
-			if slug := adrSlugOf(rel); slug != "" {
+			if slug := docs.ADRSlug(rel); slug != "" {
 				fromSlugs[slug] = true
 			}
 		}
 	}
 
-	toRel := decisionsRel(dir, decisions.Root)
-	files, err := repo.FilesAt(toSHA).ReadFiles(toRel)
+	files, err := repo.FilesAt(toSHA).ReadFiles(rel)
 	if err != nil {
 		return err
 	}
@@ -124,16 +121,7 @@ func (c *command) runReleaseNotes(cmd *cobra.Command, from, to string) error {
 	if tag := tagAt(repo, toRef, toSHA); tag != "" {
 		linkRev = tag
 	}
-	var baseURL string
-	var hasForge bool
-	if links != nil {
-		remote := loaded.Config.Publish.Remote
-		if remote == "" {
-			remote = "origin"
-		}
-		remoteURL, _ := repo.RemoteURL(remote)
-		baseURL, hasForge = links.RepoURL(cmd.Context(), dir, remoteURL)
-	}
+	baseURL, hasForge := forgeBaseURL(cmd.Context(), links, dir, loaded.Config.Publish.Remote)
 	link := func(rel string) string {
 		if hasForge {
 			return links.Permalink(baseURL, linkRev, rel)
@@ -142,24 +130,6 @@ func (c *command) runReleaseNotes(cmd *cobra.Command, from, to string) error {
 	}
 	writef(c.app.Stdout, "%s", notes.Markdown(link))
 	return nil
-}
-
-// decisionsRel returns the decisions folder as a project-relative slash path.
-func decisionsRel(dir, decisionsRoot string) string {
-	rel := relSlash(dir, decisionsRoot)
-	if rel == "." {
-		return ""
-	}
-	return rel
-}
-
-// adrSlugOf returns a Markdown path's slug, or "" when the file is not
-// Markdown.
-func adrSlugOf(rel string) string {
-	if !strings.HasSuffix(strings.ToLower(rel), ".md") {
-		return ""
-	}
-	return strings.TrimSuffix(path.Base(rel), ".md")
 }
 
 // tagAt returns ref when it names a tag at sha, so release links can pin to a

@@ -114,7 +114,7 @@ The Markdown `good-vibes release notes` prints for a tag range: every [ADR](#adr
 absent at `--from`, grouped under [Breaking changes](#breaking-change) or its [area](#area), with a link pinned to the
 tag. A moved ADR is not new, because the range compares slugs, not added paths.
 
-_Avoid:_ changelog, release body
+_Avoid:_ changelog
 
 ## Area
 

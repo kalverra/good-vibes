@@ -55,7 +55,7 @@ Publish one version of good-vibes: GitHub release archives, `checksums.txt`, and
 
 5. Watch the `release` workflow. Before building binaries, its `Build release notes` step runs
    `good-vibes release notes --to "$GITHUB_REF_NAME"` from the tagged source and writes `$RUNNER_TEMP/release-notes.md`,
-   which GoReleaser receives through `--release-notes`. The commit log no longer builds the body. The notes step runs
+   which GoReleaser receives as its release notes file. The commit log no longer builds the body. The notes step runs
    first, so a git or flag error fails the job before anything publishes; a parse warning only prints to the log. The
    workflow then builds darwin and linux binaries for amd64 and arm64, writes the checksums, publishes the GitHub
    release, and pushes the cask to the tap.

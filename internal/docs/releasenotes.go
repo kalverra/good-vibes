@@ -60,7 +60,7 @@ func PlanRelease(fromSlugs map[string]bool, toFiles map[string][]byte, areas []s
 		if !IsADR(doc) {
 			continue
 		}
-		slug := slugOf(rel)
+		slug := ADRSlug(rel)
 		if slug == "" {
 			continue
 		}
@@ -195,7 +195,7 @@ func releaseTitle(doc *Doc) string {
 	case strings.TrimSpace(doc.Meta.ID) != "":
 		return strings.TrimSpace(doc.Meta.ID)
 	default:
-		return slugOf(doc.Rel)
+		return ADRSlug(doc.Rel)
 	}
 }
 
@@ -220,11 +220,16 @@ func sortEntries(entries []ReleaseEntry) {
 		if left != right {
 			return left < right
 		}
-		return slugOf(entries[i].Doc.Rel) < slugOf(entries[j].Doc.Rel)
+		return ADRSlug(entries[i].Doc.Rel) < ADRSlug(entries[j].Doc.Rel)
 	})
 }
 
-// slugOf returns a doc path's file stem.
-func slugOf(rel string) string {
+// ADRSlug returns a Markdown path's file stem, the slug an ADR is keyed by, or
+// "" when the path is not Markdown. The release command and PlanRelease both
+// use it, so the from and to sides of the comparison cannot drift apart.
+func ADRSlug(rel string) string {
+	if !strings.HasSuffix(strings.ToLower(rel), ".md") {
+		return ""
+	}
 	return strings.TrimSuffix(path.Base(rel), ".md")
 }

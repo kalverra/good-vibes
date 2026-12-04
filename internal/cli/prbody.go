@@ -99,6 +99,24 @@ func recordLayout(cfg config.Config, dir string) change.Layout {
 	return layout
 }
 
+// forgeBaseURL resolves the web URL that forge links are built on for a
+// project, through links and the named git remote. An empty remote means
+// "origin", and a nil links or non-repo dir reports no forge URL.
+func forgeBaseURL(ctx context.Context, links publish.Links, dir, remote string) (string, bool) {
+	if links == nil {
+		return "", false
+	}
+	repo := gitx.New(dir)
+	if !repo.IsRepo() {
+		return "", false
+	}
+	if remote == "" {
+		remote = "origin"
+	}
+	remoteURL, _ := repo.RemoteURL(remote)
+	return links.RepoURL(ctx, dir, remoteURL)
+}
+
 // resolvePRBodyLinksAt resolves PR body links through links. A nil links value
 // or a non-repo dir means no forge URL, so links fall back to repo-relative
 // paths unless requireAbsolute asks for none. A forge link points at the live
@@ -112,12 +130,7 @@ func resolvePRBodyLinksAt(
 	requireAbsolute bool,
 ) change.PRBodyLinks {
 	repo := gitx.New(dir)
-	var baseURL string
-	var hasGitHub bool
-	if links != nil && repo.IsRepo() {
-		remoteURL, _ := repo.RemoteURL(remote)
-		baseURL, hasGitHub = links.RepoURL(ctx, dir, remoteURL)
-	}
+	baseURL, hasGitHub := forgeBaseURL(ctx, links, dir, remote)
 	if !hasGitHub && requireAbsolute {
 		return change.PRBodyLinks{}
 	}

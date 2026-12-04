@@ -406,7 +406,10 @@ func (f RevFiles) ReadFiles(dirRel string) (map[string][]byte, error) {
 		}
 		start := offset + end + 1
 		stop := start + size
-		if stop > len(out) || index >= len(paths) {
+		if index >= len(paths) {
+			return nil, errors.New("git cat-file --batch: more entries than requested")
+		}
+		if stop > len(out) {
 			return nil, fmt.Errorf("git cat-file --batch: short body for %s", paths[index])
 		}
 		files[paths[index]] = out[start:stop]
