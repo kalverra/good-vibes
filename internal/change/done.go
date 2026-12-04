@@ -128,6 +128,12 @@ func (s *Store) PlanDone(slug string, opts DoneOptions) (*DonePlan, error) {
 	if err != nil {
 		return nil, err
 	}
+	if checked == "" {
+		checked, err = closeoutDocsChecked(c)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if !opts.Skips[CheckExistingADR] {
 		if err := requireFree(opts.ADRPath, "ADR"); err != nil {
 			add(CheckExistingADR, err.Error())
@@ -338,9 +344,27 @@ func summaryDocsChecked(c *Change) (string, error) {
 	return body, nil
 }
 
+// closeoutDocsChecked reads the optional `## Docs checked` section from the
+// close-out. A session change records its doc verdicts there, and a run change
+// records them in the summary instead.
+func closeoutDocsChecked(c *Change) (string, error) {
+	closeout, err := c.LoadCloseout()
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return "", nil
+		}
+		return "", fmt.Errorf("read close-out: %w", err)
+	}
+	body, ok := markdown.SectionBody(closeout.Body, docshape.SummaryDocsChecked)
+	if !ok {
+		return "", nil
+	}
+	return body, nil
+}
+
 // renderADR copies the proposal's decision sections and any other proposal
-// section, then the close-out's sections when there are any, and the summary's
-// doc verdicts last, into a decision doc.
+// section, then the close-out's sections when there are any, and the doc
+// verdicts last, into a decision doc.
 func renderADR(
 	c *Change,
 	proposal *Proposal,

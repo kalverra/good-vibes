@@ -37,6 +37,14 @@ the ADR summary ahead of the Decision section's first sentence.
 - Keep a fact only if it is still true and not already in `docs/`. If it describes how the system works now, update the
   doc instead.
 
+## Docs
+
+A manual change has no run summary, so its doc verdicts live in the close-out. Before you write it, run
+`good-vibes docs impact --base <change base>`. It lists every doc whose `covers` entries the change touched and still
+has not edited. Open each one, update the ones the change made wrong, and add a `## Docs checked` section to the
+close-out with one line per doc, as `updated` or `still true: <why>`. `done` carries the section into the ADR. When a
+run summary exists, skip this: it already holds `## Docs checked`, and `done` carries that instead.
+
 ## Closing
 
 1. A run may have written `changes/<slug>/closeout.md` already. Read every section against the proposal, design, and

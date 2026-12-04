@@ -98,16 +98,18 @@ list, and the rules check and implement enforce on them.
    TODO section has real phases to move the status to `designed`. It refuses to advance while a proposal or design core
    section is empty, a design lens section has no prose, or TODO still holds the starter phase, and names each one.
 4. **Implement.** `good-vibes implement <slug>` starts one harness session for the next phase. The prompt carries the
-   proposal, the design, the latest handoff, and that phase's tasks. Manual runs work the phases in order and update the
-   docs each phase invalidates. Orchestrated runs work in a linked worktree and leave hidden checkpoints; see
+   proposal, the design, the latest handoff, and that phase's tasks. Manual runs work the phases in order and edit only
+   the docs a task names. Orchestrated runs work in a linked worktree and leave hidden checkpoints; see
    [orchestrated runs](orchestrated-runs.md#worktree-and-main-tree) for landing the branch.
 5. **Close out.** An orchestrated run writes `changes/<slug>/closeout.md` at the end of the run and, with auto-close on
    (the default), folds it into the decision ADR, refreshes any existing docs index, deletes the change folder, and
    records a close checkpoint before landing. See [close-out](orchestrated-runs.md#close-out). For a manual change,
    disabled auto-close, or a failed close-out, the `gv-close` skill reads the proposal, design, run summary when one
    exists, and handoffs, then writes or fixes `changes/<slug>/closeout.md`, starting with an Overview Mermaid diagram of
-   what shipped. The summary's `Docs checked` section is carried into the ADR as the record of what was judged, so the
-   close-out mentions a doc only when a judgment needs explaining.
+   what shipped. A manual change runs its one docs pass here: `good-vibes docs impact --base <change base>` lists the
+   docs the change touched and did not edit, and the skill updates the stale ones and records each verdict under
+   `## Docs checked`. A run's summary already holds that section. Either one is carried into the ADR, so the close-out
+   mentions a doc only when a judgment needs explaining.
 6. **Done.** When a change was not auto-closed during an orchestrated run, `good-vibes done <slug>` writes the decision
    ADR from the proposal and the close-out: `docs/decisions/<slug>.md` with no declared areas, or
    `docs/decisions/<area>/<slug>.md` once `docs.areas` declares one. It moves each ADR the proposal's `replaces` names
@@ -180,11 +182,11 @@ at that later position, with the proposal's text first; a heading that repeats a
 error naming the heading and the proposal file. It then appends the close-out's sections: Overview, Consequences,
 Alternatives considered, Implementation notes, and Follow-ups. These carry what the work taught, which the proposal
 could not know. Overview must include a Mermaid diagram showing what shipped; the remaining sections must exist and have
-content, where "None." is enough. A run summary ending in `## Docs checked` adds that section last, so the ADR keeps
-what the final gate judged about the docs the change touched. `done` refuses to close without a close-out unless
-`--force` is passed, and then writes only the proposal's sections. The ADR's summary is the proposal's
-[`summary`](../reference/change-files.md#summary) when set, else the first sentence of Decision. Its doc id is
-`adr-<slug>`, so it cannot collide with a doc named after the change; `done` refuses to run when that id is already
+content, where "None." is enough. A run summary or close-out ending in `## Docs checked` adds that section last, so the
+ADR keeps what the final gate or the session docs pass judged about the docs the change touched. `done` refuses to close
+without a close-out unless `--force` is passed, and then writes only the proposal's sections. The ADR's summary is the
+proposal's [`summary`](../reference/change-files.md#summary) when set, else the first sentence of Decision. Its doc id
+is `adr-<slug>`, so it cannot collide with a doc named after the change; `done` refuses to run when that id is already
 taken. `done` also stamps `closed` with the UTC close date, copies the proposal's `tickets`, and sets `builds_on` from
 the `depends_on` changes whose ADRs already exist. It stamps `touched` with the code directories the change modified
 (from the latest run's diff, falling back to handoff `Files touched` bullets) and `related` with the ids of touched or

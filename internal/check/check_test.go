@@ -485,12 +485,12 @@ func writeManagedCopy(t *testing.T, dir string, entry managed.Copy, content []by
 }
 
 // writeCurrentManaged writes every managed copy as this binary would.
-func writeCurrentManaged(t *testing.T, dir, version string) []managed.Copy {
+func writeCurrentManaged(t *testing.T, dir string) []managed.Copy {
 	t.Helper()
 	copies, err := managed.Copies()
 	require.NoError(t, err)
 	for _, entry := range copies {
-		writeManagedCopy(t, dir, entry, managed.Stamp(entry.Want, version))
+		writeManagedCopy(t, dir, entry, managed.Stamp(entry.Want, "v0.5.0"))
 	}
 	return copies
 }
@@ -600,7 +600,7 @@ func TestManagedStates(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
-			copies := writeCurrentManaged(t, dir, "v0.5.0")
+			copies := writeCurrentManaged(t, dir)
 			tc.mutate(t, dir, copies)
 
 			findings, err := check.Managed(check.Options{ProjectDir: dir, Version: tc.binary})
@@ -621,7 +621,7 @@ func TestManagedAbsentAndCurrentAreQuiet(t *testing.T) {
 	assert.Empty(t, absent)
 
 	dir := t.TempDir()
-	writeCurrentManaged(t, dir, "v0.5.0")
+	writeCurrentManaged(t, dir)
 	current, err := check.Managed(check.Options{ProjectDir: dir, Version: "v0.5.0"})
 	require.NoError(t, err)
 	assert.Empty(t, current)
@@ -630,7 +630,7 @@ func TestManagedAbsentAndCurrentAreQuiet(t *testing.T) {
 func TestManagedOlderOneLine(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	copies := writeCurrentManaged(t, dir, "v0.5.0")
+	copies := writeCurrentManaged(t, dir)
 	for _, entry := range copies {
 		writeManagedCopy(t, dir, entry, changedCopy(t, entry, "v0.4.2"))
 	}
@@ -660,7 +660,7 @@ func TestManagedOlderWithoutStamp(t *testing.T) {
 	t.Run("every copy unstamped", func(t *testing.T) {
 		t.Parallel()
 		dir := t.TempDir()
-		copies := writeCurrentManaged(t, dir, "v0.5.0")
+		copies := writeCurrentManaged(t, dir)
 		writeStale(t, dir, copies)
 
 		findings, err := check.Managed(check.Options{ProjectDir: dir, Version: "v0.5.0"})
@@ -673,7 +673,7 @@ func TestManagedOlderWithoutStamp(t *testing.T) {
 	t.Run("first stamped copy names the version", func(t *testing.T) {
 		t.Parallel()
 		dir := t.TempDir()
-		copies := writeCurrentManaged(t, dir, "v0.5.0")
+		copies := writeCurrentManaged(t, dir)
 		writeStale(t, dir, copies[:len(copies)-1])
 		block := copies[len(copies)-1]
 		body := append(append([]byte{}, block.Want...), []byte("old rule\n")...)
@@ -690,7 +690,7 @@ func TestManagedOlderWithoutStamp(t *testing.T) {
 func TestManagedHarnessCopyAdvice(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	copies := writeCurrentManaged(t, dir, "v0.5.0")
+	copies := writeCurrentManaged(t, dir)
 	entry := proposeManagedCopy(t, copies)
 	body := append(append([]byte{}, entry.Want...), []byte("old harness rule\n")...)
 	harness := filepath.Join(".claude", "skills", "gv-propose", "SKILL.md")

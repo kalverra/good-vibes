@@ -96,7 +96,8 @@ worker needs), the phase-end impact sweep, and the doc lines in the handoff's **
 
 The session flow still needs its one docs pass. It moves to the `close` skill: before the close-out, run
 `good-vibes docs impact --base <change base>`, judge each doc, fix the stale ones, and list the verdicts in the
-close-out's `Docs checked`. The `docs for` line in `AGENTS.md` and the `agents.md` template becomes a planner rule.
+close-out's `Docs checked`. `done` falls back to that section when the change has no run summary, so a session's
+verdicts reach the ADR. The `docs for` line in `AGENTS.md` and the `agents.md` template becomes a planner rule.
 
 ```mermaid
 flowchart LR
@@ -353,7 +354,7 @@ Risk: medium (skill text steers every future session; only `guide` and update te
 - [x] Narrow the `design` skill's doc rule to edits a person or planner reads, never a generated doc, a local why, or
       list syncing. Drop the high-level doc read, the `docs for` step, the impact sweep, and the handoff doc lines from
       the `implement` skill. Docs: update `docs/concepts/implement-sessions.md`.
-- [ ] Add the session docs pass to the `close` skill: `docs impact --base <change base>`, judge, fix, and list verdicts
+- [x] Add the session docs pass to the `close` skill: `docs impact --base <change base>`, judge, fix, and list verdicts
       in the close-out. Scope the `docs for` rule in `AGENTS.md` and the `agents.md` template to planners. Docs: update
       `docs/concepts/change-lifecycle.md`. Run `good-vibes update`.
 

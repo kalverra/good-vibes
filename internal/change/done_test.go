@@ -175,6 +175,35 @@ func TestDoneCarriesDocsCheckedIntoADR(t *testing.T) {
 		"- docs/reference/config.md — still true: no key changed (top)", body)
 }
 
+func TestDoneCarriesCloseoutDocsCheckedIntoADR(t *testing.T) {
+	t.Parallel()
+	store, c, adrPath := doneFixture(t, finishedDesign)
+	writeFile(t, c.CloseoutPath(), closeoutText+"\n## Docs checked\n\n"+
+		"- docs/concepts/living-docs.md — updated\n"+
+		"- docs/reference/config.md — still true: no key changed (top)\n")
+
+	_, err := store.Done("rate-limit-api", change.DoneOptions{ADRPath: adrPath})
+	require.NoError(t, err)
+
+	doc, err := docs.Load(adrPath)
+	require.NoError(t, err)
+	assert.Equal(t, []string{
+		"Context",
+		"Goals and non-goals",
+		"Decision",
+		"Overview",
+		"Consequences",
+		"Alternatives considered",
+		"Implementation notes",
+		"Follow-ups",
+		"Docs checked",
+	}, markdown.Sections(doc.Body), "a session change's verdicts are the ADR's last section")
+	body, ok := markdown.SectionBody(doc.Body, "Docs checked")
+	require.True(t, ok)
+	assert.Equal(t, "- docs/concepts/living-docs.md — updated\n"+
+		"- docs/reference/config.md — still true: no key changed (top)", body)
+}
+
 func TestDoneLeavesADRAloneWhenTheSummaryJudgedNoDocs(t *testing.T) {
 	t.Parallel()
 	store, c, adrPath := doneFixture(t, finishedDesign)
