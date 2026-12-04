@@ -15,7 +15,7 @@ jobs:
       - name: Check out
         uses: actions/checkout@v7
         with:
-          # The changelog needs the commits behind the tag.
+          # Full history and tags: the notes read the ADRs at the previous tag.
           fetch-depth: 0
 
       - name: Set up Go
@@ -23,11 +23,16 @@ jobs:
         with:
           go-version-file: go.mod
 
+      # Run the binary from the tagged tree so the notes come from the code the
+      # release ships. Write outside the repo: GoReleaser refuses a dirty tree.
+      - name: Build release notes
+        run: go run ./cmd/good-vibes release notes --to "$GITHUB_REF_NAME" > "$RUNNER_TEMP/release-notes.md"
+
       - name: Run GoReleaser
         uses: goreleaser/goreleaser-action@v7
         with:
           version: "~> v2"
-          args: release --clean
+          args: release --clean --release-notes=${{ runner.temp }}/release-notes.md
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # Write access to kalverra/homebrew-tap. GITHUB_TOKEN cannot

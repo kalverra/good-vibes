@@ -25,14 +25,10 @@ archives:
 checksum:
   name_template: checksums.txt
 
+# The release workflow passes --release-notes with the ADR-written body, so
+# these commit-subject filters no longer decide what a release says.
 changelog:
   sort: asc
-  filters:
-    exclude:
-      - "^docs:"
-      - "^test:"
-      - "^ci:"
-      - "^chore:"
 
 # The tap is a separate repository, so it needs its own token with write
 # access. See docs/runbooks/release.md.

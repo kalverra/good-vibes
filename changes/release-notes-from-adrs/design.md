@@ -163,16 +163,17 @@ flowchart LR
   TAG[v* tag push] --> CO[checkout fetch-depth 0]
   CO --> GO[setup-go]
   GO --> NOTES["go run ./cmd/good-vibes release notes --to $GITHUB_REF_NAME"]:::new
-  NOTES -->|$RUNNER_TEMP/release-notes.md| GR["goreleaser release --clean --release-notes file"]:::new
+  NOTES -->|runner_temp/release-notes.md| GR["goreleaser release --clean --release-notes file"]:::new
   GR --> BODY[GitHub release body]
   GR --> BREW[Homebrew cask]
   NOTES -.->|fails| STOP[job fails before publishing]
   classDef new stroke-width:3px
 ```
 
-The workflow runs the notes from source at the tag, so the release uses the code it ships. `.goreleaser.yaml` drops the
-commit-prefix filters; `--release-notes` replaces the generated changelog. `release-cadence` owns the scheduled workflow
-and calls the same command; this change owns the tag-triggered one.
+The workflow runs the notes from source at the tag, so the release uses the code it ships. It writes the file under the
+runner's temp dir, not the checkout, because an untracked file makes GoReleaser refuse a dirty tree. `.goreleaser.yaml`
+drops the commit-prefix filters; `--release-notes` replaces the generated changelog. `release-cadence` owns the
+scheduled workflow and calls the same command; this change owns the tag-triggered one.
 
 Rejected options:
 
@@ -187,7 +188,8 @@ Rejected options:
 ## Verification
 
 - `go test ./...`, `golangci-lint run`, `good-vibes docs lint`, `good-vibes check release-notes-from-adrs`,
-  `rumdl check`, `goreleaser check`, and `actionlint` pass.
+  `rumdl check`, and `actionlint` pass. `goreleaser check` still fails on the pre-existing
+  `homebrew_casks.hooks.post.install` deprecation, which this change does not touch.
 - `docs.PlanRelease` table tests: flat and nested (`<area>/` and `<area>/replaced/`) layouts give the same entries; a
   slug moved between folders is not new; a breaking ADR prints only under Breaking; `replaces` resolves titles and skips
   a missing id; undeclared or empty area goes to Other, last; a malformed file becomes a warning; empty range prints the
@@ -200,16 +202,18 @@ Rejected options:
 - Breaking flow: `propose x --breaking "..."` writes the field; `check x` fails a multi-line or over-cap note; `done x`
   writes `breaking` into the ADR; lint fails `breaking` on a living doc.
 - Strict decode: an ADR at `from` with a field the current decoder rejects does not break the command.
-- Workflow: in this repo, `go run ./cmd/good-vibes release notes --to HEAD > notes.md`, then
-  `goreleaser release --snapshot --clean --skip=publish --release-notes notes.md`; `dist/CHANGELOG.md` matches
-  `notes.md`.
+- Workflow: in this repo, `go run ./cmd/good-vibes release notes --to HEAD > "$TMPDIR/notes.md"`, then
+  `goreleaser release --snapshot --clean --skip=publish --release-notes "$TMPDIR/notes.md"` succeeds. Snapshot mode
+  skips publishing, so it proves the flag and config are accepted, not that the body is used; the first tagged release
+  must be checked.
 
 ## Risks
 
 - **The first release lists every ADR.** With no earlier tag, `v0.1.0`'s notes hold all ~130 ADRs. Readable, but long.
   Noticed by previewing the notes before tagging, which the runbook adds.
 - **GoReleaser ignores the file.** If `--release-notes` and the changelog config interact differently than expected, the
-  release body is empty or commit-based. The snapshot check in Verification catches it before a real tag.
+  release body is empty or commit-based. Snapshot mode skips publishing and never reads the file, so the local proof
+  cannot catch this; check the first tagged release's body, and edit the release page if it is wrong.
 - **A notes failure blocks the release.** The step runs before GoReleaser, so a bug stops publishing instead of shipping
   a bad page. Parse errors are warnings, so only git or flag errors stop it.
 - **Wrong range on a hand-cut patch from a branch.** `PreviousTag` follows `to`'s history, so a tag on a release branch
@@ -256,7 +260,7 @@ Complexity: low (a workflow step and a config edit that follow the existing rele
 
 Risk: medium (the workflow only runs on a real tag push; the snapshot check covers GoReleaser but not the Actions run)
 
-- [ ] Add the notes step to `.github/workflows/release.yml`, pass `--release-notes` to GoReleaser, drop the commit
+- [x] Add the notes step to `.github/workflows/release.yml`, pass `--release-notes` to GoReleaser, drop the commit
   filters from `.goreleaser.yaml`, and prove it with a local `goreleaser release --snapshot --skip=publish` run.
 - [ ] Docs: update `docs/runbooks/release.md` with a preview step before tagging, where the notes come from, and how to
   fix a wrong note on the release page.
