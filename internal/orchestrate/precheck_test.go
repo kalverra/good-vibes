@@ -60,6 +60,23 @@ func startWithPreCheckContext(
 	exec implement.PreCheckExec,
 ) (*orchestrate.Run, string, error) {
 	t.Helper()
+	return startWithPreCheckClock(ctx, t, dir, cfg, fake, plan, exec,
+		func() time.Time { return fixedNow })
+}
+
+// startWithPreCheckClock is startWithPreCheckContext with a caller-owned clock,
+// so a test can move time forward without sleeping.
+func startWithPreCheckClock(
+	ctx context.Context,
+	t *testing.T,
+	dir string,
+	cfg config.Config,
+	fake *fakeHarness,
+	plan *orchestrate.ResumePlan,
+	exec implement.PreCheckExec,
+	now func() time.Time,
+) (*orchestrate.Run, string, error) {
+	t.Helper()
 	out := &strings.Builder{}
 	run, err := orchestrate.Start(ctx, orchestrate.Options{
 		ProjectDir:   dir,
@@ -71,7 +88,7 @@ func startWithPreCheckContext(
 		Harness: func(string, harness.Options) (harness.Adapter, error) {
 			return fake, nil
 		},
-		Now:    func() time.Time { return fixedNow },
+		Now:    now,
 		Stdout: out,
 		Stderr: out,
 	})
@@ -354,16 +371,18 @@ func TestEachTurnPreCheckReportsSlowCheck(t *testing.T) {
 	dir, cfg := newRunProject(t)
 	cfg = startWithEachTurnCheck(t, cfg)
 	calls := 0
+	now := fixedNow
 	exec := func(context.Context, string, string) (string, error) {
 		calls++
 		if calls == 2 {
-			time.Sleep(implement.SlowPreCheckThreshold + 20*time.Millisecond)
+			now = now.Add(implement.SlowPreCheckThreshold + 20*time.Millisecond)
 		}
 		return "", nil
 	}
 	fake := &fakeHarness{}
 
-	run, output, err := startWithPreChecks(t, dir, cfg, fake, nil, exec)
+	run, output, err := startWithPreCheckClock(context.Background(), t, dir, cfg, fake, nil, exec,
+		func() time.Time { return now })
 
 	require.NoError(t, err, output)
 	assert.Equal(t, orchestrate.Done, run.Status)

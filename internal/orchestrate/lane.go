@@ -1351,6 +1351,7 @@ func (l *lane) checkEnvironment(ctx context.Context) error {
 		Exec:     l.r.opts.PreCheckExec,
 		EachTurn: true,
 		Warn:     func(line string) { l.r.report("%s", line) },
+		Now:      l.r.opts.Now,
 	})
 	if err == nil {
 		return nil

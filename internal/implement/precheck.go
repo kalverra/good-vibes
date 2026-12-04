@@ -56,6 +56,9 @@ type PreCheckOptions struct {
 	// Builtin are the checks the binary runs itself. They run after the
 	// configured checks, in slice order.
 	Builtin []BuiltinCheck
+	// Now is the clock used to time each check. Nil uses time.Now. A caller
+	// that already owns a clock passes it here so a run and its checks agree.
+	Now func() time.Time
 }
 
 // RunPreChecks runs every enabled readiness check in name order, or only the
@@ -68,6 +71,10 @@ func RunPreChecks(ctx context.Context, opts PreCheckOptions) error {
 	if exec == nil {
 		exec = runPreCheckShell
 	}
+	now := opts.Now
+	if now == nil {
+		now = time.Now
+	}
 	var failures []preCheckFailure
 	for _, name := range config.SortedPreCheckNames(opts.Checks) {
 		check := opts.Checks[name]
@@ -79,9 +86,9 @@ func RunPreChecks(ctx context.Context, opts PreCheckOptions) error {
 		}
 		timeout := check.TimeoutDuration()
 		checkCtx, cancel := context.WithTimeout(ctx, timeout)
-		started := time.Now()
+		started := now()
 		output, err := exec(checkCtx, opts.Dir, check.Run)
-		elapsed := time.Since(started)
+		elapsed := now().Sub(started)
 		timedOut := errors.Is(checkCtx.Err(), context.DeadlineExceeded)
 		cancel()
 		if ctxErr := ctx.Err(); ctxErr != nil {
@@ -106,9 +113,9 @@ func RunPreChecks(ctx context.Context, opts PreCheckOptions) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		started := time.Now()
+		started := now()
 		err := check.Run(ctx)
-		elapsed := time.Since(started)
+		elapsed := now().Sub(started)
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return ctxErr
 		}

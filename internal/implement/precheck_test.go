@@ -203,14 +203,16 @@ func TestRunPreChecksWarnsAboutSlowCheck(t *testing.T) {
 	t.Run("slow check warns once", func(t *testing.T) {
 		t.Parallel()
 		var warnings []string
+		now := time.Unix(0, 0)
 		err := implement.RunPreChecks(t.Context(), implement.PreCheckOptions{
 			Checks: map[string]config.PreCheckConfig{
 				"focus": {Run: "focus", Remedy: "Open the gate."},
 			},
 			Exec: func(context.Context, string, string) (string, error) {
-				time.Sleep(implement.SlowPreCheckThreshold + 20*time.Millisecond)
+				now = now.Add(implement.SlowPreCheckThreshold + 20*time.Millisecond)
 				return "", nil
 			},
+			Now:  func() time.Time { return now },
 			Warn: func(line string) { warnings = append(warnings, line) },
 		})
 		require.NoError(t, err)

@@ -255,7 +255,7 @@ Risk: low (test-side change plus a nil-safe option; production keeps `time.Now`,
 
 - [x] Default the cli test harness's model discovery to a fake catalog so no cli test starts `agy` or `opencode`, and
       keep tests that set their own `discover` working
-- [ ] Add `Now` to `implement.PreCheckOptions`, pass orchestrate's `Options.Now` through both pre-check call sites, and
+- [x] Add `Now` to `implement.PreCheckOptions`, pass orchestrate's `Options.Now` through both pre-check call sites, and
       replace the two slow-check sleeps with a fake clock
 
 ### Phase 2: Skip git calls whose answer nobody reads

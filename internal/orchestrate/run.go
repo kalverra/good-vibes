@@ -150,6 +150,7 @@ func Start(ctx context.Context, opts Options) (*Run, error) {
 		Exec:    opts.PreCheckExec,
 		Warn:    func(line string) { warnPreCheck(opts, line) },
 		Builtin: recipeChecks(opts, savedRecipeRun(opts, runs)),
+		Now:     opts.Now,
 	}); err != nil {
 		return nil, err
 	}
