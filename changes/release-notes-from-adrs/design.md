@@ -80,8 +80,8 @@ sequenceDiagram
   participant D as docs
   CLI->>G: ResolveRange(from, to)
   G-->>CLI: from = previous tag of to^ (or none), to sha, to tag name
-  CLI->>G: FilesAt(from, decisionsRel) paths only
-  CLI->>G: FilesAt(to, decisionsRel) paths and bytes
+  CLI->>G: FilesAt(from, decisionsRel).List paths only
+  CLI->>G: FilesAt(to, decisionsRel).ReadFiles paths and bytes
   G-->>CLI: map rel to bytes (ls-tree -r, one cat-file --batch)
   CLI->>D: PlanRelease(fromSlugs, toFiles, areas)
   D->>D: ParseDoc each .md, keep IsADR, drop slugs in fromSlugs
@@ -92,16 +92,16 @@ sequenceDiagram
   CLI-->>CLI: print to stdout, warnings to stderr
 ```
 
-**gitx** gains two reads, both prefix-aware like the existing ones:
+**gitx** gains `PreviousTag` on `Repo` and `ReadFiles` on `RevFiles`, both prefix-aware like the existing ones:
 
 ```go
 // PreviousTag returns the nearest tag reachable from rev's first parent, via
 // `git describe --tags --abbrev=0 <rev>^`. ok is false when none exists.
 func (r *Repo) PreviousTag(rev string) (tag string, ok bool, err error)
 
-// FilesAt returns the files under dir at rev, recursively, keyed by
-// project-relative path. withContent false returns nil values.
-func (r *Repo) FilesAt(rev, dir string, withContent bool) (map[string][]byte, error)
+// ReadFiles returns the files under dir at rev, recursively, keyed by
+// project-relative path, through the RevFiles handle FilesAt(rev) returns.
+func (f RevFiles) ReadFiles(dir string) (map[string][]byte, error)
 ```
 
 **docs** gains `releasenotes.go`, pure and table-testable, plus an exported `ParseDoc(rel string, content []byte)` that
@@ -243,7 +243,7 @@ hold for flat and nested layouts)
 
 Risk: low (it only prints text, and pure planner tests plus a real-git fixture pin the output)
 
-- [ ] Add `good-vibes release notes --from --to` end to end: `gitx.FilesAt` and `gitx.PreviousTag`, `docs.ParseDoc`,
+- [x] Add `good-vibes release notes --from --to` end to end: `gitx.FilesAt` and `gitx.PreviousTag`, `docs.ParseDoc`,
       `docs.PlanRelease` and `ReleaseNotes.Markdown` (entries by area with title, summary, and repo-relative link;
       slug-set difference so moves are not new; recursive walk), and the `release` parent command in `cli`. Add the
       command to `docs/reference/commands.md` and a `Release notes` term to `GLOSSARY.md`.

@@ -1202,6 +1202,35 @@ good-vibes docs why internal/gitx/history.go:51 --fetch --remote origin
 good-vibes docs why internal/gitx/history.go:51 --json
 ```
 
+### `good-vibes release`
+
+`good-vibes release`
+
+Builds the text a release publishes. `release notes` reads the ADRs at a revision and lists the ones that were not
+present at the previous tag.
+
+```sh
+good-vibes release notes
+good-vibes release notes --to v0.4.0
+```
+
+### `good-vibes release notes`
+
+`good-vibes release notes [--from <ref>] [--to <ref>]`
+
+Prints Markdown for a release body: a Breaking changes section, then one section per area, with each ADR's title,
+summary, and link. A release holds the ADRs present at --to whose slug was absent at --from, so moving a file does not
+make it new. --to defaults to HEAD and --from to the nearest tag reachable from its first parent. With no earlier tag,
+every ADR at --to is listed. Links point at the tag when --to names one, else at the commit, and fall back to
+repo-relative paths when no forge URL resolves. Parse warnings print on stderr, and an empty range prints one line.
+
+```sh
+good-vibes release notes
+good-vibes release notes --to v0.4.0
+good-vibes release notes --from v0.3.0 --to v0.4.0
+good-vibes release notes --to HEAD > notes.md
+```
+
 ## Git hooks
 
 ### `good-vibes hooks`

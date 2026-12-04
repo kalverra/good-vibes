@@ -166,6 +166,7 @@ good-vibes commit rate-limit-api --per task`,
 		cmd.fixCmd(),
 		cmd.verifyCmd(),
 		cmd.docsCmd(),
+		cmd.releaseCmd(),
 		cmd.doneCmd(),
 		cmd.prBodyCmd(),
 		cmd.prCmd(),
@@ -214,6 +215,7 @@ var commandGroups = map[string]string{
 	"sign":      groupRuns,
 	"pr":        groupRuns,
 	"docs":      groupDocs,
+	"release":   groupDocs,
 }
 
 // projectDir resolves the project root from --dir or the working directory.

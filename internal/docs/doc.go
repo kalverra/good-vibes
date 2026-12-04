@@ -133,6 +133,23 @@ func LoadHighLevel(path, docType string) (*Doc, error) {
 	return decodeDoc(path, content, header, body)
 }
 
+// ParseDoc parses a doc from bytes at rel, a project-relative slash path. It
+// uses the same strict decoder as Load, so a front matter key this build does
+// not know is an error. Rel is set on the returned doc and its path is left
+// empty, because the bytes may come from a git revision rather than disk.
+func ParseDoc(rel string, content []byte) (*Doc, error) {
+	header, body, ok := frontmatter.Split(content)
+	if !ok {
+		return nil, fmt.Errorf("%s has no YAML front matter", rel)
+	}
+	doc, err := decodeDoc(rel, content, header, body)
+	if err != nil {
+		return nil, err
+	}
+	doc.Rel = rel
+	return doc, nil
+}
+
 func decodeDoc(path string, content, header, body []byte) (*Doc, error) {
 	var meta FrontMatter
 	decoder := yaml.NewDecoder(bytes.NewReader(header))

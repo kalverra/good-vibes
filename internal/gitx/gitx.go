@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -357,6 +358,82 @@ func (f RevFiles) List(dirRel string) ([]string, error) {
 	}
 	sort.Strings(files)
 	return files, nil
+}
+
+// ReadFiles returns every file under dirRel at the adapter's revision, keyed by
+// project-relative slash path. A folder missing from the revision returns an
+// empty map. It lists the tree once, then reads every file with one cat-file
+// batch, so a release over many ADRs starts two git processes.
+func (f RevFiles) ReadFiles(dirRel string) (map[string][]byte, error) {
+	paths, err := f.List(dirRel)
+	if err != nil {
+		return nil, err
+	}
+	files := make(map[string][]byte, len(paths))
+	if len(paths) == 0 {
+		return files, nil
+	}
+	prefix, err := f.repo.projectPrefix()
+	if err != nil {
+		return nil, err
+	}
+	var input strings.Builder
+	for _, rel := range paths {
+		ref := f.rev + ":" + rel
+		if prefix != "" {
+			ref = f.rev + ":" + prefix + "/" + rel
+		}
+		input.WriteString(ref)
+		input.WriteByte('\n')
+	}
+	out, err := f.repo.runEnvInput([]byte(input.String()), nil, "cat-file", "--batch")
+	if err != nil {
+		return nil, err
+	}
+	offset, index := 0, 0
+	for offset < len(out) {
+		end := bytes.IndexByte(out[offset:], '\n')
+		if end < 0 {
+			return nil, errors.New("git cat-file --batch: truncated header")
+		}
+		header := strings.Fields(string(out[offset : offset+end]))
+		if len(header) != 3 {
+			return nil, fmt.Errorf("git cat-file --batch: malformed header %q", out[offset:offset+end])
+		}
+		size, err := strconv.Atoi(header[2])
+		if err != nil || size < 0 {
+			return nil, fmt.Errorf("git cat-file --batch: bad size %q", header[2])
+		}
+		start := offset + end + 1
+		stop := start + size
+		if stop > len(out) || index >= len(paths) {
+			return nil, fmt.Errorf("git cat-file --batch: short body for %s", paths[index])
+		}
+		files[paths[index]] = out[start:stop]
+		index++
+		offset = stop + 1
+	}
+	return files, nil
+}
+
+// PreviousTag returns the nearest tag reachable from rev's first parent, such
+// as the tag a release starts from. ok is false when rev has no parent or no
+// tag is reachable, and an unknown rev is an error.
+func (r *Repo) PreviousTag(rev string) (tag string, ok bool, err error) {
+	if strings.TrimSpace(rev) == "" {
+		rev = "HEAD"
+	}
+	if _, ok, err := r.RefHash(rev); err != nil {
+		return "", false, err
+	} else if !ok {
+		return "", false, fmt.Errorf("unknown revision %q", rev)
+	}
+	out, ok, err := r.runOptional("describe", "--tags", "--abbrev=0", rev+"^")
+	if err != nil || !ok {
+		return "", false, err
+	}
+	tag = strings.TrimSpace(string(out))
+	return tag, tag != "", nil
 }
 
 // ShowHead returns a project-relative file's contents at HEAD. A path that is
