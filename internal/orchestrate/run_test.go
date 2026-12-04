@@ -975,23 +975,140 @@ func TestRunWritesPlaceholderWhenTheNoteNeverArrives(t *testing.T) {
 	}
 }
 
-func TestRunSkipsNotesForDocsNoneTasks(t *testing.T) {
+// TestRunDefaultFlow drives the default two-phase run once and checks the
+// facets its former tests each asserted after an identical run: notes for
+// Docs: none tasks, the change copy, the absent final gate, skipped tasks, the
+// assembled phase handoff, verify log names, and the checkpoint's handoffs.
+func TestRunDefaultFlow(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProject(t)
 	fake := &fakeHarness{}
 
 	run, output, err := startRun(t, dir, cfg, fake, false)
 	require.NoError(t, err, output)
-	assert.Equal(t, orchestrate.Done, run.Status)
+	require.Equal(t, orchestrate.Done, run.Status)
 
-	notes := filepath.Join(runWorktree(t, dir), "changes", runSlug, change.HandoffsDir, change.NotesDir)
-	for _, global := range []int{1, 3} {
-		assert.FileExists(t, filepath.Join(notes, change.TaskNoteName(global)))
-	}
-	for _, global := range []int{2, 4} {
-		assert.NoFileExists(t, filepath.Join(notes, change.TaskNoteName(global)),
-			"Docs: none task %d gets no worker turn and no note", global)
-	}
+	t.Run("TestRunSkipsNotesForDocsNoneTasks", func(t *testing.T) {
+		t.Parallel()
+		notes := filepath.Join(runWorktree(t, dir), "changes", runSlug, change.HandoffsDir, change.NotesDir)
+		for _, global := range []int{1, 3} {
+			assert.FileExists(t, filepath.Join(notes, change.TaskNoteName(global)))
+		}
+		for _, global := range []int{2, 4} {
+			assert.NoFileExists(t, filepath.Join(notes, change.TaskNoteName(global)),
+				"Docs: none task %d gets no worker turn and no note", global)
+		}
+	})
+
+	t.Run("TestRunRecordsChangeCopy", func(t *testing.T) {
+		t.Parallel()
+		require.NotEmpty(t, run.ChangeCopy)
+		for _, name := range []string{"proposal.md", "design.md"} {
+			path := filepath.ToSlash(filepath.Join("changes", runSlug, name))
+			assert.Equal(t, gitOutput(t, dir, "hash-object", path), run.ChangeCopy[path], path)
+		}
+	})
+
+	t.Run("TestRunWithoutFinalSettingsSkipsFinalGate", func(t *testing.T) {
+		t.Parallel()
+		assert.True(t, cfg.Implement.Final.Verify.Empty())
+		assert.Nil(t, run.Final, "no final verify and no reviewers means no gate lineup")
+		assert.NotContains(t, runLogNames(t, dir, run), "verify-final-a1.log")
+		for _, checkpoint := range run.Checkpoints {
+			assert.False(t, checkpoint.Final, "no final checkpoint without final settings")
+		}
+		summary := readDesign(t, filepath.Join(
+			runWorktree(t, dir), "changes", runSlug, change.SummaryFile,
+		))
+		assert.Contains(t, summary, "outcome: done")
+		assert.Contains(t, summary, "The final gate did not run.")
+	})
+
+	t.Run("TestRunSkipsDocsNoneTasks", func(t *testing.T) {
+		t.Parallel()
+		assert.Contains(t, output, "skipped: no docs needed")
+
+		require.Len(t, run.Checkpoints, 4, "skipped tasks still get a checkpoint")
+		assert.Equal(t, "task-2", run.Checkpoints[1].Name)
+		assert.Equal(t, "task-4", run.Checkpoints[3].Name)
+
+		for _, request := range fake.workerRequests {
+			assert.NotContains(t, []int{2, 4}, request.Step.Task)
+		}
+		for _, request := range fake.reviewerRequests {
+			assert.NotContains(t, []int{2, 4}, request.Step.Task)
+		}
+
+		workDesign := readDesign(t, filepath.Join(runWorktree(t, dir), "changes", runSlug, "design.md"))
+		assert.Contains(t, workDesign, "- [x] Docs: none (test)")
+		assert.NotContains(t, workDesign, "- [ ]")
+	})
+
+	t.Run("TestRunAssemblesPhaseHandoff", func(t *testing.T) {
+		t.Parallel()
+		assert.Equal(t, 2, fake.workerCount(), "two tasks; the handoff has no worker turn")
+
+		written := readDesign(t, filepath.Join(runWorktree(t, dir), "changes", runSlug, "handoffs", "phase-1.md"))
+		done, ok := markdown.Section(written, "Done")
+		require.True(t, ok, written)
+		assert.Contains(t, done, "### Task 1: First task")
+		assert.Contains(t, done, "Work landed for Task 1.")
+		assert.Contains(t, done, "### Task 2: Docs: none (test)")
+		assert.Contains(t, done, "No worker turn.")
+		assert.NotContains(t, done, "Second task", "later phases stay out")
+
+		next, ok := markdown.SectionBody(written, "Next-phase notes")
+		require.True(t, ok, written)
+		assert.Contains(t, next, "### Task 1")
+		assert.Contains(t, next, "Build on the work.")
+		assert.NotContains(t, next, "### Task 2", "a Docs: none task has no note")
+
+		files, ok := markdown.SectionBody(written, "Files touched")
+		require.True(t, ok, written)
+		assert.Equal(t, "- `work.txt`", files)
+		assert.NotContains(t, files, "changes/", "the change folder is bookkeeping")
+		assert.Less(t, strings.Index(written, "## Files touched"), strings.Index(written, "## Run log"))
+
+		runDir := filepath.Join(dir, ".good-vibes", "runs", run.ID)
+		assert.NoFileExists(t, filepath.Join(runDir, "worker-handoff-p1.log"),
+			"no worker writes the phase handoff")
+
+		summary := readDesign(t, filepath.Join(
+			runWorktree(t, dir), "changes", runSlug, change.SummaryFile,
+		))
+		assert.Contains(t, summary, "Work landed for Task 1.", "the summary copies the assembled Done")
+		assert.Contains(t, summary, "No worker turn.", "a Docs: none marker reaches the summary")
+	})
+
+	t.Run("TestRunVerifyLogsAreNamedByStep", func(t *testing.T) {
+		t.Parallel()
+		runDir := filepath.Join(dir, ".good-vibes", "runs", run.ID)
+		entries, readErr := os.ReadDir(runDir)
+		require.NoError(t, readErr)
+		names := make(map[string]bool)
+		for _, entry := range entries {
+			names[entry.Name()] = true
+		}
+		assert.True(t, names["verify-p1-t1-a1.log"], "the first task's verify log is kept")
+		assert.True(t, names["verify-p2-t3-a1.log"], "the next phase's verify log is kept")
+		assert.False(t, names["verify-a1.log"], "the unsuffixed name is gone")
+	})
+
+	t.Run("TestRunCheckpointCarriesPhaseHandoffs", func(t *testing.T) {
+		t.Parallel()
+		require.NotEmpty(t, run.Checkpoints)
+
+		last := run.Checkpoints[len(run.Checkpoints)-1]
+		files := gitOutput(t, dir, "ls-tree", "-r", "--name-only", last.Commit)
+		assert.Contains(t, files, "changes/rate-limit-api/handoffs/phase-1.md")
+		assert.Contains(t, files, "changes/rate-limit-api/handoffs/phase-2.md")
+
+		runDir := filepath.Join(dir, ".good-vibes", "runs", run.ID)
+		for _, phase := range []int{1, 2} {
+			assert.NoFileExists(t, filepath.Join(runDir, fmt.Sprintf("worker-handoff-p%d.log", phase)),
+				"the binary assembles the handoff without a worker turn")
+		}
+	})
 }
 
 func TestRunBriefsFreshTaskWithEarlierNotes(t *testing.T) {
@@ -1114,42 +1231,10 @@ func runLogNames(t *testing.T, dir string, run *orchestrate.Run) []string {
 	return names
 }
 
-func TestRunRecordsChangeCopy(t *testing.T) {
-	t.Parallel()
-	dir, cfg := newRunProject(t)
-	fake := &fakeHarness{}
-
-	run, output, err := startRun(t, dir, cfg, fake, false)
-	require.NoError(t, err, output)
-	require.NotEmpty(t, run.ChangeCopy)
-	for _, name := range []string{"proposal.md", "design.md"} {
-		path := filepath.ToSlash(filepath.Join("changes", runSlug, name))
-		assert.Equal(t, gitOutput(t, dir, "hash-object", path), run.ChangeCopy[path], path)
-	}
-}
-
-func TestRunWithoutFinalSettingsSkipsFinalGate(t *testing.T) {
-	t.Parallel()
-	dir, cfg := newRunProject(t)
-	fake := &fakeHarness{}
-
-	run, output, err := startRun(t, dir, cfg, fake, false)
-	require.NoError(t, err, output)
-	assert.Equal(t, orchestrate.Done, run.Status)
-	assert.True(t, cfg.Implement.Final.Verify.Empty())
-	assert.Nil(t, run.Final, "no final verify and no reviewers means no gate lineup")
-	assert.NotContains(t, runLogNames(t, dir, run), "verify-final-a1.log")
-	for _, checkpoint := range run.Checkpoints {
-		assert.False(t, checkpoint.Final, "no final checkpoint without final settings")
-	}
-	summary := readDesign(t, filepath.Join(
-		runWorktree(t, dir), "changes", runSlug, change.SummaryFile,
-	))
-	assert.Contains(t, summary, "outcome: done")
-	assert.Contains(t, summary, "The final gate did not run.")
-}
-
-func TestRunFinalGateApprovesWhenVerifyPasses(t *testing.T) {
+// TestRunFinalGateVerifyFlow drives a run whose final verify passes once and
+// checks the facets its former tests each asserted after that same run: the
+// approving gate and the summary the run writes.
+func TestRunFinalGateVerifyFlow(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProject(t)
 	cfg.Implement.Final.Verify = gateConfig("true")
@@ -1157,51 +1242,98 @@ func TestRunFinalGateApprovesWhenVerifyPasses(t *testing.T) {
 
 	run, output, err := startRun(t, dir, cfg, fake, false)
 	require.NoError(t, err, output)
-	assert.Equal(t, orchestrate.Done, run.Status)
-	assert.Equal(t, []string{"true"}, run.Settings.FinalVerify.Commands())
-	assert.Equal(t, 2, fake.workerCount(), "two tasks; no final worker turn")
-	for _, checkpoint := range run.Checkpoints {
-		assert.False(t, checkpoint.Final, "a passing final verify writes no final checkpoint")
-	}
-	assert.Contains(t, runLogNames(t, dir, run), "verify-final-a1.log")
+	require.Equal(t, orchestrate.Done, run.Status)
+
+	t.Run("TestRunFinalGateApprovesWhenVerifyPasses", func(t *testing.T) {
+		t.Parallel()
+		assert.Equal(t, []string{"true"}, run.Settings.FinalVerify.Commands())
+		assert.Equal(t, 2, fake.workerCount(), "two tasks; no final worker turn")
+		for _, checkpoint := range run.Checkpoints {
+			assert.False(t, checkpoint.Final, "a passing final verify writes no final checkpoint")
+		}
+		assert.Contains(t, runLogNames(t, dir, run), "verify-final-a1.log")
+	})
+
+	t.Run("TestRunWritesSummaryForDoneRun", func(t *testing.T) {
+		t.Parallel()
+		worktree := runWorktree(t, dir)
+		summaryPath := filepath.Join(worktree, "changes", runSlug, change.SummaryFile)
+		summary := readDesign(t, summaryPath)
+		assert.Contains(t, summary, "outcome: done")
+		assert.Contains(t, summary, "### Phase 1: Storage")
+		assert.Contains(t, summary, "Work landed for Task 1.", "the summary copies each handoff's Done section")
+		assert.Contains(t, summary, "## Final gate")
+
+		runSummary := readDesign(t, filepath.Join(dir, ".good-vibes", "runs", run.ID, change.SummaryFile))
+		assert.Equal(t, summary, runSummary, "the run folder keeps a copy")
+
+		last := run.Checkpoints[len(run.Checkpoints)-1]
+		committed := gitOutput(t, worktree, "show", last.Commit+":changes/"+runSlug+"/"+change.SummaryFile)
+		assert.Equal(t, strings.TrimSpace(summary), committed,
+			"the summary folds into the last checkpoint so it lands with the branch")
+	})
 }
 
-func TestRunFinalGateFixRoundWritesFinalCheckpoint(t *testing.T) {
+// TestRunFinalGateFixFlow drives the final fix round once and checks the facets
+// its former tests each asserted after that same run: the final checkpoint and
+// prompt, and the commit note the fix turn writes.
+func TestRunFinalGateFixFlow(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProject(t)
 	cfg.Implement.Final.Verify = gateConfig("test -f final-fixed")
 	cfg.Implement.Final.MaxRounds = 2
 	fake := &fakeHarness{}
+	var finalPrompt string
 	fake.onWorker = func(_ *fakeHarness, req harness.Request) error {
 		if req.Step.Kind != orchestrate.StepFinalFix {
 			return nil
 		}
-		return fsx.WriteFile(filepath.Join(req.Dir, "final-fixed"), []byte("fixed\n"))
+		finalPrompt = req.Prompt
+		if err := fsx.WriteFile(filepath.Join(req.Dir, "final-fixed"), []byte("fixed\n")); err != nil {
+			return err
+		}
+		noteRel := filepath.Join("changes", runSlug, change.HandoffsDir, change.NotesDir, change.FinalFixNoteName())
+		return fsx.WriteFile(filepath.Join(req.Dir, noteRel), []byte(
+			"## Commit\n\nFix final verify check\n\nCreates the marker file required by the final verify gate.\n",
+		))
 	}
 
 	run, output, err := startRun(t, dir, cfg, fake, false)
 	require.NoError(t, err, output)
-	assert.Equal(t, orchestrate.Done, run.Status)
-	assert.Equal(t, 3, fake.workerCount(), "two tasks and one final fix turn")
+	require.Equal(t, orchestrate.Done, run.Status)
 
-	last := run.Checkpoints[len(run.Checkpoints)-1]
-	assert.Equal(t, "final", last.Name)
-	assert.True(t, last.Final)
-	assert.Equal(t, 0, last.Task)
-	assert.Equal(t, 2, last.Phase)
-	assert.Contains(t, runLogNames(t, dir, run), "verify-final-a1.log")
-	assert.Contains(t, runLogNames(t, dir, run), "verify-final-a2.log")
+	t.Run("TestRunFinalGateFixRoundWritesFinalCheckpoint", func(t *testing.T) {
+		t.Parallel()
+		assert.Equal(t, 3, fake.workerCount(), "two tasks and one final fix turn")
 
-	fake.mu.Lock()
-	defer fake.mu.Unlock()
-	require.NotEmpty(t, fake.workerRequests)
-	finalPrompt := fake.workerRequests[len(fake.workerRequests)-1].Prompt
-	assert.Contains(t, finalPrompt, "## Phase handoffs")
-	assert.Contains(t, finalPrompt, "Phase 1: Storage")
-	assert.NotContains(t, finalPrompt, "## Proposal", "the design is the contract")
-	assert.Contains(t, finalPrompt, "## Design")
-	assert.NotContains(t, finalPrompt, "## TODO")
-	assert.Contains(t, finalPrompt, "test -f final-fixed")
+		last := run.Checkpoints[len(run.Checkpoints)-1]
+		assert.Equal(t, "final", last.Name)
+		assert.True(t, last.Final)
+		assert.Equal(t, 0, last.Task)
+		assert.Equal(t, 2, last.Phase)
+		assert.Contains(t, runLogNames(t, dir, run), "verify-final-a1.log")
+		assert.Contains(t, runLogNames(t, dir, run), "verify-final-a2.log")
+
+		require.NotEmpty(t, finalPrompt)
+		assert.Contains(t, finalPrompt, "## Phase handoffs")
+		assert.Contains(t, finalPrompt, "Phase 1: Storage")
+		assert.NotContains(t, finalPrompt, "## Proposal", "the design is the contract")
+		assert.Contains(t, finalPrompt, "## Design")
+		assert.NotContains(t, finalPrompt, "## TODO")
+		assert.Contains(t, finalPrompt, "test -f final-fixed")
+	})
+
+	t.Run("TestRunFinalGateCapturesCommitNote", func(t *testing.T) {
+		t.Parallel()
+		assert.Contains(t, finalPrompt, change.FinalFixNoteName())
+		assert.Contains(t, finalPrompt, "## Commit")
+
+		last := run.Checkpoints[len(run.Checkpoints)-1]
+		assert.Equal(t, "final", last.Name)
+		assert.True(t, last.Final)
+		assert.Equal(t, "Fix final verify check", last.CommitSubject)
+		assert.Equal(t, "Creates the marker file required by the final verify gate.", last.CommitBody)
+	})
 }
 
 func TestRunFinalGateStopsWhenVerifyFailsRunOut(t *testing.T) {
@@ -3223,32 +3355,6 @@ func TestRunHandoffReviewCriteria(t *testing.T) {
 	}
 }
 
-func TestRunSkipsDocsNoneTasks(t *testing.T) {
-	t.Parallel()
-	dir, cfg := newRunProject(t)
-	fake := &fakeHarness{}
-
-	run, output, err := startRun(t, dir, cfg, fake, false)
-	require.NoError(t, err, output)
-	assert.Equal(t, orchestrate.Done, run.Status)
-	assert.Contains(t, output, "skipped: no docs needed")
-
-	require.Len(t, run.Checkpoints, 4, "skipped tasks still get a checkpoint")
-	assert.Equal(t, "task-2", run.Checkpoints[1].Name)
-	assert.Equal(t, "task-4", run.Checkpoints[3].Name)
-
-	for _, request := range fake.workerRequests {
-		assert.NotContains(t, []int{2, 4}, request.Step.Task)
-	}
-	for _, request := range fake.reviewerRequests {
-		assert.NotContains(t, []int{2, 4}, request.Step.Task)
-	}
-
-	workDesign := readDesign(t, filepath.Join(runWorktree(t, dir), "changes", runSlug, "design.md"))
-	assert.Contains(t, workDesign, "- [x] Docs: none (test)")
-	assert.NotContains(t, workDesign, "- [ ]")
-}
-
 const skipTaskDesign = `# Design: Rate limit the API
 
 ## Context
@@ -3446,19 +3552,20 @@ func TestRunSkipsPhaseReviewForTestsAndDocs(t *testing.T) {
 	}
 }
 
-// TestRunWorkerSessionsAreTaskScoped checks that a worker session lives only
-// across one task's fix rounds: the retry reuses it and omits static docs,
-// while the next task starts fresh with full docs.
-func TestRunWorkerSessionsAreTaskScoped(t *testing.T) {
+// TestRunFirstReviewIssueFlow drives the default run once with the first review
+// rejected, then checks the three facets its former tests each asserted after
+// that same run: that an issue forces a fix round, and that worker and reviewer
+// sessions are scoped to one task.
+func TestRunFirstReviewIssueFlow(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProject(t)
 	fake := &fakeHarness{}
-	firstReview := true
+	first := true
 	fake.onReviewer = func(_ *fakeHarness, path string) error {
-		if !firstReview {
+		if !first {
 			return nil
 		}
-		firstReview = false
+		first = false
 		return writeVerdict(path, "changes", "- the first attempt is wrong")
 	}
 
@@ -3466,84 +3573,81 @@ func TestRunWorkerSessionsAreTaskScoped(t *testing.T) {
 	require.NoError(t, err, output)
 	require.Equal(t, orchestrate.Done, run.Status)
 
-	var task1 []*harness.Request
-	var task3 *harness.Request
-	for i := range fake.workerRequests {
-		request := &fake.workerRequests[i]
-		switch {
-		case request.Step.Kind == orchestrate.StepTask && request.Step.Task == 1:
-			task1 = append(task1, request)
-		case request.Step.Kind == orchestrate.StepTask && request.Step.Task == 3:
-			task3 = request
+	t.Run("TestRunIssueThenApprove", func(t *testing.T) {
+		t.Parallel()
+		assert.GreaterOrEqual(t, fake.workerCount(), 3, "the first task runs twice, plus the other task")
+	})
+
+	t.Run("TestRunWorkerSessionsAreTaskScoped", func(t *testing.T) {
+		t.Parallel()
+		var task1 []*harness.Request
+		var task3 *harness.Request
+		for i := range fake.workerRequests {
+			request := &fake.workerRequests[i]
+			switch {
+			case request.Step.Kind == orchestrate.StepTask && request.Step.Task == 1:
+				task1 = append(task1, request)
+			case request.Step.Kind == orchestrate.StepTask && request.Step.Task == 3:
+				task3 = request
+			}
 		}
-	}
-	require.Len(t, task1, 2, "task 1 ran a fix round")
-	require.NotNil(t, task3, "phase 2 ran a worker turn")
+		require.Len(t, task1, 2, "task 1 ran a fix round")
+		require.NotNil(t, task3, "phase 2 ran a worker turn")
 
-	assert.Empty(t, task1[0].Session, "the first worker turn starts the conversation")
-	assert.Contains(t, task1[0].Prompt, "## Design")
+		assert.Empty(t, task1[0].Session, "the first worker turn starts the conversation")
+		assert.Contains(t, task1[0].Prompt, "## Design")
 
-	assert.NotEmpty(t, task1[1].Session, "a fix round reuses the task's conversation")
-	assert.NotContains(t, task1[1].Prompt, "## Proposal")
-	assert.NotContains(t, task1[1].Prompt, "## Design")
-	assert.NotContains(t, task1[1].Prompt, "## TODO", "the live session already holds the plan")
+		assert.NotEmpty(t, task1[1].Session, "a fix round reuses the task's conversation")
+		assert.NotContains(t, task1[1].Prompt, "## Proposal")
+		assert.NotContains(t, task1[1].Prompt, "## Design")
+		assert.NotContains(t, task1[1].Prompt, "## TODO", "the live session already holds the plan")
 
-	assert.Empty(t, task3.Session, "the next task starts a fresh worker conversation")
-	assert.Contains(t, task3.Prompt, "## Design")
-	assert.NotContains(t, task3.Prompt, "## Proposal")
-	assert.Contains(t, task3.Prompt, "## TODO", "a fresh session gets the whole plan")
+		assert.Empty(t, task3.Session, "the next task starts a fresh worker conversation")
+		assert.Contains(t, task3.Prompt, "## Design")
+		assert.NotContains(t, task3.Prompt, "## Proposal")
+		assert.Contains(t, task3.Prompt, "## TODO", "a fresh session gets the whole plan")
 
-	// The inlined handoff keeps its own level-two headings, so read to the end.
-	_, latest, ok := strings.Cut(task3.Prompt, "\n## Latest handoff\n")
-	require.True(t, ok, "the next phase gets the previous handoff")
-	assert.Contains(t, latest, "Build on the work.")
-	assert.NotContains(t, latest, "Work landed.", "the Done audit trail stays out")
-	assert.NotContains(t, latest, "Run log")
-}
+		// The inlined handoff keeps its own level-two headings, so read to the end.
+		_, latest, ok := strings.Cut(task3.Prompt, "\n## Latest handoff\n")
+		require.True(t, ok, "the next phase gets the previous handoff")
+		assert.Contains(t, latest, "Build on the work.")
+		assert.NotContains(t, latest, "Work landed.", "the Done audit trail stays out")
+		assert.NotContains(t, latest, "Run log")
+	})
 
-// TestRunAssemblesPhaseHandoff checks that the binary writes the phase handoff
-// from the task notes, the phase files, and the run log, with no worker turn at
-// the phase end.
-func TestRunAssemblesPhaseHandoff(t *testing.T) {
-	t.Parallel()
-	dir, cfg := newRunProject(t)
-	fake := &fakeHarness{}
+	t.Run("TestRunReviewerSessionsAreTaskScoped", func(t *testing.T) {
+		t.Parallel()
+		var firstRound, secondRound, secondTask *harness.Request
+		for i := range fake.reviewerRequests {
+			request := &fake.reviewerRequests[i]
+			switch {
+			case request.Step.Kind == orchestrate.StepTaskReview && request.Step.Task == 1:
+				if firstRound == nil {
+					firstRound = request
+				} else {
+					secondRound = request
+				}
+			case request.Step.Kind == orchestrate.StepTaskReview && request.Step.Task == 3:
+				secondTask = request
+			}
+		}
+		require.NotNil(t, firstRound, "the first task ran a review")
+		require.NotNil(t, secondRound, "the second round of the first task ran a review")
+		require.NotNil(t, secondTask, "the second task ran a review")
 
-	run, output, err := startRun(t, dir, cfg, fake, false)
-	require.NoError(t, err, output)
-	require.Equal(t, orchestrate.Done, run.Status)
-	assert.Equal(t, 2, fake.workerCount(), "two tasks; the handoff has no worker turn")
+		assert.Empty(t, firstRound.Session, "the first review starts the task's conversation")
+		assert.NotContains(t, firstRound.Prompt, "## Proposal", "the design is the contract")
+		assert.Contains(t, firstRound.Prompt, "## Design")
+		assert.NotContains(t, firstRound.Prompt, "## TODO")
 
-	written := readDesign(t, filepath.Join(runWorktree(t, dir), "changes", runSlug, "handoffs", "phase-1.md"))
-	done, ok := markdown.Section(written, "Done")
-	require.True(t, ok, written)
-	assert.Contains(t, done, "### Task 1: First task")
-	assert.Contains(t, done, "Work landed for Task 1.")
-	assert.Contains(t, done, "### Task 2: Docs: none (test)")
-	assert.Contains(t, done, "No worker turn.")
-	assert.NotContains(t, done, "Second task", "later phases stay out")
+		assert.NotEmpty(t, secondRound.Session, "the next round reuses the task's conversation")
+		assert.NotContains(t, secondRound.Prompt, "## Proposal")
+		assert.NotContains(t, secondRound.Prompt, "## Design")
 
-	next, ok := markdown.SectionBody(written, "Next-phase notes")
-	require.True(t, ok, written)
-	assert.Contains(t, next, "### Task 1")
-	assert.Contains(t, next, "Build on the work.")
-	assert.NotContains(t, next, "### Task 2", "a Docs: none task has no note")
-
-	files, ok := markdown.SectionBody(written, "Files touched")
-	require.True(t, ok, written)
-	assert.Equal(t, "- `work.txt`", files)
-	assert.NotContains(t, files, "changes/", "the change folder is bookkeeping")
-	assert.Less(t, strings.Index(written, "## Files touched"), strings.Index(written, "## Run log"))
-
-	runDir := filepath.Join(dir, ".good-vibes", "runs", run.ID)
-	assert.NoFileExists(t, filepath.Join(runDir, "worker-handoff-p1.log"),
-		"no worker writes the phase handoff")
-
-	summary := readDesign(t, filepath.Join(
-		runWorktree(t, dir), "changes", runSlug, change.SummaryFile,
-	))
-	assert.Contains(t, summary, "Work landed for Task 1.", "the summary copies the assembled Done")
-	assert.Contains(t, summary, "No worker turn.", "a Docs: none marker reaches the summary")
+		assert.Empty(t, secondTask.Session, "a new task starts a fresh reviewer conversation")
+		assert.NotContains(t, secondTask.Prompt, "## Proposal")
+		assert.Contains(t, secondTask.Prompt, "## Design")
+	})
 }
 
 // TestRunResumeAtHandoffClearsPending checks that a run saved mid-handoff by an
@@ -3674,74 +3778,6 @@ func rewindToPhaseEnd(t *testing.T, dir, id string, phase, task int, pending str
 	run.Round = 1
 	run.Step = orchestrate.StepHandoff
 	require.NoError(t, store.Save(run))
-}
-
-func TestRunReviewerSessionsAreTaskScoped(t *testing.T) {
-	t.Parallel()
-	dir, cfg := newRunProject(t)
-	fake := &fakeHarness{}
-	firstReview := true
-	fake.onReviewer = func(_ *fakeHarness, path string) error {
-		if !firstReview {
-			return nil
-		}
-		firstReview = false
-		return writeVerdict(path, "changes", "- the first attempt is wrong")
-	}
-
-	run, output, err := startRun(t, dir, cfg, fake, false)
-	require.NoError(t, err, output)
-	require.Equal(t, orchestrate.Done, run.Status)
-
-	var firstRound, secondRound, secondTask *harness.Request
-	for i := range fake.reviewerRequests {
-		request := &fake.reviewerRequests[i]
-		switch {
-		case request.Step.Kind == orchestrate.StepTaskReview && request.Step.Task == 1:
-			if firstRound == nil {
-				firstRound = request
-			} else {
-				secondRound = request
-			}
-		case request.Step.Kind == orchestrate.StepTaskReview && request.Step.Task == 3:
-			secondTask = request
-		}
-	}
-	require.NotNil(t, firstRound, "the first task ran a review")
-	require.NotNil(t, secondRound, "the second round of the first task ran a review")
-	require.NotNil(t, secondTask, "the second task ran a review")
-
-	assert.Empty(t, firstRound.Session, "the first review starts the task's conversation")
-	assert.NotContains(t, firstRound.Prompt, "## Proposal", "the design is the contract")
-	assert.Contains(t, firstRound.Prompt, "## Design")
-	assert.NotContains(t, firstRound.Prompt, "## TODO")
-
-	assert.NotEmpty(t, secondRound.Session, "the next round reuses the task's conversation")
-	assert.NotContains(t, secondRound.Prompt, "## Proposal")
-	assert.NotContains(t, secondRound.Prompt, "## Design")
-
-	assert.Empty(t, secondTask.Session, "a new task starts a fresh reviewer conversation")
-	assert.NotContains(t, secondTask.Prompt, "## Proposal")
-	assert.Contains(t, secondTask.Prompt, "## Design")
-}
-
-func TestRunIssueThenApprove(t *testing.T) {
-	t.Parallel()
-	dir, cfg := newRunProject(t)
-	fake := &fakeHarness{}
-	first := true
-	fake.onReviewer = func(_ *fakeHarness, path string) error {
-		if !first {
-			return nil
-		}
-		first = false
-		return writeVerdict(path, "changes", "- the first attempt is wrong")
-	}
-
-	run, output, err := startRun(t, dir, cfg, fake, false)
-	require.NoError(t, err, output)
-	assert.Equal(t, orchestrate.Done, run.Status)
-	assert.GreaterOrEqual(t, fake.workerCount(), 3, "the first task runs twice, plus the other task")
 }
 
 func TestRunApproveWithIssueBlocksApproval(t *testing.T) {
@@ -4969,7 +5005,11 @@ func TestRunParallelGroupContinuesToNextPhase(t *testing.T) {
 	assert.FileExists(t, filepath.Join(runWorktree(t, dir), "lane-p3.txt"))
 }
 
-func TestRunParallelGroupIntegratesConflict(t *testing.T) {
+// TestRunParallelGroupIntegrationFlow drives the three-phase conflict run once
+// and checks the facets its former tests each asserted after that same run: the
+// integration checkpoint and prompt, and the commit note the integration turn
+// writes.
+func TestRunParallelGroupIntegrationFlow(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProjectWithDesign(t, runConflictDesign)
 	cfg.Implement.Teams = 3
@@ -4978,7 +5018,19 @@ func TestRunParallelGroupIntegratesConflict(t *testing.T) {
 	fake.onWorker = func(_ *fakeHarness, req harness.Request) error {
 		if req.Step.Kind == orchestrate.StepIntegrate {
 			integrationPrompt = req.Prompt
-			return fsx.WriteFile(filepath.Join(req.Dir, "shared.txt"), []byte("resolved\n"))
+			if err := fsx.WriteFile(filepath.Join(req.Dir, "shared.txt"), []byte("resolved\n")); err != nil {
+				return err
+			}
+			noteRel := filepath.Join(
+				"changes",
+				runSlug,
+				change.HandoffsDir,
+				change.NotesDir,
+				change.IntegrateNoteName("surfaces"),
+			)
+			return fsx.WriteFile(filepath.Join(req.Dir, noteRel), []byte(
+				"## Commit\n\nResolve shared.txt merge conflict\n\nKeeps both parallel lanes compatible in the combined tree.\n",
+			))
 		}
 		phase := workerPhase(req)
 		if phase == 0 {
@@ -4998,33 +5050,49 @@ func TestRunParallelGroupIntegratesConflict(t *testing.T) {
 
 	run, output, err := startRun(t, dir, cfg, fake, false)
 	require.NoError(t, err, output)
-	assert.Equal(t, orchestrate.Done, run.Status)
-	assert.Nil(t, run.Group)
-	require.Len(t, run.Checkpoints, 3)
-	assert.Equal(t, "phase-1", run.Checkpoints[0].Name)
-	assert.Equal(t, "phase-2", run.Checkpoints[1].Name)
-	assert.Equal(t, "integrate-surfaces", run.Checkpoints[2].Name)
-	assert.Equal(t, 3, run.Checkpoints[2].Phase,
-		"a conflict on the last group phase files the checkpoint under that phase")
-	assert.Equal(t, "Phase 3: Three", run.Checkpoints[2].PhaseName)
-	assert.Equal(t, "resolved\n", readDesign(t, filepath.Join(runWorktree(t, dir), "shared.txt")))
+	require.Equal(t, orchestrate.Done, run.Status)
 
-	design := readDesign(t, filepath.Join(runWorktree(t, dir), "changes", runSlug, "design.md"))
-	assert.NotContains(t, design, "- [ ]")
-	for _, phase := range []int{1, 2, 3} {
-		assert.NoDirExists(
-			t,
-			filepath.Join(dir, ".good-vibes", "worktrees", fmt.Sprintf("%s-p%d", runSlug, phase)),
-		)
-	}
+	t.Run("TestRunParallelGroupIntegratesConflict", func(t *testing.T) {
+		t.Parallel()
+		assert.Nil(t, run.Group)
+		require.Len(t, run.Checkpoints, 3)
+		assert.Equal(t, "phase-1", run.Checkpoints[0].Name)
+		assert.Equal(t, "phase-2", run.Checkpoints[1].Name)
+		assert.Equal(t, "integrate-surfaces", run.Checkpoints[2].Name)
+		assert.Equal(t, 3, run.Checkpoints[2].Phase,
+			"a conflict on the last group phase files the checkpoint under that phase")
+		assert.Equal(t, "Phase 3: Three", run.Checkpoints[2].PhaseName)
+		assert.Equal(t, "resolved\n", readDesign(t, filepath.Join(runWorktree(t, dir), "shared.txt")))
 
-	require.NotEmpty(t, integrationPrompt)
-	assert.Contains(t, integrationPrompt, "shared.txt")
-	assert.Contains(t, integrationPrompt, "Phase 1: One")
-	assert.Contains(t, integrationPrompt, "Phase 3: Three")
-	assert.Contains(t, integrationPrompt, "Build on the work.",
-		"the prompt carries the group's phase handoffs")
-	assert.NotContains(t, integrationPrompt, "Work landed.", "handoffs keep only forward sections")
+		design := readDesign(t, filepath.Join(runWorktree(t, dir), "changes", runSlug, "design.md"))
+		assert.NotContains(t, design, "- [ ]")
+		for _, phase := range []int{1, 2, 3} {
+			assert.NoDirExists(
+				t,
+				filepath.Join(dir, ".good-vibes", "worktrees", fmt.Sprintf("%s-p%d", runSlug, phase)),
+			)
+		}
+
+		require.NotEmpty(t, integrationPrompt)
+		assert.Contains(t, integrationPrompt, "shared.txt")
+		assert.Contains(t, integrationPrompt, "Phase 1: One")
+		assert.Contains(t, integrationPrompt, "Phase 3: Three")
+		assert.Contains(t, integrationPrompt, "Build on the work.",
+			"the prompt carries the group's phase handoffs")
+		assert.NotContains(t, integrationPrompt, "Work landed.", "handoffs keep only forward sections")
+	})
+
+	t.Run("TestRunParallelGroupIntegrationCapturesCommitNote", func(t *testing.T) {
+		t.Parallel()
+		assert.Contains(t, integrationPrompt, change.IntegrateNoteName("surfaces"))
+		assert.Contains(t, integrationPrompt, "## Commit")
+		require.Len(t, run.Checkpoints, 3)
+
+		intCP := run.Checkpoints[2]
+		assert.Equal(t, "integrate-surfaces", intCP.Name)
+		assert.Equal(t, "Resolve shared.txt merge conflict", intCP.CommitSubject)
+		assert.Equal(t, "Keeps both parallel lanes compatible in the combined tree.", intCP.CommitBody)
+	})
 }
 
 func TestRunParallelGroupLandsDerivedConflictWithoutRound(t *testing.T) {
@@ -5477,27 +5545,6 @@ func TestStaleBinaryWarning(t *testing.T) {
 		t.Parallel()
 		assert.Empty(t, orchestrate.StaleBinaryWarning(nil, head, false))
 	})
-}
-
-func TestRunCheckpointCarriesPhaseHandoffs(t *testing.T) {
-	t.Parallel()
-	dir, cfg := newRunProject(t)
-	fake := &fakeHarness{}
-
-	run, output, err := startRun(t, dir, cfg, fake, false)
-	require.NoError(t, err, output)
-	require.NotEmpty(t, run.Checkpoints)
-
-	last := run.Checkpoints[len(run.Checkpoints)-1]
-	files := gitOutput(t, dir, "ls-tree", "-r", "--name-only", last.Commit)
-	assert.Contains(t, files, "changes/rate-limit-api/handoffs/phase-1.md")
-	assert.Contains(t, files, "changes/rate-limit-api/handoffs/phase-2.md")
-
-	runDir := filepath.Join(dir, ".good-vibes", "runs", run.ID)
-	for _, phase := range []int{1, 2} {
-		assert.NoFileExists(t, filepath.Join(runDir, fmt.Sprintf("worker-handoff-p%d.log", phase)),
-			"the binary assembles the handoff without a worker turn")
-	}
 }
 
 func TestRunRemovesWorktreeWhenCommitsAreReal(t *testing.T) {
@@ -7426,90 +7473,4 @@ func TestRunParallelGroupCapturesLaneCommitSummary(t *testing.T) {
 
 	assert.Equal(t, "API", run.Checkpoints[1].CommitSubject)
 	assert.Equal(t, "- Implement phase 2 work: Supports phase 2 rate limiting.", run.Checkpoints[1].CommitBody)
-}
-
-func TestRunFinalGateCapturesCommitNote(t *testing.T) {
-	t.Parallel()
-	dir, cfg := newRunProject(t)
-	cfg.Implement.Final.Verify = gateConfig("test -f final-fixed")
-	cfg.Implement.Final.MaxRounds = 2
-	fake := &fakeHarness{}
-	var finalPrompt string
-	fake.onWorker = func(_ *fakeHarness, req harness.Request) error {
-		if req.Step.Kind != orchestrate.StepFinalFix {
-			return nil
-		}
-		finalPrompt = req.Prompt
-		if err := fsx.WriteFile(filepath.Join(req.Dir, "final-fixed"), []byte("fixed\n")); err != nil {
-			return err
-		}
-		noteRel := filepath.Join("changes", runSlug, change.HandoffsDir, change.NotesDir, change.FinalFixNoteName())
-		return fsx.WriteFile(filepath.Join(req.Dir, noteRel), []byte(
-			"## Commit\n\nFix final verify check\n\nCreates the marker file required by the final verify gate.\n",
-		))
-	}
-
-	run, output, err := startRun(t, dir, cfg, fake, false)
-	require.NoError(t, err, output)
-	assert.Equal(t, orchestrate.Done, run.Status)
-	assert.Contains(t, finalPrompt, change.FinalFixNoteName())
-	assert.Contains(t, finalPrompt, "## Commit")
-
-	last := run.Checkpoints[len(run.Checkpoints)-1]
-	assert.Equal(t, "final", last.Name)
-	assert.True(t, last.Final)
-	assert.Equal(t, "Fix final verify check", last.CommitSubject)
-	assert.Equal(t, "Creates the marker file required by the final verify gate.", last.CommitBody)
-}
-
-func TestRunParallelGroupIntegrationCapturesCommitNote(t *testing.T) {
-	t.Parallel()
-	dir, cfg := newRunProjectWithDesign(t, runConflictDesign)
-	cfg.Implement.Teams = 3
-	fake := &fakeHarness{skipWorkWrite: true}
-	var integrationPrompt string
-	fake.onWorker = func(_ *fakeHarness, req harness.Request) error {
-		if req.Step.Kind == orchestrate.StepIntegrate {
-			integrationPrompt = req.Prompt
-			if err := fsx.WriteFile(filepath.Join(req.Dir, "shared.txt"), []byte("resolved\n")); err != nil {
-				return err
-			}
-			noteRel := filepath.Join(
-				"changes",
-				runSlug,
-				change.HandoffsDir,
-				change.NotesDir,
-				change.IntegrateNoteName("surfaces"),
-			)
-			return fsx.WriteFile(filepath.Join(req.Dir, noteRel), []byte(
-				"## Commit\n\nResolve shared.txt merge conflict\n\nKeeps both parallel lanes compatible in the combined tree.\n",
-			))
-		}
-		phase := workerPhase(req)
-		if phase == 0 {
-			return nil
-		}
-		if err := laneWork(req); err != nil {
-			return err
-		}
-		if phase < 2 {
-			return nil
-		}
-		return fsx.WriteFile(
-			filepath.Join(req.Dir, "shared.txt"),
-			[]byte(fmt.Sprintf("phase %d\n", phase)),
-		)
-	}
-
-	run, output, err := startRun(t, dir, cfg, fake, false)
-	require.NoError(t, err, output)
-	assert.Equal(t, orchestrate.Done, run.Status)
-	assert.Contains(t, integrationPrompt, change.IntegrateNoteName("surfaces"))
-	assert.Contains(t, integrationPrompt, "## Commit")
-	require.Len(t, run.Checkpoints, 3)
-
-	intCP := run.Checkpoints[2]
-	assert.Equal(t, "integrate-surfaces", intCP.Name)
-	assert.Equal(t, "Resolve shared.txt merge conflict", intCP.CommitSubject)
-	assert.Equal(t, "Keeps both parallel lanes compatible in the combined tree.", intCP.CommitBody)
 }

@@ -304,6 +304,6 @@ Complexity: medium (judging which tests share one run path needs reading each te
 Risk: medium (a merge that drops an assertion loses coverage silently; the assertion-count and subtest-name checks catch
 most of it)
 
-- [ ] Merge whole-run tests in orchestrate that share one run path into one run with a subtest per former test, and list
+- [x] Merge whole-run tests in orchestrate that share one run path into one run with a subtest per former test, and list
       every merge in the handoff
 - [ ] Do the same for cli whole-flow tests, and record the before-and-after suite timings and git counts in the handoff

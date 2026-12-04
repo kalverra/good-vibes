@@ -275,33 +275,6 @@ func TestBuildSummaryRoundTripsThroughPRBody(t *testing.T) {
 		"the PR renderer reads every phase's Done text")
 }
 
-func TestRunWritesSummaryForDoneRun(t *testing.T) {
-	t.Parallel()
-	dir, cfg := newRunProject(t)
-	cfg.Implement.Final.Verify = gateConfig("true")
-	fake := &fakeHarness{}
-
-	run, output, err := startRun(t, dir, cfg, fake, false)
-	require.NoError(t, err, output)
-	require.Equal(t, orchestrate.Done, run.Status)
-
-	worktree := runWorktree(t, dir)
-	summaryPath := filepath.Join(worktree, "changes", runSlug, change.SummaryFile)
-	summary := readDesign(t, summaryPath)
-	assert.Contains(t, summary, "outcome: done")
-	assert.Contains(t, summary, "### Phase 1: Storage")
-	assert.Contains(t, summary, "Work landed for Task 1.", "the summary copies each handoff's Done section")
-	assert.Contains(t, summary, "## Final gate")
-
-	runSummary := readDesign(t, filepath.Join(dir, ".good-vibes", "runs", run.ID, change.SummaryFile))
-	assert.Equal(t, summary, runSummary, "the run folder keeps a copy")
-
-	last := run.Checkpoints[len(run.Checkpoints)-1]
-	committed := gitOutput(t, worktree, "show", last.Commit+":changes/"+runSlug+"/"+change.SummaryFile)
-	assert.Equal(t, strings.TrimSpace(summary), committed,
-		"the summary folds into the last checkpoint so it lands with the branch")
-}
-
 func TestRunStoppedGateWritesSummaryOnlyToRunFolder(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProject(t)
