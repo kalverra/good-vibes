@@ -568,7 +568,15 @@ func (w *Worktree) ChangedBetweenTrees(from, to string) ([]string, error) {
 }
 
 // RefHash returns the commit a ref points at. ok is false for a missing ref.
+// It reads the ref files directly, and asks git whenever the layout is not the
+// plain files one.
 func (r *Repo) RefHash(ref string) (hash string, ok bool, err error) {
+	answer := r.readRef(ref)
+	// A plain repo always has HEAD, so a miss there means the reader met a
+	// layout it does not know and must ask git.
+	if answer.decided && (answer.found || ref != "HEAD") {
+		return answer.hash, answer.found, nil
+	}
 	out, ok, err := r.runOptional("rev-parse", "--verify", "--quiet", ref)
 	if err != nil || !ok {
 		return "", false, err
@@ -578,7 +586,14 @@ func (r *Repo) RefHash(ref string) (hash string, ok bool, err error) {
 
 // Head returns the commit the repository points at.
 func (r *Repo) Head() (string, error) {
-	return r.trimmed("rev-parse", "--verify", "HEAD")
+	hash, ok, err := r.RefHash("HEAD")
+	if err != nil {
+		return "", err
+	}
+	if !ok {
+		return "", fmt.Errorf("resolve HEAD: %w", ErrNoCommits)
+	}
+	return hash, nil
 }
 
 // Head returns the commit the worktree branch points at.
@@ -622,6 +637,9 @@ func (w *Worktree) Replay(branch, base string, plans []CommitPlan, sign bool) (s
 
 // CurrentBranch returns the checked-out branch name, or "" when detached.
 func (r *Repo) CurrentBranch() (string, error) {
+	if branch, ok := r.headBranch(); ok {
+		return branch, nil
+	}
 	out, err := r.trimmed("rev-parse", "--abbrev-ref", "HEAD")
 	if err != nil {
 		return "", err
@@ -682,16 +700,11 @@ func (r *Repo) refExists(ref string) (bool, error) {
 // CommonDir returns the absolute shared git folder, which identifies the
 // repository across linked worktrees.
 func (r *Repo) CommonDir() (string, error) {
-	return r.commonDir.get(func() (string, error) {
-		value, err := r.trimmed("rev-parse", "--git-common-dir")
-		if err != nil {
-			return "", err
-		}
-		if !filepath.IsAbs(value) {
-			value = filepath.Join(r.Dir, value)
-		}
-		return filepath.Clean(value), nil
-	})
+	dirs, err := r.gitDirs()
+	if err != nil {
+		return "", err
+	}
+	return dirs.common, nil
 }
 
 // trimmed runs git and returns its output without surrounding whitespace.

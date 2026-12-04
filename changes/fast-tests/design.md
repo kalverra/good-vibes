@@ -280,7 +280,7 @@ dirs, and fallback conditions)
 Risk: high (`Head` and `RefHash` feed worktree creation, the turn guard's head check, landing, and sync; a wrong hash
 corrupts run state)
 
-- [ ] Add the `gitx` ref reader with git fallback, route `RefHash`, `Head`, `Worktree.Head`, `refExists`, and
+- [x] Add the `gitx` ref reader with git fallback, route `RefHash`, `Head`, `Worktree.Head`, `refExists`, and
       `CurrentBranch` through it, and prove it with the differential test across repository states
 - [ ] Lower the `gitx` and run-level budgets to the new counts, and note the narrowed shell-out rule in the `gitx`
       package doc

@@ -58,10 +58,10 @@ type Repo struct {
 
 	// The shape of the work tree is fixed while the worktree lives, so each
 	// lookup runs once and its success is remembered.
-	isRepo    memo[bool]
-	root      memo[string]
-	commonDir memo[string]
-	prefix    memo[string]
+	isRepo memo[bool]
+	root   memo[string]
+	dirs   memo[gitDirs]
+	prefix memo[string]
 }
 
 // New returns a repo rooted at dir.
