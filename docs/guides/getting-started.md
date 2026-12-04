@@ -75,14 +75,17 @@ stale. See [agent access](agent-access.md) for the harness folders, the repo-ski
    good-vibes accept rate-limit-api --by adam,sam
    ```
 
+   `accept` refuses until the proposal's three sections hold prose instead of the template comments.
+
 4. Write the design:
 
    ```sh
    good-vibes design rate-limit-api
    ```
 
-   Fill in Context, Approach, Risks, and the TODO phases in `changes/rate-limit-api/design.md`. Rate each phase under
-   its heading with `Complexity:` and `Risk:` lines. Run the command again to move the status to `designed`.
+   Fill in Context, Approach, Verification, Risks, and the TODO phases in `changes/rate-limit-api/design.md`. Rate each
+   phase under its heading with `Complexity:` and `Risk:` lines. Run the command again to move the status to `designed`;
+   it refuses until every section holds prose and the starter TODO is replaced.
 
 5. Implement the phases:
 

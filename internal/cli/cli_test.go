@@ -750,6 +750,7 @@ func TestAccept(t *testing.T) {
 	h := newHarness(t)
 	h.mustRun("init")
 	h.mustRun("propose", "rate-limit-api")
+	fillProposal(t, h, "rate-limit-api")
 
 	out := h.mustRun("accept", "rate-limit-api", "--by", "adam,sam", "--in", "https://github.com/o/r/pull/3")
 	assert.Contains(t, out, "accepted rate-limit-api by adam, sam")
@@ -767,6 +768,7 @@ func TestAcceptWithoutLink(t *testing.T) {
 	h := newHarness(t)
 	h.mustRun("init")
 	h.mustRun("propose", "rate-limit-api")
+	fillProposal(t, h, "rate-limit-api")
 
 	out := h.mustRun("accept", "rate-limit-api", "--by", "adam")
 	assert.Equal(t, "accepted rate-limit-api by adam\n", out)
@@ -784,6 +786,7 @@ func TestAcceptRequiresBy(t *testing.T) {
 	h := newHarness(t)
 	h.mustRun("init")
 	h.mustRun("propose", "rate-limit-api")
+	fillProposal(t, h, "rate-limit-api")
 
 	err := h.run("accept", "rate-limit-api", "--in", "https://example.com/pr/1")
 	require.Error(t, err)
@@ -794,11 +797,59 @@ func TestAcceptRequiresBy(t *testing.T) {
 	assert.Contains(t, err.Error(), "http(s) URL")
 }
 
+func TestAcceptRefusesUnfilledProposal(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.mustRun("propose", "rate-limit-api")
+
+	err := h.run("accept", "rate-limit-api", "--by", "adam")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "changes/rate-limit-api/proposal.md is not filled in:")
+	assert.Contains(t, err.Error(), docshape.Context)
+	assert.Contains(t, err.Error(), docshape.Goals)
+	assert.Contains(t, err.Error(), docshape.Decision)
+
+	proposal, err := change.LoadProposal(h.path("changes/rate-limit-api/proposal.md"))
+	require.NoError(t, err)
+	assert.Equal(t, change.StatusProposed, proposal.Meta.Status, "a refusal writes nothing")
+
+	fillProposal(t, h, "rate-limit-api")
+	assert.Contains(t, h.mustRun("accept", "rate-limit-api", "--by", "adam"), "accepted rate-limit-api by adam")
+}
+
+func TestAcceptRefusesUnfilledProposalLens(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	require.NoError(t, fsx.WriteFile(h.path("lenses/proposal.md"), []byte("Name who can break this.\n")))
+	require.NoError(t, fsx.WriteFile(h.path("good-vibes.toml"), []byte(`
+[lenses.alpha]
+title = "Alpha proposal"
+guidance = "lenses/proposal.md"
+stages = ["proposal"]
+`)))
+	h.mustRun("propose", "rate-limit-api")
+
+	proposal, err := change.LoadProposal(h.path("changes/rate-limit-api/proposal.md"))
+	require.NoError(t, err)
+	proposal.Body = fillSections(proposal.Body, docshape.ProposalSections())
+	require.NoError(t, proposal.Save())
+
+	err = h.run("accept", "rate-limit-api", "--by", "adam")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "Alpha proposal")
+
+	fillProposal(t, h, "rate-limit-api")
+	assert.Contains(t, h.mustRun("accept", "rate-limit-api", "--by", "adam"), "accepted rate-limit-api")
+}
+
 func TestDesignScaffoldAndConfirm(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	h.mustRun("init")
 	h.mustRun("propose", "rate-limit-api")
+	fillProposal(t, h, "rate-limit-api")
 
 	out := h.mustRun("design", "rate-limit-api")
 	assert.Contains(t, out, "created changes/rate-limit-api/design.md")
@@ -807,6 +858,7 @@ func TestDesignScaffoldAndConfirm(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, change.StatusProposed, proposal.Meta.Status, "scaffolding must not advance status")
 
+	fillDesign(t, h, "rate-limit-api")
 	out = h.mustRun("design", "rate-limit-api")
 	assert.Contains(t, out, "rate-limit-api is designed")
 
@@ -816,6 +868,81 @@ func TestDesignScaffoldAndConfirm(t *testing.T) {
 
 	out = h.mustRun("design", "rate-limit-api")
 	assert.Contains(t, out, "already designed")
+}
+
+func TestDesignConfirmRefusesUnfilledDesign(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.mustRun("propose", "rate-limit-api")
+	fillProposal(t, h, "rate-limit-api")
+	h.mustRun("design", "rate-limit-api")
+
+	err := h.run("design", "rate-limit-api")
+	require.Error(t, err)
+	assert.Equal(t,
+		"changes/rate-limit-api/design.md is not filled in: "+
+			"Context, Approach, Verification, Risks; TODO still holds the starter phase",
+		err.Error())
+
+	proposal, err := change.LoadProposal(h.path("changes/rate-limit-api/proposal.md"))
+	require.NoError(t, err)
+	assert.Equal(t, change.StatusProposed, proposal.Meta.Status, "a refusal leaves the status alone")
+
+	fillDesign(t, h, "rate-limit-api")
+	assert.Contains(t, h.mustRun("design", "rate-limit-api"), "rate-limit-api is designed")
+}
+
+func TestDesignConfirmRefusesUnfilledDesignLens(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	require.NoError(t, fsx.WriteFile(h.path("lenses/design.md"), []byte("Check the blast radius.\n")))
+	require.NoError(t, fsx.WriteFile(h.path("good-vibes.toml"), []byte(`
+[lenses.alpha]
+title = "Alpha design"
+guidance = "lenses/design.md"
+stages = ["design"]
+`)))
+	h.mustRun("propose", "rate-limit-api")
+	fillProposal(t, h, "rate-limit-api")
+	h.mustRun("design", "rate-limit-api")
+
+	design := strings.Join([]string{
+		"# Design: Rate limit the API",
+		"",
+		"## Context",
+		"",
+		"C.",
+		"",
+		"## Approach",
+		"",
+		"A.",
+		"",
+		"## Verification",
+		"",
+		"V.",
+		"",
+		"## Risks",
+		"",
+		"R.",
+		"",
+		"## Alpha design",
+		"",
+		"<!-- Check the blast radius. -->",
+		"",
+		"## TODO",
+		"",
+		"### Phase 1: Storage",
+		"",
+		"- [ ] Add the store",
+		"",
+	}, "\n")
+	require.NoError(t, fsx.WriteFile(h.path("changes/rate-limit-api/design.md"), []byte(design)))
+
+	err := h.run("design", "rate-limit-api")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "Alpha design")
 }
 
 func TestProposeAndDesignScaffoldLenses(t *testing.T) {
@@ -864,6 +991,7 @@ stages = ["proposal", "design"]
 	assert.Less(t, strings.Index(designText, "## Beta design"),
 		strings.Index(designText, "## TODO"), "the TODO stays last")
 
+	fillChange(t, h, "rate-limit-api")
 	assert.Contains(t, h.mustRun("design", "rate-limit-api"), "rate-limit-api is designed",
 		"the lens sections leave the TODO grammar valid")
 }
@@ -893,6 +1021,7 @@ func TestDesignHonorsAcceptGate(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "not accepted")
 
+	fillProposal(t, h, "rate-limit-api")
 	h.mustRun("accept", "rate-limit-api", "--by", "adam", "--in", "https://example.com/pr/1")
 	h.mustRun("design", "rate-limit-api")
 }
@@ -1359,6 +1488,7 @@ func TestCheckAcceptGate(t *testing.T) {
 	h := newHarness(t)
 	h.mustRun("init")
 	h.mustRun("propose", "rate-limit-api")
+	fillProposal(t, h, "rate-limit-api")
 	h.mustRun("accept", "rate-limit-api", "--by", "adam", "--in", "https://example.com/pr/1")
 	require.NoError(t, fsx.WriteFile(h.path("good-vibes.toml"), []byte("[flow]\nrequire_accept = true\n")))
 	// Drop the audit fields to imitate a hand edit.
@@ -1372,10 +1502,10 @@ func TestCheckAcceptGate(t *testing.T) {
 	assert.Contains(t, h.out.String(), "accepted_by is empty")
 }
 
-// fillHeadings inserts prose under each named level-two heading, so a
-// scaffolded file no longer counts as unfilled. It finds a section through its
-// accepted headings, such as the Goals alias.
-func fillHeadings(body string, sections []string) string {
+// fillSections inserts prose under each named level-two heading, through its
+// accepted headings such as the Goals alias. Unlike fillEmptySections it leaves
+// every other section alone, so a test can keep a lens gap open.
+func fillSections(body string, sections []string) string {
 	lines := strings.Split(body, "\n")
 	for _, section := range sections {
 		names := docshape.Headings(section)
@@ -1405,13 +1535,33 @@ func fillHeadings(body string, sections []string) string {
 	return strings.Join(lines, "\n")
 }
 
+// fillEmptySections inserts prose under every level-two heading whose section
+// holds only comments, skipping TODO because its phases carry the work. It also
+// fills lens sections, which the scaffold writes from project config.
+func fillEmptySections(body string) string {
+	lines := strings.Split(body, "\n")
+	filled := make([]string, 0, len(lines))
+	for i, line := range lines {
+		filled = append(filled, line)
+		level, text, ok := markdown.ParseHeading(line)
+		if !ok || level != 2 || strings.EqualFold(text, docshape.TODO) {
+			continue
+		}
+		section, found := markdown.SectionBody(strings.Join(lines[i:], "\n"), text)
+		if found && docshape.Empty(section) {
+			filled = append(filled, "", "Filled for the test.")
+		}
+	}
+	return strings.Join(filled, "\n")
+}
+
 // fillProposal puts prose in every core proposal section, after propose has
 // written the template.
 func fillProposal(t *testing.T, h *harness, slug string) {
 	t.Helper()
 	proposal, err := change.LoadProposal(h.path("changes", slug, change.ProposalFile))
 	require.NoError(t, err)
-	proposal.Body = fillHeadings(proposal.Body, docshape.ProposalSections())
+	proposal.Body = fillEmptySections(proposal.Body)
 	require.NoError(t, proposal.Save())
 }
 
@@ -1422,12 +1572,21 @@ func fillDesign(t *testing.T, h *harness, slug string) {
 	path := h.path("changes", slug, change.DesignFile)
 	design, err := change.LoadDesign(path)
 	require.NoError(t, err)
-	design.Body = fillHeadings(design.Body, []string{
-		docshape.Context, docshape.Approach, docshape.Verification, docshape.Risks,
-	})
+	design.Body = fillEmptySections(design.Body)
 	design.Body = strings.ReplaceAll(design.Body, docshape.StarterPhase, "Storage")
 	design.Body = strings.ReplaceAll(design.Body, docshape.StarterTask, "Add the store")
 	require.NoError(t, fsx.WriteFile(path, []byte(design.Body)))
+}
+
+// fillChange fills the proposal and, when it exists, the design. A fixture
+// built from the templates calls this before a command that refuses an empty
+// file.
+func fillChange(t *testing.T, h *harness, slug string) {
+	t.Helper()
+	fillProposal(t, h, slug)
+	if _, err := os.Stat(h.path("changes", slug, change.DesignFile)); err == nil {
+		fillDesign(t, h, slug)
+	}
 }
 
 func setDepends(t *testing.T, h *harness, slug string, depends ...string) {

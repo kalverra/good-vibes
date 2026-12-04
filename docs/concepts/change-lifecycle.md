@@ -41,7 +41,7 @@ Each step leaves a file the next one reads, and the ADR keeps the decision after
 |---|---|
 | proposed | Someone wrote the why and the problem |
 | accepted | A person or team agreed to it |
-| designed | The design passes the TODO grammar |
+| designed | The proposal and design are filled in and the TODO passes the grammar |
 | implementing | A session started; unfinished tasks remain |
 | done | Set by older versions of done; a closed change now has no folder |
 | rejected | The change will not happen |
@@ -91,9 +91,12 @@ list, and the rules check and implement enforce on them.
    `--depends-on` records changes that must finish first, `--ticket` records tracker links, and `--amends` declares the
    high-level docs the change may edit.
 2. **Accept.** `good-vibes accept <slug> --by a,b [--in <url>]` records who agreed and when, plus where the review lives
-   when there is a link. With `flow.require_accept` on, `design` and `implement` refuse an unaccepted change.
-3. **Design.** `good-vibes design <slug>` writes the template. Run it again once the TODO section is valid to move the
-   status to `designed`.
+   when there is a link. It refuses a proposal whose Context, Goals and non-goals, or Decision still holds only the
+   template comment, or whose proposal lens section is empty. With `flow.require_accept` on, `design` and `implement`
+   refuse an unaccepted change.
+3. **Design.** `good-vibes design <slug>` writes the template. Run it again once the design sections hold prose and the
+   TODO section has real phases to move the status to `designed`. It refuses to advance while a proposal or design core
+   section is empty, a design lens section has no prose, or TODO still holds the starter phase, and names each one.
 4. **Implement.** `good-vibes implement <slug>` starts one harness session for the next phase. The prompt carries the
    proposal, the design, the latest handoff, and that phase's tasks. Manual runs work the phases in order and update the
    docs each phase invalidates. Orchestrated runs work in a linked worktree and leave hidden checkpoints; see

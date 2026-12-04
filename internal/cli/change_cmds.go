@@ -103,7 +103,7 @@ good-vibes propose area-rename --area docs --replaces adr-template`,
 				return err
 			}
 			if !hasRepoSkill(dir, "propose") {
-				writef(c.app.Stdout, "Next: fill it in (good-vibes guide propose), then good-vibes check <slug>\n")
+				writef(c.app.Stdout, "Next: fill it in (good-vibes guide propose), then good-vibes check %s\n", slug)
 			}
 			return nil
 		},
@@ -413,6 +413,23 @@ func (c *command) writeOrConfirmDesign(
 		return errors.New(message.String())
 	}
 
+	if err := change.UnfilledError(
+		relative(dir, ch.ProposalPath()),
+		proposal.UnfilledSections(),
+		false,
+	); err != nil {
+		return err
+	}
+	lenses, err := lens.Load(dir, cfg)
+	if err != nil {
+		return err
+	}
+	sections := design.UnfilledSections()
+	sections = append(sections, lensTitles(lenses.Unfilled(lens.StageDesign, design.Body))...)
+	if err := change.UnfilledError(relative(dir, path), sections, todo.StarterTodo()); err != nil {
+		return err
+	}
+
 	switch proposal.Meta.Status {
 	case change.StatusProposed, change.StatusAccepted:
 		proposal.Meta.Status = change.StatusDesigned
@@ -429,6 +446,16 @@ func (c *command) writeOrConfirmDesign(
 		writef(c.app.Stdout, "Next: after review, good-vibes guide implement\n")
 	}
 	return nil
+}
+
+// lensTitles names the lens sections a refusal should list, so an empty or
+// missing lens reads as one more section to fill.
+func lensTitles(gaps []lens.Gap) []string {
+	titles := make([]string, 0, len(gaps))
+	for _, gap := range gaps {
+		titles = append(titles, gap.Lens.Title)
+	}
+	return titles
 }
 
 func (c *command) acceptCmd() *cobra.Command {
@@ -457,6 +484,15 @@ good-vibes accept rate-limit-api --by adam \
 			}
 			proposal, err := ch.LoadProposal()
 			if err != nil {
+				return err
+			}
+			lenses, err := lens.Load(dir, loaded.Config)
+			if err != nil {
+				return err
+			}
+			sections := proposal.UnfilledSections()
+			sections = append(sections, lensTitles(lenses.Unfilled(lens.StageProposal, proposal.Body))...)
+			if err := change.UnfilledError(relative(dir, ch.ProposalPath()), sections, false); err != nil {
 				return err
 			}
 			if err := proposal.Accept(by, in, c.app.Now()); err != nil {

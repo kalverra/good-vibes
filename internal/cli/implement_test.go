@@ -117,6 +117,7 @@ func (h *harness) designedChangeNamed(slug string, proposeArgs ...string) {
 	h.t.Helper()
 	args := append([]string{"propose", slug}, proposeArgs...)
 	h.mustRun(args...)
+	fillChange(h.t, h, slug)
 	h.mustRun("design", slug)
 	require.NoError(h.t, fsx.WriteFile(h.path("changes", slug, "design.md"), []byte(implementDesign)))
 	h.mustRun("design", slug)
@@ -138,6 +139,27 @@ func TestImplementPrint(t *testing.T) {
 	proposal, err := change.LoadProposal(h.path("changes/rate-limit-api/proposal.md"))
 	require.NoError(t, err)
 	assert.Equal(t, change.StatusDesigned, proposal.Meta.Status, "--print must not change the status")
+}
+
+func TestImplementPrintRefusesEmptiedDesign(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+	scaffolded := "# Design: rate limit the API\n\n" +
+		"## Context\n\n<!-- Codebase context. -->\n\n" +
+		"## Approach\n\n<!-- How it works. -->\n\n" +
+		"## Verification\n\n<!-- How it is proven. -->\n\n" +
+		"## Risks\n\n<!-- What could break. -->\n\n" +
+		"## TODO\n\n### Phase 1: Name the first phase\n\n- [ ] Describe the first task\n"
+	require.NoError(t, fsx.WriteFile(h.path("changes/rate-limit-api/design.md"), []byte(scaffolded)))
+
+	err := h.run("implement", "rate-limit-api", "--print")
+	require.Error(t, err)
+	assert.Equal(t,
+		"changes/rate-limit-api/design.md is not filled in: "+
+			"Context, Approach, Verification, Risks; TODO still holds the starter phase",
+		err.Error())
 }
 
 // setDependsOn adds relies on to a proposal's front matter.
@@ -566,6 +588,7 @@ Limits can be too tight.
 
 - [ ] Add the rate limit middleware
 `)))
+	fillChange(t, h, "rate-limit-api")
 	h.mustRun("design", "rate-limit-api")
 	require.NoError(t, fsx.WriteFile(h.path("good-vibes.toml"), []byte(`
 [implement.final]
@@ -1912,6 +1935,7 @@ func TestImplementPrintTeamsWithGroups(t *testing.T) {
 		h.path("changes/rate-limit-api/design.md"),
 		[]byte(implementGroupDesign),
 	))
+	fillChange(t, h, "rate-limit-api")
 	h.mustRun("design", "rate-limit-api")
 
 	out := h.mustRun("implement", "rate-limit-api", "--style", "orchestrated", "--teams", "3", "--print")

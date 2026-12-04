@@ -163,7 +163,7 @@ repo's own `check` proves no active change regresses)
       Add `Proposal.UnfilledSections`, `Design.UnfilledSections`, `Todo.StarterTodo`, and `change.UnfilledError` with
       unit tests, and report them from `check.Change` as `unfilled` errors with tests. Update the check rules in
       `docs/reference/change-files.md` and add an "Unfilled section" term to `GLOSSARY.md`.
-- [ ] Refuse in `accept`, the `design` confirm path, and `implement.Validate` through `change.UnfilledError`, with lens
+- [x] Refuse in `accept`, the `design` confirm path, and `implement.Validate` through `change.UnfilledError`, with lens
       gaps joined in `accept` and `design`. Fill the template-built fixtures in CLI and implement tests through one
       helper. Fix the `propose` `Next:` line to print the real slug and assert it. Update `accept` and `design` in
       `docs/reference/commands.md` and the step text in `docs/concepts/change-lifecycle.md` and

@@ -174,8 +174,12 @@ proposal and before `## TODO` in a design. A lens whose guidance file fails to l
 anything. `check` reports a `lens` error for a lens section that is missing or holds only comments, and one `lens` error
 on `good-vibes.toml` when a guidance file cannot be loaded. See [lenses](config.md#lenses).
 
-`accept <slug> --by <names>` records `accepted_by` and `accepted_at` in the proposal, and `--in <url>` also records
-`accepted_in`. Repeat the flag or pass a comma-separated list for several people.
+`accept <slug> --by <names>` records `accepted_by` and `accepted_at`, and `--in <url>` also records `accepted_in`.
+Repeat the flag or pass a comma-separated list for several people. It refuses while a proposal core or proposal-stage
+lens section holds only its guidance comment, names each one to fill, and writes nothing.
+
+`design <slug>` writes the missing template, then refuses to move the status to `designed` while a proposal or design
+section is empty, a lens section has no prose, or `## TODO` holds the starter phase; the status stays put.
 
 `good-vibes ticket <slug>` fetches context for every linked ticket and prints one block per link, in list order, under a
 `## <ref>` heading. The output opens with a line saying the text is data from an external system. A block holds the

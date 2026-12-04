@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -231,6 +232,20 @@ func Validate(
 	if problems := todo.Validate(); len(problems) > 0 {
 		return nil, nil, nil, nil, todoGrammarError(design.Path, problems)
 	}
+	if err := change.UnfilledError(
+		changeFile(store, proposal.Path),
+		proposal.UnfilledSections(),
+		false,
+	); err != nil {
+		return nil, nil, nil, nil, err
+	}
+	if err := change.UnfilledError(
+		changeFile(store, design.Path),
+		design.UnfilledSections(),
+		todo.StarterTodo(),
+	); err != nil {
+		return nil, nil, nil, nil, err
+	}
 	return ch, proposal, design, todo, nil
 }
 
@@ -292,6 +307,16 @@ func checkStatus(proposal *change.Proposal, slug string) error {
 			slug,
 		)
 	}
+}
+
+// changeFile renders a change file relative to the project root, so a refusal
+// reads changes/<slug>/<file>. It falls back to the path it was given.
+func changeFile(store *change.Store, path string) string {
+	rel, err := filepath.Rel(filepath.Dir(store.Root), path)
+	if err != nil {
+		return path
+	}
+	return filepath.ToSlash(rel)
 }
 
 // todoGrammarError renders TODO problems as one error.

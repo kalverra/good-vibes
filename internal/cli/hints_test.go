@@ -17,7 +17,7 @@ func TestProposeHintWithoutRepoSkill(t *testing.T) {
 
 	out := h.mustRun("propose", "rate-limit-api")
 
-	assert.Contains(t, out, "Next: fill it in (good-vibes guide propose), then good-vibes check <slug>")
+	assert.Contains(t, out, "Next: fill it in (good-vibes guide propose), then good-vibes check rate-limit-api")
 }
 
 // TestProposeHintSilencedByRepoSkill checks a repo that ran init sees no extra
@@ -55,6 +55,7 @@ func TestDesignHintsWithoutRepoSkill(t *testing.T) {
 	out := h.mustRun("design", "rate-limit-api")
 	assert.Contains(t, out, "Next: fill it in (good-vibes guide design), then run design again")
 
+	fillChange(t, h, "rate-limit-api")
 	out = h.mustRun("design", "rate-limit-api")
 	assert.Contains(t, out, "rate-limit-api is designed")
 	assert.Contains(t, out, "Next: after review, good-vibes guide implement")
@@ -76,6 +77,7 @@ func TestDesignHintsSilencedByRepoSkill(t *testing.T) {
 	assert.Contains(t, out, "created changes/rate-limit-api/design.md")
 	assert.NotContains(t, out, "Next:")
 
+	fillChange(t, h, "rate-limit-api")
 	out = h.mustRun("design", "rate-limit-api")
 	assert.Contains(t, out, "rate-limit-api is designed")
 	assert.NotContains(t, out, "Next:")
