@@ -1261,3 +1261,55 @@ reviewers = ["claude@risky-reviewer"]
 		})
 	}
 }
+
+func TestPrepareStartReportsGateProblem(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name  string
+		toml  string
+		flags map[string]string
+		want  bool
+	}{
+		{name: "no checks", toml: startPlainTOML, want: true},
+		{
+			name: "verify has a check",
+			toml: startPlainTOML + `
+[[implement.verify.checks]]
+name = "test"
+run = "go test ./..."
+`,
+		},
+		{
+			name: "only the final gate has a check",
+			toml: startPlainTOML + `
+[[implement.final.verify.checks]]
+name = "test"
+run = "go test ./..."
+`,
+		},
+		{
+			name:  "the switch turns it off",
+			toml:  startPlainTOML,
+			flags: map[string]string{"implement.require_checks": "false"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			cfg := startConfig(t, tt.toml, "", tt.flags)
+			prepared, err := PrepareStart(StartRequest{
+				Config:  cfg,
+				Changes: startChangeStore(t, startDesign),
+				Slug:    "rate-limit-api",
+				Machine: startMachine(),
+			})
+			require.NoError(t, err)
+			if !tt.want {
+				assert.Nil(t, prepared.Gate)
+				return
+			}
+			require.NotNil(t, prepared.Gate)
+			assert.Contains(t, prepared.Gate.Text, "no project checks")
+		})
+	}
+}

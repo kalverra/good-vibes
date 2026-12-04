@@ -318,6 +318,7 @@ type PreparedStart struct {
 	Brief    *implement.Brief // full brief: the screen, the ratings line, and the warning risk
 	Todo     *change.Todo     // --print's groups, task count, and next task
 	Warnings []Warning        // for Plan.Default().Pair at the brief's risk
+	Gate     *Warning         // why a new run would be refused for having no project checks
 }
 
 // PrepareStart reads a change and plans every way to start it. It is the one
@@ -357,7 +358,7 @@ func PrepareStart(in StartRequest) (PreparedStart, error) {
 		return PreparedStart{}, err
 	}
 
-	prepared := PreparedStart{Plan: plan, Brief: brief, Todo: brief.Todo()}
+	prepared := PreparedStart{Plan: plan, Brief: brief, Todo: brief.Todo(), Gate: GateChecksProblem(in.Config)}
 	if pair := plan.Default().Pair; pair != nil {
 		prepared.Warnings = PairWarnings(in.Machine, Pair{
 			Worker:    pair.Worker,

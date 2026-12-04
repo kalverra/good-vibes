@@ -35,6 +35,9 @@ type formOptions struct {
 	// the per-phase picker.
 	brief *implement.Brief
 	start *orchestrate.StartPlan
+	// gateWarning explains why a new orchestrated run would be refused for
+	// having no project checks.
+	gateWarning *orchestrate.Warning
 	// profile is the selected profile for a boundary picker.
 	profile string
 	// profileName is the run's chosen profile, even when the choice's label
@@ -1636,6 +1639,9 @@ func (f *roleForm) renderHeader(width int) string {
 	}
 	if !f.single() {
 		lines = append(lines, f.reviewLine())
+		if f.opts.gateWarning != nil {
+			lines = append(lines, warnStyle.Render(fit("⛔ "+f.opts.gateWarning.Text, max(width-2, 20))))
+		}
 		for _, warning := range f.pairWarnings() {
 			lines = append(lines, warnStyle.Render(fit("⚠ "+warning.Text, max(width-2, 20))))
 		}

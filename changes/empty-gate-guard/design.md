@@ -142,6 +142,6 @@ excluded so no saved run is stranded)
       and a `project checks` built-in check that `Start` runs before the recipe checks for new runs only, with tests.
       Set `require_checks = false` in the shared test config helper where fixtures start runs without checks. Add the
       row to the built-in check table in `docs/concepts/orchestrated-runs.md` and the key to `docs/reference/config.md`.
-- [ ] Add `PreparedStart.Gate`, print it as a `blocked:` line in `printRunPlan`, and render it on the start screen for
+- [x] Add `PreparedStart.Gate`, print it as a `blocked:` line in `printRunPlan`, and render it on the start screen for
       orchestrated and profile choices, with characterization and form tests. Mention the refusal and `gv-configure` in
       step 5 of `docs/guides/getting-started.md`.

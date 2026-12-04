@@ -96,11 +96,13 @@ stale. See [agent access](agent-access.md) for the harness folders, the repo-ski
    ```
 
    An interactive session gets the design, the latest handoff, and the next phase; without a repo skill file, the prompt
-   points at `good-vibes guide implement`. Pass `--print` to read the prompt or run plan without starting a harness.
-   Update docs as the phase's tasks say. An orchestrated run works through every phase in an isolated worktree, runs the
-   final gate, writes the ADR, refreshes existing docs indexes, removes `changes/rate-limit-api/`
-   (`implement.closeout.auto_close = true` by default), and opens the landing screen (or land it later with
-   `good-vibes commit rate-limit-api --merge`). See [orchestrated runs](../concepts/orchestrated-runs.md).
+   points at `good-vibes guide implement`. Pass `--print` to read the prompt or run plan without starting a harness. An
+   orchestrated run is refused when neither `implement.verify` nor `implement.final.verify` has a check, so a run never
+   reports a pass it did not earn. Add a check with the `gv-configure` skill (`good-vibes guide configure`), or set
+   `implement.require_checks = false`. Update docs as the phase's tasks say. An orchestrated run works through every
+   phase in an isolated worktree, runs the final gate, writes the ADR, refreshes existing docs indexes, removes
+   `changes/rate-limit-api/` (`implement.closeout.auto_close = true` by default), and opens the landing screen (or land
+   it later with `good-vibes commit rate-limit-api --merge`). See [orchestrated runs](../concepts/orchestrated-runs.md).
 
 6. Check the change:
 

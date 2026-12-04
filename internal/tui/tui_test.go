@@ -6840,6 +6840,45 @@ func TestRoleFormPairWarningsFollowTheReviewLine(t *testing.T) {
 		"an edit redraws the warnings")
 }
 
+func TestRoleFormGateWarningFollowsTheReviewLine(t *testing.T) {
+	t.Parallel()
+	warning := &orchestrate.Warning{Text: "no project checks in implement.verify or implement.final.verify"}
+
+	for _, tc := range []struct {
+		name  string
+		start *orchestrate.StartPlan
+	}{
+		{"orchestrated", testFinalStartPlan(t, testRoles(), nil)},
+		{"profile", planStart(1)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			form := newRoleForm(formOptions{
+				catalog:     testCatalog(),
+				change:      "rate-limit-api",
+				start:       tc.start,
+				brief:       rosterBrief(),
+				gateWarning: warning,
+			})
+
+			header := plain(form.renderHeader(160))
+			require.Contains(t, header, "⛔ "+warning.Text)
+			assert.Less(t, strings.Index(header, "Review:"), strings.Index(header, "⛔"),
+				"the gate warning sits under the Review line")
+		})
+	}
+
+	single := newRoleForm(formOptions{
+		catalog:     testCatalog(),
+		change:      "rate-limit-api",
+		start:       planStart(0),
+		brief:       rosterBrief(),
+		gateWarning: warning,
+	})
+	header := plain(single.renderHeader(160))
+	assert.NotContains(t, header, "⛔", "the single-session choice hides the gate warning")
+}
+
 func TestRoleFormRunPillsHideChangeCadenceReviewers(t *testing.T) {
 	t.Parallel()
 	form := gatePlanForm(t)

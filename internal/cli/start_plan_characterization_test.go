@@ -76,6 +76,11 @@ Risk: high (security boundary)
 - [ ] Docs: update docs/reference/schema.md
 `
 
+	// The gate is on for these fixtures, so a run with no project checks
+	// prints why it would be refused. A fixture with a check omits it.
+	blocked := "blocked: no project checks in implement.verify or implement.final.verify; " +
+		"run the gv-configure skill (good-vibes guide configure), or set implement.require_checks = false\n"
+
 	cases := []struct {
 		name      string
 		toml      string
@@ -99,6 +104,7 @@ max_rounds = 2
 				"Phase 1: Storage · worker claude:mid; final review\n" +
 				"final gate · worker claude:mid; reviewers claude:top (from run)\n" +
 				"final verify none\n" +
+				blocked +
 				"ship ask\n" +
 				"ui plain\n" +
 				"max rounds 2\n" +
@@ -123,6 +129,7 @@ max_rounds = 5
 				"reviewer 1 claude@careful-reviewer\n" +
 				"roster 1\n" +
 				"Phase 1: Storage · worker claude@careful-worker; reviewers claude@careful-reviewer; review per phase\n" +
+				blocked +
 				"ship ask\n" +
 				"ui plain\n" +
 				"max rounds 5\n" +
@@ -142,6 +149,7 @@ max_rounds = 5
 				"Phase 1: Storage · [c:low r:low] · worker claude@careful-worker; reviewers claude@careful-reviewer; review per phase\n" +
 				"Phase 2: API · [c:high r:high] · worker claude@careful-worker; reviewers claude@careful-reviewer; review per phase\n" +
 				"Phase 3: Docs · worker claude@careful-worker; reviewers claude@careful-reviewer; review per phase\n" +
+				blocked +
 				"ship ask\n" +
 				"ui plain\n" +
 				"max rounds 5\n" +
@@ -188,6 +196,7 @@ Risk: high (data loss risk)
 				"reviewer 1 claude@careful-reviewer\n" +
 				"roster 1\n" +
 				"Phase 1: Storage · [c:high r:high] · worker claude@careful-worker; reviewers claude@careful-reviewer; review per phase\n" +
+				blocked +
 				"ship ask\n" +
 				"ui plain\n" +
 				"max rounds 5\n" +
@@ -237,6 +246,7 @@ review_cadence = "phase"
 				"Phase 3: Docs · worker claude@careful-worker; final review\n" +
 				"final gate · worker claude@careful-worker; reviewers claude@careful-reviewer (from pair)\n" +
 				"final verify none\n" +
+				blocked +
 				"ship ask\n" +
 				"ui plain\n" +
 				"max rounds 5\n" +
@@ -279,6 +289,7 @@ Risk: high (data loss risk)
 				"Phase 1: Storage · [c:high r:high] · worker claude:mid; final review\n" +
 				"final gate · worker claude:mid; reviewers claude:top (from run)\n" +
 				"final verify none\n" +
+				blocked +
 				"ship ask\n" +
 				"ui plain\n" +
 				"max rounds 2\n" +
@@ -300,6 +311,7 @@ Risk: high (data loss risk)
 				"Phase 3: Docs · worker claude@override-w; final review\n" +
 				"final gate · worker claude@override-w; reviewers claude@override-r (from run)\n" +
 				"final verify none\n" +
+				blocked +
 				"ship ask\n" +
 				"ui plain\n" +
 				"max rounds 2\n" +
@@ -321,6 +333,7 @@ max_rounds = 2
 				"no review\n" +
 				"roster 1\n" +
 				"Phase 1: Storage · worker claude:mid; no review\n" +
+				blocked +
 				"ship ask\n" +
 				"ui plain\n" +
 				"max rounds 2\n" +
@@ -342,6 +355,7 @@ max_rounds = 2
 				"reviewer 1 claude:top\n" +
 				"roster 1\n" +
 				"Phase 1: Storage · worker claude:mid; reviewers claude:top; review per phase\n" +
+				blocked +
 				"ship ask\n" +
 				"ui plain\n" +
 				"max rounds 2\n" +
@@ -394,6 +408,7 @@ reviewers = ["opencode:top"]
 				"Phase 1: Storage · worker claude:mid; final review\n" +
 				"final gate · worker claude:mid; reviewers opencode:top\n" +
 				"final verify none\n" +
+				blocked +
 				"ship ask\n" +
 				"ui plain\n" +
 				"max rounds 2\n" +
@@ -417,6 +432,7 @@ max_rounds = 2
 				"Phase 1: Storage · worker claude:mid; final review\n" +
 				"final gate · worker claude:mid; reviewers claude:top (from run)\n" +
 				"final verify none\n" +
+				blocked +
 				"ship ask\n" +
 				"ui plain\n" +
 				"max rounds 2\n" +
@@ -444,6 +460,7 @@ teams = 2
 				"Phase 4: Panel second · worker claude:mid; final review\n" +
 				"final gate · worker claude:mid; reviewers claude:top (from run)\n" +
 				"final verify none\n" +
+				blocked +
 				"ship ask\n" +
 				"ui plain\n" +
 				"max rounds 2\n" +
@@ -457,6 +474,10 @@ teams = 2
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			h := newHarness(t)
+			// Turn the gate on so the fixtures show the refusal; a fixture
+			// with a check proves the line disappears. The flag wins over the
+			// harness's usual off switch.
+			h.env = []string{"GOOD_VIBES_IMPLEMENT__REQUIRE_CHECKS=true"}
 			h.mustRun("init", "--harness", "claude")
 			h.designedChange()
 			if tc.design != "" {
@@ -499,6 +520,12 @@ func assertPreviewMatchesPrint(t *testing.T, seen tui.PickOptions, out string) {
 	assert.Equal(t, worker, def.Roles.Worker.String())
 	assert.Equal(t, reviewers, roleNames(def.Roles.Reviewers))
 	assert.Len(t, def.FillRoster(seen.Brief.Phases), roster)
+
+	blocked := strings.Contains(out, "blocked: ")
+	assert.Equal(t, blocked, seen.GateWarning != nil, "preview carries the blocked line --print writes")
+	if blocked {
+		assert.Contains(t, out, "blocked: "+seen.GateWarning.Text)
+	}
 }
 
 // printedPlan reads the default plan from --print's text. Style is empty when

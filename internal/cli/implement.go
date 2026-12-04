@@ -437,6 +437,7 @@ func (c *command) chooseStart(
 		ProfileSource: flags.profileSource,
 		Brief:         in.Brief,
 		Start:         &in.Plan,
+		GateWarning:   in.Gate,
 		Stdin:         c.app.Stdin,
 		Stdout:        c.app.Stdout,
 	}
@@ -982,6 +983,9 @@ func (c *command) printRunPlan(
 	writeRolePlan(c.app.Stdout, roles, final)
 	writeRatingRoster(c.app.Stdout, roster, hasFinalReviewers(final), todoRatings(todo))
 	writeFinalPlan(c.app.Stdout, final, cfg.Implement.Final.Verify)
+	if prepared.Gate != nil {
+		writef(c.app.Stdout, "blocked: %s\n", prepared.Gate.Text)
+	}
 	writeShipPlan(c.app.Stdout, orchestrate.PolicyFor(nil, cfg).Ship)
 	writef(c.app.Stdout, "ui %s\n", ui)
 	writef(c.app.Stdout, "max rounds %d\n", roles.MaxRounds)
