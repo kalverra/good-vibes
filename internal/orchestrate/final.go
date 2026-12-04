@@ -122,6 +122,11 @@ func (r *runner) finalGate(ctx context.Context) error {
 			if err := l.resetReviewScope(change.FinalReviewScope); err != nil {
 				return reviewOutcome{}, err
 			}
+			r.run.FinalReviews++
+			if err := r.save(); err != nil {
+				return reviewOutcome{}, err
+			}
+			reviewRound := r.run.FinalReviews
 			r.report("final review, round %d", state.Round+1)
 			l.progress()
 			var (
@@ -135,7 +140,7 @@ func (r *runner) finalGate(ctx context.Context) error {
 					todo,
 					lastVerify,
 					verifySkipped,
-					state.Round+1,
+					reviewRound,
 				)
 				return reviewErr
 			})
@@ -433,13 +438,13 @@ func (l *lane) finalReview(
 	todo *change.Todo,
 	verification gate.Result,
 	verifySkipped bool,
-	round int,
+	review int,
 ) ([]Verdict, []docs.ImpactDoc, error) {
 	diff, err := l.worktree.DiffSince(l.r.run.Base)
 	if err != nil {
 		return nil, nil, err
 	}
-	stem := fmt.Sprintf("final-r%d", round)
+	stem := fmt.Sprintf("final-r%d", review)
 	packet, layout, err := l.writeDiffPacket(diff, stem)
 	if err != nil {
 		return nil, nil, err
@@ -460,7 +465,7 @@ func (l *lane) finalReview(
 	turns := make([]reviewerTurn, 0, len(l.reviewerAdapters()))
 	for i, adapter := range l.reviewerAdapters() {
 		role := l.lineup().Reviewers[i]
-		name := fmt.Sprintf("final-review-%d.md", i+1)
+		name := fmt.Sprintf("final-review-r%d-%d.md", review, i+1)
 		path := l.runFile(name)
 		_ = os.Remove(path)
 		reviewerView, promptPath, promptArchivePath := l.reviewerPromptPaths(stem, i+1, "", view)
@@ -507,7 +512,7 @@ func (l *lane) finalReview(
 			prompt:            prompt,
 			step:              harness.Step{Kind: StepFinalReview, Output: path},
 			sessionKey:        sessionKey,
-			logName:           fmt.Sprintf("final-review-%d.log", i+1),
+			logName:           fmt.Sprintf("final-review-r%d-%d.log", review, i+1),
 			touch:             mayTouchNothing(),
 			reviewer:          role.String(),
 			path:              path,
@@ -521,7 +526,7 @@ func (l *lane) finalReview(
 		return nil, nil, l.recorder().Stop(err.Error())
 	}
 	if l.r.prompts.finalDocsAsked {
-		verdicts, err = l.reaskDocVerdicts(ctx, verdicts, impactDocs, view, stem)
+		verdicts, err = l.reaskDocVerdicts(ctx, verdicts, impactDocs, view, stem, review)
 		if err != nil {
 			return nil, nil, l.recorder().Stop(err.Error())
 		}
@@ -535,7 +540,7 @@ func (l *lane) finalReview(
 
 // reaskDocVerdicts runs one doc re-ask turn for each reviewer that left listed
 // docs without a readable verdict. The turn resumes the reviewer's own session
-// and writes a separate final-review-N-docs.md, so it cannot change the
+// and writes a separate final-review-r<k>-N-docs.md, so it cannot change the
 // reviewer's approve or changes answer; the binary merges only its doc verdicts
 // in. It reads the same diff packet as the final review it follows. A reviewer
 // gets at most one re-ask per round: a doc still missing after it becomes one
@@ -546,6 +551,7 @@ func (l *lane) reaskDocVerdicts(
 	impact []docs.ImpactDoc,
 	view diffView,
 	stem string,
+	review int,
 ) ([]Verdict, error) {
 	if len(impact) == 0 {
 		return verdicts, nil
@@ -557,7 +563,7 @@ func (l *lane) reaskDocVerdicts(
 			continue
 		}
 		role := l.lineup().Reviewers[i]
-		name := fmt.Sprintf("final-review-%d-docs.md", i+1)
+		name := fmt.Sprintf("final-review-r%d-%d-docs.md", review, i+1)
 		path := l.runFile(name)
 		_ = os.Remove(path)
 		reviewerView, promptPath, promptArchivePath := l.reviewerPromptPaths(stem, i+1, "-docs", view)
@@ -588,7 +594,7 @@ func (l *lane) reaskDocVerdicts(
 			prompt:            prompt,
 			step:              harness.Step{Kind: StepFinalReview, Output: path},
 			sessionKey:        fmt.Sprintf("reviewer-%d-final", i+1),
-			logName:           fmt.Sprintf("final-review-%d-docs.log", i+1),
+			logName:           fmt.Sprintf("final-review-r%d-%d-docs.log", review, i+1),
 			touch:             mayTouchNothing(),
 			reviewer:          role.String(),
 			path:              path,

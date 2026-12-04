@@ -239,6 +239,24 @@ func TestLoadFinalGateAndPerPhaseCadence(t *testing.T) {
 	assert.True(t, view.Final.Review.Approved)
 }
 
+func TestFinalReviewBreaksTieByRound(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	at := time.Date(2026, 11, 4, 12, 0, 0, 0, time.UTC)
+	for _, name := range []string{"final-review-r9-1.md", "final-review-r10-1.md"} {
+		path := filepath.Join(dir, name)
+		require.NoError(t, fsx.WriteFile(path, []byte(
+			"---\nverdict: approve\nreviewer: opencode\n---\n\n# Final review\n",
+		)))
+		require.NoError(t, os.Chtimes(path, at, at))
+	}
+
+	review := newReviewIndex(dir).finalReview()
+	require.NotNil(t, review)
+	assert.Equal(t, "final-review-r10-1.md", review.File,
+		"the parsed round, not the name's string order, breaks the tie")
+}
+
 func TestLaneApprovedTaskCountsOnce(t *testing.T) {
 	t.Parallel()
 	root, cfg := fixture(t)

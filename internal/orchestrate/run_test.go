@@ -1905,7 +1905,7 @@ func TestRunFinalReviewReasksAnUnreadableDoc(t *testing.T) {
 	fake := &fakeHarness{}
 	fake.onReviewer = func(_ *fakeHarness, path string) error {
 		switch {
-		case strings.HasSuffix(path, "final-review-1-docs.md"):
+		case strings.HasSuffix(path, "final-review-r1-1-docs.md"):
 			// The re-ask file may carry a verdict and findings. Only its doc
 			// verdicts count, so neither changes the approval.
 			return fsx.WriteFile(path, []byte(`---
@@ -1922,10 +1922,10 @@ reviewer: fake
 
 - docs/concepts/work.md — still true: the worker still writes work.txt.
 `))
-		case strings.HasSuffix(path, "final-review-1.md"):
+		case strings.HasSuffix(path, "final-review-r1-1.md"):
 			return writeVerdictWithDocs(path, "approve",
 				"docs/concepts/work.md — looks fine to me.")
-		case strings.HasSuffix(path, "final-review-2.md"):
+		case strings.HasSuffix(path, "final-review-r1-2.md"):
 			return writeVerdictWithDocs(path, "approve",
 				"docs/concepts/work.md — still true: reviewer two read it.")
 		}
@@ -1943,13 +1943,69 @@ reviewer: fake
 	assert.Equal(t, "review-session", reask.Session, "the re-ask resumes the reviewer's own session")
 	assert.Contains(t, reask.Prompt, "final reviewer 1")
 	assert.Contains(t, reask.Prompt, "- docs/concepts/work.md")
-	assert.Contains(t, reask.Prompt, "final-review-1-docs.md")
+	assert.Contains(t, reask.Prompt, "final-review-r1-1-docs.md")
 	assert.Contains(t, reask.Prompt, "diffs/final-r1")
 
 	for _, request := range fake.workerRequests {
 		assert.NotEqual(t, orchestrate.StepFinalFix, request.Step.Kind,
 			"an answered re-ask approves in the same round")
 	}
+}
+
+// TestRunFinalReviewDocReaskUsesRound checks that a doc re-ask in a later
+// review round carries that round's number, so it never overwrites the first.
+func TestRunFinalReviewDocReaskUsesRound(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	commitWorkDoc(t, dir)
+	cfg.Implement.Final.Reviewers = []string{"fake"}
+	fake := &fakeHarness{}
+	reviews := 0
+	fake.onReviewer = func(_ *fakeHarness, path string) error {
+		switch {
+		case strings.HasSuffix(path, "final-review-r2-1-docs.md"):
+			return writeVerdictWithDocs(path, "approve",
+				"docs/concepts/work.md — still true: the worker still writes work.txt.")
+		case strings.Contains(path, "final-review-") && strings.HasSuffix(path, "-1.md"):
+			reviews++
+			if reviews == 1 {
+				return fsx.WriteFile(path, []byte(`---
+verdict: changes
+reviewer: fake
+---
+# Review
+
+## Bad
+
+- fix the code
+
+## Docs checked
+
+- docs/concepts/work.md — still true: the worker still writes work.txt.
+`))
+			}
+			// An unreadable line sends the second round a doc re-ask.
+			return writeVerdictWithDocs(path, "approve", "docs/concepts/work.md — looks fine to me.")
+		}
+		return nil
+	}
+	fake.onWorker = func(_ *fakeHarness, req harness.Request) error {
+		if req.Step.Kind != orchestrate.StepFinalFix {
+			return nil
+		}
+		return fsx.WriteFile(filepath.Join(req.Dir, "fixed.txt"), []byte("fixed\n"))
+	}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+	assert.Equal(t, 2, reviews, "the rejecting and the approving round")
+
+	reasks := docReasks(fake)
+	require.Len(t, reasks, 1)
+	assert.Equal(t, "final-review-r2-1-docs.md", filepath.Base(reasks[0].Step.Output))
+	assert.FileExists(t,
+		filepath.Join(orchestrate.NewStore(dir).Dir(run.ID), "final-review-r2-1-docs.md"))
 }
 
 // TestRunFinalReviewReaskFailureNamesItsReviewer checks that a failed doc
@@ -1962,12 +2018,12 @@ func TestRunFinalReviewReaskFailureNamesItsReviewer(t *testing.T) {
 	fake := &fakeHarness{}
 	fake.onReviewer = func(_ *fakeHarness, path string) error {
 		switch {
-		case strings.HasSuffix(path, "final-review-2-docs.md"):
+		case strings.HasSuffix(path, "final-review-r1-2-docs.md"):
 			return errors.New("the re-ask did not answer")
-		case strings.HasSuffix(path, "final-review-1.md"):
+		case strings.HasSuffix(path, "final-review-r1-1.md"):
 			return writeVerdictWithDocs(path, "approve",
 				"docs/concepts/work.md — still true: reviewer one read it.")
-		case strings.HasSuffix(path, "final-review-2.md"):
+		case strings.HasSuffix(path, "final-review-r1-2.md"):
 			return writeVerdict(path, "approve", "")
 		}
 		return nil
@@ -1997,10 +2053,10 @@ func TestRunFinalReviewReaskStaleStartsFixRound(t *testing.T) {
 	reviews := 0
 	fake.onReviewer = func(_ *fakeHarness, path string) error {
 		switch {
-		case strings.HasSuffix(path, "final-review-1-docs.md"):
+		case strings.HasSuffix(path, "final-review-r1-1-docs.md"):
 			return writeVerdictWithDocs(path, "changes",
 				"docs/concepts/work.md — stale: the doc still describes the old worker.")
-		case strings.HasSuffix(path, "final-review-1.md"):
+		case strings.Contains(path, "final-review-") && strings.HasSuffix(path, "-1.md"):
 			reviews++
 			if reviews == 1 {
 				return writeVerdict(path, "approve", "")
@@ -2399,10 +2455,10 @@ func TestRunDiffPacketKeepsReviewerPromptsSmall(t *testing.T) {
 	}
 	fake.onReviewer = func(_ *fakeHarness, path string) error {
 		switch {
-		case strings.HasSuffix(path, "final-review-1-docs.md"):
+		case strings.HasSuffix(path, "final-review-r1-1-docs.md"):
 			return writeVerdictWithDocs(path, "approve",
 				"docs/concepts/work.md — still true: the worker still writes work.txt.")
-		case strings.HasSuffix(path, "final-review-1.md"):
+		case strings.HasSuffix(path, "final-review-r1-1.md"):
 			// An unreadable line sends the reviewer a doc re-ask.
 			return writeVerdictWithDocs(path, "approve", "docs/concepts/work.md — looks fine to me.")
 		}
@@ -2479,11 +2535,11 @@ func TestRunDiffPacketKeepsReviewerPromptsSmall(t *testing.T) {
 	assert.Equal(t, sourceFiles, patches, "one patch per source file")
 
 	// The saved prompt matches what the reviewer got, and the archive keeps it
-	// after the worktree is gone.
+	// after the worktree is gone. A verdict final-review-r<k>-<n>.md shares the
+	// final-r<k>-<n> prompt stem.
 	for _, request := range append(finals, reasks...) {
-		name := filepath.Base(request.Step.Output)
-		promptName := strings.TrimSuffix(name, ".md") + ".prompt.md"
-		promptName = strings.Replace(promptName, "final-review-", "final-r1-", 1)
+		name := strings.TrimSuffix(filepath.Base(request.Step.Output), ".md")
+		promptName := "final-" + strings.TrimPrefix(name, "final-review-") + ".prompt.md"
 		promptPath := filepath.Join(runWorktree(t, dir), ".good-vibes", "runs", run.ID, promptName)
 		assert.Equal(t, promptTemplate(request.Prompt), readDesign(t, promptPath),
 			"the saved prompt is the role template")
@@ -7234,6 +7290,17 @@ func TestRunFinalGateResumesWithMaxRoundsOverride(t *testing.T) {
 	assert.Equal(t, orchestrate.Done, resumed.Status)
 	require.NotNil(t, resumed.Gate)
 	assert.Equal(t, orchestrate.GateStageApproved, resumed.Gate.Stage)
+	assert.Equal(t, 4, resumed.FinalReviews, "the counter survives the resume and numbers every round")
+
+	runDir := orchestrate.NewStore(dir).Dir(run.ID)
+	for _, name := range []string{
+		"final-review-r1-1.md", "final-review-r1-1.log",
+		"final-review-r2-1.md", "final-review-r2-1.log",
+		"final-review-r3-1.md", "final-review-r3-1.log",
+		"final-review-r4-1.md", "final-review-r4-1.log",
+	} {
+		assert.FileExists(t, filepath.Join(runDir, name), "every round keeps its own verdict and log")
+	}
 
 	loaded, err := orchestrate.NewStore(dir).Load(run.ID)
 	require.NoError(t, err)

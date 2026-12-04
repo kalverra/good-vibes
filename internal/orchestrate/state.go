@@ -129,6 +129,10 @@ type Run struct {
 	Cursor
 	// Group is the parallel group in flight. It is nil outside a group.
 	Group *GroupState `json:"group,omitempty"`
+	// FinalReviews counts final review rounds started in this run. It numbers
+	// their verdict files, logs, prompts, and diff packets, and it survives a
+	// resume and a resync, which reset the gate's own round.
+	FinalReviews int `json:"final_reviews,omitempty"`
 	// Gate is the final gate's saved position. It is nil before the gate
 	// starts and on runs that have no final settings.
 	Gate *GateState `json:"gate,omitempty"`

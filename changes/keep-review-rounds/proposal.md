@@ -1,11 +1,14 @@
 ---
 slug: keep-review-rounds
-status: proposed
-created: 2026-12-04
+status: implementing
+created: "2026-12-04"
 summary: Every final and handoff review round keeps its own verdict file, so analysis sees the findings that forced a fix round, not only the approval that ended it.
+accepted_by:
+    - Adam Hamrick
+accepted_at: "2026-12-04T17:24:08Z"
+area: review
 complexity: low
 risk: low
-area: review
 ---
 
 # Keep every review round's verdict

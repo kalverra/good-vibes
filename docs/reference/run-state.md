@@ -70,6 +70,14 @@ compare a turn's raw command with the gate's whole-run work, because the lane's 
 A skipped check adds nothing. A run saved before the field has no `gate_checks` array, so an older record loads and
 renders unchanged.
 
+## Final review rounds
+
+`final_reviews` counts the final review rounds a run has started. It numbers each round's verdicts, doc re-ask files,
+logs, prompts, and diff packets as `final-review-r<k>-<n>`, where `k` is the count and `n` is the reviewer. Unlike the
+gate's `round`, which a resume or a resync resets, the count only grows, so an earlier round's files stay on disk and
+`runview` can pick the newest verdict. A run saved before the field has no `final_reviews` and starts at 0; its earlier
+verdicts kept the legacy `final-review-<n>.md` name and still load.
+
 ## The pair
 
 A new run can start from a **pair**: one worker and its reviewers for the whole run. The run saves the pair it used in a

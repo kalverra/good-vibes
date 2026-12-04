@@ -112,6 +112,7 @@ func TestStoreLoadsStateWithoutLedgerFields(t *testing.T) {
 	assert.Zero(t, run.InFlight.VerifyMS)
 	assert.Empty(t, run.Commands)
 	assert.Empty(t, run.GateChecks)
+	assert.Zero(t, run.FinalReviews, "a run from before the counter starts at 0")
 
 	require.NoError(t, store.Save(run))
 	out, err := os.ReadFile(store.Path(id))
@@ -170,6 +171,7 @@ func TestRunRoundTrip(t *testing.T) {
 		Folded: []string{"task-2"}, Resolved: []string{"api.go"},
 	}
 	run.PublishedHead = "deadbeef"
+	run.FinalReviews = 4
 	run.PR = &orchestrate.PRState{
 		Number: 42,
 		URL:    "https://github.com/kalverra/good-vibes/pull/42",
@@ -203,6 +205,7 @@ func TestRunRoundTrip(t *testing.T) {
 	assert.Equal(t, []string{"task-2"}, loaded.Sync.Folded)
 	assert.Equal(t, []string{"api.go"}, loaded.Sync.Resolved)
 	assert.Equal(t, "deadbeef", loaded.PublishedHead)
+	assert.Equal(t, 4, loaded.FinalReviews)
 	require.NotNil(t, loaded.PR)
 	assert.Equal(t, 42, loaded.PR.Number)
 	assert.Equal(t, "https://github.com/kalverra/good-vibes/pull/42", loaded.PR.URL)

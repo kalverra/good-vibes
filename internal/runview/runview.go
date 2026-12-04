@@ -157,7 +157,8 @@ type FinalGate struct {
 	ReviewersFrom string
 	// Checks are the final verify's rows, one per configured check.
 	Checks []orchestrate.CheckState
-	// Review is the newest final-review-<n>.md verdict.
+	// Review is the newest final-review-r<k>-<n>.md verdict, or a legacy
+	// final-review-<n>.md verdict.
 	Review *Review
 }
 

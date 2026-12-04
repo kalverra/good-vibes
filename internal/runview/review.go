@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -64,11 +65,33 @@ func newReviewIndex(dir string) *reviewIndex {
 	}
 	sort.Slice(index.files, func(i, j int) bool {
 		if index.files[i].modTime.Equal(index.files[j].modTime) {
+			ri, rj := finalReviewRound(index.files[i].name), finalReviewRound(index.files[j].name)
+			if ri > 0 && rj > 0 && ri != rj {
+				return ri > rj
+			}
 			return index.files[i].name > index.files[j].name
 		}
 		return index.files[i].modTime.After(index.files[j].modTime)
 	})
 	return index
+}
+
+// finalReviewRound reads the run-wide review number from a final verdict name,
+// final-review-r<k>-<n>.md. A legacy name has no number and returns 0.
+func finalReviewRound(name string) int {
+	rest, ok := strings.CutPrefix(name, "final-review-r")
+	if !ok {
+		return 0
+	}
+	digits, _, ok := strings.Cut(rest, "-")
+	if !ok {
+		return 0
+	}
+	round, err := strconv.Atoi(digits)
+	if err != nil || round <= 0 {
+		return 0
+	}
+	return round
 }
 
 // newest returns the name and path of the newest file that matches.
@@ -94,7 +117,7 @@ func (i *reviewIndex) review() *Review {
 }
 
 // finalReview parses the newest whole-change final verdict in the run folder.
-// A doc re-ask file, final-review-<n>-docs.md, is not a verdict and never
+// A doc re-ask file, final-review-r<k>-<n>-docs.md, is not a verdict and never
 // counts as one.
 func (i *reviewIndex) finalReview() *Review {
 	name, path := i.newest(func(name string) bool {
@@ -106,10 +129,10 @@ func (i *reviewIndex) finalReview() *Review {
 }
 
 // laneReview parses the newest review or handoff verdict for one phase.
-// Review files are named review-p<phase>-t<task>-r<round>-<reviewer>.md or
-// review-p<phase>-r<round>-<reviewer>.md, and handoff reviews are named
-// handoff-p<phase>-r<round>-<reviewer>.md, so the phase prefix picks a lane's
-// own verdict out of a shared run folder.
+// Review files are named review-t<task>-a<attempt>-<reviewer>.md or
+// review-p<phase>-a<attempt>-<reviewer>.md, and handoff reviews are named
+// handoff-p<phase>-<reviewer>.md, so the phase prefix picks a lane's own
+// verdict out of a shared run folder.
 func (i *reviewIndex) laneReview(phase int) *Review {
 	if phase <= 0 {
 		return nil

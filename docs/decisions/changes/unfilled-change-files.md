@@ -129,11 +129,12 @@ cannot drift from the rule. `change.UnfilledError` renders the shared refusal.
 
 ## Consequences
 
-- **Easier:** A newcomer who runs the flow on untouched templates now sees what to fill instead of signing off on a blank
-  page. `check` names each empty section, and `accept`, `design`, and `implement` stop with the same list.
+- **Easier:** A newcomer who runs the flow on untouched templates now sees what to fill instead of signing off on a
+  blank page. `check` names each empty section, and `accept`, `design`, and `implement` stop with the same list.
 - **Easier:** A template or rule change breaks a test rather than silently changing what counts as unfilled, because the
   starter strings and the rendered template are checked against each other.
-- **Easier:** Lens gaps and core gaps flow through one `accept` and `design` message, so the author fixes them in one pass.
+- **Easier:** Lens gaps and core gaps flow through one `accept` and `design` message, so the author fixes them in one
+  pass.
 - **Harder:** Test fixtures that scaffold a change and confirm it at once must fill it first; CLI and implement tests do
   that through `fillChange`, `fillProposal`, and `fillDesign`.
 - **Harder:** A late-stage change whose section was left comment-only now fails `check` where it used to pass.
@@ -153,8 +154,8 @@ cannot drift from the rule. `change.UnfilledError` renders the shared refusal.
   three advancing commands now refuse through the same rule.
 - **Give each command its own emptiness check.** Rejected: three copies of "holds only comments" would drift. The rule
   lives in `change` and `docshape`, next to the types it reads.
-- **Fill fixtures by loosening the rule for tests.** Rejected: a skipped or weakened test hides the regression it is meant
-  to catch. Fixtures are filled through shared helpers instead.
+- **Fill fixtures by loosening the rule for tests.** Rejected: a skipped or weakened test hides the regression it is
+  meant to catch. Fixtures are filled through shared helpers instead.
 
 ## Implementation notes
 
@@ -170,19 +171,23 @@ cannot drift from the rule. `change.UnfilledError` renders the shared refusal.
   starter. The refusal message names the TODO, and the case is unlikely.
 - Each of `Inspect`, `InspectResume`, `Prepare`, `--print`, and the start screen passes through `implement.Validate`, so
   the refusal needed no separate code path.
-- The change-files reference gained a pointer to the commands reference for `implement`; the final fix added the matching
-  sentence there and listed `architecture` and `readme` in the proposal's `amends` so the guarded-doc check accepted the
-  high-level doc edits.
+- The change-files reference gained a pointer to the commands reference for `implement`; the final fix added the
+  matching sentence there and listed `architecture` and `readme` in the proposal's `amends` so the guarded-doc check
+  accepted the high-level doc edits.
 
 ## Follow-ups
 
-- Give `docs/decisions/release/build-version.md` a real summary. `good-vibes check` still warns that it is short, and that
-  predates this change.
+- Give `docs/decisions/release/build-version.md` a real summary. `good-vibes check` still warns that it is short, and
+  that predates this change.
 - Report TODO grammar and unfilled gaps together in one `design` or `implement` refusal, so an author sees everything to
   fix at once.
 
 ## Docs checked
 
 - docs/concepts/implement-sessions.md — updated
-- docs/guides/agent-access.md — still true: it describes the `Next:` hint lines after scaffolding and confirming, and the hint behavior is unchanged. The `propose` hint now prints the real slug, and the doc never claimed a literal `<slug>`. The design skill gained only a refusal sentence. (claude@claude-sonnet-5-5)
-- docs/guides/git-hooks.md — still true: it says `check` catches a broken proposal and malformed TODO, and the hook runs the same check. The new `unfilled` errors are more of the same, and `--fast` skips none of them. (claude@claude-sonnet-5-5)
+- docs/guides/agent-access.md — still true: it describes the `Next:` hint lines after scaffolding and confirming, and
+  the hint behavior is unchanged. The `propose` hint now prints the real slug, and the doc never claimed a literal
+  `<slug>`. The design skill gained only a refusal sentence. (claude@claude-sonnet-5-5)
+- docs/guides/git-hooks.md — still true: it says `check` catches a broken proposal and malformed TODO, and the hook runs
+  the same check. The new `unfilled` errors are more of the same, and `--fast` skips none of them.
+  (claude@claude-sonnet-5-5)

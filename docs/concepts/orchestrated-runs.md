@@ -509,9 +509,9 @@ The default templates tell reviewers not to re-run test suites, linters, or chec
 after writing the verdict instead of reading the file back. Reviewers still read the worktree and may cite files.
 
 The packet sits under `.good-vibes/runs/<id>/diffs/<stem>/`, where the stem is `review-t<task>-a<n>`,
-`review-p<phase>-a<n>`, or `final-r<round>`. It holds `index.md`, `source.diff`, `generated.diff` only when a file is
-generated, and one whole patch per source file under `files/`. Each prompt is saved as `<stem>-<n>.prompt.md` beside its
-verdict and archived with it, so a cut prompt never blocks the verdict.
+`review-p<phase>-a<n>`, or `final-r<k>` for the kth final review round in the run. It holds `index.md`, `source.diff`,
+`generated.diff` only when a file is generated, and one whole patch per source file under `files/`. Each prompt is saved
+as `<stem>-<n>.prompt.md` beside its verdict and archived with it, so a cut prompt never blocks the verdict.
 
 `implement.prompts.reviewer` and `implement.prompts.handoff_reviewer` replace the task and handoff prompt templates.
 `implement.prompts.final_reviewer` replaces the whole-change review template, and `implement.prompts.final_worker`
@@ -1187,17 +1187,17 @@ round can change it. Each listed doc gets one line under `## Docs checked`, eith
 `stale: <what is wrong and the fix>`. A stale doc becomes a `[Docs]` finding and starts a fix round; once the worker
 edits the doc, it is in the diff and drops off the next list. A reviewer that leaves a listed doc without a readable
 line is asked again once, in its own session, with `prompts/final-reviewer-docs.md` against the same round's packet;
-that mechanical turn writes `final-review-N-docs.md` with only `## Docs checked`, and the binary merges its doc verdicts
-in before it decides the gate. A doc still missing after the re-ask is `not judged` and becomes one `[Docs]` issue per
-reviewer naming every doc that reviewer skipped, so the gate cannot approve on silence. The map's summaries remain the
-fallback for docs the impact list does not name. The default prompt tells reviewers to skip internal refactors with no
-visible behavior change and never to ask for edits to an ADR. A custom final reviewer template opts into doc verdicts by
-rendering `.ImpactDocs`; one that does not is not held to them. The final review is not skipped for a diff that only
-touches tests and docs, because the whole change is what these reviewers judge. Their prompt asks whether the change
-meets the proposal's goals and calls out problems that cross phases, such as duplicated helpers, a seam added in one
-phase and bypassed later, or docs that contradict each other. When `final.reviewers` is empty and every phase reviews
-early, the run approves after verify. `--no-reviewers` clears both the run's reviewers and the final reviewers, so a run
-can turn every reviewer off.
+that mechanical turn writes `final-review-r<k>-<n>-docs.md` with only `## Docs checked`, and the binary merges its doc
+verdicts in before it decides the gate. A doc still missing after the re-ask is `not judged` and becomes one `[Docs]`
+issue per reviewer naming every doc that reviewer skipped, so the gate cannot approve on silence. The map's summaries
+remain the fallback for docs the impact list does not name. The default prompt tells reviewers to skip internal
+refactors with no visible behavior change and never to ask for edits to an ADR. A custom final reviewer template opts
+into doc verdicts by rendering `.ImpactDocs`; one that does not is not held to them. The final review is not skipped for
+a diff that only touches tests and docs, because the whole change is what these reviewers judge. Their prompt asks
+whether the change meets the proposal's goals and calls out problems that cross phases, such as duplicated helpers, a
+seam added in one phase and bypassed later, or docs that contradict each other. When `final.reviewers` is empty and
+every phase reviews early, the run approves after verify. `--no-reviewers` clears both the run's reviewers and the final
+reviewers, so a run can turn every reviewer off.
 
 Before the reviewers run, and before a run with no final reviewers approves, the gate applies the high-level doc guards
 to the run diff. Each configured `[docs.high_level.<name>]` doc the diff touches is compared with its copy at the run
@@ -1219,8 +1219,10 @@ task `0`, and folds the ticked `design.md` into the checkpoint; a clean first-pa
 branch checkpoint without adding a new checkpoint, so its checkpoints match a run without a gate. Real-commit runs
 include the final checkpoint in the branch.
 
-Each final review round writes its own packet under `.good-vibes/runs/<id>/diffs/final-r<round>/`, with the layout in
-[Reviewer prompts](#reviewer-prompts). A reviewer that finds its prompt cut reads the saved copy beside its verdict.
+Each final review round writes its own packet under `.good-vibes/runs/<id>/diffs/final-r<k>/`, with the layout in
+[Reviewer prompts](#reviewer-prompts). `k` counts final review rounds across the whole run and survives a resume and a
+resync, so a later round never reuses an earlier round's packet. A reviewer that finds its prompt cut reads the saved
+copy beside its verdict.
 
 The run saves the final worker, the final reviewers, the final gate config, and the gate's stage. A resume keeps them
 even when config changed, continues at the saved stage with the failed output or issues, and gets a fresh fix budget. It
@@ -1232,10 +1234,10 @@ the current config's final reviewers and verify commands, falling back to the ru
 verify passes.
 
 A final gate run writes `verify-final-r<round>.log`, its worker turn writes `worker-final-r<round>.log`, and its
-reviewers write `final-review-<n>.log`, all under `.good-vibes/runs/<id>/`. A doc re-ask adds
-`final-review-<n>-docs.log` and its file `final-review-<n>-docs.md`. Its check rows stay on the run's final gate, so
-every view shows the gate's checks rather than the last phase's. The archive step copies each verdict and its saved
-prompt into the project's `.good-vibes/runs/<id>/`, so both survive the worktree.
+reviewers write `final-review-r<k>-<n>.log`, all under `.good-vibes/runs/<id>/`. A doc re-ask adds
+`final-review-r<k>-<n>-docs.log` and its file `final-review-r<k>-<n>-docs.md`. Its check rows stay on the run's final
+gate, so every view shows the gate's checks rather than the last phase's. The archive step copies each verdict and its
+saved prompt into the project's `.good-vibes/runs/<id>/`, so both survive the worktree and earlier rounds stay on disk.
 
 ## Close-out
 
