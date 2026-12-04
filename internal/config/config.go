@@ -1207,6 +1207,25 @@ func Load(opts Options) (Loaded, error) {
 	return Loaded{Config: cfg, Origins: origins, Values: flat}, nil
 }
 
+// Defaults returns the embedded default config alone. It applies no user,
+// project, local, environment, profile, or flag layer, so a generator can render
+// the baseline settings every repo starts from.
+func Defaults() (Config, error) {
+	defaults, err := parseTOML(defaultTOML, "embedded defaults")
+	if err != nil {
+		return Config{}, err
+	}
+	patterns, err := allowedKeys()
+	if err != nil {
+		return Config{}, err
+	}
+	flat, _, err := merge([]source{{def: Origin{Layer: LayerDefault}, values: defaults}}, patterns)
+	if err != nil {
+		return Config{}, err
+	}
+	return finalize(flat)
+}
+
 // LoadLayer loads the embedded defaults with one extra TOML layer. It reads no
 // user file, project file, or environment variable, so the same bytes produce
 // the same result on every machine. The layer goes through the same allow-list,

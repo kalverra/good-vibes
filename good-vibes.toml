@@ -271,6 +271,18 @@ timeout = "120s"
 run = ["go", "run", "./tools/docgen", "config"]
 timeout = "120s"
 
+[docs.generated.run-state]
+# The whole run-state reference: prose beside the run record, field tables from
+# the structs' JSON tags and doc comments.
+run = ["go", "run", "./tools/docgen", "run-state"]
+timeout = "120s"
+
+[docs.generated.doc-front-matter]
+# The whole front-matter reference: prose beside the rules, field and type
+# tables from the struct and the embedded defaults, and the lint registry.
+run = ["go", "run", "./tools/docgen", "doc-front-matter"]
+timeout = "120s"
+
 [docs.generated.example-code-spans]
 # A Go example test prints its own body and expected output, so the sample in
 # the doc is the one `go test ./internal/markdown` runs.

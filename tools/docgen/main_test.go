@@ -141,6 +141,43 @@ func TestRunConfigRejectsArgs(t *testing.T) {
 	require.Error(t, run([]string{"config", "extra"}, strings.NewReader(""), io.Discard))
 }
 
+func TestWriteRunState(t *testing.T) {
+	t.Parallel()
+	var out strings.Builder
+	require.NoError(t, writeRunState(&out))
+	doc := out.String()
+
+	assert.Contains(t, doc, "## The cursor")
+	assert.Contains(t, doc, "| `no_change` |")
+	assert.Contains(t, doc, "| `source` | Source is where the pair came from")
+	assert.Contains(t, doc, "| `duration_ms` | DurationMS is the total tool run time")
+	assert.Contains(t, doc, "## Status feed")
+	assert.NotContains(t, doc, "{{")
+}
+
+func TestWriteDocFrontMatter(t *testing.T) {
+	t.Parallel()
+	var out strings.Builder
+	require.NoError(t, writeDocFrontMatter(&out))
+	doc := out.String()
+
+	assert.Contains(t, doc, "| `closed` | string | yes on decision docs |")
+	assert.Contains(t, doc, "| `reference` | `reference/` | none |")
+	assert.Contains(t, doc, "- `hand-reference`:")
+	assert.Contains(t, doc, "| `concept` | 250 | 60 |")
+	assert.NotContains(t, doc, "{{")
+}
+
+func TestNewGeneratorsRejectArgs(t *testing.T) {
+	t.Parallel()
+	for _, args := range [][]string{
+		{"run-state", "extra"},
+		{"doc-front-matter", "extra"},
+	} {
+		require.Error(t, run(args, strings.NewReader(""), io.Discard), "%v", args)
+	}
+}
+
 func TestDocBlockAndStripComment(t *testing.T) {
 	t.Parallel()
 	src := "before\n# docgen:config-begin\n# ## Keys\n#\n# body\n# docgen:config-end\nafter\n"

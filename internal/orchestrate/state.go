@@ -160,21 +160,34 @@ type Run struct {
 // is its fixed category and Check names a configured gate check whose command
 // it repeats, so a duplicate is a full check a turn ran by hand.
 type CommandStat struct {
-	Command    string `json:"command"`
-	Kind       string `json:"kind,omitempty"`
-	Check      string `json:"check,omitempty"`
-	Count      int    `json:"count,omitempty"`
-	DurationMS int64  `json:"duration_ms,omitempty"`
+	// Command is the normalized command text: a leading `cd <dir> &&` is
+	// dropped, the text is cut at the first pipe, `2>&1`, or `;`, and space
+	// collapses.
+	Command string `json:"command"`
+	// Kind is `test`, `build`, `lint`, or `other`, from the command's leading
+	// words.
+	Kind string `json:"kind,omitempty"`
+	// Check names the configured gate check whose full `run` is exactly this
+	// command. It is empty for a narrower run, including a check's `quick` form.
+	Check string `json:"check,omitempty"`
+	// Count is how many times the run executed this command.
+	Count int `json:"count,omitempty"`
+	// DurationMS is the total tool run time across those executions.
+	DurationMS int64 `json:"duration_ms,omitempty"`
 }
 
 // CheckTally is one configured check's gate work over a whole run. Runs counts
 // the gates that ran it live, Reused counts the gates that took a saved pass,
 // and DurationMS sums the live run time.
 type CheckTally struct {
-	Name       string `json:"name"`
-	Runs       int    `json:"runs,omitempty"`
-	Reused     int    `json:"reused,omitempty"`
-	DurationMS int64  `json:"duration_ms,omitempty"`
+	// Name is the configured check's name.
+	Name string `json:"name"`
+	// Runs is how many gates ran the check live.
+	Runs int `json:"runs,omitempty"`
+	// Reused is how many gates took a saved pass instead of running it.
+	Reused int `json:"reused,omitempty"`
+	// DurationMS is the total live run time across those runs.
+	DurationMS int64 `json:"duration_ms,omitempty"`
 }
 
 // PRState records the pull request opened or updated for a run.
@@ -189,16 +202,19 @@ type PRState struct {
 // every checkpoint onto To. A conflict folds the first conflicting checkpoint
 // and every later one into the sync checkpoint the integration round saves.
 type SyncState struct {
-	// From is the run base before the sync and To is the base branch tip after.
+	// From is the run base before the sync.
 	From string `json:"from"`
-	To   string `json:"to"`
+	// To is the base branch tip the run moved onto.
+	To string `json:"to"`
 	// At is when the sync finished, in RFC 3339.
 	At string `json:"at"`
-	// Folded names the checkpoints folded into the sync checkpoint after a
-	// conflict, in run order.
+	// Folded names the checkpoints from the first conflicting one onward, in
+	// run order. They fold into the `sync` checkpoint an integration round
+	// saves.
 	Folded []string `json:"folded,omitempty"`
-	// Problem is the conflict the integration round must resolve. A resume
-	// continues that round instead of repeating the merge.
+	// Problem is the conflict the integration round must resolve. It names the
+	// hand-written files and saves the derived paths the worker leaves alone. A
+	// resume continues the round instead of repeating the merge.
 	Problem *IntegrationProblem `json:"problem,omitempty"`
 	// Resolved lists the files an integration round resolved.
 	Resolved []string `json:"resolved,omitempty"`
@@ -334,9 +350,10 @@ type Blocker struct {
 // embeds the sequential lane's cursor, so its JSON fields stay flat, and each
 // group lane owns its own.
 type Cursor struct {
-	// Phase and Task are the 1-based positions the lane will run next.
+	// Phase is the 1-based phase the lane will run next.
 	Phase int `json:"phase"`
-	Task  int `json:"task"`
+	// Task is the 1-based task the lane will run next.
+	Task int `json:"task"`
 	// TaskText is the normalized text the task had when the lane started it. A
 	// changed text stops the run instead of ticking a moving target.
 	TaskText string `json:"task_text,omitempty"`

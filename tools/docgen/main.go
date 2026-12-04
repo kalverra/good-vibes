@@ -6,6 +6,8 @@
 //	docgen commands
 //	docgen config
 //	docgen config-keys
+//	docgen run-state
+//	docgen doc-front-matter
 //	docgen names commands
 //	docgen sample toml
 //	docgen sample sh
@@ -24,8 +26,10 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -34,6 +38,7 @@ import (
 
 	"github.com/kalverra/good-vibes/internal/cli"
 	"github.com/kalverra/good-vibes/internal/config"
+	"github.com/kalverra/good-vibes/internal/docs"
 	"github.com/kalverra/good-vibes/internal/tui"
 )
 
@@ -55,6 +60,21 @@ const (
 	configDocBegin        = "# docgen:config-begin"
 	configDocEnd          = "# docgen:config-end"
 	configKeysPlaceholder = "{{CONFIG_KEYS}}"
+)
+
+// The run-state and front-matter references keep their prose in a marked
+// comment block beside the records and rules they describe. docgen reads the
+// block and fills each table placeholder from the source.
+const (
+	runStatePath          = "internal/orchestrate/doc.go"
+	runStateStatePath     = "internal/orchestrate/state.go"
+	runStatePairPath      = "internal/orchestrate/pair.go"
+	runStateBegin         = "// docgen:run-state-begin"
+	runStateEnd           = "// docgen:run-state-end"
+	frontMatterDocPath    = "internal/docs/docgen.go"
+	frontMatterFieldsPath = "internal/docs/doc.go"
+	frontMatterBegin      = "// docgen:doc-front-matter-begin"
+	frontMatterEnd        = "// docgen:doc-front-matter-end"
 )
 
 // tableGroup selects the commands for one doc section. The Changes section
@@ -124,8 +144,8 @@ func (e *findingsError) Error() string {
 func run(args []string, stdin io.Reader, stdout io.Writer) error {
 	if len(args) == 0 {
 		return errors.New(
-			"usage: docgen commands | docgen config | docgen config-keys | " +
-				"docgen names <vocabulary> | docgen sample <language> | " +
+			"usage: docgen commands | docgen config | docgen config-keys | docgen run-state | " +
+				"docgen doc-front-matter | docgen names <vocabulary> | docgen sample <language> | " +
 				"docgen example <dir> <ExampleName>",
 		)
 	}
@@ -136,6 +156,10 @@ func run(args []string, stdin io.Reader, stdout io.Writer) error {
 		return runConfig(args[1:], stdout)
 	case "config-keys":
 		return runConfigKeys(args[1:], stdout)
+	case "run-state":
+		return runRunState(args[1:], stdout)
+	case "doc-front-matter":
+		return runDocFrontMatter(args[1:], stdout)
 	case "names":
 		return runNames(args[1:], stdout)
 	case "sample":
@@ -144,7 +168,7 @@ func run(args []string, stdin io.Reader, stdout io.Writer) error {
 		return runExample(args[1:], stdout)
 	default:
 		return fmt.Errorf(
-			"unknown generator %q; want commands, config, config-keys, names, sample, or example",
+			"unknown generator %q; want commands, config, config-keys, run-state, doc-front-matter, names, sample, or example",
 			args[0],
 		)
 	}
@@ -584,6 +608,496 @@ func stripComment(line string) string {
 	default:
 		return line
 	}
+}
+
+// runRunState prints the whole run-state reference from its prose block and the
+// run record's structs.
+func runRunState(args []string, stdout io.Writer) error {
+	if len(args) > 0 {
+		return fmt.Errorf("run-state takes no arguments, got %q", strings.Join(args, " "))
+	}
+	return writeRunState(stdout)
+}
+
+// writeRunState renders the run-state reference. The prose sits beside the run
+// record, and each table comes from a struct's fields and doc comments, so a
+// saved field's name and meaning cannot drift from the doc.
+func writeRunState(stdout io.Writer) error {
+	src, err := os.ReadFile(repoFile(runStatePath))
+	if err != nil {
+		return fmt.Errorf("read %s: %w", runStatePath, err)
+	}
+	return renderRunState(string(src), stdout)
+}
+
+// renderRunState fills the run-state placeholders in one prose block.
+func renderRunState(src string, stdout io.Writer) error {
+	block, err := slashDocBlock(src, runStateBegin, runStateEnd)
+	if err != nil {
+		return err
+	}
+	tables := map[string]struct {
+		path string
+		typ  string
+	}{
+		"{{CURSOR_FIELDS}}":       {runStateStatePath, "Cursor"},
+		"{{COMMAND_STAT_FIELDS}}": {runStateStatePath, "CommandStat"},
+		"{{CHECK_TALLY_FIELDS}}":  {runStateStatePath, "CheckTally"},
+		"{{PAIR_RECORD_FIELDS}}":  {runStatePairPath, "PairRecord"},
+		"{{SYNC_STATE_FIELDS}}":   {runStateStatePath, "SyncState"},
+		"{{FORECAST_FIELDS}}":     {runStateStatePath, "Forecast"},
+		"{{BLOCKER_FIELDS}}":      {runStateStatePath, "Blocker"},
+	}
+	var out strings.Builder
+	for line := range strings.SplitSeq(block, "\n") {
+		ref, ok := tables[strings.TrimSpace(line)]
+		if !ok {
+			out.WriteString(line)
+			out.WriteByte('\n')
+			continue
+		}
+		if err := writeStructTable(&out, ref.path, ref.typ); err != nil {
+			return err
+		}
+	}
+	_, err = io.WriteString(stdout, strings.TrimRight(out.String(), "\n")+"\n")
+	return err
+}
+
+// runDocFrontMatter prints the whole front-matter reference from its prose
+// block, the FrontMatter struct, the default doc types, and the lint registry.
+func runDocFrontMatter(args []string, stdout io.Writer) error {
+	if len(args) > 0 {
+		return fmt.Errorf("doc-front-matter takes no arguments, got %q", strings.Join(args, " "))
+	}
+	return writeDocFrontMatter(stdout)
+}
+
+// writeDocFrontMatter renders the front-matter reference.
+func writeDocFrontMatter(stdout io.Writer) error {
+	src, err := os.ReadFile(repoFile(frontMatterDocPath))
+	if err != nil {
+		return fmt.Errorf("read %s: %w", frontMatterDocPath, err)
+	}
+	return renderDocFrontMatter(string(src), stdout)
+}
+
+// renderDocFrontMatter fills the front-matter placeholders in one prose block.
+func renderDocFrontMatter(src string, stdout io.Writer) error {
+	block, err := slashDocBlock(src, frontMatterBegin, frontMatterEnd)
+	if err != nil {
+		return err
+	}
+	var out strings.Builder
+	for line := range strings.SplitSeq(block, "\n") {
+		switch strings.TrimSpace(line) {
+		case "{{FRONT_MATTER_FIELDS}}":
+			if err := writeFrontMatterTable(&out); err != nil {
+				return err
+			}
+		case "{{DOC_TYPES}}":
+			if err := writeDocTypes(&out); err != nil {
+				return err
+			}
+		case "{{DOC_BUDGETS}}":
+			if err := writeDocBudgets(&out); err != nil {
+				return err
+			}
+		case "{{LINT_RULES}}":
+			writeLintRules(&out)
+		default:
+			out.WriteString(line)
+			out.WriteByte('\n')
+		}
+	}
+	_, err = io.WriteString(stdout, strings.TrimRight(out.String(), "\n")+"\n")
+	return err
+}
+
+// slashDocBlock returns the text between two `//` marker lines, with the
+// comment prefix stripped.
+func slashDocBlock(src, begin, end string) (string, error) {
+	_, rest, ok := strings.Cut(src, begin)
+	if !ok {
+		return "", fmt.Errorf("missing %s marker", begin)
+	}
+	block, _, ok := strings.Cut(rest, end)
+	if !ok {
+		return "", fmt.Errorf("missing %s marker", end)
+	}
+	var out strings.Builder
+	for line := range strings.SplitSeq(strings.Trim(block, "\n"), "\n") {
+		out.WriteString(stripSlashComment(line))
+		out.WriteByte('\n')
+	}
+	return out.String(), nil
+}
+
+// stripSlashComment removes the leading `//` and one space that make a doc line
+// a Go comment.
+func stripSlashComment(line string) string {
+	switch {
+	case line == "//":
+		return ""
+	case strings.HasPrefix(line, "// "):
+		return line[3:]
+	case strings.HasPrefix(line, "//"):
+		return line[2:]
+	default:
+		return line
+	}
+}
+
+// repoFile resolves a project-relative path from the module root, so the
+// generator works from the project root and from the tool's own package
+// directory during tests.
+func repoFile(rel string) string {
+	dir, err := os.Getwd()
+	if err != nil {
+		return rel
+	}
+	for {
+		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
+			return filepath.Join(dir, rel)
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return rel
+		}
+		dir = parent
+	}
+}
+
+// structField is one rendered field: its JSON name, a friendly type, and the
+// doc comment that explains it.
+type structField struct {
+	json     string
+	typ      string
+	doc      string
+	optional bool
+}
+
+// writeStructTable renders one struct's fields as a Field | Meaning table.
+func writeStructTable(stdout io.Writer, rel, typeName string) error {
+	fields, err := structFields(rel, typeName)
+	if err != nil {
+		return err
+	}
+	rows := make([]string, 0, len(fields))
+	for _, field := range fields {
+		rows = append(rows, row("`"+field.json+"`", field.doc))
+	}
+	return writeTable(stdout, []string{"Field", "Meaning"}, rows)
+}
+
+// writeFrontMatterTable renders the FrontMatter fields with their type and
+// whether they are required. A required field is one without omitempty, and
+// closed is required on decision docs.
+func writeFrontMatterTable(stdout io.Writer) error {
+	fields, err := frontMatterFields()
+	if err != nil {
+		return err
+	}
+	rows := make([]string, 0, len(fields))
+	for _, field := range fields {
+		rows = append(rows, row("`"+field.json+"`", field.typ, requiredCell(field), field.doc))
+	}
+	return writeTable(stdout, []string{"Field", "Type", "Required", "Meaning"}, rows)
+}
+
+// frontMatterFields returns the FrontMatter struct's fields with the YAML name
+// and Go type a reader sees.
+func frontMatterFields() ([]structField, error) {
+	fset, file, err := parseSource(frontMatterFieldsPath)
+	if err != nil {
+		return nil, err
+	}
+	fields, err := collectFields(fset, file, "FrontMatter", map[string]bool{})
+	if err != nil {
+		return nil, err
+	}
+	for i := range fields {
+		fields[i].typ = friendlyType(fields[i].typ)
+	}
+	return fields, nil
+}
+
+// requiredCell reads a field's required state from its YAML tag. closed is the
+// one field whose requirement depends on the doc type.
+func requiredCell(field structField) string {
+	if field.json == "closed" {
+		return "yes on decision docs"
+	}
+	if field.optional {
+		return "no"
+	}
+	return "yes"
+}
+
+// friendlyType shortens a Go type to the word a reference reader uses.
+func friendlyType(typ string) string {
+	switch typ {
+	case "[]string":
+		return "list of strings"
+	case "*Budget":
+		return "table"
+	default:
+		return typ
+	}
+}
+
+// writeDocTypes renders the built-in doc types and their required sections.
+func writeDocTypes(stdout io.Writer) error {
+	cfg, err := defaultDocsConfig()
+	if err != nil {
+		return err
+	}
+	rows := make([]string, 0, len(cfg.Types))
+	for _, name := range docTypeOrder(cfg.Types) {
+		docType := cfg.Types[name]
+		sections := "none"
+		if len(docType.RequiredSections) > 0 {
+			sections = strings.Join(docType.RequiredSections, ", ")
+		}
+		rows = append(rows, row("`"+name+"`", "`"+docType.Dir+"/`", sections))
+	}
+	return writeTable(stdout, []string{"Type", "Folder", "Required sections"}, rows)
+}
+
+// writeDocBudgets renders each type's built-in budget.
+func writeDocBudgets(stdout io.Writer) error {
+	cfg, err := defaultDocsConfig()
+	if err != nil {
+		return err
+	}
+	rows := make([]string, 0, len(cfg.Types))
+	for _, name := range docTypeOrder(cfg.Types) {
+		docType := cfg.Types[name]
+		rows = append(rows, row(
+			"`"+name+"`",
+			lineCap(docType.MaxLines),
+			lineCap(docType.MaxSpansPer100Lines),
+			fenceList(docType.AllowedFences),
+			listOrNone(docType.DiagramSections),
+		))
+	}
+	return writeTable(
+		stdout,
+		[]string{"Type", "Max lines", "Spans per 100", "Allowed fences", "Diagram sections"},
+		rows,
+	)
+}
+
+// defaultDocsConfig returns the embedded default docs settings.
+func defaultDocsConfig() (config.DocsConfig, error) {
+	cfg, err := config.Defaults()
+	if err != nil {
+		return config.DocsConfig{}, err
+	}
+	return cfg.Docs, nil
+}
+
+// docTypeOrder lists the built-in types in the Diátaxis order the reference
+// shows, then any configured type the defaults do not name.
+func docTypeOrder(types map[string]config.DocType) []string {
+	order := []string{"concept", "guide", "runbook", "reference", "decision"}
+	names := make([]string, 0, len(types))
+	for _, name := range order {
+		if _, ok := types[name]; ok {
+			names = append(names, name)
+		}
+	}
+	extra := make([]string, 0, len(types))
+	for name := range types {
+		if !slices.Contains(order, name) {
+			extra = append(extra, name)
+		}
+	}
+	slices.Sort(extra)
+	return append(names, extra...)
+}
+
+// lineCap renders a zero limit as none and a positive one as its number.
+func lineCap(n int) string {
+	if n == 0 {
+		return "none"
+	}
+	return strconv.Itoa(n)
+}
+
+// fenceList renders an allowed-fence list. An empty list allows any language.
+func fenceList(langs []string) string {
+	if len(langs) == 0 {
+		return "any"
+	}
+	quoted := make([]string, 0, len(langs))
+	for _, lang := range langs {
+		quoted = append(quoted, "`"+lang+"`")
+	}
+	return strings.Join(quoted, ", ")
+}
+
+// listOrNone joins a list or says none when it is empty.
+func listOrNone(items []string) string {
+	if len(items) == 0 {
+		return "none"
+	}
+	return strings.Join(items, ", ")
+}
+
+// writeLintRules renders the registry as the reference's bullet list, wrapped
+// to the repo's Markdown width with the continuation indent a list item uses.
+func writeLintRules(b *strings.Builder) {
+	for _, rule := range docs.LintRules {
+		b.WriteString(wrapBullet(fmt.Sprintf("`%s`: %s", rule.Name, rule.Description)))
+		b.WriteByte('\n')
+	}
+}
+
+// wrapBullet wraps one bullet body at proseWidth, indenting each continuation
+// line under the item text.
+func wrapBullet(body string) string {
+	var b strings.Builder
+	b.WriteString("- ")
+	length := 2
+	first := true
+	for _, word := range proseWords(body) {
+		width := utf8.RuneCountInString(word)
+		switch {
+		case first:
+			b.WriteString(word)
+			length += width
+			first = false
+		case length+1+width > proseWidth:
+			b.WriteString("\n  ")
+			b.WriteString(word)
+			length = 2 + width
+		default:
+			b.WriteByte(' ')
+			b.WriteString(word)
+			length += 1 + width
+		}
+	}
+	return b.String()
+}
+
+// parseSource reads one Go source file for its declarations and doc comments.
+func parseSource(rel string) (*token.FileSet, *ast.File, error) {
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, repoFile(rel), nil, parser.ParseComments)
+	if err != nil {
+		return nil, nil, fmt.Errorf("parse %s: %w", rel, err)
+	}
+	return fset, file, nil
+}
+
+// structFields reads one struct's fields in source order, flattening an
+// embedded struct in the same file so its JSON fields stay flat as they are on
+// disk.
+func structFields(rel, typeName string) ([]structField, error) {
+	fset, file, err := parseSource(rel)
+	if err != nil {
+		return nil, err
+	}
+	return collectFields(fset, file, typeName, map[string]bool{})
+}
+
+// collectFields gathers a struct's documented fields. It skips a field with no
+// JSON name and an embedded struct that names itself.
+func collectFields(
+	fset *token.FileSet,
+	file *ast.File,
+	typeName string,
+	seen map[string]bool,
+) ([]structField, error) {
+	if seen[typeName] {
+		return nil, nil
+	}
+	seen[typeName] = true
+	st, ok := findStruct(file, typeName)
+	if !ok {
+		return nil, fmt.Errorf("no struct %s in %s", typeName, file.Name)
+	}
+	var fields []structField
+	for _, field := range st.Fields.List {
+		if len(field.Names) == 0 {
+			embedded, ok := field.Type.(*ast.Ident)
+			if !ok {
+				continue
+			}
+			nested, err := collectFields(fset, file, embedded.Name, seen)
+			if err != nil {
+				return nil, err
+			}
+			fields = append(fields, nested...)
+			continue
+		}
+		name, optional := jsonName(field)
+		if name == "" {
+			continue
+		}
+		doc := strings.Join(strings.Fields(field.Doc.Text()), " ")
+		if doc == "" {
+			return nil, fmt.Errorf("%s.%s has no doc comment; the reference table needs one", typeName, name)
+		}
+		fields = append(fields, structField{
+			json:     name,
+			typ:      exprString(fset, field.Type),
+			doc:      doc,
+			optional: optional,
+		})
+	}
+	return fields, nil
+}
+
+// findStruct returns one type's struct body.
+func findStruct(file *ast.File, name string) (*ast.StructType, bool) {
+	for _, decl := range file.Decls {
+		gen, ok := decl.(*ast.GenDecl)
+		if !ok || gen.Tok != token.TYPE {
+			continue
+		}
+		for _, spec := range gen.Specs {
+			typeSpec, ok := spec.(*ast.TypeSpec)
+			if !ok || typeSpec.Name.Name != name {
+				continue
+			}
+			st, ok := typeSpec.Type.(*ast.StructType)
+			return st, ok
+		}
+	}
+	return nil, false
+}
+
+// jsonName reads a field's serialized name and whether it may be omitted. The
+// run record uses JSON tags and front matter uses YAML tags, so it reads
+// whichever one the struct carries.
+func jsonName(field *ast.Field) (string, bool) {
+	if field.Tag == nil {
+		return "", false
+	}
+	tag := reflect.StructTag(strings.Trim(field.Tag.Value, "`"))
+	value, ok := tag.Lookup("json")
+	if !ok {
+		value, ok = tag.Lookup("yaml")
+	}
+	if !ok {
+		return "", false
+	}
+	name, opts, _ := strings.Cut(value, ",")
+	if name == "" || name == "-" {
+		return "", false
+	}
+	return name, slices.Contains(strings.Split(opts, ","), "omitempty")
+}
+
+// exprString prints one Go type expression.
+func exprString(fset *token.FileSet, expr ast.Expr) string {
+	var b strings.Builder
+	if err := printer.Fprint(&b, fset, expr); err != nil {
+		return ""
+	}
+	return b.String()
 }
 
 // runConfigKeys prints the config key table.

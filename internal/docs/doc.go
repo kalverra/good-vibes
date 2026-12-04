@@ -20,20 +20,41 @@ import (
 // and supersede decision docs. Closed, Tickets, and BuildsOn record a decision
 // doc's close date, the tickets its proposal named, and the ADRs it builds on.
 type FrontMatter struct {
-	ID       string   `yaml:"id"`
-	Title    string   `yaml:"title"`
-	Type     string   `yaml:"type"`
-	Summary  string   `yaml:"summary"`
-	Area     string   `yaml:"area,omitempty"`
-	Covers   []string `yaml:"covers,omitempty"`
-	Touched  []string `yaml:"touched,omitempty"`
-	Tags     []string `yaml:"tags,omitempty"`
-	Related  []string `yaml:"related,omitempty"`
+	// ID is the stable identifier used by `docs get` and `related`.
+	ID string `yaml:"id"`
+	// Title is the human title.
+	Title string `yaml:"title"`
+	// Type is one of the configured doc types.
+	Type string `yaml:"type"`
+	// Summary is one sentence, used in `llms.txt` and `docs list`.
+	Summary string `yaml:"summary"`
+	// Area is the name of a declared `docs.areas` area; decision docs only.
+	Area string `yaml:"area,omitempty"`
+	// Covers lists project-relative files or directories the doc describes; a
+	// directory covers every path under it.
+	Covers []string `yaml:"covers,omitempty"`
+	// Touched lists historical project-relative paths on `decision` docs; it is
+	// not checked for disk existence.
+	Touched []string `yaml:"touched,omitempty"`
+	// Tags are free-form labels for `docs list --tag`.
+	Tags []string `yaml:"tags,omitempty"`
+	// Related lists ids of related docs; each must resolve on non-decision
+	// docs.
+	Related []string `yaml:"related,omitempty"`
+	// Replaces lists decision doc ids this ADR replaces; each must be another
+	// decision doc.
 	Replaces []string `yaml:"replaces,omitempty"`
-	Closed   string   `yaml:"closed,omitempty"`
-	Tickets  []string `yaml:"tickets,omitempty"`
+	// Closed is the UTC date the change closed, `YYYY-MM-DD`; `good-vibes done`
+	// writes it.
+	Closed string `yaml:"closed,omitempty"`
+	// Tickets are `<system>:<key>` ticket references copied from the proposal;
+	// decision docs only.
+	Tickets []string `yaml:"tickets,omitempty"`
+	// BuildsOn lists decision doc ids this ADR builds on, from the proposal's
+	// `depends_on`; decision docs only.
 	BuildsOn []string `yaml:"builds_on,omitempty"`
-	Budget   *Budget  `yaml:"budget,omitempty"`
+	// Budget holds per-doc limits that replace the type's.
+	Budget *Budget `yaml:"budget,omitempty"`
 	// Generated marks a doc whose whole body is generator output. Lint allows
 	// only its H1 outside a generated region and skips its budgets, and the
 	// impact list skips it because the drift check already proves it true.

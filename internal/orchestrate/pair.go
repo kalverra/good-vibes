@@ -50,12 +50,23 @@ func (p Pair) Clone() Pair {
 // Name is empty for a pair a person edited or a suggestion. Reason explains a
 // suggestion and is never saved.
 type PairRecord struct {
-	Name      string `json:"name,omitempty"`
-	Worker    Role   `json:"worker"`
+	// Name is the configured pair name. It is empty when a person edited the
+	// lineup on the start screen or a suggestion supplied it.
+	Name string `json:"name,omitempty"`
+	// Worker is the worker role.
+	Worker Role `json:"worker"`
+	// Reviewers are the reviewer roles.
 	Reviewers []Role `json:"reviewers,omitempty"`
-	Rating    string `json:"rating,omitempty"`
-	Source    string `json:"source"`
-	Reason    string `json:"-"`
+	// Rating is the change's pair rating, the higher of its effective
+	// complexity and risk. It is empty when the change has no ratings.
+	Rating string `json:"rating,omitempty"`
+	// Source is where the pair came from: `flag` (`--pair`), `profile` (the
+	// selected profile's `pair`), `config` (`implement.rating_pairs`),
+	// `history` (one of up to three used lineups from the newest 50 runs; the
+	// screen labels it `used`), `suggested` (ranked from installed models), or
+	// `edited` (a run-wide edit on the start screen).
+	Source string `json:"source"`
+	Reason string `json:"-"`
 }
 
 // Clone copies a pair record and its reviewer list.

@@ -3073,3 +3073,13 @@ ship = ["push"]
 		})
 	}
 }
+
+func TestDefaultsHasBuiltInDocTypes(t *testing.T) {
+	t.Parallel()
+	cfg, err := config.Defaults()
+	require.NoError(t, err)
+	for _, name := range []string{"concept", "guide", "runbook", "reference", "decision"} {
+		assert.Contains(t, cfg.Docs.Types, name)
+	}
+	assert.True(t, cfg.Docs.Types["reference"].GenerateFirst)
+}

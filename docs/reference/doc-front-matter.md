@@ -11,10 +11,12 @@ covers:
   - internal/templates/files/docs
   - internal/templates/files/architecture.md
   - internal/templates/files/glossary.md
+generated: true
 ---
 
 # Doc front matter
 
+<!-- good-vibes:generated doc-front-matter -->
 Every Markdown file under `docs/` starts with YAML front matter. Keys are strict: an unknown key fails to load, so a
 typo cannot hide. A blank line separates the closing `---` from the body; the templates and `good-vibes done` write one,
 and the Markdown linter requires it.
@@ -23,22 +25,22 @@ and the Markdown linter requires it.
 
 | Field | Type | Required | Meaning |
 |---|---|---|---|
-| `id` | string | yes | Stable identifier used by `docs get` and `related` |
-| `title` | string | yes | Human title |
-| `type` | string | yes | One of the configured doc types |
-| `summary` | string | yes | One sentence, used in `llms.txt` and `docs list` |
-| `tags` | list of strings | no | Free-form labels for `docs list --tag` |
-| `related` | list of strings | no | Ids of related docs; each must resolve on non-decision docs |
-| `covers` | list of strings | no | Project-relative files or directories the doc describes; a directory covers every path under it |
-| `touched` | list of strings | no | Historical project-relative paths on `decision` docs; not checked for disk existence |
-| `area` | string | no | Name of a declared `docs.areas` area; decision docs only |
-| `replaces` | list of strings | no | Decision doc ids this ADR replaces; each must be another decision doc |
-| `closed` | string | yes on `decision` docs | UTC date the change closed, `YYYY-MM-DD`; `good-vibes done` writes it |
-| `tickets` | list of strings | no | `<system>:<key>` ticket references copied from the proposal; decision docs only |
-| `builds_on` | list of strings | no | Decision doc ids this ADR builds on, from the proposal's `depends_on`; decision docs only |
-| `budget` | table | no | Per-doc limits that replace the type's; see [Budget overrides](#budget-overrides) |
-| `generated` | bool | no | The whole body is generator output; only the H1 may be hand-written |
-| `handwritten` | string | no | Why a doc of a generate-first type has no generated region; lint reports it once the doc gains one |
+| `id` | string | yes | ID is the stable identifier used by `docs get` and `related`. |
+| `title` | string | yes | Title is the human title. |
+| `type` | string | yes | Type is one of the configured doc types. |
+| `summary` | string | yes | Summary is one sentence, used in `llms.txt` and `docs list`. |
+| `area` | string | no | Area is the name of a declared `docs.areas` area; decision docs only. |
+| `covers` | list of strings | no | Covers lists project-relative files or directories the doc describes; a directory covers every path under it. |
+| `touched` | list of strings | no | Touched lists historical project-relative paths on `decision` docs; it is not checked for disk existence. |
+| `tags` | list of strings | no | Tags are free-form labels for `docs list --tag`. |
+| `related` | list of strings | no | Related lists ids of related docs; each must resolve on non-decision docs. |
+| `replaces` | list of strings | no | Replaces lists decision doc ids this ADR replaces; each must be another decision doc. |
+| `closed` | string | yes on decision docs | Closed is the UTC date the change closed, `YYYY-MM-DD`; `good-vibes done` writes it. |
+| `tickets` | list of strings | no | Tickets are `<system>:<key>` ticket references copied from the proposal; decision docs only. |
+| `builds_on` | list of strings | no | BuildsOn lists decision doc ids this ADR builds on, from the proposal's `depends_on`; decision docs only. |
+| `budget` | table | no | Budget holds per-doc limits that replace the type's. |
+| `generated` | bool | no | Generated marks a doc whose whole body is generator output. Lint allows only its H1 outside a generated region and skips its budgets, and the impact list skips it because the drift check already proves it true. |
+| `handwritten` | string | no | Handwritten records why a doc of a generate-first type has no generated region. Lint reports it once the doc gains one. |
 
 ```yaml
 ---
@@ -183,49 +185,54 @@ skips the doc too: the drift check already proves it true, so nobody spends a tu
 
 `good-vibes docs lint` checks:
 
-- required front matter fields are present
-- `summary` is one plain sentence: no code fence, no second line, no trailing colon or list marker such as `1.` or `a.`,
-  and no more than `docs.lint.summary_max` characters (240 by default; `0` turns the cap off)
-- `summary` reaches `docs.lint.summary_min` characters (`summary-short`; 40 by default, and `0` turns the warning off)
-- `type` is configured and the doc lives in that type's folder
-- every required section for the type exists
-- every section in the type's `diagram_sections` holds a fenced `mermaid` block (`diagram`)
-- a doc stays within its type's line and code-span budgets (`budget-lines`, `budget-spans`)
-- every fence uses a language its type allows (`budget-fences`); a bare fence counts as `text`
-- a `budget` override gives a reason and is still needed (`budget-override`)
-- a [`generated: true`](#whole-doc-generation) doc has no hand-written line outside a generated region other than its H1
-  (`generated-prose`), and its type budgets are skipped
-- ids are unique
-- every `related` id resolves on non-decision docs (decision docs keep historical ids even after a living doc is
-  retired)
-- every `covers` entry is a plain project-relative path, listed once, and exists
-- non-decision docs do not have overlapping `covers` entries (`covers-overlap`): same-type docs with identical or nested
-  `covers` always report; cross-type docs report unless either names the other in `related`
-- a decision doc carries no `covers`: an ADR records history and never goes on the impact list
-- only decision docs carry `touched`; each entry is a plain, unique project-relative path and is never checked for disk
-  existence
-- when `docs.areas` declares any areas, a decision doc has an `area` that is declared there; a repo with no declared
-  areas skips the `area` and `replaces` rules
-- only decision docs carry `area`, `replaces`, `closed`, `tickets`, and `builds_on`
-- every decision doc carries `closed`, a `YYYY-MM-DD` date
-- every `replaces` id resolves to another decision doc, so an ADR never replaces itself or a living doc
-- a decision doc sits where its `area` and `replaces` fields put it (`adr-folder`); a wrong folder is an error that
-  names the expected path and `good-vibes docs area sync`, while a flat ADR in a repo with declared areas reports at the
-  existing level until a sync files it
-- every `builds_on` id resolves to another decision doc, so an ADR never builds on itself or a living doc
-- no declared area holds more live ADRs than `docs.lint.area_max_live` (`area-size`; 25 by default, and `0` turns the
+- `front-matter`: required front matter fields are present
+- `summary`: summary is one plain sentence: no code fence, no second line, no trailing colon or list marker such as `1.`
+  or `a.`, and no more than `docs.lint.summary_max` characters (240 by default; `0` turns the cap off)
+- `summary-short`: summary reaches `docs.lint.summary_min` characters (40 by default, and `0` turns the warning off)
+- `type`: `type` is configured and the doc lives in that type's folder
+- `section`: every required section for the type exists
+- `diagram`: every section in the type's `diagram_sections` holds a fenced `mermaid` block
+- `prose`: no high-level doc section exceeds its `max_prose_lines` non-blank lines outside code fences
+- `entries`: a high-level doc with `guard = "entries"` has one `##` heading per term, each unique ignoring case and
+  defined
+- `budget-lines`: a doc stays within its type's line budget
+- `budget-spans`: a doc stays within its type's code-span density budget
+- `budget-fences`: every fence uses a language its type allows; a bare fence counts as `text`
+- `budget-override`: a `budget` override gives a reason and is still needed
+- `generated-prose`: a `generated: true` doc has no hand-written line outside a generated region other than its H1, and
+  its type budgets are skipped
+- `id`: ids are unique
+- `related`: every `related` id resolves on non-decision docs (decision docs keep historical ids even after a living doc
+  is retired)
+- `covers`: every `covers` entry is a plain project-relative path, listed once, and exists; a decision doc carries none
+- `covers-overlap`: non-decision docs do not have overlapping `covers` entries: same-type docs with identical or nested
+  `covers` always report, and cross-type docs report unless either names the other in `related`
+- `touched`: only decision docs carry `touched`; each entry is a plain, unique project-relative path and is never
+  checked for disk existence
+- `area`: when `docs.areas` declares any areas, a decision doc has an `area` that is declared there; a repo with no
+  declared areas skips the rule
+- `replaces`: only decision docs carry `replaces`, and every entry resolves to another decision doc, so an ADR never
+  replaces itself or a living doc
+- `closed`: only decision docs carry `closed`, and every decision doc carries one as a `YYYY-MM-DD` date
+- `tickets`: only decision docs carry `tickets`
+- `builds_on`: only decision docs carry `builds_on`, and every entry resolves to another decision doc
+- `adr-folder`: a decision doc sits where its `area` and `replaces` fields put it; a wrong folder names the expected
+  path and `good-vibes docs area sync`
+- `area-size`: no declared area holds more live ADRs than `docs.lint.area_max_live` (25 by default, and `0` turns the
   cap off)
-- a table of three or more names from one configured vocabulary is hand-written (`hand-table`); make it a generated
+- `hand-table`: a table of three or more names from one configured vocabulary is hand-written; make it a generated
   region
-- a bullet list of three or more names from one configured vocabulary is hand-written (`hand-list`); make it a generated
+- `hand-list`: a bullet list of three or more names from one configured vocabulary is hand-written; make it a generated
   region
-- a doc of a generate-first type has a generated region or a `generated: true` flag, or records why in `handwritten`
-  (`hand-reference`; always a warning)
-- a `handwritten` reason on a doc that now has a generated region is reported (`handwritten`); remove it
-- every `good-vibes:unchecked` marker gives a reason and sits above a fence
-- top-level Markdown files outside `docs.root` (`root-doc`) are configured under `[docs.high_level.<name>]`, are
-  standard repository meta-files (`AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, `CODE_OF_CONDUCT.md`,
-  `SECURITY.md`, `LICENSE.md`), or match `docs.lint.root_doc_ignore`
+- `hand-reference`: a doc of a generate-first type has a generated region or a `generated: true` flag, or records why in
+  `handwritten`; always a warning
+- `handwritten`: a `handwritten` reason on a doc that now has a generated region is reported; remove it
+- `fence-marker`: every `good-vibes:unchecked` marker gives a reason and sits above a fence
+- `fences-<lang>`: a fenced sample passes the check configured for its language
+- `names-path`: a path named in prose exists
+- `names-<vocab>`: a name in prose matches its configured vocabulary
+- `root-doc`: top-level Markdown files outside `docs.root` are configured under `[docs.high_level.<name>]`, are standard
+  repository meta-files, or match `docs.lint.root_doc_ignore`
 
 The built-in types set these budgets; a new type starts with them off until it sets `max_lines`,
 `max_spans_per_100_lines`, or `allowed_fences`; see [configuration](config.md#doc-types). A doc can loosen them with a
@@ -247,3 +254,4 @@ it, changed, so a change that deletes code fails until the doc covering it drops
 `root-doc` use `docs.lint.covers_overlap` and `docs.lint.root_docs` (both default to `warn` and accept `off`, `warn`, or
 `error`). `area-size` and `summary-short` are always warnings: splitting an area and writing a fuller sentence are
 advice, and `docs lint --fix` cannot write a better summary than the one it has.
+<!-- good-vibes:end doc-front-matter -->

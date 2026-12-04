@@ -14,10 +14,12 @@ covers:
   - internal/tui/dashboard_events.go
   - internal/tui/dashboard_render.go
   - internal/tui/report.go
+generated: true
 ---
 
 # Run state
 
+<!-- good-vibes:generated run-state -->
 An orchestrated run saves its position, conversations, budgets, checkpoints, and usage in
 `.good-vibes/runs/<id>/state.json`. A resume reads that record, so a config edit never changes a run already in flight.
 The [orchestrated runs](../concepts/orchestrated-runs.md) concept describes the loop; this page names the saved fields
@@ -28,12 +30,29 @@ the views read.
 The sequential lane embeds one `Cursor` in the run record. A parallel group gives each lane its own cursor, with the
 same fields plus the lane's branch, worktree, and status. The cursor holds:
 
-- `phase`, `task`, and `task_text`, the position the lane will run next;
-- `round`, `attempt`, `verify_fails`, `no_change`, and the other loop budgets;
-- `step`, the turn in progress or the step a stop interrupted;
-- `sessions`, the harness conversation for each role;
-- `checks`, the last verify rows; and
-- `checkpoints`, the hidden refs that hold approved work.
+| Field | Meaning |
+|---|---|
+| `phase` | Phase is the 1-based phase the lane will run next. |
+| `task` | Task is the 1-based task the lane will run next. |
+| `task_text` | TaskText is the normalized text the task had when the lane started it. A changed text stops the run instead of ticking a moving target. |
+| `round` | Round counts reviewer rejections at the current task or phase review, starting at 1. A gate failure does not spend a round. |
+| `attempt` | Attempt is the worker turn at the current task or phase review. It names the logs, so no step overwrites another step's transcript. |
+| `verify_fails` | VerifyFails is how many gate failures in a row the loop has seen. A passing gate resets it. |
+| `verify_total` | VerifyTotal counts gate failures in this phase, including ones a later turn fixed. The handoff run log reports it. |
+| `last_failure` | LastFailure is the fingerprint of the last failed gate run. |
+| `repeats` | Repeats counts failures in a row with the same fingerprint. The first failure in a series sets it to 1. |
+| `no_change` | NoChange counts fix turns in a row that changed nothing in the worktree. A changed turn or a passing gate resets it. |
+| `phase_review` | PhaseReview is true while a phase review issue waits for its fix turn. A resume starts at that fix turn instead of repeating a task. |
+| `note_asked` | NoteAsked is true once the binary has spent this task's one note-fix turn. It is cleared on approval and does not count against the round or gate budgets. |
+| `verify` | Verify is the last recorded verify result: "passed" or "failed: <reason>". |
+| `checks` | Checks are the last verify's rows, one per configured check. They stay after the verify ends, so the last result shows until the next one starts. |
+| `step` | Step is the kind of turn this lane is running now, or the stop point when the run stopped mid-turn. Checkpointing the task or phase clears it. It lets a board show live work without reading the harness prompt. |
+| `sessions` | Sessions holds the worker and reviewer session ids by role. |
+| `pending` | Pending is the role whose turn was blocked when the lane stopped. A resume settles that turn instead of sending its prompt again. |
+| `blocker` | Blocker says who needs a person and what they must answer. It is saved for prompted and unprompted blocks, and cleared by an unblocked turn. |
+| `checkpoints` | Checkpoints are the lane's hidden refs. For a group lane they are private and carry p<n> in each ref path. |
+| `in_flight` | InFlight is the usage a task has gathered since it started. It is cleared when the work checkpoints, so state.json shows live turns before approval and role totals after. |
+| `nits` | Nits is kept so an older state file still loads its saved notes. New runs write nothing here; reviewer findings live in Issue lists or summaries. |
 
 `no_change` counts fix turns in a row after a failed gate that changed nothing in the worktree. A changed turn or a
 passing gate zeroes it; two in a row stop the run, and a resume starts it at zero.
@@ -45,11 +64,11 @@ run record, so the summary and the views can show where command time went:
 
 | Field | Meaning |
 |---|---|
-| `command` | The command after normalization: a leading `cd <dir> &&` is dropped, the text is cut at the first pipe, `2>&1`, or `;`, and space collapses. |
-| `kind` | `test`, `build`, `lint`, or `other`, from the command's leading words. |
-| `check` | The name of a configured gate check whose full `run` is exactly this command. Empty for a narrower run, including a check's `quick` form. |
-| `count` | How many times the run executed this command. |
-| `duration_ms` | Total tool run time across those executions. |
+| `command` | Command is the normalized command text: a leading `cd <dir> &&` is dropped, the text is cut at the first pipe, `2>&1`, or `;`, and space collapses. |
+| `kind` | Kind is `test`, `build`, `lint`, or `other`, from the command's leading words. |
+| `check` | Check names the configured gate check whose full `run` is exactly this command. It is empty for a narrower run, including a check's `quick` form. |
+| `count` | Count is how many times the run executed this command. |
+| `duration_ms` | DurationMS is the total tool run time across those executions. |
 
 Equal normalized commands merge, and the array keeps at most the 30 slowest by total time. A harness without a command
 log, a headless run, and a run saved before the field have no `commands` array, so an older record loads and renders
@@ -62,10 +81,10 @@ compare a turn's raw command with the gate's whole-run work, because the lane's 
 
 | Field | Meaning |
 |---|---|
-| `name` | The configured check's name. |
-| `runs` | How many gates ran the check live. |
-| `reused` | How many gates took a saved pass instead of running it. |
-| `duration_ms` | Total live run time across those runs. |
+| `name` | Name is the configured check's name. |
+| `runs` | Runs is how many gates ran the check live. |
+| `reused` | Reused is how many gates took a saved pass instead of running it. |
+| `duration_ms` | DurationMS is the total live run time across those runs. |
 
 A skipped check adds nothing. A run saved before the field has no `gate_checks` array, so an older record loads and
 renders unchanged.
@@ -85,11 +104,11 @@ A new run can start from a **pair**: one worker and its reviewers for the whole 
 
 | Field | Meaning |
 |---|---|
-| `name` | The configured pair name. Empty when a person edited the lineup on the start screen or a suggestion supplied it. |
-| `worker` | The worker role. |
-| `reviewers` | The reviewer roles. |
-| `rating` | The change's pair rating, the higher of its effective complexity and risk. Empty when the change has no ratings. |
-| `source` | Where the pair came from: `flag` (`--pair`), `profile` (the selected profile's `pair`), `config` (`implement.rating_pairs`), `history` (one of up to three used lineups from the newest 50 runs; the screen labels it `used`), `suggested` (ranked from installed models), or `edited` (a run-wide edit on the start screen). |
+| `name` | Name is the configured pair name. It is empty when a person edited the lineup on the start screen or a suggestion supplied it. |
+| `worker` | Worker is the worker role. |
+| `reviewers` | Reviewers are the reviewer roles. |
+| `rating` | Rating is the change's pair rating, the higher of its effective complexity and risk. It is empty when the change has no ratings. |
+| `source` | Source is where the pair came from: `flag` (`--pair`), `profile` (the selected profile's `pair`), `config` (`implement.rating_pairs`), `history` (one of up to three used lineups from the newest 50 runs; the screen labels it `used`), `suggested` (ranked from installed models), or `edited` (a run-wide edit on the start screen). |
 
 A run with no `pair` record used the plain `implement.worker` and `implement.reviewers`. Runs saved before pairs existed
 have no record; a resume keeps their saved roster and final lineup. A run-wide edit on the start screen replaces the
@@ -115,12 +134,12 @@ rebased checkpoints from the new base, so the branch stays linear and no base ch
 
 | Field | Meaning |
 |---|---|
-| `from` | The run base before the sync. |
-| `to` | The base branch tip the run moved onto. |
-| `at` | When the sync finished, in RFC 3339. |
-| `folded` | Checkpoints from the first conflicting one onward. They fold into the `sync` checkpoint an integration round saves. |
-| `problem` | The conflict the integration round must resolve. It names the hand-written files and saves the derived paths the worker leaves alone. A resume continues the round instead of repeating the merge. |
-| `resolved` | Files the sync resolved. |
+| `from` | From is the run base before the sync. |
+| `to` | To is the base branch tip the run moved onto. |
+| `at` | At is when the sync finished, in RFC 3339. |
+| `folded` | Folded names the checkpoints from the first conflicting one onward, in run order. They fold into the `sync` checkpoint an integration round saves. |
+| `problem` | Problem is the conflict the integration round must resolve. It names the hand-written files and saves the derived paths the worker leaves alone. A resume continues the round instead of repeating the merge. |
+| `resolved` | Resolved lists the files an integration round resolved. |
 
 The final gate stages are `sync`, `verify`, `fix`, `review`, and `approved`. A resume re-enters the saved stage,
 including `sync`. A conflict in a hand-written file writes the conflicted tree into the run worktree, saves the folded
@@ -143,9 +162,9 @@ refreshing it, because the run then sits on the new tip. The result is saved as 
 
 | Field | Meaning |
 |---|---|
-| `base_tip` | The base branch tip the checkpoint was compared with. |
-| `conflicts` | The repo-relative files that would conflict. Derived files the binary regenerates are left out. Omitted when clean. |
-| `at` | When the forecast ran, in RFC 3339. |
+| `base_tip` | BaseTip is the base branch tip the checkpoint was compared with. |
+| `conflicts` | Conflicts lists the repo-relative files that would conflict. |
+| `at` | At is when the forecast ran, in RFC 3339. |
 
 A clean forecast has no `conflicts` and every view draws nothing. A conflict forecast reads
 `⚠ conflicts with main in 2 files: a.go, b.go` as a `forecast` line in `status` and `watch`, and on the panel's run card
@@ -158,14 +177,15 @@ warning, not the [base sync](#base-and-the-sync-stage): the sync is what really 
 
 Two separate fields describe a turn that waits for a person:
 
+`pending` names the role whose prompt is already in flight. A resume settles that turn instead of sending the prompt
+again. `blocker` says who needs a person, where the agent is, and what the person must answer:
+
 | Field | Meaning |
 |---|---|
-| `pending` | The role whose prompt is already in flight. A resume settles that turn instead of sending the prompt again. |
-| `blocker` | Who needs a person, where the agent is, and what the person must answer. |
-
-A blocker holds `role`, the lane-local name such as `worker` or `reviewer-2`; `agent`, the hosted agent name when one
-exists; `question`; and an optional `remedy`. Phase, task, step, lane, change, and run id stay on the cursor and run, so
-a blocker does not duplicate them on disk.
+| `role` | Role is the lane-local role, such as worker or reviewer-2. |
+| `agent` | Agent names the hosted agent or pane, when one exists. |
+| `question` | Question is the decision or missing information the agent named. |
+| `remedy` | Remedy is an optional concrete next action. |
 
 Every turn's prompt includes an `## If you need a person` section and an absolute request path inside the lane's
 worktree, such as `.good-vibes/runs/<id>/blockers/worker-p1-t1-a1.json`. A hosted turn also names a done file under
@@ -396,3 +416,4 @@ of a failed check's output in `tail`, and the absolute path of the verify log in
 time it has spent so far. A reused pass adds `reused: true` and `reused_from`, the source that recorded it, such as
 `gate` or `agent p2 t3`, and keeps the original `duration_seconds`. `canceled` is a running row read while the run is
 not running, so a crash mid-check does not show a check running forever; it is never saved.
+<!-- good-vibes:end run-state -->
