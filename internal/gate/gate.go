@@ -127,20 +127,30 @@ func Run(ctx context.Context, opts Options) Result {
 	runFixingChecks(ctx, commands, opts, result.Checks, &changed)
 
 	// Reading checks are measured from the tree the fixing checks left, so
-	// their writes are the only ones the moved-file warning reports.
-	readerBase, readerBaseErr := Snapshot(ctx, opts.Dir)
-
+	// their writes are the only ones the moved-file warning reports. A gate
+	// with no reader has nothing to measure, so it skips both snapshots.
 	readers := make([]int, 0, len(opts.Config.Checks))
+	skipped := make([]int, 0, len(opts.Config.Checks))
 	for i, check := range opts.Config.Checks {
 		if check.Fix {
 			continue
 		}
 		if skipCheck(check, changed) {
 			result.Checks[i].Status = Skipped
-			reportProgress(opts.Progress, i, result.Checks[i])
+			skipped = append(skipped, i)
 			continue
 		}
 		readers = append(readers, i)
+	}
+
+	var readerBase map[string]string
+	var readerBaseErr error
+	if len(readers) > 0 {
+		readerBase, readerBaseErr = Snapshot(ctx, opts.Dir)
+	}
+
+	for _, i := range skipped {
+		reportProgress(opts.Progress, i, result.Checks[i])
 	}
 
 	if opts.Config.Parallel {
@@ -163,7 +173,7 @@ func Run(ctx context.Context, opts Options) Result {
 		}
 	}
 
-	if readerBaseErr == nil {
+	if readerBase != nil && readerBaseErr == nil {
 		if final, err := Snapshot(ctx, opts.Dir); err == nil {
 			result.Moved = ChangedPaths(readerBase, final)
 		}

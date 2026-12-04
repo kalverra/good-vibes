@@ -3,6 +3,8 @@ package orchestrate
 import (
 	"context"
 	"io"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -53,6 +55,39 @@ func runnerForRoles(t *testing.T, saved, planRoles *Roles) *runner {
 	// setup seeds the saved lineup, which owns the saved sessions.
 	r.seq.roles = *saved
 	return r
+}
+
+func TestRecordChangeCopyHashesEveryFile(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		files []string
+	}{
+		{name: "one file", files: []string{"proposal.md"}},
+		{name: "two files", files: []string{"proposal.md", "design.md"}},
+		{name: "space in name", files: []string{"task notes.md"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			checkpointGit(t, dir, "init", "-q")
+			changeDir := filepath.Join(dir, "changes", "x")
+			require.NoError(t, os.MkdirAll(changeDir, 0o750))
+			for _, name := range tc.files {
+				require.NoError(t, os.WriteFile(
+					filepath.Join(changeDir, name), []byte(name+"\n"), 0o600,
+				))
+			}
+
+			copied, err := recordChangeCopy(gitx.New(dir), dir, changeDir)
+			require.NoError(t, err)
+			require.Len(t, copied, len(tc.files))
+			for _, name := range tc.files {
+				rel := filepath.ToSlash(filepath.Join("changes", "x", name))
+				assert.Equal(t, checkpointGit(t, dir, "hash-object", rel), copied[rel], rel)
+			}
+		})
+	}
 }
 
 func TestApplyRunRolesResumeKeepsSavedLineup(t *testing.T) {

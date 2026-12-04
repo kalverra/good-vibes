@@ -1552,23 +1552,21 @@ func copyTree(src, dst string) error {
 // recordChangeCopy hashes every file in the main tree's change folder, keyed
 // by its repo-relative path. Landing compares those hashes with the main tree
 // before a merge, so it can move the run's own start copy out of the way and
-// refuse to overwrite a person's later edits.
+// refuse to overwrite a person's later edits. It hashes the whole folder in one
+// git call.
 func recordChangeCopy(repo *gitx.Repo, root, dir string) (map[string]string, error) {
-	copied := map[string]string{}
 	resolvedRoot := root
 	if resolved, err := filepath.EvalSymlinks(root); err == nil {
 		resolvedRoot = resolved
 	}
+	var paths []string
+	var keys []string
 	err := filepath.WalkDir(dir, func(path string, entry os.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 		if entry.IsDir() {
 			return nil
-		}
-		hash, err := repo.HashObject(path)
-		if err != nil {
-			return fmt.Errorf("hash %s: %w", path, err)
 		}
 		resolved := path
 		if resolvedPath, err := filepath.EvalSymlinks(path); err == nil {
@@ -1578,11 +1576,20 @@ func recordChangeCopy(repo *gitx.Repo, root, dir string) (map[string]string, err
 		if err != nil {
 			return fmt.Errorf("make %s relative to %s: %w", path, root, err)
 		}
-		copied[filepath.ToSlash(rel)] = hash
+		paths = append(paths, path)
+		keys = append(keys, filepath.ToSlash(rel))
 		return nil
 	})
 	if err != nil {
 		return nil, err
+	}
+	hashes, err := repo.HashObjects(paths)
+	if err != nil {
+		return nil, fmt.Errorf("hash change copy: %w", err)
+	}
+	copied := make(map[string]string, len(paths))
+	for i, key := range keys {
+		copied[key] = hashes[i]
 	}
 	return copied, nil
 }

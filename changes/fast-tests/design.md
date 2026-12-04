@@ -268,7 +268,7 @@ through, caught only by turn and gate tests)
 
 - [x] Write the pre-turn tree only for path turns and reviewer batches, document `turnResult.before` accordingly, and
       update the worker policy test
-- [ ] Take the gate's before and after status snapshots only when a reading check runs, and hash the change copy's files
+- [x] Take the gate's before and after status snapshots only when a reading check runs, and hash the change copy's files
       in one `hash-object` call
 - [ ] Add the run-level git budget test with a counting `git` shim on `PATH`, pinned to the measured count
 

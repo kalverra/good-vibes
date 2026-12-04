@@ -868,6 +868,71 @@ func TestRunCanceledFixingCheckMarksLaterChecks(t *testing.T) {
 	}
 }
 
+// countGitStatusCalls puts a git shim first on PATH that records every status
+// call and forwards to the real git. The returned func reports the count. The
+// caller must not run in parallel, because the shim changes PATH.
+func countGitStatusCalls(t *testing.T) func() int {
+	t.Helper()
+	realGit, err := exec.LookPath("git")
+	require.NoError(t, err)
+	dir := t.TempDir()
+	logPath := filepath.Join(dir, "status.log")
+	script := fmt.Sprintf(
+		"#!/bin/sh\nif [ \"$1\" = status ]; then printf x >> %q; fi\nexec %q \"$@\"\n",
+		logPath,
+		realGit,
+	)
+	require.NoError(t, os.WriteFile( //nolint:gosec // the shim must be executable
+		filepath.Join(dir, "git"), []byte(script), 0o755,
+	))
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return func() int {
+		data, err := os.ReadFile(logPath) //nolint:gosec // path comes from t.TempDir
+		if errors.Is(err, os.ErrNotExist) {
+			return 0
+		}
+		require.NoError(t, err)
+		return len(data)
+	}
+}
+
+func TestRunSkipsReaderSnapshotsWhenNoReaderRuns(t *testing.T) { //nolint:paralleltest // uses PATH
+	for _, tc := range []struct { //nolint:paralleltest // uses PATH
+		name    string
+		checks  []config.CheckConfig
+		changed []string
+	}{
+		{
+			name:   "only fixing checks",
+			checks: []config.CheckConfig{{Name: "fixer", Run: "true", Fix: true}},
+		},
+		{
+			name: "every reader skipped",
+			checks: []config.CheckConfig{
+				{Name: "fixer", Run: "true", Fix: true},
+				{Name: "docs", Run: "true", Paths: []string{"docs/**"}},
+			},
+			changed: []string{"internal/gate/gate.go"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := newRepo(t)
+			statusCalls := countGitStatusCalls(t)
+
+			result := gate.Run(context.Background(), gate.Options{
+				Dir:     dir,
+				Config:  config.VerifyConfig{Checks: tc.checks},
+				Changed: tc.changed,
+			})
+
+			require.True(t, result.Passed(), result.Log())
+			assert.Empty(t, result.Moved)
+			assert.Equal(t, 2, statusCalls(),
+				"only the fixing check's before and after snapshots read the tree")
+		})
+	}
+}
+
 func TestRunMovedHoldsOnlyReaderWrites(t *testing.T) {
 	t.Parallel()
 	dir := newRepo(t)

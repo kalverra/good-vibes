@@ -59,6 +59,28 @@ func TestLandBlockersListsDirtyFilesTheBranchTouches(t *testing.T) {
 	require.Error(t, err)
 }
 
+func TestHashObjectsHashesEveryPathInOneCall(t *testing.T) {
+	t.Parallel()
+	root, _ := newWorktreeRepo(t)
+	write(t, filepath.Join(root, "a b.txt"), "spaced\n")
+	repo := gitx.New(root)
+
+	repo.ResetGitCalls()
+	hashes, err := repo.HashObjects([]string{"base.txt", "a b.txt"})
+	require.NoError(t, err)
+	assert.Equal(t, []string{
+		gitOutput(t, root, "hash-object", "base.txt"),
+		gitOutput(t, root, "hash-object", "a b.txt"),
+	}, hashes)
+	assert.Equal(t, int64(1), repo.GitCalls(), "every path hashes in one git call")
+
+	repo.ResetGitCalls()
+	empty, err := repo.HashObjects(nil)
+	require.NoError(t, err)
+	assert.Empty(t, empty)
+	assert.Zero(t, repo.GitCalls(), "an empty list starts no git process")
+}
+
 func TestLandBlockersIgnoresFilesOnlyMainChanged(t *testing.T) {
 	t.Parallel()
 	root, dir := newWorktreeRepo(t)

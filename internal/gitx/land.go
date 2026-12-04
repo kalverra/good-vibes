@@ -290,6 +290,31 @@ func (r *Repo) HashObject(path string) (string, error) {
 	return r.trimmed("hash-object", "--", path)
 }
 
+// HashObjects returns the blob hashes git would store for paths, in the same
+// order. It asks git once for the whole list, so hashing a folder costs one
+// process instead of one per file. An empty list starts no process.
+func (r *Repo) HashObjects(paths []string) ([]string, error) {
+	if len(paths) == 0 {
+		return nil, nil
+	}
+	args := make([]string, 0, len(paths)+2)
+	args = append(args, "hash-object", "--")
+	args = append(args, paths...)
+	out, err := r.run(args...)
+	if err != nil {
+		return nil, err
+	}
+	hashes := strings.Split(strings.TrimSpace(string(out)), "\n")
+	if len(hashes) != len(paths) {
+		return nil, fmt.Errorf(
+			"git hash-object returned %d hashes for %d paths",
+			len(hashes),
+			len(paths),
+		)
+	}
+	return hashes, nil
+}
+
 // Root returns the repository's working tree root.
 func (r *Repo) Root() (string, error) {
 	return r.root.get(func() (string, error) {
