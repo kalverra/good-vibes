@@ -4,6 +4,7 @@
 
 ## Live
 
+- [Stop an unfilled proposal or design from moving forward](../changes/unfilled-change-files.md) (2026-12-04): Treat every core section of the change files the way lens sections are already treated: a section that holds only its guidance comment, or a TODO that still matches the starter phase, is unfilled.
 - [Keep a duplicate heading out of the ADR](../changes/adr-duplicate-headings.md) (2026-12-03): Close folds a proposal section into the close-out section of the same name, so an ADR never carries a duplicate heading.
 - [Read a change's record through one module](../changes/change-record.md) (2026-11-24): Add a change-record module so the change flow and PR renderer share one section table.
 - [Close a change through one module](../changes/close-step.md) (2026-11-24): Add one close module below `cli` that owns the checks, ADR write, and both status machines.
