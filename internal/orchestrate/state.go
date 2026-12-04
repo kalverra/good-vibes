@@ -1,6 +1,3 @@
-// Package orchestrate runs a change through worker and reviewer sessions. This
-// file owns the run record: what a run is doing, where it works, and what it
-// has checkpointed.
 package orchestrate
 
 import (

@@ -1,3 +1,23 @@
+// Package orchestrate runs a change through worker and reviewer sessions.
+//
+// A run works one task at a time: the worker implements, the verify gate runs,
+// and reviewers check the result by the phase's cadence. An approved task is
+// ticked and checkpointed. The binary owns the plan, the tick, the commits, and
+// the worktree; an agent owns only its turn.
+//
+// A phase marked Parallel runs in its own lane worktree, up to implement.teams
+// at once. When every lane finishes, the landings merge them in design order,
+// one phase checkpoint each. A conflict or a failed combined verify becomes an
+// integration round. A sequential run is the same lane shape with one lane.
+//
+// After the last handoff the final gate syncs the base, runs final.verify, and
+// reviews the whole change. A docs pass then judges the docs the diff touches
+// or covers. An issue goes to the final worker and the round repeats.
+//
+// A run's stage, cursor, sessions, usage, and checkpoints are saved in
+// state.json, so a resume re-enters the saved stage with a fresh budget. The
+// run record lives in state.go; prompt.go, group.go, final.go, and commit.go
+// own the other mechanics.
 package orchestrate
 
 // Run-state reference prose. tools/docgen run-state renders this block and

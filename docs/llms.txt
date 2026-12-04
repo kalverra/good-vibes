@@ -13,7 +13,7 @@
 - [Configuration](concepts/configuration.md): good-vibes merges TOML from defaults, user, project, local, env, profiles, and flags.
 - [Implement sessions](concepts/implement-sessions.md): implement picks the next phase, builds a prompt, and starts one harness session.
 - [Living docs](concepts/living-docs.md): docs/ describes the system as it is now and is updated by every change.
-- [Orchestrated runs](concepts/orchestrated-runs.md): A style and optional profile run a worker and reviewers through a change in a worktree, while the binary owns verification, checkpoints, usage accounting, resume, landing parallel lanes, and the final gate.
+- [Orchestrated runs](concepts/orchestrated-runs.md): A run drives a change's tasks through worker, verify, review, and a final gate in its own worktree, while the binary owns state, checkpoints, and resume.
 
 ## Decision
 
