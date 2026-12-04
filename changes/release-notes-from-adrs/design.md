@@ -262,5 +262,5 @@ Risk: medium (the workflow only runs on a real tag push; the snapshot check cove
 
 - [x] Add the notes step to `.github/workflows/release.yml`, pass `--release-notes` to GoReleaser, drop the commit
   filters from `.goreleaser.yaml`, and prove it with a local `goreleaser release --snapshot --skip=publish` run.
-- [ ] Docs: update `docs/runbooks/release.md` with a preview step before tagging, where the notes come from, and how to
+- [x] Docs: update `docs/runbooks/release.md` with a preview step before tagging, where the notes come from, and how to
   fix a wrong note on the release page.
