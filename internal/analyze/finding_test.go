@@ -129,7 +129,9 @@ func TestParseReviewName(t *testing.T) {
 		{"review-p2-t3-r1.md", reviewMeta{scope: scopeTask, phase: 2, task: 3, round: 1}, true},
 		{"handoff-p2-1.md", reviewMeta{scope: scopeHandoff, phase: 2, reviewer: 1}, true},
 		{"final-review-2.md", reviewMeta{scope: scopeFinal, reviewer: 2}, true},
-		{"final-review-1-docs.md", reviewMeta{}, false},
+		{"final-review-r1-1.md", reviewMeta{scope: scopeFinal, round: 1, reviewer: 1}, true},
+		{"final-review-r10-2.md", reviewMeta{scope: scopeFinal, round: 10, reviewer: 2}, true},
+		{"final-review-r1-1-docs.md", reviewMeta{}, false},
 		{"review-t1-a1-1.prompt.md", reviewMeta{}, false},
 		{"review-t1-a1-1.log", reviewMeta{}, false},
 	}

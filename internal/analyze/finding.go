@@ -141,8 +141,9 @@ var (
 	reviewFilePattern = regexp.MustCompile(`^review-(?:p(\d+)-)?(?:t(\d+)-)?[ar](\d+)(?:-(\d+))?\.md$`)
 	// handoffFilePattern matches a handoff review verdict.
 	handoffFilePattern = regexp.MustCompile(`^handoff-p(\d+)(?:-(\d+))?\.md$`)
-	// finalFilePattern matches one final reviewer's verdict.
-	finalFilePattern = regexp.MustCompile(`^final-review-(\d+)\.md$`)
+	// finalFilePattern matches one final reviewer's verdict. A legacy name has
+	// no round, so it reports 0 and stays out of the repeat count.
+	finalFilePattern = regexp.MustCompile(`^final-review-(?:r(\d+)-)?(\d+)\.md$`)
 	// lineRangePattern reports a bare line or line range.
 	lineRangePattern = regexp.MustCompile(`^\d+(?:-\d+)?$`)
 	// labelPattern matches a legacy blocker or nit label at the start of a bullet.
@@ -153,7 +154,7 @@ var (
 // logs, docs re-asks, or unrelated markdown report false.
 func parseReviewName(name string) (reviewMeta, bool) {
 	if match := finalFilePattern.FindStringSubmatch(name); match != nil {
-		return reviewMeta{scope: scopeFinal, reviewer: atoi(match[1])}, true
+		return reviewMeta{scope: scopeFinal, round: atoi(match[1]), reviewer: atoi(match[2])}, true
 	}
 	if match := handoffFilePattern.FindStringSubmatch(name); match != nil {
 		return reviewMeta{

@@ -141,3 +141,25 @@ func TestClusterRecurrenceAndRepeat(t *testing.T) {
 	assert.True(t, clusters[0].Recurring, "three findings across two runs is recurring")
 	assert.Equal(t, 1, clusters[0].RepeatedNextRound, "the round-1 finding came back in round 2")
 }
+
+func TestClusterFinalRoundsRepeat(t *testing.T) {
+	t.Parallel()
+
+	firstMeta := reviewMeta{name: "final-review-r1-1.md", scope: scopeFinal, round: 1, reviewer: 1}
+	first := currentFinding("[Correctness] Handler ignores a write error. Fix: return it.", firstMeta)
+
+	secondMeta := reviewMeta{name: "final-review-r2-1.md", scope: scopeFinal, round: 2, reviewer: 1}
+	second := currentFinding(
+		"[Correctness] Handler ignores a write error when the body is empty. Fix: return it.",
+		secondMeta,
+	)
+
+	legacy := currentFinding(
+		"[Correctness] Handler ignores a write error. Fix: return it.",
+		reviewMeta{name: "final-review-1.md", scope: scopeFinal, reviewer: 1},
+	)
+
+	clusters := buildClusters([]Finding{first, second, legacy}, clusterThresholds(), false)
+	require.Len(t, clusters, 1)
+	assert.Equal(t, 1, clusters[0].RepeatedNextRound, "a final round-1 finding that came back in round 2 repeats")
+}

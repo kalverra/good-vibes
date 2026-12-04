@@ -59,9 +59,9 @@ normalized. Its `id` is citable: `cluster-01`, then so on.
 - `first_seen`, `last_seen`, `reviewers`, `categories`, `top_paths`, and `top_packages` say where and when it happens.
 - `quotes` are the shortest real bullets, with the file they came from. Use them to rename the digest's three-token
   `name` into a theme a person recognizes.
-- `repeated_next_round` counts findings flagged again in the next round of the same task. A high number means the worker
-  did not fix the issue after being told, which points at the worker prompt or a fixing check, not a missing reviewer
-  rule.
+- `repeated_next_round` counts findings flagged again in the next round of the same task or final gate. A high number
+  means the worker did not fix the issue after being told, which points at the worker prompt or a fixing check, not a
+  missing reviewer rule.
 
 ## Turn a cluster into a guard
 
@@ -102,4 +102,6 @@ them. The skill only writes the suggestion. A person adds it with `gv-configure`
 - The agent may rename, merge, or split a cluster when the quotes support it, but it keeps the original id.
 - Counts come from what the run folder saved. Older runs without `###` verify headers or role timing are weaker
   evidence, and the report should say which numbers are partial.
+- Runs from before this change overwrote each round's final verdict, so only the last one survives. Their final findings
+  are partial, and their final repeats cannot be counted. Task and phase reviews are unaffected.
 - Every suggestion cites a cluster id or lever id. Advice without an id is not grounded in the digest.

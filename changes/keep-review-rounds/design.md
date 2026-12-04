@@ -135,6 +135,10 @@ Risk: low (run-folder files only; orchestrate, runview, and analyze tests parse 
       re-ask, logs, and diff packet with `r<k>`. Break `runview`'s same-mtime tie on the parsed round, and fix the
       `laneReview` comment. Docs: update the final gate file names in `docs/concepts/orchestrated-runs.md` and add the
       `final_reviews` field to `docs/reference/run-state.md`.
-- [ ] Teach `analyze` the round in final verdict names, so final findings count every round and feed
+- [x] Teach `analyze` the round in final verdict names, so final findings count every round and feed
       `repeated_next_round`. Docs: say in `docs/guides/analyze-reviews.md` that runs before this change keep only the
       last final verdict, so their final findings are partial.
+
+## Reviews
+
+- [x] Final review: claude@claude-sonnet-5-5

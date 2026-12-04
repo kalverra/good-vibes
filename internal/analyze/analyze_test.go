@@ -191,6 +191,31 @@ func TestBuildCoverage(t *testing.T) {
 	assert.Equal(t, []string{"20261104-090000-corrupt-change/review-t1-r1-1.md"}, digest.Coverage.UnreadableFiles)
 }
 
+func TestBuildCountsEveryFinalRound(t *testing.T) {
+	t.Parallel()
+
+	project := t.TempDir()
+	runID := "20261101-090000-final-rounds"
+	dir := filepath.Join(project, ".good-vibes", "runs", runID)
+	require.NoError(t, os.MkdirAll(dir, 0o750))
+	state := `{"id":"` + runID + `","slug":"final-rounds","started":"2026-11-01T09:00:00Z",` +
+		`"updated":"2026-11-01T09:30:00Z"}`
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "state.json"), []byte(state), 0o600))
+
+	const finding = "- [Correctness] internal/api/server.go:42 — Handler ignores a write error. Fix: return it.\n"
+	for _, name := range []string{"final-review-r1-1.md", "final-review-r2-1.md"} {
+		verdict := "---\nverdict: changes\nreviewer: claude@sonnet\n---\n\n## Bad\n\n" + finding
+		require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(verdict), 0o600))
+	}
+
+	digest, err := Build(orchestrate.NewStore(project), Options{Now: fixedNow, ProjectDir: project})
+	require.NoError(t, err)
+	assert.Equal(t, 2, digest.Coverage.ReviewFiles, "coverage counts each final round's file")
+	assert.Equal(t, 2, digest.Coverage.Findings)
+	require.Len(t, digest.Clusters, 1)
+	assert.Equal(t, 1, digest.Clusters[0].RepeatedNextRound, "the round-1 final finding came back in round 2")
+}
+
 func TestBuildWithoutRuns(t *testing.T) {
 	t.Parallel()
 
