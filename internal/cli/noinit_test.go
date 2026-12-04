@@ -51,6 +51,7 @@ func TestNoInitLoop(t *testing.T) {
 	out := h.mustRun("propose", "rate-limit-api")
 	assert.Contains(t, out, "created changes/rate-limit-api/proposal.md")
 
+	fillProposal(t, h, "rate-limit-api")
 	out = h.mustRun("check", "rate-limit-api")
 	assert.Contains(t, out, "ok")
 

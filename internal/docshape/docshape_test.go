@@ -138,6 +138,30 @@ func TestStripHints(t *testing.T) {
 	}
 }
 
+func TestEmpty(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		section string
+		want    bool
+	}{
+		{name: "blank", section: "", want: true},
+		{name: "whitespace", section: "\n  \n\t\n", want: true},
+		{name: "one comment", section: "<!-- guidance -->", want: true},
+		{name: "comment and whitespace", section: "\n<!-- guidance -->\n\n", want: true},
+		{name: "unclosed comment", section: "<!-- guidance runs on\nand on", want: true},
+		{name: "prose before an unclosed comment", section: "Real text.\n<!-- hint", want: false},
+		{name: "prose", section: "A visible sentence.", want: false},
+		{name: "not relevant line", section: "Not relevant: the change adds no input.", want: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tt.want, docshape.Empty(tt.section))
+		})
+	}
+}
+
 func TestFitsInHint(t *testing.T) {
 	t.Parallel()
 	assert.True(t, docshape.FitsInHint("Name each attacker."))

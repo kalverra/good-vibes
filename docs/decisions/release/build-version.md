@@ -149,7 +149,7 @@ string. `mise run install:local` no longer passes `git describe` ldflags.
 
 - Run the release runbook's `go install github.com/kalverra/good-vibes/cmd/good-vibes@<tag>` check after the first tag
   ships, and confirm the binary prints the tag.
-- In `release-cadence`, read the resolved version from `cli.App.Version` to drive the upgrade notice, and define what
-  it does with `dev` and `dev-<hash>`.
+- In `release-cadence`, read the resolved version from `cli.App.Version` to drive the upgrade notice, and define what it
+  does with `dev` and `dev-<hash>`.
 - Decide whether to add the pre-tag `min_version` failure to the contributor guide as a known first-run surprise, or
   leave it to the error message.

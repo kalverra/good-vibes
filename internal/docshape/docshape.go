@@ -52,6 +52,13 @@ const (
 	HandoffDone = "Done"
 )
 
+// StarterPhase and StarterTask are the scaffold text a rendered design TODO
+// carries until an author replaces it with a real phase and task.
+const (
+	StarterPhase = "Name the first phase"
+	StarterTask  = "Describe the first task"
+)
+
 // ProposalSections returns the sections every proposal must have, in order.
 func ProposalSections() []string {
 	return []string{Context, Goals, Decision}
@@ -97,6 +104,13 @@ func StripHints(body string) string {
 		return before
 	}
 	return text
+}
+
+// Empty reports whether a section body holds only comments and whitespace. A
+// section still carrying the scaffold's guidance counts as empty, and an
+// unclosed comment runs to the end of the section.
+func Empty(section string) bool {
+	return strings.TrimSpace(StripHints(section)) == ""
 }
 
 // FitsInHint reports whether text can sit inside a hint comment without

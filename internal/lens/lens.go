@@ -84,18 +84,11 @@ func (s Set) Unfilled(stage Stage, body string) []Gap {
 		switch {
 		case !ok:
 			gaps = append(gaps, Gap{Lens: item, Missing: true})
-		case stripComments(section) == "":
+		case docshape.Empty(section):
 			gaps = append(gaps, Gap{Lens: item})
 		}
 	}
 	return gaps
-}
-
-// stripComments drops hints so a section that only holds the scaffold's
-// guidance still counts as empty. An unclosed hint runs to the end of the
-// section.
-func stripComments(body string) string {
-	return strings.TrimSpace(docshape.StripHints(body))
 }
 
 // ReviewGuidance returns the "### Lens:" blocks for review-stage lenses, joined

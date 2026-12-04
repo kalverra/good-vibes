@@ -41,6 +41,11 @@ A slug is lowercase letters, digits, and single hyphens, never prefixed with a n
 body carries three sections, in order: `## Context`, `## Goals and non-goals` (a `## Goals` heading is also accepted),
 and `## Decision`.
 
+A section must hold text outside its HTML guidance comment. `good-vibes check` reports an `unfilled` error naming each
+proposal or design section that still holds only the scaffold's comment, such as
+`"## Context" holds only its guidance comment`. A missing section is a separate `missing` finding, and an unclosed
+comment runs to the end of its section.
+
 A repo can configure [lenses](config.md#lenses) that add sections after the three standard ones. `propose` writes every
 proposal-stage lens after `## Decision`, in name order, and `design` writes every design-stage lens after `## Risks` and
 before `## TODO`. Each section is a heading from the lens's `title` and an HTML comment holding its guidance file:
@@ -168,6 +173,8 @@ one-sentence reason per axis in Decision. Leave either key out to leave that axi
 
 `design.md` ends with a `## TODO` section. Every `###` heading in it starts a phase, and every task line is a checkbox
 under one. Phases run in order, and each phase should leave the repo green. Prose and fences between tasks are ignored.
+A TODO that still holds the scaffold's starter phase name or task text (`Name the first phase`,
+`Describe the first task`) is unfilled, and `good-vibes check` reports it as an `unfilled` error.
 
 - A task line starts with `-`, `*`, or `+`, a space, then `[ ]`, `[x]`, or `[X]`, then a space and the text.
 - An indented line directly under a task continues it. The parser joins the lines with a space, so a task the Markdown

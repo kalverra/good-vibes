@@ -23,6 +23,20 @@ import (
 const (
 	validDesign = "# Design: Demo\n\n## Context\n\nA.\n\n## Approach\n\nB.\n\n## Verification\n\nV.\n\n## Risks\n\nC.\n\n" +
 		"## TODO\n\n### Phase 1: One\n- [ ] task\n- [ ] Docs: none (n/a)\n"
+	// scaffoldedProposal is the template's shape: every section holds only its
+	// guidance comment.
+	scaffoldedProposal = "---\nslug: demo\nstatus: proposed\ncreated: 2026-10-28\n---\n# Demo\n\n" +
+		"## Context\n\n<!-- What happens today? -->\n\n" +
+		"## Goals and non-goals\n\n<!-- Why solve it now? -->\n\n" +
+		"## Decision\n\n<!-- How and why? -->\n"
+	// scaffoldedDesign is the template's shape: four comment-only sections and
+	// the starter phase and task.
+	scaffoldedDesign = "# Design: Demo\n\n" +
+		"## Context\n\n<!-- Codebase context. -->\n\n" +
+		"## Approach\n\n<!-- How it works. -->\n\n" +
+		"## Verification\n\n<!-- How it is proven. -->\n\n" +
+		"## Risks\n\n<!-- What could break. -->\n\n" +
+		"## TODO\n\n### Phase 1: Name the first phase\n\n- [ ] Describe the first task\n"
 	acceptedMeta = "accepted_by:\n  - adam\naccepted_at: 2026-10-28T00:00:00Z\naccepted_in: https://github.com/o/r/pull/1\n"
 	linklessMeta = "accepted_by:\n  - adam\naccepted_at: 2026-10-28T00:00:00Z\n"
 	badLinkMeta  = "accepted_by:\n  - adam\naccepted_at: 2026-10-28T00:00:00Z\naccepted_in: pull/1\n"
@@ -161,7 +175,7 @@ func TestChangeReplacesNeedsADecisionsFolder(t *testing.T) {
 
 func TestChangeSlugMismatch(t *testing.T) {
 	t.Parallel()
-	text := "---\nslug: other\nstatus: proposed\ncreated: 2026-10-28\n---\n# Demo\n\n## Context\n\n## Goals and non-goals\n\n## Decision\n"
+	text := "---\nslug: other\nstatus: proposed\ncreated: 2026-10-28\n---\n# Demo\n\n## Context\n\nA.\n\n## Goals and non-goals\n\nB.\n\n## Decision\n\nC.\n"
 	c := newChange(t, text, "")
 
 	findings := check.Change(c, config.Config{}, noDependencies(c), lens.New())
@@ -181,7 +195,7 @@ func TestChangeMissingSections(t *testing.T) {
 
 func TestChangeInvalidStatusAndDate(t *testing.T) {
 	t.Parallel()
-	text := "---\nslug: demo\nstatus: thinking\ncreated: someday\n---\n# Demo\n\n## Context\n\n## Goals and non-goals\n\n## Decision\n"
+	text := "---\nslug: demo\nstatus: thinking\ncreated: someday\n---\n# Demo\n\n## Context\n\nA.\n\n## Goals and non-goals\n\nB.\n\n## Decision\n\nC.\n"
 	c := newChange(t, text, "")
 
 	got := messages(check.Change(c, config.Config{}, noDependencies(c), lens.New()))
@@ -204,6 +218,32 @@ func TestChangeValidDesign(t *testing.T) {
 	c := newChange(t, proposal("designed", ""), validDesign)
 
 	assert.Empty(t, check.Change(c, config.Config{}, noDependencies(c), lens.New()))
+}
+
+func TestChangeReportsUnfilledProposal(t *testing.T) {
+	t.Parallel()
+	c := newChange(t, scaffoldedProposal, "")
+
+	got := messages(check.Change(c, config.Config{}, noDependencies(c), lens.New()))
+	assert.Equal(t, []string{
+		`unfilled: "## Context" holds only its guidance comment`,
+		`unfilled: "## Goals and non-goals" holds only its guidance comment`,
+		`unfilled: "## Decision" holds only its guidance comment`,
+	}, got)
+}
+
+func TestChangeReportsScaffoldedDesign(t *testing.T) {
+	t.Parallel()
+	c := newChange(t, proposal("proposed", ""), scaffoldedDesign)
+
+	got := messages(check.Change(c, config.Config{}, noDependencies(c), lens.New()))
+	assert.Equal(t, []string{
+		`unfilled: "## Context" holds only its guidance comment`,
+		`unfilled: "## Approach" holds only its guidance comment`,
+		`unfilled: "## Verification" holds only its guidance comment`,
+		`unfilled: "## Risks" holds only its guidance comment`,
+		`unfilled: TODO still holds the starter phase`,
+	}, got)
 }
 
 func TestChangeBadProposalRatings(t *testing.T) {
@@ -296,7 +336,8 @@ func TestChangeDesignMissingSection(t *testing.T) {
 
 func TestChangeDesignTodoProblems(t *testing.T) {
 	t.Parallel()
-	design := "# Design\n\n## Context\n\n## Approach\n\n## Verification\n\n## Risks\n\n## TODO\n\n### Phase 1: Empty\n"
+	design := "# Design\n\n## Context\n\nA.\n\n## Approach\n\nB.\n\n## Verification\n\nV.\n\n" +
+		"## Risks\n\nC.\n\n## TODO\n\n### Phase 1: Empty\n"
 	c := newChange(t, proposal("proposed", ""), design)
 
 	got := messages(check.Change(c, config.Config{}, noDependencies(c), lens.New()))

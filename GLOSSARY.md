@@ -26,6 +26,14 @@ _Avoid:_ ticket, issue, item
 
 `design.md`. Says how the change works. Its `## TODO` section is the plan a run follows.
 
+## Unfilled section
+
+A core proposal or design section that holds only its HTML guidance comment, or a design TODO that still holds the
+scaffold's starter phase or task text. `good-vibes check` reports it as an `unfilled` error. A missing section is a
+separate finding.
+
+_Avoid:_ empty section, blank section
+
 ## Digest
 
 `good-vibes analyze` turns finished run folders into one deterministic summary, and its JSON is the digest. It holds

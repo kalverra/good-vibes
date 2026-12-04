@@ -20,6 +20,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/discover"
 	"github.com/kalverra/good-vibes/internal/docs"
+	"github.com/kalverra/good-vibes/internal/docshape"
 	"github.com/kalverra/good-vibes/internal/feed"
 	"github.com/kalverra/good-vibes/internal/fsx"
 	"github.com/kalverra/good-vibes/internal/gitx"
@@ -487,6 +488,7 @@ func TestProposeDependsOn(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, string(content), "depends_on: [a, b]")
 
+	fillProposal(t, h, "c")
 	assert.Contains(t, h.mustRun("check", "c"), "ok")
 
 	err = h.run("propose", "d", "--depends-on", "Bad_Slug")
@@ -520,6 +522,7 @@ func TestProposeAmends(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, string(content), "amends: [architecture, glossary]")
 
+	fillProposal(t, h, "guarded")
 	assert.Contains(t, h.mustRun("check", "guarded"), "ok")
 }
 
@@ -628,6 +631,7 @@ fetch = ["echo", "{key}"]
 [tickets.linear]
 fetch = ["echo", "{key}"]
 `)))
+	fillProposal(t, h, "billing-export")
 	assert.Contains(t, h.mustRun("check", "billing-export"), "ok")
 
 	err = h.run("propose", "bad-ticket", "--ticket", "nope")
@@ -1305,8 +1309,10 @@ func TestCheckPasses(t *testing.T) {
 	h := newHarness(t)
 	h.mustRun("init")
 	h.mustRun("propose", "rate-limit-api")
+	fillProposal(t, h, "rate-limit-api")
 	h.mustRun("accept", "rate-limit-api", "--by", "adam", "--in", "https://example.com/pr/1")
 	h.mustRun("design", "rate-limit-api")
+	fillDesign(t, h, "rate-limit-api")
 
 	assert.Contains(t, h.mustRun("check", "rate-limit-api"), "ok")
 	assert.Contains(t, h.mustRun("check"), "ok")
@@ -1364,6 +1370,64 @@ func TestCheckAcceptGate(t *testing.T) {
 	err = h.run("check")
 	require.ErrorIs(t, err, cli.ErrFindings)
 	assert.Contains(t, h.out.String(), "accepted_by is empty")
+}
+
+// fillHeadings inserts prose under each named level-two heading, so a
+// scaffolded file no longer counts as unfilled. It finds a section through its
+// accepted headings, such as the Goals alias.
+func fillHeadings(body string, sections []string) string {
+	lines := strings.Split(body, "\n")
+	for _, section := range sections {
+		names := docshape.Headings(section)
+		for i, line := range lines {
+			level, text, ok := markdown.ParseHeading(line)
+			if !ok || level != 2 {
+				continue
+			}
+			found := false
+			for _, name := range names {
+				if strings.EqualFold(text, name) {
+					found = true
+					break
+				}
+			}
+			if !found {
+				continue
+			}
+			filled := make([]string, 0, len(lines)+2)
+			filled = append(filled, lines[:i+1]...)
+			filled = append(filled, "", "Filled for the test.")
+			filled = append(filled, lines[i+1:]...)
+			lines = filled
+			break
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+// fillProposal puts prose in every core proposal section, after propose has
+// written the template.
+func fillProposal(t *testing.T, h *harness, slug string) {
+	t.Helper()
+	proposal, err := change.LoadProposal(h.path("changes", slug, change.ProposalFile))
+	require.NoError(t, err)
+	proposal.Body = fillHeadings(proposal.Body, docshape.ProposalSections())
+	require.NoError(t, proposal.Save())
+}
+
+// fillDesign puts prose in every core design section and replaces the starter
+// phase and task, after design has written the template.
+func fillDesign(t *testing.T, h *harness, slug string) {
+	t.Helper()
+	path := h.path("changes", slug, change.DesignFile)
+	design, err := change.LoadDesign(path)
+	require.NoError(t, err)
+	design.Body = fillHeadings(design.Body, []string{
+		docshape.Context, docshape.Approach, docshape.Verification, docshape.Risks,
+	})
+	design.Body = strings.ReplaceAll(design.Body, docshape.StarterPhase, "Storage")
+	design.Body = strings.ReplaceAll(design.Body, docshape.StarterTask, "Add the store")
+	require.NoError(t, fsx.WriteFile(path, []byte(design.Body)))
 }
 
 func setDepends(t *testing.T, h *harness, slug string, depends ...string) {
@@ -1499,6 +1563,7 @@ func TestFullLifecycle(t *testing.T) {
 	h := newHarness(t)
 	h.mustRun("init", "--harness", "claude")
 	h.mustRun("propose", "rate-limit-api", "--title", "Rate limit the API")
+	fillProposal(t, h, "rate-limit-api")
 	h.mustRun("accept", "rate-limit-api", "--by", "adam", "--in", "https://github.com/o/r/pull/3")
 	h.mustRun("design", "rate-limit-api")
 

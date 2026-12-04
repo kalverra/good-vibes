@@ -487,6 +487,9 @@ func proposalFindings(c *change.Change, proposal *change.Proposal, cfg config.Co
 			add("proposal", fmt.Sprintf(`missing "## %s" section`, section))
 		}
 	}
+	for _, section := range proposal.UnfilledSections() {
+		add("unfilled", fmt.Sprintf(`"## %s" holds only its guidance comment`, section))
+	}
 	if problem := docs.AreaProblem(proposal.Meta.Area, cfg.Docs.AreaNames()); problem != "" {
 		add("area", problem)
 	}
@@ -543,6 +546,9 @@ func designFindings(c *change.Change, status change.Status, lenses lens.Set) []F
 			add("design", fmt.Sprintf(`missing "## %s" section`, section))
 		}
 	}
+	for _, section := range design.UnfilledSections() {
+		add("unfilled", fmt.Sprintf(`"## %s" holds only its guidance comment`, section))
+	}
 	if status == change.StatusAccepted || status == change.StatusDesigned {
 		findings = append(findings, lensSectionFindings(path, lenses.Unfilled(lens.StageDesign, design.Body))...)
 	}
@@ -550,6 +556,9 @@ func designFindings(c *change.Change, status change.Status, lenses lens.Set) []F
 	if err != nil {
 		add("todo", err.Error())
 		return findings
+	}
+	if todo.StarterTodo() {
+		add("unfilled", "TODO still holds the starter phase")
 	}
 	for _, line := range todo.DesignRatingLines {
 		add("todo", fmt.Sprintf("line %d: design-level ratings are not allowed; rate each phase instead", line))

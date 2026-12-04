@@ -101,6 +101,21 @@ func TestDesignTemplatePassesTodoGrammar(t *testing.T) {
 	assert.Empty(t, todo.Validate())
 }
 
+func TestDesignTemplateTodoHoldsTheStarters(t *testing.T) {
+	t.Parallel()
+	content, err := templates.Render(templates.TemplateDesign, data)
+	require.NoError(t, err)
+
+	todo, err := change.ParseTodo(string(content))
+	require.NoError(t, err)
+	require.Len(t, todo.Phases, 1, "the scaffold writes one starter phase")
+	phase := todo.Phases[0]
+	assert.Equal(t, "Phase 1: "+docshape.StarterPhase, phase.Name)
+	require.Len(t, phase.Tasks, 1, "the scaffold writes one starter task")
+	assert.Equal(t, docshape.StarterTask, phase.Tasks[0].Text)
+	assert.True(t, todo.StarterTodo(), "the rule and the template agree")
+}
+
 func TestSkillNames(t *testing.T) {
 	t.Parallel()
 	var want []string
