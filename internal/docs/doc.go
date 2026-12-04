@@ -34,6 +34,10 @@ type FrontMatter struct {
 	Tickets  []string `yaml:"tickets,omitempty"`
 	BuildsOn []string `yaml:"builds_on,omitempty"`
 	Budget   *Budget  `yaml:"budget,omitempty"`
+	// Generated marks a doc whose whole body is generator output. Lint allows
+	// only its H1 outside a generated region and skips its budgets, and the
+	// impact list skips it because the drift check already proves it true.
+	Generated bool `yaml:"generated,omitempty"`
 }
 
 // Budget overrides one doc's type budget. Each cap that is set replaces the

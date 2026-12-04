@@ -198,6 +198,7 @@ func lintDoc(
 	}
 	lintNames(doc, projectDir, cfg, opts.ChangeDir, add)
 	lintHandTables(doc, cfg, vocabs, add)
+	lintGeneratedProse(doc, add)
 	lintFenceMarkers(doc, add)
 	if !doc.NoFrontMatter {
 		lintCovers(doc, cfg, opts, projectDir, add, addAt)
@@ -349,16 +350,37 @@ type budgetFinding struct {
 	message string
 }
 
+// lintGeneratedProse checks a doc whose whole body is generator output. Its
+// only hand-written line outside a generated region may be its H1; any other
+// prose means the doc and its generator have drifted apart.
+func lintGeneratedProse(doc *Doc, add func(rule, message string)) {
+	if !doc.Meta.Generated {
+		return
+	}
+	lines := markdown.WrittenOutsideGenerated(doc.Body)
+	if len(lines) == 0 {
+		return
+	}
+	add("generated-prose", fmt.Sprintf(
+		"line %d is written outside a generated region; move it into the generator or drop generated: true",
+		fileLine(doc, lines[0]),
+	))
+}
+
 // lintBudgets applies the line, span, and fence limits from a doc type, then a
 // front matter budget override. Each limit is off when it is zero or empty, as
 // max_prose_lines is. An override the doc no longer needs, or one with no
-// reason, is a budget-override finding instead of the limits it excuses.
+// reason, is a budget-override finding instead of the limits it excuses. A
+// generated doc skips budgets entirely: its generator owns its size.
 func lintBudgets(
 	doc *Doc,
 	typeName string,
 	docType config.DocType,
 	add func(rule, message string),
 ) {
+	if doc.Meta.Generated {
+		return
+	}
 	override := doc.Meta.Budget
 	measure := measureBudget(doc.Body)
 	// The type's own limits decide whether the override still earns its place.

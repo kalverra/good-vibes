@@ -37,6 +37,7 @@ and the Markdown linter requires it.
 | `tickets` | list of strings | no | `<system>:<key>` ticket references copied from the proposal; decision docs only |
 | `builds_on` | list of strings | no | Decision doc ids this ADR builds on, from the proposal's `depends_on`; decision docs only |
 | `budget` | table | no | Per-doc limits that replace the type's; see [Budget overrides](#budget-overrides) |
+| `generated` | bool | no | The whole body is generator output; only the H1 may be hand-written |
 
 ```yaml
 ---
@@ -100,8 +101,9 @@ summary: The system's parts, their boundaries, and the rules that hold across th
 YAML front matter is optional on high-level docs so files like `README.md` can omit it without GitHub rendering a
 metadata table at the top of the repository. When a high-level doc has no leading `---` block, lint skips
 front-matter-only checks (`id`, `title`, `type`, `summary`, `related`, `covers`, and duplicate `id`), and `llms.txt` and
-`good-vibes docs list` exclude it; shape and body checks (`names-path`, `names-<vocab>`, `hand-table`, `fence-marker`,
-`fences-<lang>`, and `generated`) still run. If a high-level doc starts with `---`, strict front matter rules apply.
+`good-vibes docs list` exclude it; shape and body checks (`names-path`, `names-<vocab>`, `hand-table`,
+`generated-prose`, `fence-marker`, `fences-<lang>`, and `generated`) still run. If a high-level doc starts with `---`,
+strict front matter rules apply.
 
 `README.md` ships with `guard = "file"` and no `template`, and follows two rules: act as a Diátaxis front door and
 signpost into `docs/`, and use an inverted pyramid (what it is, why it matters, and a bare-bones quickstart first).
@@ -143,8 +145,9 @@ stays open. `reason` is required.
 
 Lint reports an override with no reason, and one the doc no longer needs: a doc that fits its type budget without the
 override gets a `budget-override` finding that says to remove it. So an override only loosens a cap the type sets; with
-no type budget, the doc already fits. The block travels with the doc through a rename, and a reviewer sees it in the
-same diff as the doc that needs it.
+no type budget, the doc already fits. A [`generated: true`](#whole-doc-generation) doc skips budgets and override
+findings entirely, because its generator owns its size. The block travels with the doc through a rename, and a reviewer
+sees it in the same diff as the doc that needs it.
 
 ## Markers
 
@@ -163,6 +166,14 @@ The comment must give a reason and sit above a fence. A marker with no reason or
 `fence-marker` finding. The marker exempts the fence whether or not its language has a configured check, so it stays
 valid before a project turns a check on.
 
+## Whole-doc generation
+
+A doc whose entire body comes from a generator sets `generated: true`. The generator prints the intro and every section;
+the doc keeps its front matter, and its H1 may sit outside a region. Lint reports any other hand-written line outside a
+generated region as `generated-prose`, and skips the doc's budgets because the generator owns its size. The impact list
+skips the doc too: the drift check already proves it true, so nobody spends a turn judging it. The markers and their
+`docs.generated` tables work as in [generated regions](../concepts/living-docs.md#generated-regions).
+
 ## Lint rules
 
 `good-vibes docs lint` checks:
@@ -177,6 +188,8 @@ valid before a project turns a check on.
 - a doc stays within its type's line and code-span budgets (`budget-lines`, `budget-spans`)
 - every fence uses a language its type allows (`budget-fences`); a bare fence counts as `text`
 - a `budget` override gives a reason and is still needed (`budget-override`)
+- a [`generated: true`](#whole-doc-generation) doc has no hand-written line outside a generated region other than its H1
+  (`generated-prose`), and its type budgets are skipped
 - ids are unique
 - every `related` id resolves on non-decision docs (decision docs keep historical ids even after a living doc is
   retired)

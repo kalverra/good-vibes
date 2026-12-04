@@ -308,6 +308,44 @@ func TestImpact(t *testing.T) {
 	}
 }
 
+func TestImpactSkipsGenerated(t *testing.T) {
+	t.Parallel()
+	root := newProject(t, map[string]string{
+		"internal/docs/lint.go": "package docs\n",
+		"docs/concepts/generated.md": `---
+id: generated
+title: Generated
+type: concept
+summary: A generated doc.
+generated: true
+covers: [internal/docs]
+---
+# Generated
+
+<!-- good-vibes:generated generated -->
+Body.
+<!-- good-vibes:end generated -->
+`,
+		"docs/concepts/regions.md": `---
+id: regions
+title: Regions
+type: concept
+summary: A doc with one generated region.
+covers: [internal/docs]
+---
+# Regions
+
+<!-- good-vibes:generated regions -->
+Body.
+<!-- good-vibes:end regions -->
+`,
+	})
+
+	impact := scan(t, root).Impact([]string{"internal/docs/lint.go"})
+	require.Len(t, impact, 1, "only the doc with hand-written prose stays on the list")
+	assert.Equal(t, "docs/concepts/regions.md", impact[0].Rel)
+}
+
 func TestImpactCleansEntries(t *testing.T) {
 	t.Parallel()
 	root := newProject(t, map[string]string{

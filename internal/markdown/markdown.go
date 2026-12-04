@@ -192,6 +192,39 @@ func WrittenLines(body string) int {
 	return count
 }
 
+// WrittenOutsideGenerated returns, in order, the 1-based line numbers of the
+// non-blank lines a person wrote outside a good-vibes:generated region, other
+// than the doc's H1. Region markers do not count, because a generated doc has
+// to carry them. A generated doc uses this to prove the generator printed
+// everything but the title.
+func WrittenOutsideGenerated(body string) []int {
+	var out []int
+	inGenerated := false
+	titled := false
+	for i, raw := range strings.Split(body, "\n") {
+		line := i + 1
+		trimmed := strings.TrimSpace(raw)
+		switch {
+		case inGenerated:
+			if generatedEnd.MatchString(trimmed) {
+				inGenerated = false
+			}
+		case generatedStart.MatchString(trimmed):
+			inGenerated = true
+		case trimmed == "":
+		case !titled:
+			if level, _, ok := ParseHeading(raw); ok && level == 1 {
+				titled = true
+				continue
+			}
+			out = append(out, line)
+		default:
+			out = append(out, line)
+		}
+	}
+	return out
+}
+
 // CodeSpans returns the inline code spans in a body, in document order. It
 // skips fenced code blocks, HTML comments, and good-vibes:generated regions.
 // A span may wrap onto the next line of a paragraph; it keeps its first line

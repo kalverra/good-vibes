@@ -204,29 +204,29 @@ text produced by code instead of copied by hand. Two HTML comments on their own 
 vanish when the doc renders.
 
 The name matches a `[docs.generated.<name>]` table whose `run` argv prints the body and whose optional `timeout` bounds
-one run. The command runs from the project root with the project's own config, so it can read the code. A marker inside
-a code fence or an indented code block is an example, not a region. See
-[the config reference](../reference/config.md#generated-doc-regions) for the exact marker and table syntax.
+one run. It runs from the project root with the project's config, so it can read the code. A marker inside a code fence
+or an indented block is an example, not a region; see
+[the config reference](../reference/config.md#generated-doc-regions).
 
-This repo's regions come from `tools/docgen`, a repo-only tool, so a change there can change a command or config table
-or a sample's body.
+A generated region can also come from a Go example test. `docgen example <dir> <ExampleName>` prints the example's body
+in a `go` fence plus the output its `// Output:` comment expects in a `text` fence, so the sample a reader copies is the
+sample `go test` runs. An example with no `Output:` comment is an error; register it with the package directory and
+example name.
 
-A generated region can also come from a Go example test. `docgen example <dir> <ExampleName>` parses the `_test.go`
-files in a package, prints the example's body in a `go` fence, and prints the output its `// Output:` comment expects in
-a `text` fence. The sample a reader copies is then the sample `go test` runs, so the two cannot drift. An example with
-no `Output:` comment is an error: it compiles but never runs. Register it like any other region, with the package
-directory and the example name in the `run` argv.
+`good-vibes docs generate` runs the generators and rewrites stale bodies; `--check` reports drift without writing. A
+full `good-vibes check` reports an out-of-date region as an error, because a generated region has one right answer, and
+`check --fast` skips it since a generator may compile code. Output compares with trailing whitespace trimmed and one
+final newline, so editor settings do not matter. Generators must be deterministic: a date or an absolute path makes the
+region flap.
 
-`good-vibes docs generate` runs the generators and rewrites stale bodies; `good-vibes docs generate --check` reports
-drift without writing. The full `good-vibes check` reports an out-of-date region as an error, because a generated region
-has one right answer. `check --fast` skips the rule, since a generator may compile code. Output is compared with
-trailing whitespace trimmed and exactly one final newline, so editor settings do not matter. Generators must be
-deterministic: a date or an absolute path makes the region flap.
+A doc can declare its whole body generated with `generated: true`. The generator prints the intro and every section, so
+the only line lint allows outside a region is the H1; any other is a `generated-prose` finding. Budgets do not apply,
+and the [impact list](#doc-impact) skips the doc because a stale body already fails the drift check. A doc with only
+some regions keeps its prose and stays on the list.
 
-A table that lists three or more names from one configured vocabulary is a `hand-table` finding: a generator can print
-it, so make it a generated region. The rule reads the vocabulary patterns only, never a list command, so `docs lint` and
-`check --fast` see it. It skips docs under `docs.names.exclude`, so an ADR's history stays hand-written. Two rows read
-fine by hand and change rarely; a curated subset can still be generated, since a generator takes arguments.
+A table of three or more names from one configured vocabulary is a `hand-table` finding: make it a generated region. The
+rule reads only the vocabulary patterns, never the list command, so `docs lint` and `check --fast` see it. It skips docs
+under `docs.names.exclude`, so ADR history stays hand-written; a curated subset can still be generated.
 
 ## Doc impact
 

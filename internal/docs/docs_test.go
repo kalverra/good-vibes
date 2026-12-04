@@ -716,6 +716,110 @@ func TestLintBudgetOverride(t *testing.T) {
 	}
 }
 
+func TestLoadGenerated(t *testing.T) {
+	t.Parallel()
+	root := newProject(t, map[string]string{
+		"docs/concepts/flow.md": `---
+id: flow
+title: The flow
+type: concept
+summary: A generated flow.
+generated: true
+---
+# The flow
+`,
+	})
+
+	doc, err := scan(t, root).Find("flow")
+	require.NoError(t, err)
+	assert.True(t, doc.Meta.Generated)
+}
+
+func TestLintGeneratedProse(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		body string
+		want bool
+	}{
+		{
+			name: "title and regions only",
+			body: "# The flow\n\n<!-- good-vibes:generated flow -->\n## Steps\n\nOne.\n<!-- good-vibes:end flow -->\n",
+		},
+		{
+			name: "hand-written paragraph",
+			body: "# The flow\n\nSome prose.\n\n<!-- good-vibes:generated flow -->\nOne.\n<!-- good-vibes:end flow -->\n",
+			want: true,
+		},
+		{
+			name: "heading outside a region",
+			body: "# The flow\n\n<!-- good-vibes:generated flow -->\nOne.\n<!-- good-vibes:end flow -->\n\n## Extra\n",
+			want: true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			root := newProject(t, map[string]string{
+				"docs/concepts/flow.md": "---\nid: flow\ntitle: The flow\ntype: concept\nsummary: A generated flow.\ngenerated: true\n---\n" + tt.body,
+			})
+			cfg := testConfig()
+			findings := scanWith(t, root, cfg).Lint(cfg, docs.LintOptions{
+				Changed: map[string]bool{"docs/concepts/flow.md": true},
+			})
+			var generated []docs.Finding
+			for _, finding := range findings {
+				if finding.Rule == "generated-prose" {
+					generated = append(generated, finding)
+				}
+			}
+			if !tt.want {
+				assert.Empty(t, generated)
+				return
+			}
+			require.Len(t, generated, 1)
+			assert.Contains(t, generated[0].Message, "outside a generated region")
+		})
+	}
+}
+
+func TestLintGeneratedSkipsBudget(t *testing.T) {
+	t.Parallel()
+	cfg := testConfig()
+	cfg.Types["concept"] = config.DocType{
+		Dir:                 "concepts",
+		MaxLines:            1,
+		MaxSpansPer100Lines: 1,
+		AllowedFences:       []string{"mermaid"},
+	}
+	root := newProject(t, map[string]string{
+		"docs/concepts/flow.md": `---
+id: flow
+title: The flow
+type: concept
+summary: A generated flow.
+generated: true
+budget:
+  max_lines: 100
+  reason: The generator needs room for every step.
+---
+# The flow
+
+<!-- good-vibes:generated flow -->
+## Steps
+
+` + "`one` `two` `three`" + `
+
+` + "```go\nfunc main() {}\n```" + `
+<!-- good-vibes:end flow -->
+`,
+	})
+	findings := scanWith(t, root, cfg).Lint(cfg, docs.LintOptions{
+		Changed: map[string]bool{"docs/concepts/flow.md": true},
+	})
+	assert.Empty(t, findings, "a generated doc skips budgets and their override")
+}
+
 func TestLoadBudgetOverride(t *testing.T) {
 	t.Parallel()
 	root := newProject(t, map[string]string{

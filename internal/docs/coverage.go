@@ -167,8 +167,9 @@ func (d ImpactDoc) Detail() string {
 // Impact returns the docs to re-check for a set of changed paths, sorted by
 // Rel. A doc is on the list when a changed path equals one of its covers
 // entries or sits under one, and the diff did not edit the doc itself. Decision
-// docs are history and never appear. The function is pure: the same scan and
-// paths give the same list.
+// docs are history and never appear, and a generated doc stays off too because
+// the drift check already proves it true. The function is pure: the same scan
+// and paths give the same list.
 func (s Scan) Impact(changed []string) []ImpactDoc {
 	changedSet, paths := normalizePaths(changed)
 	if len(paths) == 0 {
@@ -176,7 +177,7 @@ func (s Scan) Impact(changed []string) []ImpactDoc {
 	}
 	var impact []ImpactDoc
 	for _, doc := range s.Docs {
-		if IsADR(doc) || changedSet[doc.Rel] {
+		if IsADR(doc) || doc.Meta.Generated || changedSet[doc.Rel] {
 			continue
 		}
 		entries, hits := coveredBy(doc.Meta.Covers, paths)
