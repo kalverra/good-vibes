@@ -1,6 +1,6 @@
 ---
 slug: skill-drift-check
-status: designed
+status: implementing
 created: "2026-12-04"
 summary: good-vibes warns when a repo's skills or AGENTS.md block are older than the binary, and when the binary is older than the repo's copies, so a new flow rule reaches every repo.
 area: agents

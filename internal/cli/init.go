@@ -15,6 +15,7 @@ import (
 
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/fsx"
+	"github.com/kalverra/good-vibes/internal/managed"
 	"github.com/kalverra/good-vibes/internal/templates"
 )
 
@@ -24,17 +25,17 @@ const claudeHarness = "claude"
 // init owns only the block between these markers in AGENTS.md. Hand-written
 // instructions outside it survive every run, including --force.
 const (
-	agentsFile       = "AGENTS.md"
-	agentsBlockBegin = "<!-- good-vibes:begin -->"
-	agentsBlockEnd   = "<!-- good-vibes:end -->"
-	agentsNotice     = "<!-- Managed by `good-vibes init`. Edits inside this block are overwritten. -->"
+	agentsFile       = managed.AgentsFile
+	agentsBlockBegin = managed.AgentsBlockBegin
+	agentsBlockEnd   = managed.AgentsBlockEnd
 )
 
 // initWriter writes files while reporting what it created or skipped.
 type initWriter struct {
-	out   io.Writer
-	dir   string
-	force bool
+	out     io.Writer
+	dir     string
+	version string
+	force   bool
 }
 
 func (c *command) initCmd() *cobra.Command {
@@ -103,7 +104,7 @@ func (c *command) runUpdate(harnesses []string) error {
 		return fmt.Errorf("create %s: %w", dir, err)
 	}
 
-	w := &initWriter{out: c.app.Stdout, dir: dir, force: true}
+	w := &initWriter{out: c.app.Stdout, dir: dir, version: c.app.Version, force: true}
 	if err := w.ensureAgents(); err != nil {
 		return err
 	}
@@ -147,7 +148,7 @@ func (c *command) runInit(harnesses []string, site string, force bool) error {
 		return fmt.Errorf("create %s: %w", dir, err)
 	}
 
-	w := &initWriter{out: c.app.Stdout, dir: dir, force: force}
+	w := &initWriter{out: c.app.Stdout, dir: dir, version: c.app.Version, force: force}
 	cfg := loaded.Config
 	if err := w.writeFile(filepath.Join(dir, config.ProjectFile), templates.TemplateConfig); err != nil {
 		return err
@@ -309,19 +310,24 @@ func (w *initWriter) ensureGitignore(extra []string) error {
 // no block gets one appended; a file written by an older init has its copy of
 // the template wrapped in place instead of duplicated.
 func (w *initWriter) ensureAgents() error {
-	path := filepath.Join(w.dir, agentsFile)
-	body, err := templates.Render(templates.TemplateAgents, templates.Data{})
+	copies, err := managed.Copies()
 	if err != nil {
 		return err
 	}
+	block, ok := agentsCopy(copies)
+	if !ok {
+		return errors.New("managed copies have no AGENTS.md block")
+	}
+	stamped := managed.Stamp(block.Want, w.version)
+	path := filepath.Join(w.dir, agentsFile)
 	content, err := os.ReadFile(path) //nolint:gosec // project file
 	if errors.Is(err, fs.ErrNotExist) {
-		return w.writeFileBytes(path, []byte("# Agents\n\n"+agentsBlock(string(body))))
+		return w.writeFileBytes(path, []byte("# Agents\n\n"+agentsBlock(string(stamped))))
 	}
 	if err != nil {
 		return fmt.Errorf("read %s: %w", agentsFile, err)
 	}
-	next, changed, err := mergeAgentsBlock(string(content), string(body))
+	next, changed, err := mergeAgentsBlock(string(content), string(block.Want), string(stamped))
 	if err != nil {
 		return err
 	}
@@ -336,24 +342,41 @@ func (w *initWriter) ensureAgents() error {
 	return nil
 }
 
-// agentsBlock wraps the rendered instructions in the markers init owns.
+// agentsCopy finds the managed AGENTS.md block in the copy list.
+func agentsCopy(copies []managed.Copy) (managed.Copy, bool) {
+	for _, entry := range copies {
+		if entry.Kind == managed.KindAgentsBlock {
+			return entry, true
+		}
+	}
+	return managed.Copy{}, false
+}
+
+// agentsBlock wraps the stamped notice and instructions in the markers init
+// owns.
 func agentsBlock(body string) string {
 	return agentsBlockBegin + "\n" +
-		agentsNotice + "\n\n" +
 		strings.TrimSpace(body) + "\n" +
 		agentsBlockEnd + "\n"
 }
 
 // mergeAgentsBlock replaces the managed block in content or appends one. It
-// reports whether the result differs from what was there.
-func mergeAgentsBlock(content, body string) (string, bool, error) {
+// reports whether the result differs from what was there. body is the
+// instructions without a stamp, and stamped is this binary's notice plus the
+// same instructions. A block whose instructions already match is left alone, so
+// a stamp-only difference never rewrites the file.
+func mergeAgentsBlock(content, body, stamped string) (string, bool, error) {
 	body = strings.TrimSpace(body)
 	begin := strings.Index(content, agentsBlockBegin)
 	end := strings.Index(content, agentsBlockEnd)
 	switch {
 	case begin >= 0 && end > begin:
+		existing := content[begin+len(agentsBlockBegin) : end]
+		if bytes.Equal(managed.Body([]byte(existing), managed.KindAgentsBlock), []byte(body)) {
+			return content, false, nil
+		}
 		end += len(agentsBlockEnd)
-		block := agentsBlock(body)
+		block := agentsBlock(stamped)
 		merged := content[:begin] + strings.TrimRight(block, "\n") + content[end:]
 		return merged, merged != content, nil
 	case begin >= 0 || end >= 0:
@@ -363,11 +386,11 @@ func mergeAgentsBlock(content, body string) (string, bool, error) {
 		)
 	}
 	if body != "" && strings.Contains(content, body) {
-		block := agentsBlock(body)
+		block := agentsBlock(stamped)
 		wrapped := strings.Replace(content, body, strings.TrimRight(block, "\n"), 1)
 		return ensureTrailingNewline(wrapped), true, nil
 	}
-	return appendAgentsBlock(content, agentsBlock(body)), true, nil
+	return appendAgentsBlock(content, agentsBlock(stamped)), true, nil
 }
 
 // appendAgentsBlock adds the block after the existing text with one blank line
@@ -444,18 +467,23 @@ func (w *initWriter) writeSite(starter templates.Site, project string) error {
 }
 
 // writeSkills writes every embedded skill under .agents/skills. A refresh
-// replaces stale skill files; init keeps its create-or-skip behavior.
+// replaces stale skill files; init keeps its create-or-skip behavior. A copy
+// whose body already matches keeps its existing stamp, so an update does not
+// touch a file only to record a new version.
 func (w *initWriter) writeSkills(refresh bool) error {
-	for _, skill := range templates.SkillNames() {
-		content, err := templates.Render(templates.SkillFile(skill), templates.Data{})
-		if err != nil {
-			return err
+	copies, err := managed.Copies()
+	if err != nil {
+		return err
+	}
+	for _, entry := range copies {
+		if entry.Kind != managed.KindSkill {
+			continue
 		}
-		path := filepath.Join(w.dir, ".agents", "skills", templates.SkillName(skill), "SKILL.md")
 		if refresh {
-			err = w.refreshFileBytes(path, content)
+			err = w.refreshManaged(entry)
 		} else {
-			err = w.writeFileBytes(path, content)
+			path := filepath.Join(w.dir, filepath.FromSlash(entry.Path))
+			err = w.writeFileBytes(path, managed.Stamp(entry.Want, w.version))
 		}
 		if err != nil {
 			return err
@@ -528,7 +556,7 @@ func (w *initWriter) linkOrCopy(source, link, skill string) error {
 	if err := fsx.MkdirAll(link); err != nil {
 		return fmt.Errorf("create %s: %w", link, err)
 	}
-	if err := fsx.WriteFile(filepath.Join(link, "SKILL.md"), content); err != nil {
+	if err := fsx.WriteFile(filepath.Join(link, "SKILL.md"), managed.Stamp(content, w.version)); err != nil {
 		return fmt.Errorf("write %s: %w", link, err)
 	}
 	writef(w.out, "copied   %s (symlink failed)\n", rel)
@@ -563,26 +591,27 @@ func (w *initWriter) writeFileBytes(path string, content []byte) error {
 	return nil
 }
 
-// refreshFileBytes writes the latest bytes, creating a missing file, leaving
-// equal content alone, and replacing stale content. The reported state tells a
-// replacement apart from a creation.
-func (w *initWriter) refreshFileBytes(path string, content []byte) error {
+// refreshManaged writes one skill copy, creating a missing file, leaving a
+// matching body alone, and replacing stale content with a fresh stamp. The
+// reported state tells a replacement apart from a creation.
+func (w *initWriter) refreshManaged(entry managed.Copy) error {
+	path := filepath.Join(w.dir, filepath.FromSlash(entry.Path))
 	rel := relative(w.dir, path)
 	existing, err := os.ReadFile(path) //nolint:gosec // project file
 	if errors.Is(err, fs.ErrNotExist) {
-		return w.writeFileBytes(path, content)
+		return w.writeFileBytes(path, managed.Stamp(entry.Want, w.version))
 	}
 	if err != nil {
 		return fmt.Errorf("read %s: %w", rel, err)
 	}
-	if bytes.Equal(existing, content) {
+	if bytes.Equal(managed.Body(existing, entry.Kind), entry.Want) {
 		writef(w.out, "unchanged %s\n", rel)
 		return nil
 	}
 	if err := fsx.MkdirAll(filepath.Dir(path)); err != nil {
 		return fmt.Errorf("create %s: %w", filepath.Dir(path), err)
 	}
-	if err := fsx.WriteFile(path, content); err != nil {
+	if err := fsx.WriteFile(path, managed.Stamp(entry.Want, w.version)); err != nil {
 		return fmt.Errorf("write %s: %w", path, err)
 	}
 	writef(w.out, "updated  %s\n", rel)

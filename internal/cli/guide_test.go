@@ -143,7 +143,7 @@ func TestInitAgentsBlockUnchanged(t *testing.T) {
 	rendered, err := templates.Render(templates.TemplateAgents, templates.Data{})
 	require.NoError(t, err)
 	wantBlock := "<!-- good-vibes:begin -->\n" +
-		"<!-- Managed by `good-vibes init`. Edits inside this block are overwritten. -->\n\n" +
+		"<!-- Managed by good-vibes v0.1.0. Edits inside this block are overwritten. -->\n\n" +
 		strings.TrimSpace(string(rendered)) + "\n<!-- good-vibes:end -->"
 	assert.Contains(t, string(content), wantBlock)
 	assert.NotContains(t, string(content), "good-vibes guide <step>",

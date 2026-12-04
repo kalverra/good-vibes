@@ -8,6 +8,7 @@ related: [getting-started, install, commands]
 covers:
   - internal/cli/guide.go
   - internal/cli/skills.go
+  - internal/managed
   - internal/templates/files/agents.md
   - internal/templates/files/guide/bare.md
   - internal/templates/files/skills
@@ -121,6 +122,22 @@ they saw before.
 
 On an `install` or `remove`, the rule applies per file. A hand-written `gv-propose/SKILL.md` without the marker is never
 touched; only `--force` replaces it.
+
+## Version stamps
+
+A repo copy records the release that wrote its text. A repo skill carries one HTML comment on the first line after its
+front matter, `<!-- good-vibes v0.5.0 -->`. The `AGENTS.md` block carries the version in its managed notice,
+`<!-- Managed by good-vibes v0.5.0. Edits inside this block are overwritten. -->`. Both comments are inert in rendered
+Markdown, and the embedded skill text and `good-vibes guide` output carry no stamp.
+
+The stamp is a fallback, not the first test. To decide whether a copy is out of date, good-vibes compares the text above
+the stamp with the running binary's text. Equal text is current whatever the stamp says, so a commit build and a release
+that ship the same wording never warn. Only a differing body reads the stamp, to say which side is newer: a release tag,
+a pseudo-version, and the binary's own version are compared as semantic versions. A build Go cannot stamp, such as a
+commit hash or `dev`, reports that the copies differ instead of guessing a direction.
+
+`good-vibes update` writes a new stamp only when it changes the text or creates a missing copy. A release whose skill
+text did not change leaves the old stamp in place, so the stamp names the version that last changed the copy.
 
 ## Remove
 

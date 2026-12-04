@@ -10,15 +10,33 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/kalverra/good-vibes/internal/fsx"
+	"github.com/kalverra/good-vibes/internal/managed"
 	"github.com/kalverra/good-vibes/internal/templates"
 )
 
-// renderedSkill returns the embedded bytes for a step.
+// renderedSkill returns the bytes init and update write for a step, stamp and
+// all. The test harness reports version 0.1.0.
 func renderedSkill(t *testing.T, step string) string {
 	t.Helper()
 	content, err := templates.Render(templates.SkillFile(step), templates.Data{})
 	require.NoError(t, err)
-	return string(content)
+	return string(managed.Stamp(content, "0.1.0"))
+}
+
+// TestInitLeavesCopiesCurrent checks the stamps init writes match the binary
+// that wrote them, so a fresh repo reports no drift.
+func TestInitLeavesCopiesCurrent(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+
+	report, err := managed.Inspect(h.dir, h.version)
+	require.NoError(t, err)
+
+	require.NotEmpty(t, report.Results)
+	for _, res := range report.Results {
+		assert.Equal(t, managed.Current, res.State, res.Copy.Path)
+	}
 }
 
 // TestUpdateRefreshesOnlyManagedFiles checks update replaces the managed agent
@@ -270,6 +288,39 @@ func TestUpdateSecondRunIsUnchanged(t *testing.T) {
 	}
 	assert.NotContains(t, out, "updated ")
 	assert.NotContains(t, out, "created ")
+}
+
+// TestUpdateLeavesMatchingUnstampedCopiesAlone checks update does not rewrite a
+// copy whose body already matches just to add a stamp. The stamp records the
+// version that last changed the text, so an equal body keeps the old stamp.
+func TestUpdateLeavesMatchingUnstampedCopiesAlone(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+
+	raw, err := templates.Render(templates.SkillFile("propose"), templates.Data{})
+	require.NoError(t, err)
+	skillPath := h.path(".agents", "skills", "gv-propose", "SKILL.md")
+	require.NoError(t, fsx.WriteFile(skillPath, raw))
+
+	rendered, err := templates.Render(templates.TemplateAgents, templates.Data{})
+	require.NoError(t, err)
+	agentsPath := h.path("AGENTS.md")
+	agents := "# Agents\n\n<!-- good-vibes:begin -->\n" +
+		"<!-- Managed by `good-vibes init`. Edits inside this block are overwritten. -->\n\n" +
+		strings.TrimSpace(string(rendered)) + "\n<!-- good-vibes:end -->\n"
+	require.NoError(t, fsx.WriteFile(agentsPath, []byte(agents)))
+
+	out := h.mustRun("update")
+
+	assert.Contains(t, out, "unchanged .agents/skills/gv-propose/SKILL.md")
+	assert.Contains(t, out, "unchanged AGENTS.md")
+	got, err := os.ReadFile(skillPath) //nolint:gosec // test temp path
+	require.NoError(t, err)
+	assert.Equal(t, string(raw), string(got), "an equal skill body keeps its unstamped text")
+	got, err = os.ReadFile(agentsPath) //nolint:gosec // test temp path
+	require.NoError(t, err)
+	assert.Equal(t, agents, string(got), "an equal block keeps its old notice")
 }
 
 // TestInitAndUpdateInstallAreasSkill checks the areas skill lands with init and

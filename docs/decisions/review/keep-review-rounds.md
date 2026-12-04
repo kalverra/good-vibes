@@ -126,8 +126,8 @@ flowchart LR
   prompt, and diff packet, so a later round cannot erase the evidence for why it exists.
 - **Easier:** status readers need no special rule for the final gate. They pick the newest verdict by mtime, with a
   parsed-round tie-break, the same way they handle task and phase reviews.
-- **Harder:** readers must accept two name forms for final verdicts. New files carry `r<k>`; legacy `final-review-<n>.md`
-  files parse at round 0 and stay out of repeat counts.
+- **Harder:** readers must accept two name forms for final verdicts. New files carry `r<k>`; legacy
+  `final-review-<n>.md` files parse at round 0 and stay out of repeat counts.
 - **Harder:** each extra round leaves one more verdict and one more reviewer log in the run folder, a few KB each.
 - **Revisit:** whether pre-change runs should be backfilled from worker logs, and whether handoff reviews would need
   round names if they ever gain a round loop.
@@ -155,18 +155,20 @@ flowchart LR
   final gate's artifacts changed.
 - Legacy runs remain readable without a migration. Their old verdict loads as round 0, `runview` still returns it, and
   their earlier rounds cannot be reconstructed from the run folder.
-- Doc re-ask files sit outside the repeat count because the analyze pattern requires a whole-review name; the
-  `-docs.md` suffix does not match.
+- Doc re-ask files sit outside the repeat count because the analyze pattern requires a whole-review name; the `-docs.md`
+  suffix does not match.
 
 ## Follow-ups
 
 - Decide whether to recover round-one final findings for pre-change runs from their final worker logs, or declare those
   runs permanently partial. The proposal measured about 170 findings across 52 runs.
-- Use the new round record to compare doc findings before and after `docs-for-their-readers` lands, which is the question
-  that motivated this change.
+- Use the new round record to compare doc findings before and after `docs-for-their-readers` lands, which is the
+  question that motivated this change.
 - Clear the pre-existing `summary-short` docs lint warning in `docs/decisions/release/build-version.md`.
 - Add a `runview` case for a legacy verdict and a new verdict with the same mtime, so the fallback path is pinned.
 
 ## Docs checked
 
-- docs/guides/herdr.md — still true: it names agents (`<slug>-final-reviewer`) and says a review pill opens the newest final verdict. Both hold, because `runview` still picks the newest verdict and the agent names did not change. It names no final verdict file. (claude@claude-sonnet-5-5)
+- docs/guides/herdr.md — still true: it names agents (`<slug>-final-reviewer`) and says a review pill opens the newest
+  final verdict. Both hold, because `runview` still picks the newest verdict and the agent names did not change. It
+  names no final verdict file. (claude@claude-sonnet-5-5)
