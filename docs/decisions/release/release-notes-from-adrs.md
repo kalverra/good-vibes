@@ -1,4 +1,100 @@
-# Close-out
+---
+id: adr-release-notes-from-adrs
+title: Build release notes from the ADRs
+type: decision
+summary: Add a release notes command that finds the ADRs added between two refs, using git rather than `closed` dates so a release holds exactly what its tag holds.
+area: release
+touched:
+    - .agents/skills/gv-propose
+    - .github/workflows
+    - .goreleaser.yaml
+    - GLOSSARY.md
+    - internal/change
+    - internal/check
+    - internal/cli
+    - internal/docs
+    - internal/gitx
+    - internal/templates
+    - internal/templates/files
+    - internal/templates/files/skills/propose
+related:
+    - agent-access
+    - change-files
+    - change-lifecycle
+    - commands
+    - doc-front-matter
+    - git-hooks
+    - glossary
+    - living-docs
+    - orchestrated-runs
+    - release
+closed: "2026-12-04"
+---
+
+# Build release notes from the ADRs
+
+## Context
+
+GoReleaser builds the changelog from commit subjects and drops commits that start with `docs:`, `test:`, `ci:`, or
+`chore:`. This repo does not use those prefixes, so the filter drops nothing. A release would list hundreds of subjects
+such as "Shrink the start plan characterization test". `main` has 667 commits and no tag.
+
+The repo already has a better record. Every change closes into one ADR with a title, a one-sentence summary, a `closed`
+date, an `area`, and a `replaces` list. That is what a reader of release notes wants: what changed and why, grouped by
+subject.
+
+```mermaid
+flowchart LR
+  COMMITS[667 commit subjects] -->|unfiltered| NOTES[release notes: noise]
+  ADRS[ADRs: title, summary, area, closed] -.->|unused| NOTES
+```
+
+## Goals and non-goals
+
+**Why now:** the first team release needs notes people will read, and every later release repeats the need.
+
+**Success looks like:**
+
+- One command prints notes for a range of tags, built from the ADRs that closed in that range, grouped by area.
+- Each entry gives the title, the summary, and a link to the ADR.
+- An ADR that replaces another says so, so a reader sees what was reversed.
+- Changes marked as breaking get their own section at the top.
+- The release workflow uses this output as the GitHub release body.
+- Any repo using good-vibes can run the same command for its own releases.
+
+**Non-goals:**
+
+- Versioning or tagging. That is `release-cadence`.
+- Listing commits that close no change. A small fix with no ADR does not appear.
+- A `CHANGELOG.md` file. The GitHub release and the ADRs are the record.
+
+## Decision
+
+```mermaid
+flowchart LR
+  subgraph Before
+    BC[commits] --> BG[GoReleaser changelog] --> BR[release body]
+  end
+  subgraph After
+    AT[tag range] --> AA[ADRs added in range]:::new
+    AA --> AN[good-vibes release notes]:::new
+    AN --> AR[release body]
+  end
+  classDef new stroke-width:3px
+```
+
+Add a release notes command that finds the ADRs added between two refs, using git rather than `closed` dates so a
+release holds exactly what its tag holds. Add a way for a proposal to mark itself as breaking, carried into the ADR. The
+release workflow passes the output to GoReleaser as the release notes.
+
+**Why this way.** ADRs are curated, one per change, and already say why. Switching the team to conventional commits
+would need a new habit and still gives one line per commit, not per change. Hand-written notes skip releases.
+
+**Why `medium` complexity.** It joins git history with the ADR record, adds a front-matter field that flows from
+proposal to ADR, and wires the release workflow.
+
+**Why `low` risk.** It only produces text, a wrong note is easy to fix on the release page, and tests can pin the output
+for a fixture repo.
 
 ## Overview
 
@@ -88,3 +184,11 @@ flowchart LR
   code-span budget, and `change-files.md` has a hand-reference warning.
 - **Decide the first release's length.** With no earlier tag, `v0.1.0` lists every ADR; if the body is too long, decide
   whether the first release needs a hand-trimmed body or a shortened preview.
+
+## Docs checked
+
+- docs/concepts/change-lifecycle.md — updated
+- docs/concepts/living-docs.md — still true: it explains the docs model, lint rules, maps, and generated regions, and sends the field list to the front matter reference, which this change updated. The diff adds `ParseDoc`, `PlanRelease`, and a decision-only `breaking` field with a lint rule. None of that changes a rule the doc states. The decision-only field rule follows the same shape as `closed`, `tickets`, and `builds_on`, which the doc leaves to the reference. Release notes read ADRs but do not alter how living docs, the ADR map, or `docs for` work. (docs:claude@claude-sonnet-5-5)
+- docs/concepts/orchestrated-runs.md — still true: it covers the run loop, gates, worktrees, handoffs, and close-out. The gitx additions (`PreviousTag`, `RevFiles.ReadFiles`) serve only `good-vibes release notes` and touch no worktree, checkpoint, or run behavior the doc describes. `done` still folds the close-out into the ADR as before, now with one more copied field, and the doc states no field list. (docs:claude@claude-sonnet-5-5)
+- docs/guides/agent-access.md — still true: it describes `guide`, the stubs, repo-skill precedence, and version stamps. The diff adds one rule to the embedded `propose` skill text. The guide never quotes skill content, since the stub holds no flow text and `guide propose` prints the live text. The skill list and names are unchanged. (docs:claude@claude-sonnet-5-5)
+- docs/guides/git-hooks.md — still true: it says the pre-commit and pre-push checks cover proposals, designs, the TODO grammar, and doc lint, without listing proposal rules. The new `breaking` finding is one more proposal check that rides that coverage. The fast and full split, the bypass advice, and the CI job are unchanged. (docs:claude@claude-sonnet-5-5)
