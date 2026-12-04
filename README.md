@@ -22,6 +22,57 @@ And it does all this on a budget. Orchestrators that have agents spawn armies of
 mostly [they](https://arxiv.org/abs/2611.33893) [burn](https://www.vals.ai/blogs/multi-agent-vibe-code-bench)
 [tokens](https://arxiv.org/abs/2601.13295). `good-vibes` focuses on quality while keeping costs low.
 
+## Quickstart
+
+### 1. Install
+
+```sh
+brew install kalverra/tap/good-vibes
+# or: go install github.com/kalverra/good-vibes/cmd/good-vibes@latest
+```
+
+Optionally install user-level skill stubs once so your agents can use `good-vibes` in any repo (even without `init`):
+
+```sh
+good-vibes skills install
+```
+
+See [install](docs/guides/install.md) (`go get -tool`, `mise`, `gv` alias) and
+[agent access](docs/guides/agent-access.md).
+
+### 2. Set up a repo
+
+```sh
+good-vibes init --harness claude
+```
+
+(`--harness claude` adds `.claude/skills/` symlinks; omit it if you only use Codex, OpenCode, or Antigravity.)
+
+- **New repo:** Scaffolds `good-vibes.toml`, `rumdl.toml`, `ARCHITECTURE.md`, `GLOSSARY.md`, `AGENTS.md`,
+  `.agents/skills/gv-*/`, `changes/`, and `docs/`. Ask your agent to run **`gv-configure`** once your toolchain is in
+  place.
+- **Existing repo:** Safe to run in place — existing files are never overwritten (without `--force`), and `AGENTS.md`
+  keeps your content outside the managed block. Next, ask your agent to run **`gv-configure`** so it inspects your
+  manifests, scripts, and CI to wire up verify and final-gate checks, then run `good-vibes docs index` once any existing
+  docs carry front matter.
+- **After upgrading the binary:** Run `good-vibes update` to refresh the managed `AGENTS.md` block and repo skills
+  without touching your config or docs.
+
+### 3. Run a change
+
+```sh
+good-vibes propose rate-limit-api                  # scaffold proposal.md (or ask your agent for gv-propose)
+good-vibes accept rate-limit-api --by adam,sam     # record human sign-off
+good-vibes design rate-limit-api                   # scaffold, then run again to validate design.md
+good-vibes implement rate-limit-api --style orchestrated
+```
+
+An orchestrated run executes every phase in a worktree, runs your verify and final gates, auto-closes the change into
+`docs/decisions/rate-limit-api.md`, and opens the landing screen. For a single interactive session, omit
+`--style orchestrated`, then close manually with `good-vibes check` and `good-vibes done rate-limit-api`.
+
+See [getting started](docs/guides/getting-started.md) for the full walkthrough.
+
 ## How It Works
 
 ```mermaid
@@ -151,57 +202,6 @@ See [Orchestrated runs](docs/concepts/orchestrated-runs.md) and
   docs covering a file and the ADRs behind it via `covers`, `touched`, and git history.
 
 See [Living docs](docs/concepts/living-docs.md).
-
-## Quickstart
-
-### 1. Install
-
-```sh
-brew install kalverra/tap/good-vibes
-# or: go install github.com/kalverra/good-vibes/cmd/good-vibes@latest
-```
-
-Optionally install user-level skill stubs once so your agents can use `good-vibes` in any repo (even without `init`):
-
-```sh
-good-vibes skills install
-```
-
-See [install](docs/guides/install.md) (`go get -tool`, `mise`, `gv` alias) and
-[agent access](docs/guides/agent-access.md).
-
-### 2. Set up a repo
-
-```sh
-good-vibes init --harness claude
-```
-
-(`--harness claude` adds `.claude/skills/` symlinks; omit it if you only use Codex, OpenCode, or Antigravity.)
-
-- **New repo:** Scaffolds `good-vibes.toml`, `rumdl.toml`, `ARCHITECTURE.md`, `GLOSSARY.md`, `AGENTS.md`,
-  `.agents/skills/gv-*/`, `changes/`, and `docs/`. Ask your agent to run **`gv-configure`** once your toolchain is in
-  place.
-- **Existing repo:** Safe to run in place — existing files are never overwritten (without `--force`), and `AGENTS.md`
-  keeps your content outside the managed block. Next, ask your agent to run **`gv-configure`** so it inspects your
-  manifests, scripts, and CI to wire up verify and final-gate checks, then run `good-vibes docs index` once any existing
-  docs carry front matter.
-- **After upgrading the binary:** Run `good-vibes update` to refresh the managed `AGENTS.md` block and repo skills
-  without touching your config or docs.
-
-### 3. Run a change
-
-```sh
-good-vibes propose rate-limit-api                  # scaffold proposal.md (or ask your agent for gv-propose)
-good-vibes accept rate-limit-api --by adam,sam     # record human sign-off
-good-vibes design rate-limit-api                   # scaffold, then run again to validate design.md
-good-vibes implement rate-limit-api --style orchestrated
-```
-
-An orchestrated run executes every phase in a worktree, runs your verify and final gates, auto-closes the change into
-`docs/decisions/rate-limit-api.md`, and opens the landing screen. For a single interactive session, omit
-`--style orchestrated`, then close manually with `good-vibes check` and `good-vibes done rate-limit-api`.
-
-See [getting started](docs/guides/getting-started.md) for the full walkthrough.
 
 ## Docs
 
