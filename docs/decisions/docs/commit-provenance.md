@@ -102,8 +102,8 @@ the gaps above.
 
 **Non-goals:**
 
-- Commit types and the subject format. [conventional-commits](../../../changes/conventional-commits/proposal.md) covers
-  them and builds on this change.
+- Commit types and the subject format. [conventional-commits](../runs/conventional-commits.md) covers them and builds on
+  this change.
 - Changing a repo's merge settings. good-vibes reports a squash setting that buries trailers and says how to fix it. A
   person decides.
 - Requiring squash, merge, or rebase. The docs say that merge and rebase keep the full per-task history, and that under

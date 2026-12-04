@@ -70,6 +70,14 @@ func newHarness(t *testing.T) *harness {
 	dir := t.TempDir()
 	return &harness{
 		t: t, dir: dir, home: t.TempDir(), out: &bytes.Buffer{}, version: "0.1.0", env: []string{},
+		// Default to a fixed catalog so no test starts an installed harness
+		// binary. A test that needs a failure or its own catalog overrides it.
+		discover: func(context.Context, discover.Options) ([]discover.HarnessInfo, error) {
+			return []discover.HarnessInfo{
+				{Name: "claude", Installed: true, Models: []string{"sonnet", "opus"}},
+				{Name: "opencode", Installed: true, Models: []string{"gpt-5"}},
+			}, nil
+		},
 		prices: func(context.Context, pricing.Options) (*pricing.Catalog, error) {
 			return pricing.New(nil), nil
 		},
