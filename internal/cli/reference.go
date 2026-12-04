@@ -331,7 +331,7 @@ var referenceLong = map[string]string{
 			"check reports a `generated` error when a marked doc region is out of",
 			"date or its generator fails, and a warning when a configured generator",
 			"has no region. The rule runs only without `--fast`, because a generator",
-			"may compile code. See [generated doc regions](config.md#generated-doc-regions).",
+			"may compile code. See [generated doc regions](../concepts/living-docs.md#generated-regions).",
 		),
 		para(
 			"check reports a `names-<name>` finding for a code span that names",
@@ -912,7 +912,7 @@ var referenceLong = map[string]string{
 			"generator fails, which is the form to put in CI and a verify check. The",
 			"full `good-vibes check` reports the same drift as the `generated` rule;",
 			"`check --fast` skips it because a generator may compile code. See",
-			"[generated doc regions](config.md#generated-doc-regions).",
+			"[generated doc regions](../concepts/living-docs.md#generated-regions).",
 		),
 	),
 	"docs names": ref(

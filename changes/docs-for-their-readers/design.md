@@ -411,7 +411,7 @@ Complexity: medium (three generators over the defaults file, the run record, and
 
 Risk: low (drift check and golden tests; the sources are comments the compiler keeps next to the code)
 
-- [ ] Generate `docs/reference/config.md` whole from the embedded defaults and schema, moving its prose into the
+- [x] Generate `docs/reference/config.md` whole from the embedded defaults and schema, moving its prose into the
       defaults file's comments and the layering narrative into `docs/concepts/living-docs.md` or a new concept link.
 - [ ] Generate `docs/reference/run-state.md` from the run record's fields and `docs/reference/doc-front-matter.md` from
       the front-matter fields and lint rules, moving their prose into doc comments.

@@ -119,6 +119,39 @@ func TestWriteCommandsLongHelpAndKeys(t *testing.T) {
 	assert.Contains(t, doc, "#### Landing recovery keys")
 }
 
+func TestWriteConfig(t *testing.T) {
+	t.Parallel()
+	src, err := os.ReadFile(filepath.Join("..", "..", defaultsPath))
+	require.NoError(t, err)
+	var out strings.Builder
+	require.NoError(t, renderConfig(string(src), &out))
+	doc := out.String()
+
+	assert.Contains(t, doc, "## Keys")
+	assert.Contains(t, doc, "| `implement.final.docs_pass` |")
+	assert.Contains(t, doc, "## Verify gate")
+	assert.Contains(t, doc, "## High-level docs")
+	assert.Contains(t, doc, "[configuration layers](../concepts/configuration.md#layers)")
+	assert.NotContains(t, doc, configKeysPlaceholder)
+	assert.NotContains(t, doc, "# docgen:config")
+}
+
+func TestRunConfigRejectsArgs(t *testing.T) {
+	t.Parallel()
+	require.Error(t, run([]string{"config", "extra"}, strings.NewReader(""), io.Discard))
+}
+
+func TestDocBlockAndStripComment(t *testing.T) {
+	t.Parallel()
+	src := "before\n# docgen:config-begin\n# ## Keys\n#\n# body\n# docgen:config-end\nafter\n"
+	block, err := docBlock(src, configDocBegin, configDocEnd)
+	require.NoError(t, err)
+	assert.Equal(t, "# ## Keys\n#\n# body\n", block)
+	assert.Equal(t, "## Keys", stripComment("# ## Keys"))
+	assert.Empty(t, stripComment("#"))
+	assert.Equal(t, "body", stripComment("#body"))
+}
+
 func TestRunNames(t *testing.T) {
 	t.Parallel()
 	tests := []struct {

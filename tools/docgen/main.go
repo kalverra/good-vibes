@@ -4,6 +4,7 @@
 // good-vibes.toml.
 //
 //	docgen commands
+//	docgen config
 //	docgen config-keys
 //	docgen names commands
 //	docgen sample toml
@@ -45,6 +46,15 @@ const defaultsPath = "internal/config/defaults.toml"
 const (
 	extraBegin = "# docgen:keys-begin"
 	extraEnd   = "# docgen:keys-end"
+)
+
+// configDocBegin and configDocEnd fence the configuration reference's prose in
+// defaults.toml. The prose sits beside the settings it describes, and
+// docgen config renders it with the generated key table.
+const (
+	configDocBegin        = "# docgen:config-begin"
+	configDocEnd          = "# docgen:config-end"
+	configKeysPlaceholder = "{{CONFIG_KEYS}}"
 )
 
 // tableGroup selects the commands for one doc section. The Changes section
@@ -114,7 +124,7 @@ func (e *findingsError) Error() string {
 func run(args []string, stdin io.Reader, stdout io.Writer) error {
 	if len(args) == 0 {
 		return errors.New(
-			"usage: docgen commands | docgen config-keys | " +
+			"usage: docgen commands | docgen config | docgen config-keys | " +
 				"docgen names <vocabulary> | docgen sample <language> | " +
 				"docgen example <dir> <ExampleName>",
 		)
@@ -122,6 +132,8 @@ func run(args []string, stdin io.Reader, stdout io.Writer) error {
 	switch args[0] {
 	case "commands":
 		return runCommands(args[1:], stdout)
+	case "config":
+		return runConfig(args[1:], stdout)
 	case "config-keys":
 		return runConfigKeys(args[1:], stdout)
 	case "names":
@@ -132,7 +144,7 @@ func run(args []string, stdin io.Reader, stdout io.Writer) error {
 		return runExample(args[1:], stdout)
 	default:
 		return fmt.Errorf(
-			"unknown generator %q; want commands, config-keys, names, sample, or example",
+			"unknown generator %q; want commands, config, config-keys, names, sample, or example",
 			args[0],
 		)
 	}
@@ -501,12 +513,95 @@ func commandUsage(path []string, cmd *cobra.Command) string {
 	return strings.TrimSpace(name + " " + flagSummary(cmd))
 }
 
+// runConfig prints the whole configuration reference: the prose block from
+// defaults.toml with the generated key table in place of its placeholder.
+func runConfig(args []string, stdout io.Writer) error {
+	if len(args) > 0 {
+		return fmt.Errorf("config takes no arguments, got %q", strings.Join(args, " "))
+	}
+	return writeConfig(stdout)
+}
+
+// writeConfig renders the configuration reference from the doc block in
+// defaults.toml. The key table comes from the schema and the key comments
+// above, so a key's name, default, and meaning never drift from the settings a
+// reader can set. The prose that describes behavior lives beside the settings
+// it describes.
+func writeConfig(stdout io.Writer) error {
+	src, err := os.ReadFile(defaultsPath)
+	if err != nil {
+		return fmt.Errorf("read %s: %w", defaultsPath, err)
+	}
+	return renderConfig(string(src), stdout)
+}
+
+// renderConfig renders the doc block in src. It is separate from writeConfig
+// so a test can read the defaults from the test's working directory.
+func renderConfig(src string, stdout io.Writer) error {
+	block, err := docBlock(src, configDocBegin, configDocEnd)
+	if err != nil {
+		return err
+	}
+	var out strings.Builder
+	for line := range strings.SplitSeq(block, "\n") {
+		text := stripComment(line)
+		if strings.TrimSpace(text) == configKeysPlaceholder {
+			if err := writeConfigKeys(src, &out); err != nil {
+				return err
+			}
+			continue
+		}
+		out.WriteString(text)
+		out.WriteByte('\n')
+	}
+	_, err = io.WriteString(stdout, strings.TrimRight(out.String(), "\n")+"\n")
+	return err
+}
+
+// docBlock returns the text between two marker lines in src.
+func docBlock(src, begin, end string) (string, error) {
+	_, rest, ok := strings.Cut(src, begin)
+	if !ok {
+		return "", fmt.Errorf("%s: missing %s marker", defaultsPath, begin)
+	}
+	block, _, ok := strings.Cut(rest, end)
+	if !ok {
+		return "", fmt.Errorf("%s: missing %s marker", defaultsPath, end)
+	}
+	return strings.Trim(block, "\n") + "\n", nil
+}
+
+// stripComment removes the leading "#" and one space that make a doc line a
+// TOML comment.
+func stripComment(line string) string {
+	switch {
+	case line == "#":
+		return ""
+	case strings.HasPrefix(line, "# "):
+		return line[2:]
+	case strings.HasPrefix(line, "#"):
+		return line[1:]
+	default:
+		return line
+	}
+}
+
 // runConfigKeys prints the config key table.
 func runConfigKeys(args []string, stdout io.Writer) error {
 	if len(args) > 0 {
 		return fmt.Errorf("config-keys takes no arguments, got %q", strings.Join(args, " "))
 	}
-	rows, err := configKeyRows()
+	src, err := os.ReadFile(defaultsPath)
+	if err != nil {
+		return fmt.Errorf("read %s: %w", defaultsPath, err)
+	}
+	return writeConfigKeys(string(src), stdout)
+}
+
+// writeConfigKeys renders the key table from a defaults file's source, so a
+// caller that already read the file does not read it twice.
+func writeConfigKeys(src string, stdout io.Writer) error {
+	rows, err := configKeyRowsFrom(src)
 	if err != nil {
 		return err
 	}
@@ -653,19 +748,15 @@ func flagLabel(flag *pflag.Flag) string {
 	return "[--" + flag.Name + value + "]"
 }
 
-// configKeyRows reads the config schema and the embedded defaults and returns
-// the key table. Every schema key must get exactly one row; a key with no
-// default line is documented by the fenced block at the end of defaults.toml.
-func configKeyRows() ([]keyRow, error) {
-	src, err := os.ReadFile(defaultsPath)
-	if err != nil {
-		return nil, fmt.Errorf("read %s: %w", defaultsPath, err)
-	}
+// configKeyRowsFrom reads the config schema and returns the key table for one
+// defaults file's source. Every schema key must get exactly one row; a key with
+// no default line is documented by the fenced block at the end of defaults.toml.
+func configKeyRowsFrom(src string) ([]keyRow, error) {
 	keys, err := config.Keys()
 	if err != nil {
 		return nil, err
 	}
-	return buildKeyRows(string(src), keys)
+	return buildKeyRows(src, keys)
 }
 
 // buildKeyRows assembles the table in schema order. Concrete keys take their

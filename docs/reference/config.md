@@ -2,44 +2,23 @@
 id: config
 title: Configuration
 type: reference
-summary: The config layers, keys, defaults, and override rules.
+summary: The config keys, their defaults, and the rules that override them.
 tags: [config]
 covers:
   - internal/config
-budget:
-  max_lines: 936
-  reason: Each section maps to one config table; splitting it would break the key tables and their anchors, including pre-checks, close-out, publishing, generated-file, and ADR-area entries, plus the pinning note.
+related: [configuration]
+generated: true
 ---
 
 # Configuration
 
+<!-- good-vibes:generated config -->
 good-vibes reads TOML from several layers. Later layers win. `good-vibes config show --origin` prints the merged values
-and the layer that supplied each one.
-
-## Layers
-
-1. Embedded defaults
-2. `~/.config/good-vibes/config.toml` (user)
-3. `good-vibes.toml` (project, committed)
-4. `good-vibes.local.toml` (personal, gitignored)
-5. `GOOD_VIBES_*` environment variables
-6. Named profile (`implement.profile` or `--profile`)
-7. `--set key=value` flags
-
-Environment variables are upper-cased, and `__` separates sections: `GOOD_VIBES_FLOW__REQUIRE_ACCEPT=true`.
-
-A named profile overlays `implement.profiles.<name>.*` as plain `implement.*` values. It goes after files and env,
-before flags. An explicit profile beats an env value; a `--set` flag still wins. Profiles merge by key across layers, so
-a project file can tune one setting of a profile defined in the user config.
-`good-vibes config show --origin --profile <name>` shows which keys the profile set. An unknown profile fails and lists
-the profiles that are defined.
-
-On macOS the user file is `~/.config/good-vibes/config.toml`. Set `XDG_CONFIG_HOME` to use a different root. Linux
-already uses the XDG path, and Windows uses `%AppData%\good-vibes\config.toml`.
+and the layer that supplied each one. See [configuration layers](../concepts/configuration.md#layers) for the order,
+environment names, and profile rules.
 
 ## Keys
 
-<!-- good-vibes:generated config-keys -->
 | Key | Default | Meaning |
 |---|---|---|
 | `min_version` | `""` | Old binaries refuse to run when the project requires a newer version. |
@@ -149,7 +128,6 @@ already uses the XDG path, and Windows uses `%AppData%\good-vibes\config.toml`.
 | `implement.rating_pairs.<level>` |  | Maps `low`, `medium`, or `high` to the name of a pair in `implement.pairs` |
 | `implement.complexity.<level>.*` |  | Round-budget overrides for `low`, `medium`, or `high` complexity: `max_rounds` |
 | `implement.risk.<level>.*` |  | Cadence and final-gate overrides for `low`, `medium`, or `high` risk: `review_cadence` and `final.*` |
-<!-- good-vibes:end config-keys -->
 
 `implement.verify` and `implement.final.verify` are tables; their keys are listed here, and [Verify gate](#verify-gate)
 and [Final gate](#final-gate) explain the checks, budgets, and environment.
@@ -965,35 +943,6 @@ everything under it; a file entry covers the directory that holds it. Every coun
 whatever it finds, so an unmapped package never fails a build. Use `good-vibes docs impact` for the mapped docs a diff
 touched.
 
-## Generated doc regions
-
-A generated region is a span of a doc whose body a command produces. Two HTML comments on their own lines mark it, so
-the markers vanish when the doc renders. The name in the markers is the config table name:
-
-```markdown
-<!-- good-vibes:generated commands -->
-| Command | What it does |
-...
-<!-- good-vibes:end commands -->
-```
-
-```toml
-[docs.generated.commands]
-# Argv, not a shell string. It runs from the project root.
-run = ["go", "run", "./tools/docgen", "commands"]
-timeout = "120s"   # optional; default 60s
-```
-
-A marker inside a code fence or an indented code block is an example, not a region. `run` prints the region body on
-stdout. `good-vibes docs generate` rewrites out-of-date bodies and `good-vibes docs generate --check` reports them
-without writing. Names use lowercase letters, digits, and hyphens. Several regions may share one command with different
-arguments; a shared command runs once per render. Bodies are compared with trailing whitespace trimmed from each line
-and one final newline, so an editor that strips trailing spaces does not cause a diff. A configured generator that no
-doc region uses is a warning, so renaming a region cannot quietly stop its check. A table with an empty `run`, an empty
-argument, or a timeout that is not a positive duration fails to load.
-
-The generator runs in your own repo with your own config, which is the same trust as an `implement.verify` check.
-
 ## High-level docs
 
 A high-level doc is one file that shows the whole system or fixes its words. It sits outside `docs.root`, so the folder
@@ -1056,3 +1005,4 @@ release it follows. Local builds are checked, so a checkout behind the pin is re
 that reports `dev` or `dev-<hash>` has no valid semantic version, so the guard skips it and lets the binary run.
 
 Pin the binary itself with Go's `tool` directive, [mise](https://mise.jdx.dev), or aqua.
+<!-- good-vibes:end config -->

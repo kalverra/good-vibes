@@ -205,8 +205,8 @@ vanish when the doc renders.
 
 The name matches a `[docs.generated.<name>]` table whose `run` argv prints the body and whose optional `timeout` bounds
 one run. It runs from the project root with the project's config, so it can read the code. A marker inside a code fence
-or an indented block is an example, not a region; see
-[the config reference](../reference/config.md#generated-doc-regions).
+or an indented block is an example, not a region. The `[docs.generated.<name>]` key table lives in
+[the config reference](../reference/config.md#keys).
 
 A generated region can also come from a Go example test. `docgen example <dir> <ExampleName>` prints the example's body
 in a `go` fence plus the output its `// Output:` comment expects in a `text` fence, so the sample a reader copies is the

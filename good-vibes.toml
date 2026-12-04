@@ -265,8 +265,10 @@ timeout = "60s"
 run = ["go", "run", "./tools/docgen", "commands"]
 timeout = "120s"
 
-[docs.generated.config-keys]
-run = ["go", "run", "./tools/docgen", "config-keys"]
+[docs.generated.config]
+# The whole configuration reference: prose from defaults.toml, keys and
+# defaults from the schema. Argv, not a shell string.
+run = ["go", "run", "./tools/docgen", "config"]
 timeout = "120s"
 
 [docs.generated.example-code-spans]

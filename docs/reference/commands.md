@@ -294,7 +294,7 @@ changed or removed glossary terms. The rule runs under `--fast` too, so the pre-
 
 check reports a `generated` error when a marked doc region is out of date or its generator fails, and a warning when a
 configured generator has no region. The rule runs only without `--fast`, because a generator may compile code. See
-[generated doc regions](config.md#generated-doc-regions).
+[generated doc regions](../concepts/living-docs.md#generated-regions).
 
 check reports a `names-<name>` finding for a code span that names something absent from that vocabulary. The rule runs
 only without `--fast`, because a list command may compile code. `good-vibes docs names` runs the same rule on every doc.
@@ -1048,7 +1048,8 @@ names select docs.generated tables. --check reports drift and exits non-zero wit
 With no names generate regenerates every region; naming one or more tables runs only those. It prints each changed path.
 `--check` compares without writing and exits `1` when a region is out of date or a generator fails, which is the form to
 put in CI and a verify check. The full `good-vibes check` reports the same drift as the `generated` rule; `check --fast`
-skips it because a generator may compile code. See [generated doc regions](config.md#generated-doc-regions).
+skips it because a generator may compile code. See
+[generated doc regions](../concepts/living-docs.md#generated-regions).
 
 ```sh
 good-vibes docs generate
@@ -1228,5 +1229,4 @@ good-vibes hooks print
 
 `check`, `docs lint`, `docs names`, `docs fences`, and `docs generate --check` exit `1` when they find an error.
 Warnings are printed and exit `0`. Every other command exits `1` on its own failure.
-
 <!-- good-vibes:end commands -->

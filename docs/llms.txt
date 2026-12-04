@@ -10,6 +10,7 @@
 ## Concept
 
 - [Change lifecycle](concepts/change-lifecycle.md): A change moves from a proposal through a design and a close-out to an ADR, the only record it leaves.
+- [Configuration](concepts/configuration.md): good-vibes merges TOML from defaults, user, project, local, env, profiles, and flags.
 - [Implement sessions](concepts/implement-sessions.md): implement picks the next phase, builds a prompt, and starts one harness session.
 - [Living docs](concepts/living-docs.md): docs/ describes the system as it is now and is updated by every change.
 - [Orchestrated runs](concepts/orchestrated-runs.md): A style and optional profile run a worker and reviewers through a change in a worktree, while the binary owns verification, checkpoints, usage accounting, resume, landing parallel lanes, and the final gate.
@@ -35,7 +36,7 @@
 
 - [Change files](reference/change-files.md): The proposal front matter fields and the design TODO, parallel group, and complexity/risk grammar a change must follow.
 - [Commands](reference/commands.md): Every good-vibes command, its flags, and what it writes.
-- [Configuration](reference/config.md): The config layers, keys, defaults, and override rules.
+- [Configuration](reference/config.md): The config keys, their defaults, and the rules that override them.
 - [Doc front matter](reference/doc-front-matter.md): The fields, doc types, and lint rules for files under docs/.
 - [Run state](reference/run-state.md): The saved run record, its blocker fields, and the one read model every run view uses.
 
