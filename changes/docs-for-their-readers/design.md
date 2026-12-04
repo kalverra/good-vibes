@@ -338,7 +338,7 @@ Complexity: low (prose in the shipped templates, one concept doc, the README, an
 
 Risk: medium (the `agents.md` template reaches every repo's managed block on update; template and guide tests pin it)
 
-- [ ] Add the Readers rule to the shipped text: the `agents.md` template's Rules (which also feeds the `guide`
+- [x] Add the Readers rule to the shipped text: the `agents.md` template's Rules (which also feeds the `guide`
       overview), and the `docs`, `propose`, and `design` skill templates, naming each doc type's readers in the `docs`
       skill. Add a Readers section to `docs/concepts/living-docs.md`, the **Planner** term to `GLOSSARY.md`, and one
       line to the README's Document section. Run `good-vibes update` to refresh this repo's `AGENTS.md` block and

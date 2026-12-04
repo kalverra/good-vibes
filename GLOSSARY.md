@@ -26,6 +26,13 @@ _Avoid:_ ticket, issue, item
 
 `design.md`. Says how the change works. Its `## TODO` section is the plan a run follows.
 
+## Planner
+
+The agent that writes a proposal or design. A planner reads the high-level docs, concepts, reference docs, and ADRs, and
+distills what a worker needs into the design.
+
+_Avoid:_ architect, designer
+
 ## Unfilled section
 
 A core proposal or design section that holds only its HTML guidance comment, or a design TODO that still holds the

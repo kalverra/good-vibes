@@ -8,6 +8,9 @@ description: Write a good-vibes design in changes/<slug>/design.md, including th
 
 The design says how the change works. The TODO section says what to do, in order.
 
+You are the planner, the role that reads docs. Read the high-level docs, the docs map, `good-vibes docs for <path>`, and
+past ADRs, then distill what a worker needs into the design. Workers work from the design and rarely read docs.
+
 ## Steps
 
 1. Read `ARCHITECTURE.md` and `GLOSSARY.md` first. The architecture doc shows the boundaries the design has to respect;

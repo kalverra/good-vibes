@@ -16,6 +16,17 @@ covers:
 `docs/` is the part of the repo that tells a person or agent how the system works today. It is not a changelog. A change
 rewrites the docs it invalidates in the same commit as the code.
 
+## Readers
+
+- **People** read the README, guides, and runbooks to use and operate the system.
+- **Planners** read the high-level docs, concepts, reference docs, and ADRs to write proposals and designs.
+
+Workers rarely read docs: the planner distills what they need into the design, and the binary adds the handoffs and
+checks to their prompt. A doc that neither reader needs is a pruning candidate.
+
+Across 581 worker sessions as of 2026-12, workers made no `docs for` calls. In 35 propose and design sessions, planners
+made 466 doc reads and 97 ADR reads against 27 code reads, and ran `docs for` 18 times.
+
 ## Overview
 
 ```mermaid

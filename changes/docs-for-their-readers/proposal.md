@@ -1,6 +1,6 @@
 ---
 slug: docs-for-their-readers
-status: designed
+status: implementing
 created: "2026-12-04"
 summary: Living docs serve people and planning agents, so good-vibes generates what code can produce and moves the rest of doc upkeep from every worker task into one docs pass per change.
 accepted_by:

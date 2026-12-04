@@ -207,8 +207,8 @@ or start screen. `update` refuses a downgrade unless `--allow-downgrade` is pass
   direction but not the full set.
 - `docs/reference/commands.md` hit its line budget after the new prose; its `budget.max_lines` rose from 782 to 793
   across the tasks.
-- Running `update` in this repo stamped the copies with `dev` because `go run` builds without a release version. A
-  later semver binary leaves those stamps alone while the text matches.
+- Running `update` in this repo stamped the copies with `dev` because `go run` builds without a release version. A later
+  semver binary leaves those stamps alone while the text matches.
 
 ## Follow-ups
 
@@ -227,5 +227,8 @@ or start screen. `update` refuses a downgrade unless `--allow-downgrade` is pass
 
 ## Docs checked
 
-- docs/concepts/change-lifecycle.md — still true: it describes change structure checks and the proposal-to-ADR flow; the managed-copy warning is documented in `docs/reference/commands.md` and `docs/guides/git-hooks.md`, and nothing here says `check` reads only change files. (claude@claude-sonnet-5-5)
-- docs/guides/docs-site.md — still true: the `init.go` edits touch the skill and `AGENTS.md` writers, not the Hugo or MkDocs starters or `--site`, so the publishing steps hold. (claude@claude-sonnet-5-5)
+- docs/concepts/change-lifecycle.md — still true: it describes change structure checks and the proposal-to-ADR flow; the
+  managed-copy warning is documented in `docs/reference/commands.md` and `docs/guides/git-hooks.md`, and nothing here
+  says `check` reads only change files. (claude@claude-sonnet-5-5)
+- docs/guides/docs-site.md — still true: the `init.go` edits touch the skill and `AGENTS.md` writers, not the Hugo or
+  MkDocs starters or `--site`, so the publishing steps hold. (claude@claude-sonnet-5-5)

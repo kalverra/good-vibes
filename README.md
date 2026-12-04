@@ -129,6 +129,8 @@ See [Orchestrated runs](docs/concepts/orchestrated-runs.md) and
 
 `docs/` describes the system **as it is today**, not a changelog of how it got there.
 
+- **Written for people and planners.** People read the README, guides, and runbooks; planners read the concepts,
+  reference docs, high-level docs, and ADRs to write proposals and designs. Workers work from the design.
 - **Strict [Diátaxis](https://diataxis.fr) separation.** Documentation is split into `concepts/`, `guides/`,
   `runbooks/`, `reference/`, and `decisions/`, and `good-vibes docs lint` enforces each type's shape and line/span
   budgets.

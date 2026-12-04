@@ -30,19 +30,29 @@ only you can make.
    `covers-overlap` flags same-type docs or unlinked cross-type docs that cover the same paths. Keep `reference/` to
    external contracts (flags, schemas, outputs), not internal control flow.
 
+## Readers
+
+Docs serve two readers:
+
+- **People** read the README, guides, and runbooks to use and operate the system.
+- **Planners** read the high-level docs, concepts, reference docs, and ADRs to write proposals and designs.
+
+Workers rarely read docs. The planner distills what a worker needs into the design, and the binary puts the design, the
+handoffs, and the checks into the worker's prompt. A doc that neither reader needs is a pruning candidate.
+
 ## Doc types
 
 The folders are configured in `good-vibes.toml`. The default split follows Diátaxis:
 
-- `concepts/` — how a part of the system works, and why
-- `guides/` — task-oriented steps for a person using the system
-- `runbooks/` — operating procedures, including rollback
-- `reference/` — exact behavior: flags, endpoints, schemas
-- `decisions/` — one ADR per significant decision, written by `good-vibes done`
+- `concepts/` — how a part of the system works, and why. Read by planners.
+- `guides/` — task-oriented steps for a person using the system. Read by people.
+- `runbooks/` — operating procedures, including rollback. Read by people.
+- `reference/` — exact behavior: flags, endpoints, schemas. Read by planners.
+- `decisions/` — one ADR per significant decision, written by `good-vibes done`. Read by planners.
 
-Three single files sit outside `docs/` and are read first: `README.md` is the project's front door, `ARCHITECTURE.md`
-shows the system as diagrams, and `GLOSSARY.md` fixes the words the code and docs use. All three are configured under
-`[docs.high_level.<name>]`.
+Three single files sit outside `docs/` and are read first: `README.md` is the project's front door, read by people,
+`ARCHITECTURE.md` shows the system as diagrams, and `GLOSSARY.md` fixes the words the code and docs use, both read by
+planners. All three are configured under `[docs.high_level.<name>]`.
 
 ## Docs vs. code comments
 

@@ -51,7 +51,9 @@ The `gv-analyze` skill sits outside the five steps and reads finished run histor
 ### Rules
 
 - Read the change folder before writing code. The design is the contract.
-- Run `good-vibes docs for <path>` before editing unfamiliar code to see the living docs and ADRs that apply.
+- Living docs are for people and planners. A planner reads the high-level docs, the docs map,
+  `good-vibes docs for <path>`, and ADRs, then distills what a worker needs into the design. Workers work from the
+  design.
 - Only the implement flow and the binary tick checkboxes in `design.md`.
 - Leave `design.md` alone while a `good-vibes implement` run is active. The worktree's copy is the truth.
 - `docs/` describes the system as it is now. A change rewrites the docs it invalidates and leaves history to the ADR.

@@ -8,6 +8,9 @@ description: Write a good-vibes proposal in changes/<slug>/proposal.md. Use when
 A proposal explains why a change is worth making and sets the direction. It includes a brief high-level how and why this
 way, saving detailed mechanics for the design.
 
+You are the planner, the role that reads docs. Read the high-level docs, the docs map, `good-vibes docs for <path>`, and
+past ADRs, then distill what a worker needs into the design. Workers work from the design and rarely read docs.
+
 ## Steps
 
 1. Read `ARCHITECTURE.md`, `GLOSSARY.md`, and `README.md` before writing. The architecture doc shows where the change
