@@ -102,6 +102,12 @@ The generated map of history. `docs/decisions/llms.txt` lists one line per [area
 map instead of listing history. A project with no declared areas keeps one flat `docs/decisions/llms.txt`. A doc type
 gets its own map by setting `own_map = true`, which places it at `<dir>/llms.txt`.
 
+## Breaking change
+
+A change users must act on by hand to upgrade. A [proposal](#proposal) sets `breaking:` to one sentence naming what
+broke and the fix, and `good-vibes done` copies it into the [ADR](#adr). The release notes list every breaking ADR under
+Breaking changes; an ADR without the field is not breaking.
+
 ## Area
 
 A declared topic that groups ADRs. A decision doc carries one in its `area` front matter, and a proposal picks it from

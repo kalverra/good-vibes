@@ -232,7 +232,7 @@ Risk: low (strict decoders and unit tests fail loudly on a missed copy, and an a
       `breaking` on non-decision docs. Update `docs/reference/change-files.md` (new `### breaking` section and table
       row), `docs/reference/doc-front-matter.md` (field and lint rule), and the `propose` flags in
       `docs/reference/commands.md`.
-- [ ] Tell proposal authors when to set it: add one rule to the embedded `gv-propose` skill in
+- [x] Tell proposal authors when to set it: add one rule to the embedded `gv-propose` skill in
       `internal/templates/files/skills/propose` and refresh the repo's installed copy, and add a `Breaking change` term
       to `GLOSSARY.md` (an addition, no amendment needed).
 
