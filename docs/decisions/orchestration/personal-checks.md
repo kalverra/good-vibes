@@ -138,9 +138,9 @@ reverse. Fixture repos with and without `good-vibes.toml` cover all three.
 
 ## Overview
 
-A repo with no `good-vibes.toml` can now satisfy the checks gate with a private file. `implement` hides that file and the
-run state in `info/exclude`, the gate and the worker's `verify` read the same checks, and every surface points at the
-local file first.
+A repo with no `good-vibes.toml` can now satisfy the checks gate with a private file. `implement` hides that file and
+the run state in `info/exclude`, the gate and the worker's `verify` read the same checks, and every surface points at
+the local file first.
 
 ```mermaid
 flowchart LR
@@ -171,8 +171,8 @@ flowchart LR
 Easier:
 
 - First contact works: a team can try an orchestrated run with real checks and leave `git status` empty.
-- Workers in a run worktree can finally run the checks the prompt names, because `verify` reads the main checkout's local
-  layer.
+- Workers in a run worktree can finally run the checks the prompt names, because `verify` reads the main checkout's
+  local layer.
 - The refusal, `--print`, and the start screen cannot disagree: one `adopted` fact flows from `HasProjectFile` through
   `StartRequest`, `StartInput`, and `StartChoice` into `GateChecksProblem`.
 - An empty gate is visible before the run starts, because `--print` and the start screen name the layer the checks come
@@ -202,12 +202,12 @@ Revisit:
   place to stop.
 - **Save the checks in the run record.** Rejected: it freezes the gate's checks for the life of the run. The gate
   re-reads the main checkout on resume, and an earlier design would have made `verify` diverge from it.
-- **Read local config from every worktree command.** Rejected: it breaks the `trial-mode` constraint that a run
-  worktree must not see main's local file. Only `verify` sets `LocalDir`.
+- **Read local config from every worktree command.** Rejected: it breaks the `trial-mode` constraint that a run worktree
+  must not see main's local file. Only `verify` sets `LocalDir`.
 - **Have the binary guess checks from the repo's language.** Rejected: the answer is ambiguous, and a wrong command
   passes or fails for the wrong reason. The agent reads the repo; `verify` proves each command.
-- **Send an un-adopted person to `gv-configure` on the committed file.** Rejected: it adds a tracked file the team
-  sees in review, and the skill is not installed without `init`.
+- **Send an un-adopted person to `gv-configure` on the committed file.** Rejected: it adds a tracked file the team sees
+  in review, and the skill is not installed without `init`.
 - **Turn off `require_checks`.** Rejected as a default: a run with no evidence reports a pass it did not earn. It stays
   as the last option in the remedy.
 
@@ -227,8 +227,8 @@ Revisit:
 - `Loaded.ChecksFrom` falls back to the origins in `implement.risk.*.final.verify.checks` when the effective final list
   has checks but no `implement.final.verify.checks` origin, so a risk overlay names its own file.
 - A good-vibes project in a subdirectory still cannot be found from its run worktree: `verifyRoots` resolves the run
-  store from the main repo root, not the project subdirectory. When the store lookup fails, no local override is set,
-  so nothing changed for that case.
+  store from the main repo root, not the project subdirectory. When the store lookup fails, no local override is set, so
+  nothing changed for that case.
 - The local origin label stays `good-vibes.local.toml`, shown relative to `LocalDir`, so a run worktree does not report
   an absolute path.
 
@@ -238,11 +238,17 @@ Revisit:
   screen and keep it in `--print`.
 - Resolve run worktrees for a good-vibes project in a subdirectory so `verify` there can read the main checkout's local
   checks; today the store lookup fails and no override applies.
-- Decide whether the binary should refuse to create `good-vibes.toml` through the configure skill in an un-adopted
-  repo, or keep the skill's instruction as the only guard.
+- Decide whether the binary should refuse to create `good-vibes.toml` through the configure skill in an un-adopted repo,
+  or keep the skill's instruction as the only guard.
 
 ## Docs checked
 
 - docs/concepts/implement-sessions.md — updated
-- docs/guides/agent-access.md — still true: it calls `configure` "the setup skill" and lists `gv-configure` as a stub for project setup. The diff only changes step 1 of that skill (pick `good-vibes.toml` or `good-vibes.local.toml`) and the report line. The doc does not describe what the skill writes, and the stub, `guide`, and version-stamp rules it covers are unchanged. (docs:claude@claude-sonnet-5-5)
-- docs/guides/herdr.md — still true: the `form.go` change adds one muted `checks from ...` line to the start-screen header beside the `⛔` gate line. This guide covers the Herdr panel, run wall, and telemetry, and never describes the TUI start screen header. The start-screen `⛔` and source line are documented in getting-started.md and commands.md, both of which the change updated. (docs:claude@claude-sonnet-5-5)
+- docs/guides/agent-access.md — still true: it calls `configure` "the setup skill" and lists `gv-configure` as a stub
+  for project setup. The diff only changes step 1 of that skill (pick `good-vibes.toml` or `good-vibes.local.toml`) and
+  the report line. The doc does not describe what the skill writes, and the stub, `guide`, and version-stamp rules it
+  covers are unchanged. (docs:claude@claude-sonnet-5-5)
+- docs/guides/herdr.md — still true: the `form.go` change adds one muted `checks from ...` line to the start-screen
+  header beside the `⛔` gate line. This guide covers the Herdr panel, run wall, and telemetry, and never describes the
+  TUI start screen header. The start-screen `⛔` and source line are documented in getting-started.md and commands.md,
+  both of which the change updated. (docs:claude@claude-sonnet-5-5)

@@ -1,0 +1,296 @@
+package cli_test
+
+import (
+	"io/fs"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/kalverra/good-vibes/internal/managed"
+	"github.com/kalverra/good-vibes/internal/orchestrate"
+	"github.com/kalverra/good-vibes/internal/templates"
+)
+
+// TestUninstallDryRunListsInitFiles checks every class init writes appears in
+// the plan and that a dry run changes nothing.
+func TestUninstallDryRunListsInitFiles(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init", "--harness", "claude")
+
+	before := snapshotTree(t, h.dir)
+	out := h.mustRun("uninstall", "--dry-run")
+	after := snapshotTree(t, h.dir)
+
+	assert.Equal(t, before, after, "a dry run must not write")
+	for _, want := range []string{
+		"good-vibes.toml",
+		"rumdl.toml",
+		"ARCHITECTURE.md",
+		"GLOSSARY.md",
+		".agents/skills/gv-propose",
+		".agents/skills/gv-configure",
+		".claude/skills/gv-propose",
+		"changes/.gitkeep",
+		"docs/.gitkeep",
+		"docs/runbooks/.gitkeep",
+		"AGENTS.md (managed block",
+		".rumdl_cache/",
+		".good-vibes/",
+		"good-vibes.local.toml",
+	} {
+		assert.Contains(t, out, want)
+	}
+	assert.Contains(t, out, "dry run: nothing was changed")
+}
+
+// TestUninstallDryRunAfterUpdate checks update's refreshed skills and links are
+// still recognized as managed.
+func TestUninstallDryRunAfterUpdate(t *testing.T) {
+	t.Parallel()
+	t.Run("after init", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		h.mustRun("init", "--harness", "claude")
+		h.mustRun("update", "--harness", "claude")
+
+		out := h.mustRun("uninstall", "--dry-run")
+
+		assert.Contains(t, out, ".agents/skills/gv-propose")
+		assert.Contains(t, out, ".claude/skills/gv-propose")
+	})
+
+	t.Run("update alone", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		h.mustRun("update", "--harness", "claude")
+
+		out := h.mustRun("uninstall", "--dry-run")
+
+		assert.Contains(t, out, ".agents/skills/gv-propose")
+		assert.Contains(t, out, ".claude/skills/gv-propose")
+		assert.Contains(t, out, "AGENTS.md (managed block")
+		assert.NotContains(t, out, "good-vibes.toml")
+	})
+}
+
+// TestUninstallDryRunSite checks every starter file and ignore entry is found.
+func TestUninstallDryRunSite(t *testing.T) {
+	t.Parallel()
+	for _, site := range []string{"hugo", "mkdocs"} {
+		t.Run(site, func(t *testing.T) {
+			t.Parallel()
+			h := newHarness(t)
+			h.mustRun("init", "--site", site)
+
+			out := h.mustRun("uninstall", "--dry-run")
+
+			files, err := templates.SiteFiles(site)
+			require.NoError(t, err)
+			for _, file := range files {
+				assert.Contains(t, out, file)
+			}
+			starter, ok := templates.LookupSite(site)
+			require.True(t, ok)
+			for _, entry := range starter.Ignore {
+				assert.Contains(t, out, entry)
+			}
+		})
+	}
+}
+
+// TestUninstallDryRunKeepsEditedFiles checks an edited config is asked about and
+// a filled-in high-level doc is kept.
+func TestUninstallDryRunKeepsEditedFiles(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+
+	appendFile(t, h.path("good-vibes.toml"), "\n# local choice\n")
+	appendFile(t, h.path("rumdl.toml"), "\n# local choice\n")
+	appendFile(t, h.path("ARCHITECTURE.md"), "\nOur API is a queue.\n")
+
+	out := h.mustRun("uninstall", "--dry-run")
+
+	assert.Contains(t, out, "ask:")
+	assert.Contains(t, out, "good-vibes.toml (edited; kept unless you say yes)")
+	assert.Contains(t, out, "rumdl.toml (edited; kept unless you say yes)")
+	assert.Contains(t, out, "ARCHITECTURE.md (has person text)")
+	assert.FileExists(t, h.path("good-vibes.toml"))
+}
+
+// TestUninstallDryRunKeepsForeignClaudeFiles checks person files under .claude
+// are neither removed nor listed as ours.
+func TestUninstallDryRunKeepsForeignClaudeFiles(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init", "--harness", "claude")
+
+	require.NoError(t, os.Remove(h.path(".claude", "skills", "gv-propose")))
+	require.NoError(t, os.MkdirAll(h.path(".claude", "skills", "other"), 0o750))
+	writeFile(t, h.path(".claude", "skills", "other", "SKILL.md"), "# Other\n")
+	writeFile(t, h.path(".claude", "settings.json"), "{}\n")
+
+	out := h.mustRun("uninstall", "--dry-run")
+
+	assert.NotContains(t, out, ".claude/skills/other")
+	assert.NotContains(t, out, ".claude/settings.json")
+	assert.Contains(t, out, ".claude/skills/gv-design")
+}
+
+// TestUninstallDryRunKeepsDirectoryLevelSkillsLink checks a .claude/skills
+// symlink is named instead of being treated as per-skill links.
+func TestUninstallDryRunKeepsDirectoryLevelSkillsLink(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	require.NoError(t, os.MkdirAll(h.path(".agents", "skills"), 0o750))
+	require.NoError(t, os.MkdirAll(h.path(".claude"), 0o750))
+	require.NoError(t, os.Symlink(filepath.Join("..", ".agents", "skills"), h.path(".claude", "skills")))
+	h.mustRun("init", "--harness", "claude", "--force")
+
+	out := h.mustRun("uninstall", "--dry-run")
+
+	assert.Contains(t, out, ".claude/skills (directory-level symlink a person made)")
+	assert.NotContains(t, out, ".claude/skills/gv-")
+}
+
+// TestUninstallDryRunFindsManagedBlocks checks both managed-block files are
+// found by marker and an incomplete block is kept with an explanation.
+func TestUninstallDryRunFindsManagedBlocks(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	writeFile(t, h.path("AGENTS.md"), "# My agents\n\nKeep this rule.\n")
+	h.mustRun("init")
+	block := managed.WrapBlock(managed.Stamp([]byte("block body"), "0.1.0"))
+	writeFile(t, h.path("CLAUDE.md"), "# Claude\n\n"+string(block))
+
+	out := h.mustRun("uninstall", "--dry-run")
+
+	assert.Contains(t, out, "AGENTS.md (managed block")
+	assert.Contains(t, out, "CLAUDE.md (managed block")
+
+	t.Run("incomplete block", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		h.mustRun("init")
+		writeFile(t, h.path("AGENTS.md"), "# Agents\n\n"+managed.AgentsBlockBegin+"\n")
+
+		out := h.mustRun("uninstall", "--dry-run")
+
+		assert.Contains(t, out, "incomplete good-vibes block")
+		assert.Contains(t, out, ".agents/skills/gv-propose", "the rest of the plan still applies")
+	})
+}
+
+// TestUninstallDryRunKeepsLiveIgnoreEntries checks an ignored path that still
+// exists keeps its entry.
+func TestUninstallDryRunKeepsLiveIgnoreEntries(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	require.NoError(t, os.MkdirAll(h.path(".good-vibes", "runs"), 0o750))
+	require.NoError(t, os.MkdirAll(h.path(".rumdl_cache"), 0o750))
+	writeFile(t, h.path("good-vibes.local.toml"), "")
+
+	out := h.mustRun("uninstall", "--dry-run")
+
+	assert.Contains(t, out, "still covers .good-vibes")
+	assert.Contains(t, out, "still covers good-vibes.local.toml")
+	assert.Contains(t, out, "still covers .rumdl_cache")
+}
+
+// TestUninstallRefusesActiveRun checks a running run blocks uninstall and
+// nothing is written.
+func TestUninstallRefusesActiveRun(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	run, err := orchestrate.NewStore(h.dir).New("busy-change", "", fixedNow)
+	require.NoError(t, err)
+
+	err = h.run("uninstall", "--dry-run")
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "busy-change")
+	assert.Contains(t, err.Error(), run.ID)
+	assert.Contains(t, err.Error(), "good-vibes status busy-change")
+	assert.FileExists(t, h.path("good-vibes.toml"))
+}
+
+// TestUninstallDryRunNothingToRemove checks a clean repo reports the empty plan.
+func TestUninstallDryRunNothingToRemove(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+
+	out := h.mustRun("uninstall", "--dry-run")
+
+	assert.Contains(t, out, "nothing to remove")
+}
+
+// TestUninstallDryRunCustomLayout checks .gitkeep markers are found in the
+// configured changes and docs folders.
+func TestUninstallDryRunCustomLayout(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	sets := []string{"--set", "change.dir=work", "--set", "docs.root=manual"}
+	h.mustRun(append([]string{"init"}, sets...)...)
+
+	out := h.mustRun(append([]string{"uninstall", "--dry-run"}, sets...)...)
+
+	assert.Contains(t, out, "work/.gitkeep")
+	assert.Contains(t, out, "manual/.gitkeep")
+	assert.Contains(t, out, "manual/runbooks/.gitkeep")
+}
+
+// snapshotTree records each file's bytes and each symlink's target under root.
+func snapshotTree(t *testing.T, root string) map[string]string {
+	t.Helper()
+	snapshot := map[string]string{}
+	require.NoError(t, filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() {
+			return nil
+		}
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+		if entry.Type()&os.ModeSymlink != 0 {
+			target, err := os.Readlink(path)
+			if err != nil {
+				return err
+			}
+			snapshot[rel] = "link:" + target
+			return nil
+		}
+		content, err := os.ReadFile(path) //nolint:gosec // test fixture
+		if err != nil {
+			return err
+		}
+		snapshot[rel] = string(content)
+		return nil
+	}))
+	return snapshot
+}
+
+// writeFile writes a test fixture, creating parent folders.
+func writeFile(t *testing.T, path, content string) {
+	t.Helper()
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o750))
+	require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
+}
+
+// appendFile adds text to an existing fixture.
+func appendFile(t *testing.T, path, content string) {
+	t.Helper()
+	file, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o600) //nolint:gosec // test fixture
+	require.NoError(t, err)
+	_, err = file.WriteString(content)
+	require.NoError(t, err)
+	require.NoError(t, file.Close())
+}

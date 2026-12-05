@@ -88,6 +88,24 @@ var referenceLong = map[string]string{
 			"`.husky/pre-commit`.",
 		),
 	),
+	"uninstall": ref(
+		para(
+			"A path counts as managed when its bytes still match what init or update",
+			"would write today: `good-vibes.toml`, `rumdl.toml`, each high-level doc",
+			"still holding its starter text, a repo skill that holds only its matching",
+			"`SKILL.md`, a matching copied harness skill, a starter site file, and a",
+			"`.gitkeep` holding one newline. Managed `AGENTS.md` and `CLAUDE.md` blocks",
+			"are found by their markers, not by file name. An edited config or skill is",
+			"listed as a question, and a high-level doc or site file with person text",
+			"is kept and named.",
+		),
+		para(
+			"`--dry-run` prints the remove, ask, and keep lists, including good-vibes",
+			"ignore entries and runtime state, and writes nothing. Uninstall refuses",
+			"while any orchestrated run is `running`, naming each slug and run id and",
+			"pointing at `good-vibes status <slug>`; a stopped run does not block.",
+		),
+	),
 	"skills install": ref(
 		para(
 			"The set covers the five lifecycle steps plus `gv-configure`,",

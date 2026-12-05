@@ -293,7 +293,7 @@ package boundaries)
 
 Risk: low (read only; the plan is unit tested against init output and nothing is written)
 
-- [ ] Add `good-vibes uninstall --dry-run` in `internal/cli/uninstall.go`: refuse when any run is `Running`, build the
+- [x] Add `good-vibes uninstall --dry-run` in `internal/cli/uninstall.go`: refuse when any run is `Running`, build the
       remove, ask, and keep lists for config files, high-level docs, skills, skill links, site files, `.gitkeep`
       folders, managed blocks in `AGENTS.md` and `CLAUDE.md`, and ignore entries, and print them; test each class
       against a repo written by `init`, `update`, and `--site`. Run `good-vibes docs generate` for the `commands-setup`

@@ -200,6 +200,27 @@ good-vibes skills remove --harness claude
 good-vibes skills remove --dir ~/.config/my-harness/skills
 ```
 
+### `good-vibes uninstall`
+
+`good-vibes uninstall [--dry-run]`
+
+Builds a plan of what good-vibes wrote in this repo and prints the paths it would remove, ask about, or keep. Pass
+--dry-run to inspect the plan without changing anything. Uninstall refuses while an orchestrated run is running.
+
+A path counts as managed when its bytes still match what init or update would write today: `good-vibes.toml`,
+`rumdl.toml`, each high-level doc still holding its starter text, a repo skill that holds only its matching `SKILL.md`,
+a matching copied harness skill, a starter site file, and a `.gitkeep` holding one newline. Managed `AGENTS.md` and
+`CLAUDE.md` blocks are found by their markers, not by file name. An edited config or skill is listed as a question, and
+a high-level doc or site file with person text is kept and named.
+
+`--dry-run` prints the remove, ask, and keep lists, including good-vibes ignore entries and runtime state, and writes
+nothing. Uninstall refuses while any orchestrated run is `running`, naming each slug and run id and pointing at
+`good-vibes status <slug>`; a stopped run does not block.
+
+```sh
+good-vibes uninstall --dry-run
+```
+
 ### `good-vibes update`
 
 `good-vibes update [--allow-downgrade] [--harness <name>]`
