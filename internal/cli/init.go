@@ -402,6 +402,38 @@ func mergeAgentsBlock(content, body, stamped string) (string, bool, error) {
 	return appendAgentsBlock(content, agentsBlock(stamped)), true, nil
 }
 
+// stripManagedBlock removes the block between the markers and the blank line
+// init put before it. It reports whether the rest of the file is empty or only
+// the heading init wrote, so the caller can remove the file. Content outside
+// the block is returned unchanged.
+func stripManagedBlock(content, heading string) (string, bool, error) {
+	begin := strings.Index(content, managed.AgentsBlockBegin)
+	end := strings.Index(content, managed.AgentsBlockEnd)
+	if begin < 0 && end < 0 {
+		return content, false, nil
+	}
+	if begin < 0 || end < begin {
+		return "", false, fmt.Errorf(
+			"incomplete good-vibes block: keep both %q and %q, or remove both",
+			managed.AgentsBlockBegin, managed.AgentsBlockEnd,
+		)
+	}
+	end += len(managed.AgentsBlockEnd)
+	if end < len(content) && content[end] == '\n' {
+		end++
+	}
+	prefix := content[:begin]
+	if strings.HasSuffix(prefix, "\n\n") {
+		prefix = prefix[:len(prefix)-1]
+	}
+	rest := prefix + content[end:]
+	empty := strings.TrimSpace(rest) == ""
+	if heading != "" && strings.TrimSpace(rest) == strings.TrimSpace(heading) {
+		empty = true
+	}
+	return rest, empty, nil
+}
+
 // appendAgentsBlock adds the block after the existing text with one blank line
 // between them, preserving every byte that was already in the file.
 func appendAgentsBlock(content, block string) string {

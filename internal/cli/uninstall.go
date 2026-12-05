@@ -14,6 +14,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/kalverra/good-vibes/internal/config"
+	"github.com/kalverra/good-vibes/internal/fsx"
 	"github.com/kalverra/good-vibes/internal/managed"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
 	"github.com/kalverra/good-vibes/internal/templates"
@@ -189,12 +190,12 @@ func (c *command) resolveUninstallAsks(
 	return resolved, nil
 }
 
-// applyUninstall removes the planned files, skill folders, links, site files,
-// and .gitkeep markers, then prunes folders left empty. Blocks and ignore
-// entries are planned but not applied here.
+// applyUninstall removes the planned files and folders, strips managed blocks,
+// and drops good-vibes ignore entries, then prunes folders left empty. It stops
+// at the first error, so a rerun finishes the job.
 func applyUninstall(out io.Writer, dir string, items []uninstallItem) error {
 	var parents []string
-	removed := 0
+	changed := 0
 	for _, item := range items {
 		if item.Action != actionRemove {
 			continue
@@ -214,15 +215,211 @@ func applyUninstall(out io.Writer, dir string, items []uninstallItem) error {
 		default:
 			continue
 		}
-		removed++
+		changed++
 		parents = append(parents, filepath.Dir(full))
 		writef(out, "removed  %s\n", displayUninstallPath(item))
 	}
+	for _, item := range items {
+		if item.Action != actionRemove || item.Kind != kindBlock {
+			continue
+		}
+		did, err := applyManagedBlock(out, dir, item)
+		if err != nil {
+			return err
+		}
+		if did {
+			changed++
+		}
+	}
+	dropped, err := applyIgnoreEntries(out, dir, items)
+	if err != nil {
+		return err
+	}
+	changed += dropped
 	pruneUninstallDirs(dir, parents)
-	if removed == 0 {
+	if changed == 0 {
 		writef(out, "nothing to remove\n")
 	}
 	return nil
+}
+
+// applyManagedBlock strips the managed block from one file. It removes the file
+// when nothing else is left and rewrites it when person text remains. It
+// reports whether the file changed.
+func applyManagedBlock(out io.Writer, dir string, item uninstallItem) (bool, error) {
+	path := filepath.Join(dir, filepath.FromSlash(item.Path))
+	content, err := os.ReadFile(path) //nolint:gosec // project file
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("read %s: %w", item.Path, err)
+	}
+	heading := ""
+	if item.Path == managed.AgentsFile {
+		heading = "# Agents"
+	}
+	rest, empty, err := stripManagedBlock(string(content), heading)
+	if err != nil {
+		return false, fmt.Errorf("%s: %w", item.Path, err)
+	}
+	if empty {
+		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return false, fmt.Errorf("remove %s: %w", item.Path, err)
+		}
+		writef(out, "removed  %s (managed block only)\n", item.Path)
+		return true, nil
+	}
+	if rest == string(content) {
+		return false, nil
+	}
+	if err := fsx.WriteFile(path, []byte(rest)); err != nil {
+		return false, fmt.Errorf("write %s: %w", item.Path, err)
+	}
+	writef(out, "updated  %s (removed managed block)\n", item.Path)
+	return true, nil
+}
+
+// applyIgnoreEntries drops the planned good-vibes ignore entries that no longer
+// cover a path, along with a header whose entries are all gone. An empty
+// .gitignore is removed. It returns how many files it changed.
+func applyIgnoreEntries(out io.Writer, dir string, items []uninstallItem) (int, error) {
+	drop, err := plannedIgnoreDrops(dir, items)
+	if err != nil {
+		return 0, err
+	}
+	if len(drop) == 0 {
+		return 0, nil
+	}
+	path := filepath.Join(dir, ".gitignore")
+	content, err := os.ReadFile(path) //nolint:gosec // project file
+	if errors.Is(err, fs.ErrNotExist) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, fmt.Errorf("read .gitignore: %w", err)
+	}
+	known := knownIgnoreSections()
+	lines := strings.Split(string(content), "\n")
+	remove := markIgnoreEntries(lines, drop, known)
+	dropEmptyIgnoreSections(lines, known, remove)
+	var kept []string
+	for i, line := range lines {
+		if !remove[i] {
+			kept = append(kept, line)
+		}
+	}
+	next := strings.Join(kept, "\n")
+	if next == string(content) {
+		return 0, nil
+	}
+	if strings.TrimSpace(next) == "" {
+		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return 0, fmt.Errorf("remove .gitignore: %w", err)
+		}
+		writef(out, "removed  .gitignore (no entries left)\n")
+		return 1, nil
+	}
+	if err := fsx.WriteFile(path, []byte(next)); err != nil {
+		return 0, fmt.Errorf("write .gitignore: %w", err)
+	}
+	suffix := "ies"
+	if len(drop) == 1 {
+		suffix = "y"
+	}
+	writef(out, "updated  .gitignore (dropped %d good-vibes entr%s)\n", len(drop), suffix)
+	return 1, nil
+}
+
+// plannedIgnoreDrops returns the planned entries whose covered path is gone
+// after apply. An entry that still covers something is left alone.
+func plannedIgnoreDrops(dir string, items []uninstallItem) (map[string]bool, error) {
+	drop := make(map[string]bool)
+	for _, item := range items {
+		if item.Action != actionRemove || item.Kind != kindIgnore {
+			continue
+		}
+		covered := strings.TrimSuffix(item.Path, "/")
+		_, err := os.Lstat(filepath.Join(dir, filepath.FromSlash(covered)))
+		if err == nil {
+			continue
+		}
+		if !errors.Is(err, fs.ErrNotExist) {
+			return nil, fmt.Errorf("check ignored path %s: %w", covered, err)
+		}
+		drop[item.Path] = true
+	}
+	return drop, nil
+}
+
+// markIgnoreEntries marks the entry lines to drop. It only matches inside a
+// known good-vibes section, so a person's identical line elsewhere stays.
+func markIgnoreEntries(
+	lines []string,
+	drop map[string]bool,
+	known map[string][]string,
+) []bool {
+	remove := make([]bool, len(lines))
+	section := ""
+	for i, raw := range lines {
+		line := strings.TrimSpace(raw)
+		if _, ok := known[line]; ok {
+			section = line
+			continue
+		}
+		if line == "" || strings.HasPrefix(line, "#") {
+			section = ""
+			continue
+		}
+		if section != "" && drop[line] {
+			remove[i] = true
+		}
+	}
+	return remove
+}
+
+// dropEmptyIgnoreSections marks a header whose entries are all removed, along
+// with the blank line init put before it.
+func dropEmptyIgnoreSections(
+	lines []string,
+	known map[string][]string,
+	remove []bool,
+) {
+	for i, raw := range lines {
+		line := strings.TrimSpace(raw)
+		if _, ok := known[line]; !ok || remove[i] {
+			continue
+		}
+		if ignoreSectionHasEntry(lines, known, remove, i+1) {
+			continue
+		}
+		remove[i] = true
+		if i > 0 && strings.TrimSpace(lines[i-1]) == "" {
+			remove[i-1] = true
+		}
+	}
+}
+
+// ignoreSectionHasEntry reports whether any line under a header survives.
+func ignoreSectionHasEntry(
+	lines []string,
+	known map[string][]string,
+	remove []bool,
+	start int,
+) bool {
+	for j := start; j < len(lines); j++ {
+		next := strings.TrimSpace(lines[j])
+		if next == "" {
+			return false
+		}
+		if _, ok := known[next]; ok {
+			return false
+		}
+		if !remove[j] {
+			return true
+		}
+	}
+	return false
 }
 
 // pruneUninstallDirs removes each candidate folder only when it is empty,
@@ -727,15 +924,7 @@ func planIgnoreEntries(dir string, plan *uninstallPlan) error {
 	if err != nil {
 		return fmt.Errorf("read .gitignore: %w", err)
 	}
-	known := make(map[string][]string, len(gitignoreSections)+1)
-	for _, section := range gitignoreSections {
-		known[section.header] = append(known[section.header], section.entries...)
-	}
-	for _, starter := range templates.Sites() {
-		if len(starter.Ignore) > 0 {
-			known["# build output"] = append(known["# build output"], starter.Ignore...)
-		}
-	}
+	known := knownIgnoreSections()
 
 	section := ""
 	for raw := range strings.SplitSeq(string(content), "\n") {
@@ -769,6 +958,21 @@ func planIgnoreEntries(dir string, plan *uninstallPlan) error {
 		})
 	}
 	return nil
+}
+
+// knownIgnoreSections maps each good-vibes section header to the entries init
+// can write under it, including every site starter's build output.
+func knownIgnoreSections() map[string][]string {
+	known := make(map[string][]string, len(gitignoreSections)+1)
+	for _, section := range gitignoreSections {
+		known[section.header] = append(known[section.header], section.entries...)
+	}
+	for _, starter := range templates.Sites() {
+		if len(starter.Ignore) > 0 {
+			known["# build output"] = append(known["# build output"], starter.Ignore...)
+		}
+	}
+	return known
 }
 
 // planKeptState names the runtime state and person-owned folders uninstall

@@ -246,9 +246,8 @@ func TestUninstallDryRunCustomLayout(t *testing.T) {
 	assert.Contains(t, out, "manual/runbooks/.gitkeep")
 }
 
-// TestUninstallRoundTrip checks a repo init wrote is cleaned of every file this
-// step owns, with and without a site starter. The managed block and .gitignore
-// entries stay until the block and ignore steps land.
+// TestUninstallRoundTrip checks a repo init wrote is cleaned of every file
+// init owns, with and without a site starter.
 func TestUninstallRoundTrip(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -268,13 +267,99 @@ func TestUninstallRoundTrip(t *testing.T) {
 
 			h.mustRun("uninstall", "--yes")
 
-			var paths []string
-			for path := range snapshotTree(t, h.dir) {
-				paths = append(paths, path)
-			}
-			assert.ElementsMatch(t, []string{".gitignore", "AGENTS.md"}, paths)
+			assert.Empty(t, snapshotTree(t, h.dir))
 		})
 	}
+}
+
+// TestUninstallPreservesExistingRepoFiles checks person text around the managed
+// block and .gitignore entries survives byte for byte.
+func TestUninstallPreservesExistingRepoFiles(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	agents := "# My agents\n\nKeep this rule.\n"
+	claude := "# Claude\n\nUse short answers.\n"
+	ignore := "# local ignores\n*.log\nbuild/\n"
+	writeFile(t, h.path("AGENTS.md"), agents)
+	writeFile(t, h.path("CLAUDE.md"), claude)
+	writeFile(t, h.path(".gitignore"), ignore)
+
+	h.mustRun("init")
+
+	// A sibling change points CLAUDE.md at the same managed block init writes
+	// in AGENTS.md. Uninstall must strip only the block.
+	block := managed.WrapBlock(managed.Stamp([]byte("block body"), "0.1.0"))
+	writeFile(t, h.path("CLAUDE.md"), claude+"\n"+string(block))
+
+	out := h.mustRun("uninstall", "--yes")
+
+	assert.Contains(t, out, "AGENTS.md (removed managed block)")
+	assert.Contains(t, out, "CLAUDE.md (removed managed block)")
+	assert.Contains(t, out, ".gitignore (dropped")
+	for path, want := range map[string]string{
+		"AGENTS.md":  agents,
+		"CLAUDE.md":  claude,
+		".gitignore": ignore,
+	} {
+		got, err := os.ReadFile(h.path(path))
+		require.NoError(t, err, path)
+		assert.Equal(t, want, string(got), path)
+	}
+	assert.NoDirExists(t, h.path(".agents"))
+	assert.NoFileExists(t, h.path("good-vibes.toml"))
+}
+
+// TestUninstallRemovesBlockOnlyFile checks a file that holds only the managed
+// block is removed rather than left empty.
+func TestUninstallRemovesBlockOnlyFile(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	block := managed.WrapBlock(managed.Stamp([]byte("block body"), "0.1.0"))
+	writeFile(t, h.path("CLAUDE.md"), string(block))
+
+	h.mustRun("uninstall", "--yes")
+
+	assert.NoFileExists(t, h.path("CLAUDE.md"))
+}
+
+// TestUninstallKeepsIncompleteBlock checks a file with one marker is reported
+// and left alone while the rest of the plan still applies.
+func TestUninstallKeepsIncompleteBlock(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	incomplete := "# Agents\n\n" + managed.AgentsBlockBegin + "\n"
+	writeFile(t, h.path("AGENTS.md"), incomplete)
+
+	out := h.mustRun("uninstall", "--yes")
+
+	assert.Contains(t, out, "incomplete good-vibes block")
+	content, err := os.ReadFile(h.path("AGENTS.md"))
+	require.NoError(t, err)
+	assert.Equal(t, incomplete, string(content))
+	assert.NoDirExists(t, h.path(".agents"))
+}
+
+// TestUninstallKeepsRuntimeIgnoreEntry checks .good-vibes/ stays and keeps its
+// ignore entry, while the rumdl section with no path left goes.
+func TestUninstallKeepsRuntimeIgnoreEntry(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	writeFile(t, h.path(".good-vibes", "runs", "run.json"), "{}\n")
+
+	h.mustRun("uninstall", "--yes")
+
+	assert.DirExists(t, h.path(".good-vibes"))
+	content, err := os.ReadFile(h.path(".gitignore"))
+	require.NoError(t, err)
+	ignore := string(content)
+	assert.Contains(t, ignore, "# good-vibes runtime state")
+	assert.Contains(t, ignore, ".good-vibes/")
+	assert.NotContains(t, ignore, "good-vibes.local.toml")
+	assert.NotContains(t, ignore, "# rumdl cache")
+	assert.NotContains(t, ignore, ".rumdl_cache/")
 }
 
 // TestUninstallAsksBeforeEditedFile checks a no keeps an edited config and a

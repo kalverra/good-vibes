@@ -318,7 +318,7 @@ cover kept paths)
 
 Risk: medium (rewrites `AGENTS.md`, `CLAUDE.md`, and `.gitignore`; byte-equality tests catch damage)
 
-- [ ] Add `stripManagedBlock` beside `mergeAgentsBlock` and apply it to `AGENTS.md` and `CLAUDE.md`, removing a file
+- [x] Add `stripManagedBlock` beside `mergeAgentsBlock` and apply it to `AGENTS.md` and `CLAUDE.md`, removing a file
       left empty or with only its init heading and keeping one with a single marker; drop good-vibes ignore entries
       whose path is gone, their headers, and an empty `.gitignore`; test byte-identical round trips on a repo with its
       own `AGENTS.md`, `CLAUDE.md`, and `.gitignore`, and the `.good-vibes/` kept case.
