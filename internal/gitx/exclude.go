@@ -74,11 +74,11 @@ func (r *Repo) EnsureExcluded(paths ...string) ([]string, error) {
 	if err := os.MkdirAll(filepath.Dir(exclude), 0o750); err != nil {
 		return nil, fmt.Errorf("create %s: %w", filepath.Dir(exclude), err)
 	}
-	if err := os.WriteFile(
+	if err := os.WriteFile( //nolint:gosec // path inside the repo's common git dir
 		exclude,
 		content,
 		0o600,
-	); err != nil { //nolint:gosec // path is inside the repo's common git dir
+	); err != nil {
 		return nil, fmt.Errorf("write %s: %w", exclude, err)
 	}
 	return wanted, nil

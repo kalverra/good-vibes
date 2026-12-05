@@ -258,6 +258,25 @@ func TestLoadLayersOverride(t *testing.T) {
 	assert.Equal(t, filepath.Join("home", "config.toml"), got.Origins["default_harness"].File)
 }
 
+func TestLoadReadsLocalLayerFromLocalDir(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	main := t.TempDir()
+	write(t, filepath.Join(dir, config.ProjectFile), "[change]\ndir = \"project-changes\"\n")
+	write(t, filepath.Join(dir, config.LocalFile), "[change]\ndir = \"worktree-changes\"\n")
+	write(t, filepath.Join(main, config.LocalFile), "[change]\ndir = \"local-changes\"\n")
+
+	got := load(t, config.Options{
+		Dir:            dir,
+		LocalDir:       main,
+		UserConfigPath: filepath.Join(dir, "absent.toml"),
+	})
+
+	assert.Equal(t, "local-changes", got.Config.Change.Dir)
+	assert.Equal(t, config.Origin{Layer: config.LayerLocal, File: config.LocalFile},
+		got.Origins["change.dir"], "the local file keeps its name even outside the project dir")
+}
+
 func TestBranchPrefixCanBeOverridden(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

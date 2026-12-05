@@ -43,8 +43,10 @@ good-vibes verify --exec -- go test ./internal/gate/`,
 				return err
 			}
 			// Load with the profile the run started with, so the worker runs
-			// the command and environment the gate will use.
-			loaded, err := c.loadFrom(root, target.configProfile, nil)
+			// the command and environment the gate will use. Inside a run the
+			// local layer comes from the main checkout, because a worktree
+			// does not have the local file the gate read.
+			loaded, err := c.loadFromLocal(root, target.localDir, target.configProfile, nil)
 			if err != nil {
 				return err
 			}
@@ -65,6 +67,9 @@ good-vibes verify --exec -- go test ./internal/gate/`,
 // keyEnv are nil outside a run, where the binary's own environment is enough.
 type verifyTarget struct {
 	root string
+	// localDir is the main checkout's project folder. A run worktree has no
+	// local config file, so verify reads the one the gate used there.
+	localDir string
 	// configProfile is the profile the run started with, so config loads the
 	// same settings the gate sees instead of the plain defaults.
 	configProfile string
@@ -90,6 +95,9 @@ func (c *command) verifyTarget(root, project string) (*verifyTarget, error) {
 	if !ok {
 		return target, nil
 	}
+	// The store that found the run lives in the main checkout's project
+	// folder, which is where the local config file is.
+	target.localDir = project
 	target.configProfile = run.Profile
 	target.envProfile = run.EnvProfile
 	target.slug = run.Slug

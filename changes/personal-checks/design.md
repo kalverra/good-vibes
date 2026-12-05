@@ -76,8 +76,9 @@ Add `LocalDir string` to `config.Options`. When it is set, `Load` reads the loca
 `filepath.Join(LocalDir, LocalFile)` instead of `Dir`. Nothing else changes.
 
 `verify` sets it only when `verifyTarget` finds a run that owns the worktree. `LocalDir` is the main checkout's project
-dir: `project` joined with the worktree-relative project path, so a project in a subdirectory still finds its file.
-Every other command keeps loading from its own dir, which keeps the `trial-mode` constraint.
+dir, which `verifyRoots` already resolves from the common git dir. A run worktree is rooted at the project, so its path
+inside the worktree and the main checkout match. Every other command keeps loading from its own dir, which keeps the
+`trial-mode` constraint.
 
 ```mermaid
 sequenceDiagram
@@ -190,7 +191,7 @@ both)
       warning. Test it in scratch repos: no `init`, already ignored, tracked local file, subdirectory project, repeat
       call. Change the local layer line in `docs/concepts/configuration.md` to say it is kept out of git by `.gitignore`
       after `init`, or by `info/exclude` when `implement` starts.
-- [ ] Add `config.Options.LocalDir` and set it in `verify` only when the worktree belongs to a run, to the main
+- [x] Add `config.Options.LocalDir` and set it in `verify` only when the worktree belongs to a run, to the main
       checkout's project dir. Test that `verify <name>` in a run worktree runs a check defined only in the main
       checkout's local file, and that `config show` there shows no local values.
 

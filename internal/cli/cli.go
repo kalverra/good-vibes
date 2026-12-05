@@ -264,6 +264,13 @@ func (c *command) loadWith(profile string, extra map[string]string) (config.Load
 // project root from the working directory, such as verify, load from that root
 // so a subdirectory reads the same config as its worktree.
 func (c *command) loadFrom(dir, profile string, extra map[string]string) (config.Loaded, error) {
+	return c.loadFromLocal(dir, "", profile, extra)
+}
+
+// loadFromLocal is loadFrom with an optional folder for the local layer. A run
+// worktree uses the main checkout's project folder, which holds the local file
+// the gate reads, so a worker's verify sees the same checks.
+func (c *command) loadFromLocal(dir, localDir, profile string, extra map[string]string) (config.Loaded, error) {
 	flags := make(map[string]string, len(c.sets)+len(extra))
 	for _, entry := range c.sets {
 		key, value, ok := strings.Cut(entry, "=")
@@ -276,6 +283,7 @@ func (c *command) loadFrom(dir, profile string, extra map[string]string) (config
 	maps.Copy(flags, extra)
 	loaded, err := config.Load(config.Options{
 		Dir:            dir,
+		LocalDir:       localDir,
 		UserConfigPath: c.app.UserConfig,
 		Environ:        c.app.Environ,
 		Flags:          flags,

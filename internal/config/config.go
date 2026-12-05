@@ -1026,6 +1026,10 @@ type Origin struct {
 type Options struct {
 	// Dir is the project root. Empty means the current directory.
 	Dir string
+	// LocalDir overrides where the local layer is read from. Empty reads it
+	// from Dir. A run worktree sets it to the main checkout's project root so
+	// a worker's verify sees the local file the gate already read.
+	LocalDir string
 	// UserConfigPath overrides the per-user config file. Empty uses the
 	// platform config directory: ~/.config on macOS and Linux, %AppData% on
 	// Windows.
@@ -1131,6 +1135,13 @@ func Load(opts Options) (Loaded, error) {
 	if err != nil {
 		return Loaded{}, fmt.Errorf("resolve project dir: %w", err)
 	}
+	localDir := absDir
+	if opts.LocalDir != "" {
+		localDir, err = filepath.Abs(opts.LocalDir)
+		if err != nil {
+			return Loaded{}, fmt.Errorf("resolve local config dir: %w", err)
+		}
+	}
 
 	defaults, err := parseTOML(defaultTOML, "embedded defaults")
 	if err != nil {
@@ -1148,13 +1159,16 @@ func Load(opts Options) (Loaded, error) {
 	files := []struct {
 		layer Layer
 		path  string
+		// base labels the path in an origin. The local layer uses its own
+		// folder so a run worktree still reports the file by name.
+		base string
 	}{
-		{LayerUser, userPath},
-		{LayerProject, filepath.Join(absDir, ProjectFile)},
-		{LayerLocal, filepath.Join(absDir, LocalFile)},
+		{LayerUser, userPath, absDir},
+		{LayerProject, filepath.Join(absDir, ProjectFile), absDir},
+		{LayerLocal, filepath.Join(localDir, LocalFile), localDir},
 	}
 	for _, f := range files {
-		s, ok, err := fileSource(f.layer, f.path, absDir)
+		s, ok, err := fileSource(f.layer, f.path, f.base)
 		if err != nil {
 			return Loaded{}, err
 		}

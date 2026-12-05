@@ -147,6 +147,31 @@ func TestVerifyFindsRunWorktree(t *testing.T) {
 	assert.Equal(t, "agent p2 t3", records[0].Source, "the record names the phase and task")
 }
 
+func TestVerifyReadsLocalChecksFromMainCheckout(t *testing.T) {
+	t.Parallel()
+	f := newVerifyFixture(t)
+	local := `
+[change]
+dir = "local-changes"
+
+[[implement.verify.checks]]
+name = "local-only"
+run = 'printf local >> "$TMPDIR/local.txt"'
+`
+	require.NoError(t, fsx.WriteFile(f.h.path(config.LocalFile), []byte(local)))
+	f.h.dir = f.worktree
+
+	out := f.h.mustRun("verify", "local-only")
+
+	assert.Contains(t, out, "### local-only (passed")
+	assert.FileExists(t, filepath.Join(gitx.WorktreeTemp(f.worktree), "local.txt"),
+		"the check the main checkout's local file names runs in the worktree")
+
+	shown := f.h.mustRun("config", "show")
+	assert.NotContains(t, shown, "local-changes", "config show in a worktree keeps the local layer out")
+	assert.NotContains(t, shown, "local-only")
+}
+
 func TestVerifyUsesRunEnvironment(t *testing.T) {
 	t.Parallel()
 	f := newVerifyFixture(t)
