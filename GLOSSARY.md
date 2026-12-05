@@ -44,12 +44,22 @@ _Avoid:_ empty section, blank section
 ## Managed copy
 
 A file or block good-vibes writes into a repo: a repo skill under `.agents/skills/gv-*/SKILL.md`, a copied harness
-skill, or the block between `<!-- good-vibes:begin -->` and `<!-- good-vibes:end -->` in `AGENTS.md`. Each copy carries
-an inline stamp, an HTML comment naming the version that last changed its text, so it can be compared with the running
-binary without a separate record file. `good-vibes check` reports a copy as older, newer, missing, differing, or edited,
-and `good-vibes update` rewrites stale copies.
+skill, or the block between `<!-- good-vibes:begin -->` and `<!-- good-vibes:end -->` in `AGENTS.md` or `CLAUDE.md`.
+Each copy carries an inline stamp, an HTML comment naming the version that last changed its text, so it can be compared
+with the running binary without a separate record file. `good-vibes check` reports a copy as older, newer, missing,
+differing, or edited, and `good-vibes update` rewrites stale copies.
 
 _Avoid:_ generated file, template copy
+
+## Managed block
+
+The text between `<!-- good-vibes:begin -->` and `<!-- good-vibes:end -->` that `init` and `update` own. `AGENTS.md`
+holds the instructions. With `--harness claude`, `CLAUDE.md` holds a block whose body is only `@AGENTS.md`, Claude
+Code's import line, so Claude reads the same instructions without a second copy. Text outside either block is never
+rewritten; a missing block is appended or the file is created, a matching block is left alone, and half a block is an
+error.
+
+_Avoid:_ marker section, injected text
 
 ## Digest
 

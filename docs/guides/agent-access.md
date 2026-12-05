@@ -123,12 +123,31 @@ they saw before.
 On an `install` or `remove`, the rule applies per file. A hand-written `gv-propose/SKILL.md` without the marker is never
 touched; only `--force` replaces it.
 
+## Claude Code imports AGENTS.md
+
+A repo set up with `good-vibes init --harness claude`, or refreshed with `good-vibes update --harness claude`, gets a
+managed block in `CLAUDE.md`:
+
+```text
+<!-- good-vibes:begin -->
+<!-- Managed by good-vibes v0.5.0. Edits inside this block are overwritten. -->
+
+@AGENTS.md
+<!-- good-vibes:end -->
+```
+
+`@AGENTS.md` is Claude Code's import line, so Claude reads the block init owns in `AGENTS.md` instead of a second copy
+that could drift. The same markers and the same rule apply: text outside the block is never rewritten. A missing
+`CLAUDE.md` is created holding only the block, a file that already has a hand-written `@AGENTS.md` line is left alone,
+and a `CLAUDE.md` symlink to `AGENTS.md` is skipped because it already holds the instructions. Half a block stops the
+command with an error naming `CLAUDE.md`. Without `--harness claude`, neither `init` nor `update` touches `CLAUDE.md`.
+
 ## Version stamps
 
 A repo copy records the release that wrote its text. A repo skill carries one HTML comment on the first line after its
-front matter, `<!-- good-vibes v0.5.0 -->`. The `AGENTS.md` block carries the version in its managed notice,
-`<!-- Managed by good-vibes v0.5.0. Edits inside this block are overwritten. -->`. Both comments are inert in rendered
-Markdown, and the embedded skill text and `good-vibes guide` output carry no stamp.
+front matter, `<!-- good-vibes v0.5.0 -->`. The `AGENTS.md` and `CLAUDE.md` blocks carry the version in their managed
+notice, `<!-- Managed by good-vibes v0.5.0. Edits inside this block are overwritten. -->`. Both comments are inert in
+rendered Markdown, and the embedded skill text and `good-vibes guide` output carry no stamp.
 
 The stamp is a fallback, not the first test. To decide whether a copy is out of date, good-vibes compares the text above
 the stamp with the running binary's text. Equal text is current whatever the stamp says, so a commit build and a release

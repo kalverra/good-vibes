@@ -33,6 +33,9 @@ const (
 const (
 	// AgentsFile is the file that holds the managed instructions block.
 	AgentsFile = "AGENTS.md"
+	// ClaudeFile is the file Claude Code reads. Its managed block imports
+	// AgentsFile instead of repeating the instructions.
+	ClaudeFile = "CLAUDE.md"
 	// AgentsBlockBegin and AgentsBlockEnd mark the text init owns.
 	AgentsBlockBegin = "<!-- good-vibes:begin -->"
 	AgentsBlockEnd   = "<!-- good-vibes:end -->"

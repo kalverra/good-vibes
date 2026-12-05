@@ -309,7 +309,7 @@ text that must match the new commands)
 
 Risk: medium (writes into a user's `CLAUDE.md`; temp-repo tests cover each case, but skill guidance is only reviewed)
 
-- [ ] With `--harness claude`, have `init` and `update` add the `@AGENTS.md` managed block to `CLAUDE.md` through a
+- [x] With `--harness claude`, have `init` and `update` add the `@AGENTS.md` managed block to `CLAUDE.md` through a
   file-parameterized `mergeAgentsBlock`, covering the missing, same-file, hand-import, and incomplete-block cases.
   Update `docs/guides/getting-started.md` step 1 and `docs/guides/agent-access.md`, and add the glossary term
   `Managed block`.

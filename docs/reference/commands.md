@@ -95,7 +95,9 @@ a file that is not valid JSON is left alone with a warning.
 `good-vibes init [--force] [--harness <name>] [--site <name>]`
 
 Writes good-vibes.toml, AGENTS.md, the agent skills, the high-level docs, and the changes and docs folders. Existing
-files are skipped unless --force is set. AGENTS.md is never overwritten: init only refreshes its managed block.
+files are skipped unless --force is set. AGENTS.md is never overwritten: init only refreshes its managed block. With
+--harness claude, init also writes a managed block in CLAUDE.md holding only @AGENTS.md, so Claude Code imports the same
+instructions.
 
 The skills it writes are `gv-configure` for project checks, `gv-docs-prune` for doc compaction, `gv-areas` for ADR area
 reorganization, and `gv-analyze` for review history. None is a lifecycle step. init ends with
@@ -113,7 +115,9 @@ write a landing page or change doc types. See [publish the docs site](../guides/
 
 init writes the agent instructions between `<!-- good-vibes:begin -->` and `<!-- good-vibes:end -->` and replaces only
 that block on later runs. A file without the markers gets the block appended, so hand-written instructions survive. A
-file created by an older init is wrapped in place instead of gaining a duplicate copy.
+file created by an older init is wrapped in place instead of gaining a duplicate copy. The `CLAUDE.md` block uses the
+same markers and the same rule: a missing file is created holding only the block, a hand-written `@AGENTS.md` line is
+left alone, a symlink to `AGENTS.md` is skipped, and half a block is an error.
 
 init also writes each configured high-level doc whose file is missing, using its `template`. The defaults are
 `ARCHITECTURE.md` and `GLOSSARY.md`. An existing copy is skipped unless `--force` is set, like any other init file. Set
@@ -242,10 +246,10 @@ good-vibes uninstall --all
 
 Refreshes the managed block in AGENTS.md and replaces the repo skills under .agents/skills with the embedded versions.
 Missing skills are created and an older bare skill folder is migrated first. Hand edits to repo skills are overwritten;
-text outside the AGENTS.md managed block is kept. Copies stamped by a newer release refuse the downgrade until
---allow-downgrade is passed. Project-owned files are never touched: good-vibes.toml, rumdl.toml, the high-level docs,
-site files, and folders all stay as they are. A hook file that runs good-vibes check without good-vibes fix gets one
-notice, never an edit.
+text outside the AGENTS.md managed block is kept. With --harness claude, the CLAUDE.md block is refreshed the same way.
+Copies stamped by a newer release refuse the downgrade until --allow-downgrade is passed. Project-owned files are never
+touched: good-vibes.toml, rumdl.toml, the high-level docs, site files, and folders all stay as they are. A hook file
+that runs good-vibes check without good-vibes fix gets one notice, never an edit.
 
 update creates a missing skill, reports `updated` when it replaces stale bytes or stamps a matching copy that had no
 stamp, and reports `unchanged` when a stamped file already matches the embedded text. A repo copy stamped by a release
@@ -253,10 +257,11 @@ newer than the running binary makes update write nothing and name the versions; 
 anyway. A non-semver stamp, such as a local build, and an equal stamp over edited text do not block, because the newer
 side is unknown. Run it after upgrading the binary.
 
-With `--harness claude`, update relinks `.claude/skills/gv-*` to the refreshed folders; without the flag, harness
-folders stay as they are. When a hook manager file runs `good-vibes check` without `good-vibes fix`, update prints one
-line naming the file and `good-vibes hooks print <manager>`, and never edits that file. It reads `lefthook.yml`,
-`.lefthook.yml`, `.pre-commit-config.yaml`, and `.husky/pre-commit`.
+With `--harness claude`, update relinks `.claude/skills/gv-*` to the refreshed folders and adds or refreshes the
+`CLAUDE.md` block that imports `AGENTS.md`; without the flag, harness folders and `CLAUDE.md` stay as they are. When a
+hook manager file runs `good-vibes check` without `good-vibes fix`, update prints one line naming the file and
+`good-vibes hooks print <manager>`, and never edits that file. It reads `lefthook.yml`, `.lefthook.yml`,
+`.pre-commit-config.yaml`, and `.husky/pre-commit`.
 
 ```sh
 good-vibes update

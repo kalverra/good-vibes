@@ -39,7 +39,9 @@ func (c *command) initCmd() *cobra.Command {
 		Short: "Set up good-vibes in a repository",
 		Long: "Writes good-vibes.toml, AGENTS.md, the agent skills, the high-level docs, and\n" +
 			"the changes and docs folders. Existing files are skipped unless --force is set.\n" +
-			"AGENTS.md is never overwritten: init only refreshes its managed block.",
+			"AGENTS.md is never overwritten: init only refreshes its managed block. With\n" +
+			"--harness claude, init also writes a managed block in CLAUDE.md holding only\n" +
+			"@AGENTS.md, so Claude Code imports the same instructions.",
 		Example: `good-vibes init
 good-vibes init --harness claude --site mkdocs
 good-vibes init --force`,
@@ -66,12 +68,13 @@ func (c *command) updateCmd() *cobra.Command {
 		Long: "Refreshes the managed block in AGENTS.md and replaces the repo skills under\n" +
 			".agents/skills with the embedded versions. Missing skills are created and an\n" +
 			"older bare skill folder is migrated first. Hand edits to repo skills are\n" +
-			"overwritten; text outside the AGENTS.md managed block is kept.\n" +
-			"Copies stamped by a newer release refuse the downgrade until\n" +
-			"--allow-downgrade is passed. Project-owned files are never touched:\n" +
-			"good-vibes.toml, rumdl.toml, the high-level docs, site files, and folders all\n" +
-			"stay as they are. A hook file that runs good-vibes check without good-vibes\n" +
-			"fix gets one notice, never an edit.",
+			"overwritten; text outside the AGENTS.md managed block is kept. With --harness\n" +
+			"claude, the CLAUDE.md block is refreshed the same way. Copies stamped by a\n" +
+			"newer release refuse the downgrade until --allow-downgrade is passed.\n" +
+			"Project-owned files are never touched: good-vibes.toml, rumdl.toml, the\n" +
+			"high-level docs, site files, and folders all stay as they are. A hook file\n" +
+			"that runs good-vibes check without good-vibes fix gets one notice, never an\n" +
+			"edit.",
 		Example: `good-vibes update
 good-vibes update --harness claude
 good-vibes update --allow-downgrade`,
@@ -114,6 +117,11 @@ func (c *command) runUpdate(harnesses []string, allowDowngrade bool) error {
 	w := &initWriter{out: c.app.Stdout, dir: dir, version: c.app.Version, force: true}
 	if err := w.ensureAgents(); err != nil {
 		return err
+	}
+	if slices.Contains(harnesses, claudeHarness) {
+		if err := w.ensureClaude(); err != nil {
+			return err
+		}
 	}
 	if err := w.migrateSkills(); err != nil {
 		return err
@@ -168,6 +176,11 @@ func (c *command) runInit(harnesses []string, site string, force bool) error {
 	}
 	if err := w.ensureAgents(); err != nil {
 		return err
+	}
+	if slices.Contains(harnesses, claudeHarness) {
+		if err := w.ensureClaude(); err != nil {
+			return err
+		}
 	}
 	if err := w.ensureGitignore(starter.Ignore); err != nil {
 		return err
@@ -353,7 +366,7 @@ func (w *initWriter) ensureAgents() error {
 	if err != nil {
 		return fmt.Errorf("read %s: %w", managed.AgentsFile, err)
 	}
-	next, changed, err := mergeAgentsBlock(string(content), string(block.Want), string(stamped))
+	next, changed, err := mergeAgentsBlock(managed.AgentsFile, string(content), string(block.Want), string(stamped))
 	if err != nil {
 		return err
 	}
@@ -378,6 +391,71 @@ func agentsCopy(copies []managed.Copy) (managed.Copy, bool) {
 	return managed.Copy{}, false
 }
 
+// ensureClaude writes or refreshes the managed block in CLAUDE.md. The block
+// holds only Claude Code's @AGENTS.md import, so Claude reads the same
+// instructions without a second copy. Text outside the block is never
+// overwritten, even when force is set.
+func (w *initWriter) ensureClaude() error {
+	path := filepath.Join(w.dir, managed.ClaudeFile)
+	if sameFile(path, filepath.Join(w.dir, managed.AgentsFile)) {
+		writef(w.out, "skipped  %s (same file as %s)\n", managed.ClaudeFile, managed.AgentsFile)
+		return nil
+	}
+	body := "@" + managed.AgentsFile
+	stamped := string(managed.Stamp([]byte(body), w.version))
+	content, err := os.ReadFile(path) //nolint:gosec // project file
+	if errors.Is(err, fs.ErrNotExist) {
+		return w.writeFileBytes(path, []byte(agentsBlock(stamped)))
+	}
+	if err != nil {
+		return fmt.Errorf("read %s: %w", managed.ClaudeFile, err)
+	}
+	text := string(content)
+	hasBegin := strings.Contains(text, managed.AgentsBlockBegin)
+	hasEnd := strings.Contains(text, managed.AgentsBlockEnd)
+	if !hasBegin && !hasEnd && hasLine(text, body) {
+		writef(w.out, "unchanged %s\n", managed.ClaudeFile)
+		return nil
+	}
+	next, changed, err := mergeAgentsBlock(managed.ClaudeFile, text, body, stamped)
+	if err != nil {
+		return err
+	}
+	if !changed {
+		writef(w.out, "unchanged %s\n", managed.ClaudeFile)
+		return nil
+	}
+	if err := fsx.WriteFile(path, []byte(next)); err != nil {
+		return fmt.Errorf("write %s: %w", managed.ClaudeFile, err)
+	}
+	writef(w.out, "updated  %s\n", managed.ClaudeFile)
+	return nil
+}
+
+// sameFile reports whether two existing paths resolve to the same file, so a
+// CLAUDE.md symlink to AGENTS.md is not rewritten in place.
+func sameFile(a, b string) bool {
+	infoA, err := os.Stat(a)
+	if err != nil {
+		return false
+	}
+	infoB, err := os.Stat(b)
+	if err != nil {
+		return false
+	}
+	return os.SameFile(infoA, infoB)
+}
+
+// hasLine reports whether content holds want as one whole line.
+func hasLine(content, want string) bool {
+	for line := range strings.SplitSeq(content, "\n") {
+		if strings.TrimSpace(line) == want {
+			return true
+		}
+	}
+	return false
+}
+
 // agentsBlock wraps the stamped notice and instructions in the markers init
 // owns.
 func agentsBlock(stamped string) string {
@@ -385,11 +463,13 @@ func agentsBlock(stamped string) string {
 }
 
 // mergeAgentsBlock replaces the managed block in content or appends one. It
-// reports whether the result differs from what was there. body is the
-// instructions without a stamp, and stamped is this binary's notice plus the
-// same instructions. An equal body keeps its existing stamp; only a differing
-// body, or an unstamped one, rewrites the block.
-func mergeAgentsBlock(content, body, stamped string) (string, bool, error) {
+// reports whether the result differs from what was there. file names the target
+// in errors. body is the instructions without a stamp, and stamped is this
+// binary's notice plus the same instructions. An equal body keeps its existing
+// stamp; only a differing body, or an unstamped one, rewrites the block. Only
+// AGENTS.md wraps a bare copy of body in place; CLAUDE.md holds a single
+// import line a person may have written themselves.
+func mergeAgentsBlock(file, content, body, stamped string) (string, bool, error) {
 	body = strings.TrimSpace(body)
 	begin := strings.Index(content, managed.AgentsBlockBegin)
 	end := strings.Index(content, managed.AgentsBlockEnd)
@@ -397,7 +477,7 @@ func mergeAgentsBlock(content, body, stamped string) (string, bool, error) {
 	case begin >= 0 && end > begin:
 		existing := content[begin+len(managed.AgentsBlockBegin) : end]
 		entry := managed.Copy{
-			Path: managed.AgentsFile,
+			Path: file,
 			Kind: managed.KindAgentsBlock,
 			Want: []byte(body),
 		}
@@ -411,10 +491,10 @@ func mergeAgentsBlock(content, body, stamped string) (string, bool, error) {
 	case begin >= 0 || end >= 0:
 		return "", false, fmt.Errorf(
 			"%s has an incomplete good-vibes block: keep both %q and %q, or remove both",
-			managed.AgentsFile, managed.AgentsBlockBegin, managed.AgentsBlockEnd,
+			file, managed.AgentsBlockBegin, managed.AgentsBlockEnd,
 		)
 	}
-	if body != "" && strings.Contains(content, body) {
+	if file == managed.AgentsFile && body != "" && strings.Contains(content, body) {
 		block := strings.TrimRight(agentsBlock(stamped), "\n")
 		wrapped := strings.Replace(content, body, block, 1)
 		return ensureTrailingNewline(wrapped), true, nil

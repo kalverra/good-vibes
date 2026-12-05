@@ -56,9 +56,10 @@ stale. See [agent access](agent-access.md) for the harness folders, the repo-ski
    [configuration reference](../reference/config.md). Ask your agent to use `gv-configure`, or run
    `good-vibes guide configure`. Existing files are skipped unless you pass `--force`. `AGENTS.md` is never overwritten:
    init keeps the rest of the file and refreshes only the block between `<!-- good-vibes:begin -->` and
-   `<!-- good-vibes:end -->`. Add `--site hugo` or `--site mkdocs` to write a GitHub Pages site; see
-   [publish the docs site](docs-site.md). To check changes on every commit and push, print a hook snippet; see
-   [git hooks](git-hooks.md).
+   `<!-- good-vibes:end -->`. With that flag, it also writes a managed block in `CLAUDE.md` holding only `@AGENTS.md`,
+   Claude Code's import line, so Claude reads the same instructions; text outside that block is kept too. Add
+   `--site hugo` or `--site mkdocs` to write a GitHub Pages site; see [publish the docs site](docs-site.md). To check
+   changes on every commit and push, print a hook snippet; see [git hooks](git-hooks.md).
 
 2. Write a proposal:
 
@@ -149,7 +150,8 @@ It replaces the managed block in `AGENTS.md` and every `.agents/skills/gv-*/SKIL
 missing skills, and migrates an older bare skill folder before replacing it. Each file reports created, updated, or
 unchanged. Hand edits to the block or a repo skill are lost, so move anything you want to keep outside them. Project
 files stay as they are: `good-vibes.toml`, `rumdl.toml`, the high-level docs, site files, and the `changes/` and `docs/`
-folders. Add `--harness claude` to relink `.claude/skills/` to the refreshed folders.
+folders. Add `--harness claude` to relink `.claude/skills/` to the refreshed folders and add or refresh the `CLAUDE.md`
+block that imports `AGENTS.md`.
 
 If the repo's copies carry a stamp from a newer good-vibes release, `update` refuses before writing anything, so an
 older binary cannot silently downgrade a teammate's work. Upgrade good-vibes and run it again, or pass

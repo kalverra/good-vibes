@@ -56,7 +56,10 @@ var referenceLong = map[string]string{
 			"and `<!-- good-vibes:end -->` and replaces only that block on later",
 			"runs. A file without the markers gets the block appended, so hand-written",
 			"instructions survive. A file created by an older init is wrapped in",
-			"place instead of gaining a duplicate copy.",
+			"place instead of gaining a duplicate copy. The `CLAUDE.md` block uses the",
+			"same markers and the same rule: a missing file is created holding only",
+			"the block, a hand-written `@AGENTS.md` line is left alone, a symlink to",
+			"`AGENTS.md` is skipped, and half a block is an error.",
 		),
 		para(
 			"init also writes each configured high-level doc whose file is missing,",
@@ -80,8 +83,9 @@ var referenceLong = map[string]string{
 		),
 		para(
 			"With `--harness claude`, update relinks `.claude/skills/gv-*` to the",
-			"refreshed folders; without the flag, harness folders stay as they are.",
-			"When a hook manager file runs `good-vibes check` without",
+			"refreshed folders and adds or refreshes the `CLAUDE.md` block that",
+			"imports `AGENTS.md`; without the flag, harness folders and `CLAUDE.md`",
+			"stay as they are. When a hook manager file runs `good-vibes check` without",
 			"`good-vibes fix`, update prints one line naming the file and",
 			"`good-vibes hooks print <manager>`, and never edits that file. It reads",
 			"`lefthook.yml`, `.lefthook.yml`, `.pre-commit-config.yaml`, and",
