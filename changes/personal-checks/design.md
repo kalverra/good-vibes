@@ -205,6 +205,6 @@ Risk: low (output text and a skill rule; characterization tests on the start pla
       `checks from` line in `--print`, and show it on the start screen. Update the `--print` text in
       `internal/cli/reference.go`, the `project checks` row in `docs/concepts/orchestrated-runs.md`, and the refusal
       paragraph in `docs/guides/getting-started.md` to lead with `good-vibes.local.toml` for an un-adopted repo.
-- [ ] Change step 1 of `internal/templates/files/skills/configure/SKILL.md` to pick `good-vibes.toml` when it exists and
+- [x] Change step 1 of `internal/templates/files/skills/configure/SKILL.md` to pick `good-vibes.toml` when it exists and
       `good-vibes.local.toml` when it does not, and to name the written file in the report. Refresh the repo's managed
       `gv-configure` copy so `good-vibes check` reports no drift.

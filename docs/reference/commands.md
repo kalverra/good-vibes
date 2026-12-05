@@ -572,9 +572,11 @@ change's rating maps to one through `implement.rating_pairs`. Agent flags, `--pr
 
 `--print` resolves the run settings and prints the pair and its source when one applies, the roles, roster with each
 phase's badge, cadence, and prefilling profile, the final gate and where its reviewers came from, UI, rounds, team count
-when the design has a parallel group, and next task without creating one. When neither the run nor the final gate has a
-reviewer it prints `no review`. A new run whose gates both lack a check prints a `blocked: <remedy>` line after the
-final plan lines when `implement.require_checks` is true. See
+when the design has a parallel group, and next task without creating one. After the final gate it prints
+`checks from <layer>: <files>`, or `checks none` when neither gate has a check, so the source of the gate checks is
+visible. When neither the run nor the final gate has a reviewer it prints `no review`. A new run whose gates both lack a
+check prints a `blocked: <remedy>` line when `implement.require_checks` is true. An un-adopted repo points the remedy at
+`good-vibes.local.toml`; an adopted one points at the `gv-configure` skill. See
 [readiness checks](../concepts/orchestrated-runs.md#readiness-checks).
 
 `--resume` continues the newest stopped run; `--run <id>` continues the run with that id. A resume opens the same start
