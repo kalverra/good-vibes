@@ -23,6 +23,7 @@ type closeoutPrompt struct {
 	Handoffs   string
 	Intent     string
 	Good       []string
+	FollowUps  []GateFinding
 	OutputPath string
 	Guide      string
 }
@@ -33,6 +34,15 @@ func (p closeoutPrompt) GoodList() string {
 	lines := make([]string, 0, len(p.Good))
 	for _, good := range p.Good {
 		lines = append(lines, "- "+good)
+	}
+	return strings.Join(lines, "\n")
+}
+
+// FollowUpsList is one bullet per finding the final gate deferred.
+func (p closeoutPrompt) FollowUpsList() string {
+	lines := make([]string, 0, len(p.FollowUps))
+	for _, finding := range p.FollowUps {
+		lines = append(lines, "- "+finding.Text)
 	}
 	return strings.Join(lines, "\n")
 }
@@ -254,8 +264,10 @@ func (r *runner) closeoutPrompt(todo *change.Todo, design *change.Design, path s
 	l := r.lane()
 	intent := ""
 	var good []string
+	var followUps []GateFinding
 	if r.run.Gate != nil {
 		intent, good = finalReviewContext(r.run.Gate.Verdicts)
+		followUps = r.run.Gate.FollowUps
 	}
 	return renderPrompt(r.prompts.closeout, closeoutPrompt{
 		Slug:       r.opts.Slug,
@@ -264,6 +276,7 @@ func (r *runner) closeoutPrompt(todo *change.Todo, design *change.Design, path s
 		Handoffs:   l.closeoutHandoffs(todo),
 		Intent:     intent,
 		Good:       good,
+		FollowUps:  followUps,
 		OutputPath: path,
 		Guide:      change.CloseoutGuide,
 	})

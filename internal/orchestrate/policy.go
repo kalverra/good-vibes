@@ -2,6 +2,7 @@ package orchestrate
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/kalverra/good-vibes/internal/config"
 )
@@ -28,6 +29,12 @@ type Policy struct {
 	// FinalEffort is the reasoning level final reviewers ask for. Claude maps
 	// it to --effort; other harnesses ignore it.
 	FinalEffort string
+	// FinalBlockingAfter is the last review round in which every finding
+	// blocks. Later rounds defer all but FinalLateBlocking categories.
+	FinalBlockingAfter int
+	// FinalLateBlocking names the finding categories that still block after
+	// FinalBlockingAfter. A finding without a category always blocks.
+	FinalLateBlocking []string
 	// DocsPass runs one docs-only review turn after the final code reviewers.
 	DocsPass bool
 	// Ship is the ordered recipe the run follows when it ends. It is never
@@ -43,17 +50,19 @@ type Policy struct {
 // what it saved, and config fills the rest. A nil run gets the config's values.
 func PolicyFor(run *Run, cfg config.Config) Policy {
 	policy := Policy{
-		MaxRounds:       configMaxRounds(cfg),
-		MaxVerifyFails:  max(1, cfg.Implement.Verify.MaxFails),
-		Cadence:         cfg.Implement.ReviewCadence,
-		ReviewerSession: cfg.Implement.ReviewerSession,
-		ReviewContext:   append([]string(nil), cfg.Implement.ReviewContext...),
-		Prompts:         cfg.Implement.Prompts,
-		FinalVerify:     cfg.Implement.Final.Verify.Clone(),
-		FinalEffort:     cfg.Implement.Final.Effort,
-		DocsPass:        cfg.Implement.Final.DocsPass,
-		Ship:            slices.Clone(cfg.Implement.Final.Ship),
-		Teams:           max(1, cfg.Implement.Teams),
+		MaxRounds:          configMaxRounds(cfg),
+		MaxVerifyFails:     max(1, cfg.Implement.Verify.MaxFails),
+		Cadence:            cfg.Implement.ReviewCadence,
+		ReviewerSession:    cfg.Implement.ReviewerSession,
+		ReviewContext:      append([]string(nil), cfg.Implement.ReviewContext...),
+		Prompts:            cfg.Implement.Prompts,
+		FinalVerify:        cfg.Implement.Final.Verify.Clone(),
+		FinalEffort:        cfg.Implement.Final.Effort,
+		FinalBlockingAfter: cfg.Implement.Final.BlockingAfter,
+		FinalLateBlocking:  append([]string(nil), cfg.Implement.Final.LateBlocking...),
+		DocsPass:           cfg.Implement.Final.DocsPass,
+		Ship:               slices.Clone(cfg.Implement.Final.Ship),
+		Teams:              max(1, cfg.Implement.Teams),
 	}
 	if policy.Ship == nil {
 		policy.Ship = config.DefaultShip()
@@ -88,6 +97,12 @@ func PolicyFor(run *Run, cfg config.Config) Policy {
 	if settings.FinalEffort != "" {
 		policy.FinalEffort = settings.FinalEffort
 	}
+	if settings.FinalBlockingAfter != nil {
+		policy.FinalBlockingAfter = *settings.FinalBlockingAfter
+	}
+	if settings.FinalLateBlocking != nil {
+		policy.FinalLateBlocking = append([]string(nil), settings.FinalLateBlocking...)
+	}
 	if !settings.hasSettings() {
 		return policy
 	}
@@ -119,6 +134,38 @@ func finalMaxRounds(cfg config.Config, maxRounds int) int {
 // FinalMaxVerifyFails is the final gate's gate-failure budget.
 func (p Policy) FinalMaxVerifyFails() int {
 	return max(1, p.FinalVerify.MaxFails)
+}
+
+// splitFinalFindings separates a review round's findings into the ones that keep
+// the gate open and the ones it defers to the close-out. Through
+// FinalBlockingAfter every finding blocks. After it, only a FinalLateBlocking
+// category blocks. A finding without a readable category always blocks, so a
+// parse miss costs a round rather than a lost bug.
+func (p Policy) splitFinalFindings(findings []GateFinding, round int) (blocking, deferred []GateFinding) {
+	for _, finding := range findings {
+		if p.blocksFinalFinding(finding, round) {
+			blocking = append(blocking, finding)
+			continue
+		}
+		deferred = append(deferred, finding)
+	}
+	return blocking, deferred
+}
+
+// blocksFinalFinding reports whether one finding keeps the gate open in round.
+func (p Policy) blocksFinalFinding(finding GateFinding, round int) bool {
+	if round <= p.FinalBlockingAfter {
+		return true
+	}
+	if finding.Category == "" {
+		return true
+	}
+	for _, late := range p.FinalLateBlocking {
+		if strings.EqualFold(strings.TrimSpace(late), finding.Category) {
+			return true
+		}
+	}
+	return false
 }
 
 // PhaseCadence is the roster entry's cadence, else the run-wide one.

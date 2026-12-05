@@ -28,23 +28,24 @@ import (
 // implementFlags collects the flags shared by the interactive and orchestrated
 // paths.
 type implementFlags struct {
-	harness      string
-	style        string
-	profile      string
-	pair         string
-	worker       string
-	reviewers    []string
-	noReviewers  bool
-	maxRounds    int
-	maxRoundsSet bool
-	teams        int
-	teamsSet     bool
-	ui           string
-	noPick       bool
-	pickPhases   bool
-	print        bool
-	resume       bool
-	runID        string
+	harness        string
+	style          string
+	profile        string
+	pair           string
+	worker         string
+	reviewers      []string
+	noReviewers    bool
+	maxRounds      int
+	maxRoundsSet   bool
+	teams          int
+	teamsSet       bool
+	ui             string
+	noPick         bool
+	pickPhases     bool
+	print          bool
+	resume         bool
+	acceptFindings bool
+	runID          string
 	// profileSource names where the chosen profile came from, for --print.
 	profileSource string
 }
@@ -233,6 +234,12 @@ good-vibes implement rate-limit-api --style orchestrated --print`,
 	)
 	cmd.Flags().BoolVar(&flags.resume, "resume", false, "continue the newest stopped run for the change")
 	cmd.Flags().StringVar(&flags.runID, "run", "", "continue this run id instead of the newest")
+	cmd.Flags().BoolVar(
+		&flags.acceptFindings,
+		"accept-findings",
+		false,
+		"accept the final gate's open findings as follow-ups and approve without another review",
+	)
 	return cmd
 }
 
@@ -304,6 +311,11 @@ func validateImplementFlags(cmd *cobra.Command, f *implementFlags) error {
 		return errors.New("--max-rounds must be at least 1")
 	}
 	if f.runID != "" {
+		f.resume = true
+	}
+	// Accepting a spent final gate's findings is a resume choice too, and the
+	// stop reason names it without --resume. It still picks a run by id.
+	if f.acceptFindings {
 		f.resume = true
 	}
 	if f.runID != "" && (f.style != "" || f.profile != "") {
@@ -501,6 +513,7 @@ func (c *command) chooseResume(
 		return nil, err
 	}
 	run, plan, pos := resume.Run, resume.Plan, resume.Position
+	plan.AcceptFindings = flags.acceptFindings
 	profile := run.Profile
 	label := profile
 	if label == "" {
@@ -1006,6 +1019,7 @@ func (c *command) printRunPlan(
 			return err
 		}
 		run, plan := resume.Run, resume.Plan
+		plan.AcceptFindings = flags.acceptFindings
 		if err := c.writeDependencyWait(cfg, dir, slug); err != nil {
 			return err
 		}

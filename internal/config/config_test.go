@@ -1187,6 +1187,41 @@ docs_pass = false
 	assert.False(t, off.Config.Implement.Final.DocsPass)
 }
 
+func TestLoadFinalBlockingDefaults(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+
+	got := load(t, config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
+	assert.Equal(t, 2, got.Config.Implement.Final.BlockingAfter)
+	assert.Equal(t, []string{"Correctness", "Docs"}, got.Config.Implement.Final.LateBlocking)
+
+	write(t, filepath.Join(dir, config.ProjectFile), `
+[implement.final]
+blocking_after = 4
+late_blocking = ["Tests"]
+`)
+	custom := load(t, config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
+	assert.Equal(t, 4, custom.Config.Implement.Final.BlockingAfter)
+	assert.Equal(t, []string{"Tests"}, custom.Config.Implement.Final.LateBlocking)
+}
+
+func TestLoadRejectsBadFinalBlocking(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, config.ProjectFile),
+		"[implement.final]\nblocking_after = -1\n")
+
+	_, err := config.Load(config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "implement.final.blocking_after must not be negative")
+
+	write(t, filepath.Join(dir, config.ProjectFile),
+		"[implement.final]\nlate_blocking = [\"\"]\n")
+	_, err = config.Load(config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "implement.final.late_blocking must not list an empty category")
+}
+
 func TestLoadVerifyGateDefaults(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

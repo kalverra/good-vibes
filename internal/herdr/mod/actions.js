@@ -19,7 +19,17 @@ export function resumeButton(change, run) {
   if (!canResume(run)) return null;
   const t = theme();
   return button(t, `good-vibes-resume-${change.slug}`, "Resume", false, (_e, cx) =>
-    resume(change, run, cx),
+    sendRunCommand(change, run, run.resume, cx),
+  );
+}
+
+/** The Accept findings button for a spent final gate, or null otherwise. */
+export function acceptFindingsButton(change, run) {
+  const command = String(run?.accept_findings ?? "").trim();
+  if (!command) return null;
+  const t = theme();
+  return button(t, `good-vibes-accept-${change.slug}`, "Accept findings", false, (_e, cx) =>
+    sendRunCommand(change, run, command, cx),
   );
 }
 
@@ -73,16 +83,23 @@ function canResume(run) {
   return run.status === "running" && Boolean(run.hold_expired);
 }
 
-// resume sends the command into the run's own shell when it is idle there, so
+// resume sends the continued run into its own shell when it is idle there, so
 // the resumed process finds the agents that shell started. Otherwise it opens
 // a tab, which also gives the run a fresh home for new agents.
 function resume(change, run, cx) {
+  sendRunCommand(change, run, run.resume, cx);
+}
+
+// sendRunCommand types a saved feed command into the run's own idle shell, or
+// opens a tab that runs it. The feed owns the exact command, so the panel never
+// builds a run command itself.
+function sendRunCommand(change, run, saved, cx) {
   const terminal = idleShell(run);
   if (!terminal) {
-    openTab(change, resumeArgv(change, run));
+    openTab(change, commandArgv(change, run, saved));
     return;
   }
-  const command = run.resume || resumeArgv(change, run).join(" ");
+  const command = String(saved ?? "").trim() || commandArgv(change, run, saved).join(" ");
   cx.spawn(async () => {
     // hc send pastes the text and submits it with Enter itself.
     const result = await hc(["send", terminal.address, command]).catch((e) => ({
@@ -91,7 +108,7 @@ function resume(change, run, cx) {
     }));
     if (result.code !== 0) {
       notify({
-        title: `Cannot resume ${change.slug}`,
+        title: `Cannot run ${change.slug}`,
         body: (result.stderr || "").trim() || "hc send failed",
         level: "error",
       });
@@ -146,9 +163,11 @@ function runArgv(slug) {
 }
 
 // resumeArgv splits the feed's exact resume command so the tab runs the same
-// command the CLI prints. The feed's slugs and run ids never hold spaces.
-function resumeArgv(change, run) {
-  const command = String(run?.resume ?? "").trim();
+// command the CLI prints. A saved command of another kind splits the same way,
+// and the fallback covers an older feed that omits the field. The feed's slugs
+// and run ids never hold spaces.
+function commandArgv(change, run, saved) {
+  const command = String(saved ?? "").trim();
   if (command) return command.split(/\s+/);
   return ["good-vibes", "implement", change.slug, "--run", run.id];
 }

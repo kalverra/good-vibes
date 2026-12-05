@@ -569,7 +569,7 @@ good-vibes guide configure
 
 ### `good-vibes implement`
 
-`good-vibes implement <slug> [--harness <name>] [--max-rounds <n>] [--no-pick] [--no-reviewers] [--pair <name>] [--pick-phases] [--print] [--profile <name>] [--resume] [--reviewer <name>] [--run <name>] [--style <name>] [--teams <n>] [--ui <name>] [--worker <name>]`
+`good-vibes implement <slug> [--accept-findings] [--harness <name>] [--max-rounds <n>] [--no-pick] [--no-reviewers] [--pair <name>] [--pick-phases] [--print] [--profile <name>] [--resume] [--reviewer <name>] [--run <name>] [--style <name>] [--teams <n>] [--ui <name>] [--worker <name>]`
 
 On a terminal, opens a start screen first: the plan, then the run style. Choose one interactive session or an
 orchestrated run. The orchestrated entry uses the current [implement] settings; each profile adds its own entry.
@@ -652,6 +652,11 @@ picker; a saved roster is followed silently unless `--pick-phases` is set, which
 `--no-pick` and `--print` skip the screen. The stop reason and status print the exact command, and status lists the
 saved roster plus the pair and its source when the run saved one. The stopped-run report shows the blocked role,
 question, remedy, next step, and supported open command before the resume line.
+
+`--accept-findings` continues a run whose final review spent its round budget with open findings. It moves those
+findings to the close-out's follow-ups and approves the gate without another review. It implies a resume, so it takes an
+optional `--run <id>`. The stop reason names the same command, and the Herdr panel offers **Accept findings** beside
+**Resume**.
 
 The live dashboard opens in Overview Mode with a two-column Master-Detail layout: the left pane holds the execution
 plan, the Roster & Gates grid (agent cards, `[V] Verify Gate`, and `[Σ] Gate Consensus`), and the Event Log; the right

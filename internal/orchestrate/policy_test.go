@@ -13,16 +13,18 @@ import (
 // config.
 func configPolicy() orchestrate.Policy {
 	return orchestrate.Policy{
-		MaxRounds:       2,
-		FinalMaxRounds:  2,
-		MaxVerifyFails:  5,
-		Cadence:         config.CadenceChange,
-		ReviewerSession: "task",
-		FinalVerify:     config.VerifyConfig{MaxFails: 5, Parallel: true, AutoFix: true},
-		FinalEffort:     "high",
-		DocsPass:        true,
-		Ship:            config.DefaultShip(),
-		Teams:           1,
+		MaxRounds:          2,
+		FinalMaxRounds:     2,
+		MaxVerifyFails:     5,
+		Cadence:            config.CadenceChange,
+		ReviewerSession:    "task",
+		FinalVerify:        config.VerifyConfig{MaxFails: 5, Parallel: true, AutoFix: true},
+		FinalEffort:        "high",
+		FinalBlockingAfter: 2,
+		FinalLateBlocking:  []string{"Correctness", "Docs"},
+		DocsPass:           true,
+		Ship:               config.DefaultShip(),
+		Teams:              1,
 	}
 }
 
@@ -108,10 +110,12 @@ func TestPolicyFor(t *testing.T) {
 						Checks:   []config.CheckConfig{{Name: "saved", Run: "true"}},
 						MaxFails: 2,
 					},
-					FinalEffort:    "low",
-					VerifyMaxFails: 4,
-					Ship:           []string{config.ShipCheckout},
-					Teams:          6,
+					FinalEffort:        "low",
+					FinalBlockingAfter: new(4),
+					FinalLateBlocking:  []string{"Tests"},
+					VerifyMaxFails:     4,
+					Ship:               []string{config.ShipCheckout},
+					Teams:              6,
 				},
 			},
 			edit: func(cfg *config.Config) {
@@ -124,6 +128,8 @@ func TestPolicyFor(t *testing.T) {
 					MaxFails: 9,
 				}
 				cfg.Implement.Final.Effort = "max"
+				cfg.Implement.Final.BlockingAfter = 1
+				cfg.Implement.Final.LateBlocking = []string{"Correctness"}
 				cfg.Implement.Verify.MaxFails = 3
 				cfg.Implement.Final.Ship = []string{config.ShipMerge}
 				cfg.Implement.Teams = 2
@@ -140,10 +146,12 @@ func TestPolicyFor(t *testing.T) {
 					Checks:   []config.CheckConfig{{Name: "saved", Run: "true"}},
 					MaxFails: 2,
 				},
-				FinalEffort: "low",
-				DocsPass:    true,
-				Ship:        []string{config.ShipCheckout},
-				Teams:       6,
+				FinalEffort:        "low",
+				FinalBlockingAfter: 4,
+				FinalLateBlocking:  []string{"Tests"},
+				DocsPass:           true,
+				Ship:               []string{config.ShipCheckout},
+				Teams:              6,
 			},
 		},
 		{

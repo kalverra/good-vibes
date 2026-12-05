@@ -15,6 +15,7 @@ import {
 } from "herdr";
 import { Feed } from "./feed.js";
 import {
+  acceptFindingsButton,
   changeDocumentButtons,
   checkLogDocument,
   finalReviewDocument,
@@ -907,6 +908,7 @@ export default class Panel extends View {
         : "";
     const reason = cleanStopReason(run.stop_reason);
     const resume = resumeButton(change, run);
+    const accept = acceptFindingsButton(change, run);
     const title = held
       ? holdHeading(held.hold, held.blocker)
       : label
@@ -942,7 +944,8 @@ export default class Panel extends View {
               ),
             ),
           )
-          .when(Boolean(resume), (el) => el.child(resume)),
+          .when(Boolean(resume), (el) => el.child(resume))
+          .when(Boolean(accept), (el) => el.child(accept)),
       )
       .when(Boolean(meta), (el) =>
         el.child(div().min_w(0).text_size(10).text_color(t.dim).child(meta)),

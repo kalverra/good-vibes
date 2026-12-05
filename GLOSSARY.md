@@ -99,6 +99,16 @@ run keeps it as `close` in `state.json`, and `status` and the run summary report
 task counts read before the change folder was deleted, and lets a landing print `closed: <ADRPath>` after the folder is
 gone. It is not the [close-out](#close-out), the file the close reads.
 
+## Follow-up
+
+A finding the final gate approved with but did not fix. Once a review round passes `implement.final.blocking_after`,
+only categories in `implement.final.late_blocking` keep the gate open; the rest move to the gate's `FollowUps`. A person
+can also accept a spent gate's open findings with `good-vibes implement <slug> --accept-findings`. The close-out lists
+every follow-up under `## Follow-ups`, and the run summary names them. A follow-up is not an unfixed blocking finding:
+the gate kept that round open until the budget or the person's acceptance intervened.
+
+_Avoid:_ nit, backlog item, tech debt
+
 ## ADR
 
 A decision record in `docs/decisions/`. The lasting record of a closed change. The change folder is deleted. An ADR

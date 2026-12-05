@@ -188,7 +188,8 @@ recipe keys.
 After the last phase's handoff, the gate syncs the run with its base, runs `final.verify` on the whole change, and asks
 the final reviewers to judge it against the proposal. Each reviewer keeps its own agent across rounds, so a later round
 resumes the conversation instead of rebuilding it. Before each review round it resets `Final review:` boxes in
-`design.md` and ticks each approval. An issue or a failed verify goes to the final worker, and the gate runs again.
+`design.md` and ticks each approval. A blocking issue or a failed verify goes to the final worker, and the gate runs
+again.
 
 The first review round reads the whole change. After it, the gate saves the tree it judged and the findings it raised. A
 later round gets those findings and verdict files plus a `final-r<k>-fix` packet from the saved tree to the current
@@ -203,6 +204,13 @@ follow-up round the docs pass reads the same fix packet and re-judges only the d
 code it touched; every other doc keeps its previous verdict. The
 [configuration reference](../reference/config.md#final-gate) owns the gate settings, the docs pass key, effort, and the
 budgets. The [living docs](living-docs.md) concept owns the docs rules.
+
+Findings block through `implement.final.blocking_after` (default `2`). In a later round only a category in
+`implement.final.late_blocking` (default `Correctness` and `Docs`) keeps the gate open; every other finding becomes a
+follow-up and a round with none blocking approves. A finding without a readable `[Category]` always blocks. When the
+round budget runs out with open findings, the stop reason lists them and names
+`good-vibes implement <slug> --accept-findings`, which moves them to the follow-ups and approves without another review.
+The close-out lists the follow-ups under `## Follow-ups`, and the run summary labels them `Follow-ups`.
 
 ## Close-out
 

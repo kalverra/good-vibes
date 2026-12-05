@@ -365,9 +365,15 @@ func writeSummaryGate(b *strings.Builder, run *Run) {
 	}
 	fmt.Fprintf(b, "- Rounds used: %d; verify failures: %d\n", run.Gate.Round, run.Gate.VerifyTotal)
 	fmt.Fprintf(b, "- Final verify: %s\n", summaryVerify(run))
-	if len(run.Gate.Issues) == 0 {
+	switch {
+	case run.Gate.Stage == GateStageApproved && len(run.Gate.FollowUps) > 0:
+		b.WriteString("- Follow-ups:\n")
+		for _, finding := range run.Gate.FollowUps {
+			fmt.Fprintf(b, "  - %s\n", finding.Text)
+		}
+	case len(run.Gate.Issues) == 0:
 		b.WriteString("- Open issues: none\n")
-	} else {
+	default:
 		b.WriteString("- Open issues:\n")
 		for _, issue := range run.Gate.Issues {
 			fmt.Fprintf(b, "  - %s\n", issue)

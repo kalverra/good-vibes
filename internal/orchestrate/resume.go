@@ -64,6 +64,10 @@ type ResumePlan struct {
 	Final       *FinalLineup
 	FinalVerify config.VerifyConfig
 	Teams       int
+	// AcceptFindings approves a final gate that spent its round budget with
+	// open findings, moving them to follow-ups without another review. It is a
+	// resume-only choice, so it is not saved on the run.
+	AcceptFindings bool
 }
 
 // ResumeInput is the saved run, the shell's config, the run's TODO, and the

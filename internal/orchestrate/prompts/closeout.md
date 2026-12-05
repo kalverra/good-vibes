@@ -25,6 +25,14 @@ tag, or push. Do not run `good-vibes done`.
 ## Patterns to keep
 
 {{.GoodList}}
+{{end}}{{if .FollowUps}}
+
+## Follow-ups the final gate deferred
+
+The gate approved with these findings deferred. List every one under the close-out's `## Follow-ups` section, each
+specific enough to propose as later work:
+
+{{.FollowUpsList}}
 {{end}}
 {{if .Handoffs}}
 

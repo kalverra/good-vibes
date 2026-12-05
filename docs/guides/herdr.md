@@ -153,7 +153,8 @@ when the blocker saved them, the agent's name, and the full question and remedy 
 the agent's own pane when it has one, and peeks at a sub-agent without one. A live hold replaces the heading with its
 deadline (`Worker needs you · waiting 2m, gives up at 16:40`), keeps **Open**, hides **Resume**, and raises one
 notification per hold; a pre-check hold reads `pre-check <name> failed · rechecking, gives up at 16:40`. A hold past its
-deadline offers **Resume**; a headless request keeps its question, and an older run keeps its live-agent fallback.
+deadline offers **Resume**; a headless request keeps its question, and an older run keeps its live-agent fallback. A
+spent final review budget adds **Accept findings** beside **Resume**, sent the feed's command the same way.
 
 **Phase stream.** Below the header, the feed's phases form one ascending list. The feed already includes a phase that
 only a lane names, so the panel draws it without merging lanes itself:

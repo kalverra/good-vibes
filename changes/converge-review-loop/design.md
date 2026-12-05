@@ -340,7 +340,7 @@ and ADR, and fake reviewers drive each path)
       tree, with the confirm-fix, review-the-fix, and Correctness-only-elsewhere rules. Have the docs pass judge only
       the impact docs the fix touched. Add `implement.final.effort` (default `high`) passed as `Request.Effort`, which
       Claude maps to `--effort`. Update the final gate section of `docs/concepts/orchestrated-runs.md`.
-- [ ] Defer late findings: add `implement.final.blocking_after` and `implement.final.late_blocking`, move non-blocking
+- [x] Defer late findings: add `implement.final.blocking_after` and `implement.final.late_blocking`, move non-blocking
       findings to `GateState.FollowUps`, approve a round with none blocking, and treat a finding without a category as
       blocking. On a spent budget, name `good-vibes implement <slug> --accept-findings` as the remedy; the flag moves
       open findings to follow-ups and approves. Carry the accept command in the feed and offer **Accept findings** in

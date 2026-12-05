@@ -551,6 +551,13 @@ type RunSettings struct {
 	// FinalEffort is the final reviewers' reasoning level. A resume keeps it
 	// even when config changed since the run started.
 	FinalEffort string `json:"final_effort,omitempty"`
+	// FinalBlockingAfter is the saved blocking cutoff. Nil keeps reading
+	// config, which also covers a run saved before the field existed.
+	FinalBlockingAfter *int `json:"final_blocking_after,omitempty"`
+	// FinalLateBlocking is the saved late-blocking list. Nil keeps reading
+	// config. Unlike the scalar settings it has no omitempty, so an empty list
+	// a run saved means no category blocks late.
+	FinalLateBlocking []string `json:"final_late_blocking"`
 	// VerifyMaxFails is the gate-failure budget for task, phase-review, and
 	// integration rounds. A run saved before this field existed has zero and
 	// keeps reading config.
@@ -636,16 +643,19 @@ func (s RunSettings) ShipRecipe() ([]string, bool) {
 
 // settingsFromConfig captures the settings a resume should not re-read.
 func settingsFromConfig(cfg config.Config) RunSettings {
+	blockingAfter := cfg.Implement.Final.BlockingAfter
 	return RunSettings{
-		ReviewerSession: cfg.Implement.ReviewerSession,
-		ReviewCadence:   cfg.Implement.ReviewCadence,
-		ReviewContext:   append([]string(nil), cfg.Implement.ReviewContext...),
-		Prompts:         cfg.Implement.Prompts,
-		FinalVerify:     cfg.Implement.Final.Verify.Clone(),
-		FinalEffort:     cfg.Implement.Final.Effort,
-		VerifyMaxFails:  cfg.Implement.Verify.MaxFails,
-		Ship:            slices.Clone(cfg.Implement.Final.Ship),
-		Teams:           cfg.Implement.Teams,
+		ReviewerSession:    cfg.Implement.ReviewerSession,
+		ReviewCadence:      cfg.Implement.ReviewCadence,
+		ReviewContext:      append([]string(nil), cfg.Implement.ReviewContext...),
+		Prompts:            cfg.Implement.Prompts,
+		FinalVerify:        cfg.Implement.Final.Verify.Clone(),
+		FinalEffort:        cfg.Implement.Final.Effort,
+		FinalBlockingAfter: &blockingAfter,
+		FinalLateBlocking:  slices.Clone(cfg.Implement.Final.LateBlocking),
+		VerifyMaxFails:     cfg.Implement.Verify.MaxFails,
+		Ship:               slices.Clone(cfg.Implement.Final.Ship),
+		Teams:              cfg.Implement.Teams,
 	}
 }
 
@@ -711,8 +721,12 @@ type GateState struct {
 	Issues []string `json:"issues,omitempty"`
 	// Findings are the last review round's findings, each tagged with its
 	// category and the reviewer that raised it. The next round renders them so
-	// the reviewer can confirm the fix.
+	// the reviewer can confirm the fix. A finding the late-round rules defer is
+	// not here; it moves to FollowUps.
 	Findings []GateFinding `json:"findings,omitempty"`
+	// FollowUps are findings the gate deferred, or the open findings a person
+	// accepted on a spent budget. The close-out lists them.
+	FollowUps []GateFinding `json:"follow_ups,omitempty"`
 	// Reviewed is the tree id of the worktree the last review round judged.
 	// A later round diffs from it, so it reads only the fix.
 	Reviewed string `json:"reviewed,omitempty"`
@@ -743,6 +757,19 @@ type DocCheck struct {
 func (g *GateState) nextReviewRound() {
 	g.Round++
 	g.Budgets.nextReviewRound()
+}
+
+// deferFindings adds findings to the gate's follow-ups, skipping one it already
+// carries, so a repeated finding does not show twice in the close-out.
+func (g *GateState) deferFindings(findings []GateFinding) {
+	for _, finding := range findings {
+		if slices.ContainsFunc(g.FollowUps, func(existing GateFinding) bool {
+			return existing.Text == finding.Text && existing.Category == finding.Category
+		}) {
+			continue
+		}
+		g.FollowUps = append(g.FollowUps, finding)
+	}
 }
 
 // UnmarshalJSON reads Issues from new state files and from the legacy blockers

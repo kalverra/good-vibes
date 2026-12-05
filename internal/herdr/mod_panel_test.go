@@ -315,6 +315,15 @@ if (scenario === "blocker") {
   const selected = run({ blocker: saved });
   root = panel.stopBanner(t, change(selected), selected, []);
   click(root, "good-vibes-resume-a-change");
+} else if (scenario === "accept-findings") {
+  const selected = run({
+    status: "stopped",
+    stop_reason:
+      "max rounds (2) reached in the final gate with 2 open findings; run good-vibes implement a-change --run run-1 --accept-findings",
+    accept_findings: "good-vibes implement a-change --run run-1 --accept-findings",
+  });
+  root = panel.stopBanner(t, change(selected), selected, []);
+  click(root, "good-vibes-accept-a-change");
 } else if (scenario === "hold") {
   const saved = blocker({
     role: "worker",
@@ -530,6 +539,7 @@ func TestModStopBannerReadsSavedBlocker(t *testing.T) {
 	assert.Contains(t, view, "Question: Should the new check include generated files")
 	assert.Contains(t, view, "Next: Answer in the agent, then resume the run.")
 	assert.NotContains(t, view, "worker is still working", "a saved blocker outranks the stop reason")
+	assert.NotContains(t, view, "Accept findings", "a blocker stop offers no accept remedy")
 
 	for _, text := range report.Texts {
 		if strings.Contains(text.Text, "Question: Should the new check") ||
@@ -575,6 +585,23 @@ func TestModStopBannerFallsBackToLiveAgent(t *testing.T) {
 	open := report.commandArgs("terminal.show")
 	require.NotNil(t, open)
 	assert.Equal(t, "t9", open["terminal"])
+}
+
+func TestModStopBannerOffersAcceptFindings(t *testing.T) {
+	t.Parallel()
+	report := runPanelScenario(t, "accept-findings")
+
+	view := report.joined()
+	assert.Contains(t, view, "Accept findings", "a spent final gate offers the accept remedy")
+	assert.Contains(t, view, "Resume", "the accept remedy sits beside Resume")
+	assert.Contains(t, view, "max rounds (2) reached in the final gate")
+
+	opened := report.commandArgs("tab.new")
+	require.NotNil(t, opened, "accepting findings runs the feed's command in a new tab")
+	assert.Equal(t, "gv a-change", opened["name"])
+	assert.Equal(t, []any{
+		"good-vibes", "implement", "a-change", "--run", "run-1", "--accept-findings",
+	}, opened["argv"])
 }
 
 func TestModRunCardShowsConflictForecast(t *testing.T) {

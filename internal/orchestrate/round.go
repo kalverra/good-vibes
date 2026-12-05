@@ -193,6 +193,10 @@ type roundSpec struct {
 	// syncStage runs once before verify when the loop's saved stage is sync.
 	// Only the final gate sets it.
 	syncStage func(ctx context.Context) error
+	// budgetStop words a stop for a spent round budget. It returns "" to use
+	// the default message. Only the final gate sets it, to name the open
+	// findings and the remedy.
+	budgetStop func() string
 }
 
 // runRounds drives one work -> verify -> review -> approve loop until it
@@ -286,6 +290,11 @@ func checkRoundEntry(ctx context.Context, l *lane, spec roundSpec) error {
 		return l.recorder().Stop(stopReason(ctx))
 	}
 	if spec.round != nil && *spec.round > spec.maxRounds {
+		if spec.budgetStop != nil {
+			if message := spec.budgetStop(); message != "" {
+				return l.recorder().Stop(message)
+			}
+		}
 		return l.recorder().Stop(fmt.Sprintf("max rounds (%d) reached %s", spec.maxRounds, spec.roundsMsg))
 	}
 	return l.gateBudgetStop(spec.label)

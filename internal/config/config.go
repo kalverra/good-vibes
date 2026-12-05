@@ -533,6 +533,13 @@ type FinalConfig struct {
 	// MaxRounds bounds fix rounds in the gate. Zero inherits
 	// implement.max_rounds.
 	MaxRounds int `toml:"max_rounds"`
+	// BlockingAfter is the last review round in which every finding blocks.
+	// After it, only LateBlocking categories keep the gate open; the rest become
+	// follow-ups. A finding without a readable category always blocks.
+	BlockingAfter int `toml:"blocking_after"`
+	// LateBlocking names the finding categories that still block after
+	// BlockingAfter.
+	LateBlocking []string `toml:"late_blocking"`
 	// Effort is the reasoning level the final reviewers ask the harness for.
 	// Claude maps it to --effort; other harnesses ignore it.
 	Effort string `toml:"effort"`
@@ -2484,6 +2491,14 @@ func (f FinalConfig) validate(prefix string) error {
 	if f.MaxRounds < 0 {
 		return fmt.Errorf("%s.max_rounds must not be negative", prefix)
 	}
+	if f.BlockingAfter < 0 {
+		return fmt.Errorf("%s.blocking_after must not be negative", prefix)
+	}
+	for _, category := range f.LateBlocking {
+		if strings.TrimSpace(category) == "" {
+			return fmt.Errorf("%s.late_blocking must not list an empty category", prefix)
+		}
+	}
 	if err := validateFinalEffort(prefix, f.Effort); err != nil {
 		return err
 	}
@@ -2500,6 +2515,14 @@ func (f FinalConfig) validate(prefix string) error {
 func (c Config) validateFinalSettings() error {
 	if c.Implement.Final.MaxRounds < 0 {
 		return errors.New("implement.final.max_rounds must not be negative")
+	}
+	if c.Implement.Final.BlockingAfter < 0 {
+		return errors.New("implement.final.blocking_after must not be negative")
+	}
+	for _, category := range c.Implement.Final.LateBlocking {
+		if strings.TrimSpace(category) == "" {
+			return errors.New("implement.final.late_blocking must not list an empty category")
+		}
 	}
 	return validateFinalEffort("implement.final", c.Implement.Final.Effort)
 }

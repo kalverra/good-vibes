@@ -215,6 +215,9 @@ type Run struct {
 	Wall *Wall `json:"wall"`
 	// Resume is the exact command that continues the run.
 	Resume string `json:"resume"`
+	// AcceptFindings is the exact command that accepts a spent final gate's
+	// open findings as follow-ups. It is empty unless that remedy applies.
+	AcceptFindings string `json:"accept_findings,omitempty"`
 	// Roles is one entry per agent slot. Role is always the base role; Team is
 	// the lane's phase marker (p3) in a parallel group and empty otherwise.
 	Roles []Role `json:"roles"`
@@ -653,6 +656,7 @@ func buildRun(cfg config.Config, project, slug string, view *runview.View) *Run 
 		Branch:         run.Branch,
 		Usage:          runWire,
 		Resume:         fmt.Sprintf("good-vibes implement %s --run %s", slug, run.ID),
+		AcceptFindings: acceptFindingsCommand(slug, run, view.Final),
 		Roles:          withRoleUsage(roles(cfg, run), view.Usage.Roles),
 		Lanes:          buildLanes(cfg, run, view),
 		Forecast:       forecastFromView(view.Forecast),
@@ -674,6 +678,22 @@ func buildRun(cfg config.Config, project, slug string, view *runview.View) *Run 
 		entry.CostPerTask = &perTask
 	}
 	return entry
+}
+
+// acceptFindingsCommand names the command that accepts a spent final gate's
+// open findings as follow-ups. It is empty unless the run stopped with the
+// final review budget spent and findings still open.
+func acceptFindingsCommand(slug string, run *orchestrate.Run, final *runview.FinalGate) string {
+	if run == nil || run.Status != orchestrate.Stopped || run.Gate == nil || final == nil {
+		return ""
+	}
+	if run.Gate.Stage == orchestrate.GateStageApproved || len(run.Gate.Findings) == 0 {
+		return ""
+	}
+	if run.Gate.Round <= final.MaxRounds {
+		return ""
+	}
+	return fmt.Sprintf("good-vibes implement %s --run %s --accept-findings", slug, run.ID)
 }
 
 // finalGateFromView converts a run view's final gate to the wire. The

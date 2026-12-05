@@ -638,6 +638,14 @@ var referenceLong = map[string]string{
 			"next step, and supported open command before the resume line.",
 		),
 		para(
+			"`--accept-findings` continues a run whose final review spent its round",
+			"budget with open findings. It moves those findings to the close-out's",
+			"follow-ups and approves the gate without another review. It implies a",
+			"resume, so it takes an optional `--run <id>`. The stop reason names the",
+			"same command, and the Herdr panel offers **Accept findings** beside",
+			"**Resume**.",
+		),
+		para(
 			"The live dashboard opens in Overview Mode with a two-column",
 			"Master-Detail layout: the left pane holds the execution plan, the",
 			"Roster & Gates grid (agent cards, `[V] Verify Gate`, and `[Σ] Gate",

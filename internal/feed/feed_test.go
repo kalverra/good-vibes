@@ -273,6 +273,53 @@ func TestBuildParallelTasksAgreeWithLanes(t *testing.T) {
 	}
 }
 
+// TestBuildFinalGateAcceptFindings checks that the feed carries the accept
+// command only for a spent final review budget with open findings.
+func TestBuildFinalGateAcceptFindings(t *testing.T) {
+	t.Parallel()
+	root, cfg := fixture(t)
+	store := orchestrate.NewStore(root)
+	run, err := store.Load("20261102-100000-running-change")
+	require.NoError(t, err)
+	run.Status = orchestrate.Stopped
+	run.Final = &orchestrate.FinalLineup{
+		Worker:    orchestrate.Role{Harness: "claude"},
+		Reviewers: []orchestrate.Role{{Harness: "opencode"}},
+		MaxRounds: 2,
+	}
+	run.Gate = &orchestrate.GateState{
+		Stage: orchestrate.GateStageFix,
+		Round: 3,
+		Findings: []orchestrate.GateFinding{
+			{Category: "Naming/Comments", Text: "- [Naming/Comments] name it"},
+		},
+	}
+	require.NoError(t, store.Save(run))
+
+	document, err := feed.Build(cfg, root, "running-change")
+	require.NoError(t, err)
+	require.Len(t, document.Changes, 1)
+	entry := document.Changes[0]
+	require.NotNil(t, entry.Run)
+	assert.Equal(t,
+		"good-vibes implement running-change --run 20261102-100000-running-change --accept-findings",
+		entry.Run.AcceptFindings)
+
+	// A budget that is not spent, or a gate that approved, offers no accept.
+	run.Gate.Round = 2
+	require.NoError(t, store.Save(run))
+	document, err = feed.Build(cfg, root, "running-change")
+	require.NoError(t, err)
+	assert.Empty(t, document.Changes[0].Run.AcceptFindings)
+
+	run.Gate.Round = 3
+	run.Gate.Stage = orchestrate.GateStageApproved
+	require.NoError(t, store.Save(run))
+	document, err = feed.Build(cfg, root, "running-change")
+	require.NoError(t, err)
+	assert.Empty(t, document.Changes[0].Run.AcceptFindings)
+}
+
 func TestBuildFinalGate(t *testing.T) {
 	t.Parallel()
 	root, cfg := fixture(t)

@@ -56,6 +56,13 @@ func (r *runner) finalGate(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	// A spent final review budget stops only because its findings still block.
+	// The resume flag accepts them as follow-ups and approves without another
+	// reviewer turn. With no open finding the flag is a no-op, so a verify-stage
+	// stop still runs its gate.
+	if r.opts.Plan != nil && r.opts.Plan.AcceptFindings && len(state.Findings) > 0 {
+		return r.acceptFinalFindings(todo)
+	}
 
 	verifySkipped := commands.Empty()
 	var verifyFn func(ctx context.Context) gate.Result
@@ -111,15 +118,19 @@ func (r *runner) finalGate(ctx context.Context) error {
 			if err != nil {
 				return reviewOutcome{}, err
 			}
-			found := highLevel
 			if len(r.run.Final.Reviewers) == 0 {
 				state.Verdicts = nil
-				state.Findings = gateFindings(nil, highLevel)
+				blocking, deferred := r.policy.splitFinalFindings(
+					gateFindings(nil, highLevel),
+					state.Round+1,
+				)
+				state.Findings = blocking
+				state.deferFindings(deferred)
 				state.Reviewed, err = l.worktree.Tree()
 				if err != nil {
 					return reviewOutcome{}, err
 				}
-				return reviewOutcome{issues: found}, nil
+				return reviewOutcome{issues: findingTexts(blocking)}, nil
 			}
 			if err := r.syncFinalReviews(); err != nil {
 				return reviewOutcome{}, err
@@ -160,20 +171,71 @@ func (r *runner) finalGate(ctx context.Context) error {
 			}
 			state.Impact = mergeImpactDocs(state.Impact, impact)
 			state.Verdicts = gateVerdicts(verdicts)
-			state.Findings = gateFindings(verdicts, highLevel)
+			blocking, deferred := r.policy.splitFinalFindings(
+				gateFindings(verdicts, highLevel),
+				state.Round+1,
+			)
+			state.Findings = blocking
+			state.deferFindings(deferred)
 			state.Reviewed, err = l.worktree.Tree()
 			if err != nil {
 				return reviewOutcome{}, err
 			}
-			found = append(found, issues(verdicts)...)
-			return reviewOutcome{verdicts: verdicts, issues: found}, nil
+			return reviewOutcome{verdicts: verdicts, issues: findingTexts(blocking)}, nil
 		},
 		approve: func(_ context.Context, _ gate.Result) error {
 			return r.approveFinalGate(todo)
 		},
-		nextRound: state.nextReviewRound,
-		syncStage: r.syncBase,
+		nextRound:  state.nextReviewRound,
+		syncStage:  r.syncBase,
+		budgetStop: r.finalBudgetStop,
 	})
+}
+
+// acceptFinalFindings moves the final gate's open findings to its follow-ups and
+// approves without another reviewer turn. It is the remedy a spent final review
+// budget names.
+func (r *runner) acceptFinalFindings(todo *change.Todo) error {
+	gate := r.run.Gate
+	if gate == nil {
+		return nil
+	}
+	accepted := len(gate.Findings)
+	if accepted > 0 {
+		gate.deferFindings(gate.Findings)
+	}
+	gate.Findings = nil
+	gate.Issues = nil
+	r.report("final gate: accepting %d finding(s) as follow-ups", accepted)
+	return r.approveFinalGate(todo)
+}
+
+// finalBudgetStop words a stop for a spent final review budget. With open
+// findings it lists them and names the accept command; without one it returns
+// empty so the loop uses its default message.
+func (r *runner) finalBudgetStop() string {
+	gate := r.run.Gate
+	if gate == nil || len(gate.Findings) == 0 {
+		return ""
+	}
+	texts := findingTexts(gate.Findings)
+	return fmt.Sprintf(
+		"max rounds (%d) reached in the final gate with %d open finding(s): %s; "+
+			"run `good-vibes implement %s --accept-findings` to accept them as follow-ups and approve the gate",
+		r.policy.FinalMaxRounds,
+		len(texts),
+		strings.Join(texts, "; "),
+		r.opts.Slug,
+	)
+}
+
+// findingTexts returns the issue text of each finding, in order.
+func findingTexts(findings []GateFinding) []string {
+	texts := make([]string, 0, len(findings))
+	for _, finding := range findings {
+		texts = append(texts, finding.Text)
+	}
+	return texts
 }
 
 // finalReviewerSystem renders the run-constant system text for one final
