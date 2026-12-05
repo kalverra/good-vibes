@@ -306,7 +306,7 @@ Complexity: medium (ordered deletes, symlink resolution, and empty-dir pruning a
 
 Risk: high (deletes files in a user's repo; mitigated by byte matching and round-trip fixtures)
 
-- [ ] Apply the plan for files, skill folders, skill links, site files, and `.gitkeep` folders, then prune empty dirs;
+- [x] Apply the plan for files, skill folders, skill links, site files, and `.gitkeep` folders, then prune empty dirs;
   confirm once through `canAsk`/`ask`, ask once per edited item, take `--yes` for non-interactive use, and refuse
   without a TTY or `--yes`; test round trips for `init --harness claude` with and without `--site`, the edited-file
   answers, kept person content, foreign `.claude` files, and the rerun.

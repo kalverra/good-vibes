@@ -4,6 +4,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -243,6 +244,173 @@ func TestUninstallDryRunCustomLayout(t *testing.T) {
 	assert.Contains(t, out, "work/.gitkeep")
 	assert.Contains(t, out, "manual/.gitkeep")
 	assert.Contains(t, out, "manual/runbooks/.gitkeep")
+}
+
+// TestUninstallRoundTrip checks a repo init wrote is cleaned of every file this
+// step owns, with and without a site starter. The managed block and .gitignore
+// entries stay until the block and ignore steps land.
+func TestUninstallRoundTrip(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		args []string
+	}{
+		{name: "no site", args: nil},
+		{name: "hugo", args: []string{"--site", "hugo"}},
+		{name: "mkdocs", args: []string{"--site", "mkdocs"}},
+		{name: "harness", args: []string{"--harness", "claude"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			h := newHarness(t)
+			h.mustRun(append([]string{"init"}, tt.args...)...)
+
+			h.mustRun("uninstall", "--yes")
+
+			var paths []string
+			for path := range snapshotTree(t, h.dir) {
+				paths = append(paths, path)
+			}
+			assert.ElementsMatch(t, []string{".gitignore", "AGENTS.md"}, paths)
+		})
+	}
+}
+
+// TestUninstallAsksBeforeEditedFile checks a no keeps an edited config and a
+// yes removes it. A matched file is still removed after the confirm.
+func TestUninstallAsksBeforeEditedFile(t *testing.T) {
+	t.Parallel()
+	t.Run("no keeps", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		h.mustRun("init")
+		appendFile(t, h.path("good-vibes.toml"), "\n# local choice\n")
+		appendFile(t, h.path("rumdl.toml"), "\n# local choice\n")
+		h.ask = func(question string) (bool, error) {
+			return !strings.HasPrefix(question, "Remove edited"), nil
+		}
+
+		out := h.mustRun("uninstall")
+
+		assert.NotContains(t, out, "removed  good-vibes.toml")
+		assert.FileExists(t, h.path("good-vibes.toml"))
+		assert.FileExists(t, h.path("rumdl.toml"))
+		assert.NoFileExists(t, h.path("ARCHITECTURE.md"), "matched files still go")
+	})
+
+	t.Run("yes removes", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		h.mustRun("init")
+		appendFile(t, h.path("good-vibes.toml"), "\n# local choice\n")
+		h.ask = func(string) (bool, error) { return true, nil }
+
+		h.mustRun("uninstall")
+
+		assert.NoFileExists(t, h.path("good-vibes.toml"))
+	})
+}
+
+// TestUninstallYesKeepsEditedFiles checks --yes removes matched files but never
+// an edited one.
+func TestUninstallYesKeepsEditedFiles(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	appendFile(t, h.path("good-vibes.toml"), "\n# local choice\n")
+	appendFile(t, h.path("rumdl.toml"), "\n# local choice\n")
+
+	h.mustRun("uninstall", "--yes")
+
+	assert.FileExists(t, h.path("good-vibes.toml"))
+	assert.FileExists(t, h.path("rumdl.toml"))
+	assert.NoFileExists(t, h.path("ARCHITECTURE.md"))
+}
+
+// TestUninstallKeepsPersonContent checks a filled doc, an ADR, and an active
+// change folder survive with their folders.
+func TestUninstallKeepsPersonContent(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	appendFile(t, h.path("ARCHITECTURE.md"), "\nOur API is a queue.\n")
+	writeFile(t, h.path("docs", "decisions", "adr-1.md"), "# One decision\n")
+	writeFile(t, h.path("changes", "rate-limit", "proposal.md"), "# Why\n")
+
+	out := h.mustRun("uninstall", "--yes")
+
+	assert.Contains(t, out, "ARCHITECTURE.md (has person text)")
+	assert.Contains(t, out, "holds 1 doc(s)")
+	assert.Contains(t, out, "holds 1 active change(s)")
+	assert.FileExists(t, h.path("ARCHITECTURE.md"))
+	assert.FileExists(t, h.path("docs", "decisions", "adr-1.md"))
+	assert.FileExists(t, h.path("changes", "rate-limit", "proposal.md"))
+	assert.NoFileExists(t, h.path("GLOSSARY.md"))
+}
+
+// TestUninstallKeepsForeignClaudeFiles checks person files under .claude keep
+// the folder alive after the managed links go.
+func TestUninstallKeepsForeignClaudeFiles(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init", "--harness", "claude")
+	writeFile(t, h.path(".claude", "skills", "other", "SKILL.md"), "# Other\n")
+	writeFile(t, h.path(".claude", "settings.json"), "{}\n")
+
+	h.mustRun("uninstall", "--yes")
+
+	assert.NoFileExists(t, h.path(".claude", "skills", "gv-propose"))
+	assert.NoFileExists(t, h.path(".agents"))
+	assert.FileExists(t, h.path(".claude", "skills", "other", "SKILL.md"))
+	assert.FileExists(t, h.path(".claude", "settings.json"))
+}
+
+// TestUninstallRefusesWithoutTerminal checks a plan with no TTY and no --yes
+// writes nothing.
+func TestUninstallRefusesWithoutTerminal(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+
+	err := h.run("uninstall")
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "pass --yes or --dry-run")
+	assert.FileExists(t, h.path("good-vibes.toml"))
+	assert.DirExists(t, h.path(".agents"))
+}
+
+// TestUninstallCancelWritesNothing checks declining the confirm leaves every
+// path alone and exits non-zero.
+func TestUninstallCancelWritesNothing(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	before := snapshotTree(t, h.dir)
+	h.ask = func(string) (bool, error) { return false, nil }
+
+	err := h.run("uninstall")
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "cancelled")
+	assert.Equal(t, before, snapshotTree(t, h.dir))
+}
+
+// TestUninstallRerunIsIdempotent checks a second run removes nothing and
+// leaves the tree unchanged.
+func TestUninstallRerunIsIdempotent(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init", "--harness", "claude")
+	h.mustRun("uninstall", "--yes")
+	before := snapshotTree(t, h.dir)
+
+	out := h.mustRun("uninstall", "--yes")
+
+	assert.Equal(t, before, snapshotTree(t, h.dir))
+	assert.NotContains(t, out, "removed  ")
+	assert.Contains(t, out, "nothing to remove")
 }
 
 // snapshotTree records each file's bytes and each symlink's target under root.

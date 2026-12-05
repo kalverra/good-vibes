@@ -62,29 +62,34 @@ type uninstallPlan struct {
 
 func (c *command) uninstallCmd() *cobra.Command {
 	var dryRun bool
+	var yes bool
 	cmd := &cobra.Command{
 		Use:   "uninstall",
-		Short: "Show what good-vibes wrote so you can remove it",
+		Short: "Remove the files good-vibes wrote in this repo",
 		Long: "Builds a plan of what good-vibes wrote in this repo and prints the paths it\n" +
-			"would remove, ask about, or keep. Pass --dry-run to inspect the plan without\n" +
-			"changing anything. Uninstall refuses while an orchestrated run is running.",
-		Example: `good-vibes uninstall --dry-run`,
-		Args:    cobra.NoArgs,
+			"will remove, ask about, or keep. It removes only files that match what init or\n" +
+			"update writes, and asks before removing a file you edited. Pass --dry-run to\n" +
+			"inspect the plan without changing anything, or --yes to remove the matched\n" +
+			"files without a prompt. Uninstall refuses while an orchestrated run is running.",
+		Example: `good-vibes uninstall
+good-vibes uninstall --dry-run
+good-vibes uninstall --yes`,
+		Args: cobra.NoArgs,
 		RunE: func(_ *cobra.Command, _ []string) error {
-			return c.runUninstall(dryRun)
+			return c.runUninstall(dryRun, yes)
 		},
 	}
 	cmd.Flags().
 		BoolVar(&dryRun, "dry-run", false, "print the remove, ask, and keep lists without changing anything")
+	cmd.Flags().
+		BoolVar(&yes, "yes", false, "remove matched paths without a prompt; edited paths are kept")
 	return cmd
 }
 
-// runUninstall guards an active run, builds the plan from the loaded config, and
-// prints it. This step only plans, so it requires --dry-run.
-func (c *command) runUninstall(dryRun bool) error {
-	if !dryRun {
-		return errors.New("uninstall needs --dry-run: this step only lists the plan and removes nothing")
-	}
+// runUninstall guards an active run, builds the plan from the loaded config,
+// prints it, confirms, and applies it. A dry run stops after the plan, and
+// without a terminal --yes is the only way to apply it.
+func (c *command) runUninstall(dryRun, yes bool) error {
 	loaded, dir, err := c.load()
 	if err != nil {
 		return err
@@ -97,8 +102,164 @@ func (c *command) runUninstall(dryRun bool) error {
 		return err
 	}
 	printUninstallPlan(c.app.Stdout, plan)
-	writef(c.app.Stdout, "dry run: nothing was changed\n")
+	if dryRun {
+		writef(c.app.Stdout, "dry run: nothing was changed\n")
+		return nil
+	}
+	if !hasUninstallWork(plan) {
+		writef(c.app.Stdout, "nothing to remove\n")
+		return nil
+	}
+	if !yes {
+		if !c.canAsk() {
+			return errors.New("uninstall needs a terminal to confirm; pass --yes or --dry-run")
+		}
+		ok, err := c.ask(uninstallConfirmQuestion(plan))
+		if err != nil {
+			return err
+		}
+		if !ok {
+			writef(c.app.Stdout, "nothing was changed\n")
+			return errors.New("uninstall cancelled; nothing was changed")
+		}
+	}
+	items, err := c.resolveUninstallAsks(plan.Items, yes)
+	if err != nil {
+		return err
+	}
+	if err := applyUninstall(c.app.Stdout, dir, items); err != nil {
+		return err
+	}
+	writef(c.app.Stdout, "review the result with: git status\n")
 	return nil
+}
+
+// hasUninstallWork reports whether the plan holds a path this step can change.
+// Keep items never count, and a repo with only keep entries is already clean.
+func hasUninstallWork(plan uninstallPlan) bool {
+	for _, item := range plan.Items {
+		if item.Action == actionRemove || item.Action == actionAsk {
+			return true
+		}
+	}
+	return false
+}
+
+// uninstallConfirmQuestion asks once for the whole plan.
+func uninstallConfirmQuestion(plan uninstallPlan) string {
+	var count int
+	for _, item := range plan.Items {
+		if item.Action != actionKeep {
+			count++
+		}
+	}
+	return fmt.Sprintf("Remove %d good-vibes path(s)?", count)
+}
+
+// resolveUninstallAsks decides each edited item. --yes keeps every one, and an
+// answer of no keeps it too, so an edit never disappears without a yes.
+func (c *command) resolveUninstallAsks(
+	items []uninstallItem,
+	yes bool,
+) ([]uninstallItem, error) {
+	resolved := slices.Clone(items)
+	for i := range resolved {
+		if resolved[i].Action != actionAsk {
+			continue
+		}
+		if yes {
+			resolved[i].Action = actionKeep
+			resolved[i].Reason += "; kept"
+			continue
+		}
+		ok, err := c.ask(fmt.Sprintf(
+			"Remove edited %s %s? (%s)",
+			resolved[i].Kind, displayUninstallPath(resolved[i]), resolved[i].Reason,
+		))
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			resolved[i].Action = actionRemove
+			continue
+		}
+		resolved[i].Action = actionKeep
+		resolved[i].Reason += "; kept"
+	}
+	return resolved, nil
+}
+
+// applyUninstall removes the planned files, skill folders, links, site files,
+// and .gitkeep markers, then prunes folders left empty. Blocks and ignore
+// entries are planned but not applied here.
+func applyUninstall(out io.Writer, dir string, items []uninstallItem) error {
+	var parents []string
+	removed := 0
+	for _, item := range items {
+		if item.Action != actionRemove {
+			continue
+		}
+		full := filepath.Join(dir, filepath.FromSlash(item.Path))
+		switch item.Kind {
+		case kindFile, kindLink:
+			if err := os.Remove(full); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return fmt.Errorf("remove %s: %w", item.Path, err)
+			}
+		case kindDir:
+			if err := os.RemoveAll(full); err != nil {
+				return fmt.Errorf("remove %s: %w", item.Path, err)
+			}
+		case kindBlock, kindIgnore:
+			continue
+		default:
+			continue
+		}
+		removed++
+		parents = append(parents, filepath.Dir(full))
+		writef(out, "removed  %s\n", displayUninstallPath(item))
+	}
+	pruneUninstallDirs(dir, parents)
+	if removed == 0 {
+		writef(out, "nothing to remove\n")
+	}
+	return nil
+}
+
+// pruneUninstallDirs removes each candidate folder only when it is empty,
+// deepest first, so nested skill and site folders fall away together.
+func pruneUninstallDirs(dir string, candidates []string) {
+	seen := map[string]bool{}
+	var dirs []string
+	add := func(candidate string) {
+		if candidate == dir || !strings.HasPrefix(candidate, dir+string(filepath.Separator)) {
+			return
+		}
+		if seen[candidate] {
+			return
+		}
+		seen[candidate] = true
+		dirs = append(dirs, candidate)
+	}
+	for _, candidate := range candidates {
+		for candidate != dir && strings.HasPrefix(candidate, dir+string(filepath.Separator)) {
+			add(candidate)
+			candidate = filepath.Dir(candidate)
+		}
+	}
+	for _, name := range []string{".agents/skills", ".agents", ".claude/skills", ".claude"} {
+		full := filepath.Join(dir, filepath.FromSlash(name))
+		if !seen[full] {
+			seen[full] = true
+			dirs = append(dirs, full)
+		}
+	}
+	slices.SortFunc(dirs, func(a, b string) int {
+		return strings.Count(b, string(filepath.Separator)) -
+			strings.Count(a, string(filepath.Separator))
+	})
+	for _, folder := range dirs {
+		pruneEmptyDir(folder)
+	}
 }
 
 // refuseActiveRuns stops uninstall while any run is running. A stopped run

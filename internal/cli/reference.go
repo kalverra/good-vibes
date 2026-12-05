@@ -101,7 +101,10 @@ var referenceLong = map[string]string{
 		),
 		para(
 			"`--dry-run` prints the remove, ask, and keep lists, including good-vibes",
-			"ignore entries and runtime state, and writes nothing. Uninstall refuses",
+			"ignore entries and runtime state, and writes nothing. Otherwise uninstall",
+			"asks once before applying the plan and once for each edited path; `--yes`",
+			"removes the matched paths without a prompt and keeps every edited one.",
+			"Without a terminal it refuses unless `--yes` is passed. Uninstall refuses",
 			"while any orchestrated run is `running`, naming each slug and run id and",
 			"pointing at `good-vibes status <slug>`; a stopped run does not block.",
 		),
