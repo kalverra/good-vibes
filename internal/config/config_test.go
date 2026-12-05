@@ -3166,3 +3166,70 @@ func TestDefaultsHasBuiltInDocTypes(t *testing.T) {
 	}
 	assert.True(t, cfg.Docs.Types["reference"].GenerateFirst)
 }
+
+func TestChecksFrom(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		project string
+		local   string
+		want    []config.Origin
+	}{
+		{
+			name: "neither gate has a check",
+		},
+		{
+			name: "the local file supplies the verify gate",
+			local: `
+[[implement.verify.checks]]
+name = "test"
+run = "go test ./..."
+`,
+			want: []config.Origin{{Layer: config.LayerLocal, File: config.LocalFile}},
+		},
+		{
+			name: "each file supplies one gate",
+			project: `
+[[implement.verify.checks]]
+name = "test"
+run = "go test ./..."
+`,
+			local: `
+[[implement.final.verify.checks]]
+name = "race"
+run = "go test -race ./..."
+`,
+			want: []config.Origin{
+				{Layer: config.LayerProject, File: config.ProjectFile},
+				{Layer: config.LayerLocal, File: config.LocalFile},
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			if tt.project != "" {
+				write(t, filepath.Join(dir, config.ProjectFile), tt.project)
+			}
+			if tt.local != "" {
+				write(t, filepath.Join(dir, config.LocalFile), tt.local)
+			}
+			loaded, err := config.Load(config.Options{
+				Dir:            dir,
+				UserConfigPath: filepath.Join(dir, "absent.toml"),
+				Environ:        []string{},
+			})
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, loaded.ChecksFrom())
+		})
+	}
+}
+
+func TestHasProjectFile(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	assert.False(t, config.HasProjectFile(dir))
+	write(t, filepath.Join(dir, "good-vibes.toml"), "[implement]\n")
+	assert.True(t, config.HasProjectFile(dir))
+}

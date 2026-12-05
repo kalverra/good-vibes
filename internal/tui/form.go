@@ -35,6 +35,8 @@ type formOptions struct {
 	// the per-phase picker.
 	brief *implement.Brief
 	start *orchestrate.StartPlan
+	// checksFrom names the layers the gate checks came from.
+	checksFrom string
 	// profile is the selected profile for a boundary picker.
 	profile string
 	// profileName is the run's chosen profile, even when the choice's label
@@ -1638,6 +1640,9 @@ func (f *roleForm) renderHeader(width int) string {
 		lines = append(lines, f.reviewLine())
 		if style, ok := f.selectedStyle(); ok && style.Gate != nil {
 			lines = append(lines, warnStyle.Render(fit("⛔ "+style.Gate.Text, max(width-2, 20))))
+		}
+		if f.opts.checksFrom != "" {
+			lines = append(lines, subtleStyle.Render(fit(f.opts.checksFrom, max(width-2, 20))))
 		}
 		for _, warning := range f.pairWarnings() {
 			lines = append(lines, warnStyle.Render(fit("⚠ "+warning.Text, max(width-2, 20))))

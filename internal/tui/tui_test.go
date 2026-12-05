@@ -6859,14 +6859,16 @@ func TestRoleFormGateWarningFollowsTheReviewLine(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			form := newRoleForm(formOptions{
-				catalog: testCatalog(),
-				change:  "rate-limit-api",
-				start:   tc.start,
-				brief:   rosterBrief(),
+				catalog:    testCatalog(),
+				change:     "rate-limit-api",
+				start:      tc.start,
+				brief:      rosterBrief(),
+				checksFrom: "checks from local: good-vibes.local.toml",
 			})
 
 			header := plain(form.renderHeader(160))
 			require.Contains(t, header, "⛔ "+warning.Text)
+			require.Contains(t, header, "checks from local: good-vibes.local.toml")
 			assert.Less(t, strings.Index(header, "Review:"), strings.Index(header, "⛔"),
 				"the gate warning sits under the Review line")
 		})

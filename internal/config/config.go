@@ -1051,6 +1051,47 @@ type Loaded struct {
 	Values map[string]any
 }
 
+// ChecksFrom returns the distinct origins of the configured gate checks, one
+// per non-empty gate list, with the verify gate first. A list supplied by a
+// profile reports the profile. A final check a risk overlay adds reports the
+// file the overlay came from.
+func (l Loaded) ChecksFrom() []Origin {
+	var origins []Origin
+	seen := map[Origin]bool{}
+	add := func(origin Origin) {
+		if seen[origin] {
+			return
+		}
+		seen[origin] = true
+		origins = append(origins, origin)
+	}
+	if !l.Config.Implement.Verify.Empty() {
+		if origin, ok := l.Origins["implement.verify.checks"]; ok {
+			add(origin)
+		}
+	}
+	if !l.Config.Implement.Final.Verify.Empty() {
+		if origin, ok := l.Origins["implement.final.verify.checks"]; ok {
+			add(origin)
+		} else {
+			// A risk overlay replaces the final checks and keeps its origin
+			// under implement.risk.<level>.final.verify.checks.
+			keys := make([]string, 0, len(l.Origins))
+			for key := range l.Origins {
+				keys = append(keys, key)
+			}
+			sort.Strings(keys)
+			for _, key := range keys {
+				if strings.HasPrefix(key, "implement.risk.") &&
+					strings.HasSuffix(key, ".final.verify.checks") {
+					add(l.Origins[key])
+				}
+			}
+		}
+	}
+	return origins
+}
+
 // source is one layer's flattened values and the origin to report for them.
 type source struct {
 	def     Origin
@@ -1065,6 +1106,12 @@ const (
 
 	envPrefix = "GOOD_VIBES_"
 )
+
+// HasProjectFile reports whether dir holds a project config file.
+func HasProjectFile(dir string) bool {
+	info, err := os.Stat(filepath.Join(dir, ProjectFile))
+	return err == nil && !info.IsDir()
+}
 
 // Layer values, lowest precedence first.
 const (

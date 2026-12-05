@@ -113,7 +113,7 @@ good-vibes implement rate-limit-api --style orchestrated --print`,
 			}
 			if flags.print {
 				if flags.resume || loaded.Config.Implement.Style == config.StyleOrchestrated {
-					return c.printRunPlan(loaded.Config, dir, slug, flags)
+					return c.printRunPlan(loaded, dir, slug, flags)
 				}
 				return c.printPrompt(store, loaded.Config, dir, slug, flags)
 			}
@@ -144,12 +144,12 @@ good-vibes implement rate-limit-api --style orchestrated --print`,
 				)
 			}
 
-			prepared, err := c.prepareStart(loaded.Config, dir, slug, flags, false)
+			prepared, err := c.prepareStart(loaded, dir, slug, flags, false)
 			if err != nil {
 				return err
 			}
 			c.maybeOfferHerdrSetup(&loaded.Config)
-			selection, err := c.chooseStart(cmd.Context(), loaded.Config, slug, prepared, flags)
+			selection, err := c.chooseStart(cmd.Context(), loaded, slug, prepared, flags)
 			if err != nil {
 				if errors.Is(err, tui.ErrCanceled) {
 					writef(c.app.Stdout, "canceled\n")
@@ -360,17 +360,19 @@ type startInputs struct {
 	catalog     tui.Catalog
 	refresh     func(context.Context) (tui.Catalog, error)
 	opensScreen bool
+	checksFrom  string
 }
 
 // prepareStart gathers a new run's plan, brief, and warnings. It loads each
 // profile only when the start screen will open, and always builds the catalog
 // that supplies the machine facts planning reads.
 func (c *command) prepareStart(
-	cfg config.Config,
+	loaded config.Loaded,
 	dir, slug string,
 	flags implementFlags,
 	allowDone bool,
 ) (startInputs, error) {
+	cfg := loaded.Config
 	interactive := isTerminalReader(c.app.Stdin) && isTerminal(c.app.Stdout)
 	opens := !flags.print && !flags.noPick && (interactive || c.app.Preview != nil)
 	var profiles map[string]config.Config
@@ -391,15 +393,23 @@ func (c *command) prepareStart(
 		Runs:      orchestrate.NewStore(dir),
 		Machine:   catalog,
 		AllowDone: allowDone,
+		Adopted:   config.HasProjectFile(dir),
 	})
 	if err != nil {
 		return startInputs{}, err
+	}
+	// The default choice carries any risk overlay, so report the checks the
+	// run would actually execute rather than only the base config's lists.
+	effective := loaded
+	if choice := prepared.Plan.Default(); choice.FinalConfig != nil {
+		effective.Config.Implement.Final = *choice.FinalConfig
 	}
 	return startInputs{
 		PreparedStart: prepared,
 		catalog:       catalog,
 		refresh:       refresh,
 		opensScreen:   opens,
+		checksFrom:    checksFromText(effective.ChecksFrom()),
 	}, nil
 }
 
@@ -407,11 +417,12 @@ func (c *command) prepareStart(
 // streams allow it. Otherwise it returns the selection the config implies.
 func (c *command) chooseStart(
 	ctx context.Context,
-	cfg config.Config,
+	loaded config.Loaded,
 	slug string,
 	in startInputs,
 	flags implementFlags,
 ) (*tui.Selection, error) {
+	cfg := loaded.Config
 	interactive := isTerminalReader(c.app.Stdin) && isTerminal(c.app.Stdout)
 	initial := in.Plan.Default()
 	if !in.opensScreen {
@@ -438,6 +449,7 @@ func (c *command) chooseStart(
 		ProfileSource: flags.profileSource,
 		Brief:         in.Brief,
 		Start:         &in.Plan,
+		ChecksFrom:    in.checksFrom,
 		Stdin:         c.app.Stdin,
 		Stdout:        c.app.Stdout,
 	}
@@ -971,10 +983,11 @@ func resolveUI(cfg config.Config, flag string, stdin io.Reader, stdout io.Writer
 
 // printRunPlan reports what a run would do without creating one.
 func (c *command) printRunPlan(
-	cfg config.Config,
+	loaded config.Loaded,
 	dir, slug string,
 	flags implementFlags,
 ) error {
+	cfg := loaded.Config
 	if flags.resume {
 		resume, err := orchestrate.LoadResume(dir, cfg, slug, flags.runID, flags.teams, flags.resumeMaxRounds())
 		if err != nil {
@@ -1008,7 +1021,7 @@ func (c *command) printRunPlan(
 	if err != nil {
 		return err
 	}
-	prepared, err := c.prepareStart(cfg, dir, slug, flags, true)
+	prepared, err := c.prepareStart(loaded, dir, slug, flags, true)
 	if err != nil {
 		return err
 	}
@@ -1040,6 +1053,7 @@ func (c *command) printRunPlan(
 	writeRolePlan(c.app.Stdout, roles, final)
 	writeRatingRoster(c.app.Stdout, roster, hasFinalReviewers(final), todoRatings(todo))
 	writeFinalPlan(c.app.Stdout, final, cfg.Implement.Final.Verify)
+	writef(c.app.Stdout, "%s\n", prepared.checksFrom)
 	if choice.Gate != nil {
 		writef(c.app.Stdout, "blocked: %s\n", choice.Gate.Text)
 	}
@@ -1208,6 +1222,26 @@ func writeFinalPlan(w io.Writer, final *orchestrate.FinalLineup, verify config.V
 		return
 	}
 	writef(w, "final verify %s\n", strings.Join(verify.Commands(), "; "))
+}
+
+// checksFromText names where the gate checks came from. The first origin's
+// layer prefixes the line, so a single local file reads
+// "checks from local: good-vibes.local.toml".
+func checksFromText(origins []config.Origin) string {
+	if len(origins) == 0 {
+		return "checks none"
+	}
+	first := origins[0]
+	parts := make([]string, 0, len(origins))
+	if first.File != "" {
+		parts = append(parts, first.File)
+	} else {
+		parts = append(parts, string(first.Layer))
+	}
+	for _, origin := range origins[1:] {
+		parts = append(parts, origin.String())
+	}
+	return "checks from " + string(first.Layer) + ": " + strings.Join(parts, ", ")
 }
 
 // writeShipPlan prints the recipe the run follows when it ends.

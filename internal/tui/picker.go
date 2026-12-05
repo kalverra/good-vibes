@@ -42,6 +42,9 @@ type PickOptions struct {
 	// the per-phase picker.
 	Brief *implement.Brief
 	Start *orchestrate.StartPlan
+	// ChecksFrom names the config layers the gate checks came from, shown
+	// beside the blocked line.
+	ChecksFrom string
 	// Resume describes the run a resume preview is continuing.
 	Resume *ResumeInfo
 	// Plan is the resume plan the form edits. Nil for a new run.
@@ -116,6 +119,7 @@ func Pick(ctx context.Context, opts PickOptions) (*Selection, error) {
 		finalVerify:   opts.FinalVerify,
 		brief:         opts.Brief,
 		start:         opts.Start,
+		checksFrom:    opts.ChecksFrom,
 		profile:       opts.Profile,
 		profileName:   opts.ProfileName,
 		profileSource: opts.ProfileSource,

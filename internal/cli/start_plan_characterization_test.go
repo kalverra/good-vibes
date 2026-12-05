@@ -2,6 +2,7 @@ package cli_test
 
 import (
 	"context"
+	"os"
 	"strconv"
 	"strings"
 	"testing"
@@ -84,6 +85,7 @@ Risk: high (security boundary)
 	cases := []struct {
 		name      string
 		toml      string
+		local     string
 		design    string
 		args      []string
 		wantPrint string
@@ -104,6 +106,7 @@ max_rounds = 2
 				"Phase 1: Storage · worker claude:mid; final review\n" +
 				"final gate · worker claude:mid; reviewers claude:top (from run)\n" +
 				"final verify none\n" +
+				"checks none\n" +
 				blocked +
 				"ship ask\n" +
 				"ui plain\n" +
@@ -129,6 +132,7 @@ max_rounds = 5
 				"reviewer 1 claude@careful-reviewer\n" +
 				"roster 1\n" +
 				"Phase 1: Storage · worker claude@careful-worker; reviewers claude@careful-reviewer; review per phase\n" +
+				"checks none\n" +
 				blocked +
 				"ship ask\n" +
 				"ui plain\n" +
@@ -149,6 +153,7 @@ max_rounds = 5
 				"Phase 1: Storage · [c:low r:low] · worker claude@careful-worker; reviewers claude@careful-reviewer; review per phase\n" +
 				"Phase 2: API · [c:high r:high] · worker claude@careful-worker; reviewers claude@careful-reviewer; review per phase\n" +
 				"Phase 3: Docs · worker claude@careful-worker; reviewers claude@careful-reviewer; review per phase\n" +
+				"checks none\n" +
 				blocked +
 				"ship ask\n" +
 				"ui plain\n" +
@@ -196,6 +201,7 @@ Risk: high (data loss risk)
 				"reviewer 1 claude@careful-reviewer\n" +
 				"roster 1\n" +
 				"Phase 1: Storage · [c:high r:high] · worker claude@careful-worker; reviewers claude@careful-reviewer; review per phase\n" +
+				"checks none\n" +
 				blocked +
 				"ship ask\n" +
 				"ui plain\n" +
@@ -249,6 +255,7 @@ Risk: high (data loss risk)
 				"Phase 1: Storage · [c:high r:high] · worker claude@careful-worker; reviewers claude@careful-reviewer; review per phase\n" +
 				"final gate · worker claude@careful-worker; reviewers none\n" +
 				"final verify go test ./...\n" +
+				"checks from project: good-vibes.toml\n" +
 				"ship ask\n" +
 				"ui plain\n" +
 				"max rounds 5\n" +
@@ -298,6 +305,7 @@ review_cadence = "phase"
 				"Phase 3: Docs · worker claude@careful-worker; final review\n" +
 				"final gate · worker claude@careful-worker; reviewers claude@careful-reviewer (from pair)\n" +
 				"final verify none\n" +
+				"checks none\n" +
 				blocked +
 				"ship ask\n" +
 				"ui plain\n" +
@@ -341,6 +349,7 @@ Risk: high (data loss risk)
 				"Phase 1: Storage · [c:high r:high] · worker claude:mid; final review\n" +
 				"final gate · worker claude:mid; reviewers claude:top (from run)\n" +
 				"final verify none\n" +
+				"checks none\n" +
 				blocked +
 				"ship ask\n" +
 				"ui plain\n" +
@@ -363,6 +372,7 @@ Risk: high (data loss risk)
 				"Phase 3: Docs · worker claude@override-w; final review\n" +
 				"final gate · worker claude@override-w; reviewers claude@override-r (from run)\n" +
 				"final verify none\n" +
+				"checks none\n" +
 				blocked +
 				"ship ask\n" +
 				"ui plain\n" +
@@ -385,6 +395,7 @@ max_rounds = 2
 				"no review\n" +
 				"roster 1\n" +
 				"Phase 1: Storage · worker claude:mid; no review\n" +
+				"checks none\n" +
 				blocked +
 				"ship ask\n" +
 				"ui plain\n" +
@@ -407,6 +418,7 @@ max_rounds = 2
 				"reviewer 1 claude:top\n" +
 				"roster 1\n" +
 				"Phase 1: Storage · worker claude:mid; reviewers claude:top; review per phase\n" +
+				"checks none\n" +
 				blocked +
 				"ship ask\n" +
 				"ui plain\n" +
@@ -435,6 +447,7 @@ run = "go test -race ./..."
 				"Phase 1: Storage · worker claude:mid; reviewers claude:top; review per phase\n" +
 				"final gate · worker claude:mid; reviewers none\n" +
 				"final verify go test -race ./...\n" +
+				"checks from project: good-vibes.toml\n" +
 				"ship ask\n" +
 				"ui plain\n" +
 				"max rounds 2\n" +
@@ -460,6 +473,7 @@ reviewers = ["opencode:top"]
 				"Phase 1: Storage · worker claude:mid; final review\n" +
 				"final gate · worker claude:mid; reviewers opencode:top\n" +
 				"final verify none\n" +
+				"checks none\n" +
 				blocked +
 				"ship ask\n" +
 				"ui plain\n" +
@@ -484,6 +498,7 @@ max_rounds = 2
 				"Phase 1: Storage · worker claude:mid; final review\n" +
 				"final gate · worker claude:mid; reviewers claude:top (from run)\n" +
 				"final verify none\n" +
+				"checks none\n" +
 				blocked +
 				"ship ask\n" +
 				"ui plain\n" +
@@ -512,6 +527,7 @@ teams = 2
 				"Phase 4: Panel second · worker claude:mid; final review\n" +
 				"final gate · worker claude:mid; reviewers claude:top (from run)\n" +
 				"final verify none\n" +
+				"checks none\n" +
 				blocked +
 				"ship ask\n" +
 				"ui plain\n" +
@@ -519,6 +535,66 @@ teams = 2
 				"teams: 2 (groups: base, panel)\n" +
 				"tasks 0/4\n" +
 				"next Phase 1: Base first: Add the first base task\n",
+		},
+		{
+			name: "checks from the local file only",
+			toml: `
+[implement]
+style = "orchestrated"
+worker = "claude:mid"
+reviewers = ["claude:top"]
+max_rounds = 2
+`,
+			local: `
+[[implement.verify.checks]]
+name = "test"
+run = "go test ./..."
+`,
+			wantPrint: "style orchestrated\n" +
+				"worker claude:mid\n" +
+				"reviewer 1 claude:top\n" +
+				"roster 1\n" +
+				"Phase 1: Storage · worker claude:mid; final review\n" +
+				"final gate · worker claude:mid; reviewers claude:top (from run)\n" +
+				"final verify none\n" +
+				"checks from local: good-vibes.local.toml\n" +
+				"ship ask\n" +
+				"ui plain\n" +
+				"max rounds 2\n" +
+				"tasks 0/2\n" +
+				"next Phase 1: Storage: Add the rate_limits table\n",
+		},
+		{
+			name: "checks from the project and local files",
+			toml: `
+[implement]
+style = "orchestrated"
+worker = "claude:mid"
+reviewers = ["claude:top"]
+max_rounds = 2
+
+[[implement.verify.checks]]
+name = "test"
+run = "go test ./..."
+`,
+			local: `
+[[implement.final.verify.checks]]
+name = "race"
+run = "go test -race ./..."
+`,
+			wantPrint: "style orchestrated\n" +
+				"worker claude:mid\n" +
+				"reviewer 1 claude:top\n" +
+				"roster 1\n" +
+				"Phase 1: Storage · worker claude:mid; final review\n" +
+				"final gate · worker claude:mid; reviewers claude:top (from run)\n" +
+				"final verify go test -race ./...\n" +
+				"checks from project: good-vibes.toml, local: good-vibes.local.toml\n" +
+				"ship ask\n" +
+				"ui plain\n" +
+				"max rounds 2\n" +
+				"tasks 0/2\n" +
+				"next Phase 1: Storage: Add the rate_limits table\n",
 		},
 	}
 
@@ -537,6 +613,9 @@ teams = 2
 				h.mustRun("design", "rate-limit-api")
 			}
 			require.NoError(t, fsx.WriteFile(h.path("good-vibes.toml"), []byte(tc.toml)))
+			if tc.local != "" {
+				require.NoError(t, fsx.WriteFile(h.path("good-vibes.local.toml"), []byte(tc.local)))
+			}
 
 			printArgs := append([]string{"implement", "rate-limit-api", "--print"}, tc.args...)
 			out := h.mustRun(printArgs...)
@@ -553,6 +632,36 @@ teams = 2
 			assertPreviewMatchesPrint(t, seen, out)
 		})
 	}
+}
+
+// TestPrintWithoutProjectFileLeadsWithTheLocalFile covers an un-adopted repo:
+// the refusal names good-vibes.local.toml, and a check there passes the gate.
+func TestPrintWithoutProjectFileLeadsWithTheLocalFile(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.env = []string{"GOOD_VIBES_IMPLEMENT__REQUIRE_CHECKS=true"}
+	h.mustRun("init", "--harness", "claude")
+	h.designedChange()
+	require.NoError(t, os.Remove(h.path("good-vibes.toml")))
+
+	args := []string{
+		"implement", "rate-limit-api", "--print",
+		"--style", "orchestrated", "--worker", "claude:mid", "--reviewer", "claude:top",
+	}
+
+	out := h.mustRun(args...)
+	assert.Contains(t, out, "checks none")
+	assert.Contains(t, out, "blocked: no checks in implement.verify or implement.final.verify; "+
+		"add the repo's own checks to good-vibes.local.toml")
+
+	require.NoError(t, fsx.WriteFile(h.path("good-vibes.local.toml"), []byte(`
+[[implement.verify.checks]]
+name = "test"
+run = "go test ./..."
+`)))
+	out = h.mustRun(args...)
+	assert.Contains(t, out, "checks from local: good-vibes.local.toml")
+	assert.NotContains(t, out, "blocked:")
 }
 
 // assertPreviewMatchesPrint checks that the preview opens on the plan --print

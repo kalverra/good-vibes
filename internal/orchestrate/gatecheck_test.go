@@ -15,16 +15,32 @@ import (
 func TestGateChecksProblem(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		name string
-		cfg  config.Config
-		want bool
+		name     string
+		cfg      config.Config
+		adopted  bool
+		want     bool
+		wantText []string
 	}{
 		{
-			name: "both gates empty",
+			name: "both gates empty in an un-adopted repo",
 			cfg: config.Config{Implement: config.ImplementConfig{
 				RequireChecks: true,
 			}},
 			want: true,
+			wantText: []string{
+				"no checks in implement.verify",
+				"good-vibes.local.toml",
+				"implement.require_checks = false",
+			},
+		},
+		{
+			name: "both gates empty in an adopted repo",
+			cfg: config.Config{Implement: config.ImplementConfig{
+				RequireChecks: true,
+			}},
+			adopted:  true,
+			want:     true,
+			wantText: []string{"no project checks", "good-vibes guide configure", "implement.require_checks = false"},
 		},
 		{
 			name: "verify has a check",
@@ -50,15 +66,15 @@ func TestGateChecksProblem(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			problem := orchestrate.GateChecksProblem(tt.cfg)
+			problem := orchestrate.GateChecksProblem(tt.cfg, tt.adopted)
 			if !tt.want {
 				assert.Nil(t, problem)
 				return
 			}
 			require.NotNil(t, problem)
-			assert.Contains(t, problem.Text, "no project checks")
-			assert.Contains(t, problem.Text, "good-vibes guide configure")
-			assert.Contains(t, problem.Text, "implement.require_checks = false")
+			for _, want := range tt.wantText {
+				assert.Contains(t, problem.Text, want)
+			}
 		})
 	}
 }
@@ -72,7 +88,7 @@ func TestStartRefusesNewRunWithNoChecks(t *testing.T) {
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "project checks: neither implement.verify nor implement.final.verify has a check")
-	assert.Contains(t, err.Error(), "next: no project checks in implement.verify")
+	assert.Contains(t, err.Error(), "next: no checks in implement.verify")
 	assert.Nil(t, run)
 	assert.NoDirExists(t, filepath.Join(dir, ".good-vibes", "worktrees"))
 	assert.NoFileExists(t, filepath.Join(dir, ".good-vibes", "runs", runSlug+".lock"))

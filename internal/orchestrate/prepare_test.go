@@ -1353,7 +1353,7 @@ run = "go test ./..."
 				return
 			}
 			require.NotNil(t, gate)
-			assert.Contains(t, gate.Text, "no project checks")
+			assert.Contains(t, gate.Text, "implement.verify")
 		})
 	}
 }

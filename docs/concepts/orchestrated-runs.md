@@ -56,7 +56,7 @@ skips that gate and keeps the checks the run saved.
 
 | Built-in check | Runs when | Remedy |
 |---|---|---|
-| `project checks` | A new run, when neither `implement.verify` nor `implement.final.verify` has a check. | Add a check to either gate, run the `gv-configure` skill, or set `implement.require_checks = false`. |
+| `project checks` | A new run, when neither `implement.verify` nor `implement.final.verify` has a check. | Add a check to either gate in `good-vibes.local.toml` with the `gv-configure` skill; in a repo with a `good-vibes.toml`, add it there instead. Or set `implement.require_checks = false`. |
 | `signing key` | The ship recipe signs, or `implement.commit = "sign"`. | Set `user.signingkey` and `gpg.format`, or load the key into the agent. |
 | `publish provider` | The ship recipe opens a pull request. | Run `gh auth login`, add a remote, or set `publish.base`. |
 | `base branch` | The ship recipe merges or pushes. | Check out the base branch. |

@@ -36,6 +36,9 @@ type StartInput struct {
 	// whose harness or exact model is gone and suggestions rank installed
 	// models. Nil trusts a saved lineup and skips suggestions.
 	Machine Machine
+	// Adopted is true when the project has a good-vibes.toml. It changes the
+	// remedy a start choice shows when its gates have no checks.
+	Adopted bool
 }
 
 // StartChoice is one way to start: a single session, a resolved pair, the
@@ -59,6 +62,7 @@ type StartChoice struct {
 	// checks, evaluated against the choice's own final-gate config.
 	Gate         *Warning
 	cfg          config.Config // plans the final gate for an edited roster
+	adopted      bool          // the project has a good-vibes.toml
 	canPlanFinal bool          // true when PlanStart populated cfg for StyleOrchestrated
 }
 
@@ -70,7 +74,7 @@ func (c StartChoice) gateProblem() *Warning {
 	if c.FinalConfig != nil {
 		cfg.Implement.Final = *c.FinalConfig
 	}
-	return GateChecksProblem(cfg)
+	return GateChecksProblem(cfg, c.adopted)
 }
 
 // PlanFinal plans the final gate for a roster under this choice's config.
@@ -187,7 +191,8 @@ func PlanStart(in StartInput) (StartPlan, error) {
 				Worker:    Role{Harness: cfg.DefaultHarness},
 				MaxRounds: 1,
 			},
-			Teams: cfg.Implement.Teams,
+			Teams:   cfg.Implement.Teams,
+			adopted: in.Adopted,
 		})
 	}
 
@@ -228,6 +233,7 @@ func PlanStart(in StartInput) (StartPlan, error) {
 			Pair:         pair,
 			PairRating:   rating,
 			cfg:          pairCfg,
+			adopted:      in.Adopted,
 			canPlanFinal: true,
 		}
 		pairChoice.Final, err = pairChoice.PlanFinal(roster)
@@ -247,6 +253,7 @@ func PlanStart(in StartInput) (StartPlan, error) {
 		Teams:        cfg.Implement.Teams,
 		PairRating:   rating,
 		cfg:          cfg,
+		adopted:      in.Adopted,
 		canPlanFinal: true,
 	}
 	orchChoice.Final, err = orchChoice.PlanFinal(nil)
@@ -268,6 +275,7 @@ func PlanStart(in StartInput) (StartPlan, error) {
 			Teams:        pCfg.Implement.Teams,
 			PairRating:   rating,
 			cfg:          pCfg,
+			adopted:      in.Adopted,
 			canPlanFinal: true,
 		}
 		if pair := profilePairs[name]; pair != nil {
@@ -326,6 +334,9 @@ type StartRequest struct {
 	Runs      *Store // past runs for used lineups; nil skips history
 	Machine   Machine
 	AllowDone bool // --print plans a finished TODO from phase 1
+	// Adopted is true when the project has a good-vibes.toml, which chooses the
+	// remedy a blocked choice shows.
+	Adopted bool
 }
 
 // PreparedStart is a new run's plan plus the brief and warnings both
@@ -369,6 +380,7 @@ func PrepareStart(in StartRequest) (PreparedStart, error) {
 		PairFlag:          in.Flags.Pair,
 		Store:             in.Runs,
 		Machine:           in.Machine,
+		Adopted:           in.Adopted,
 	})
 	if err != nil {
 		return PreparedStart{}, err

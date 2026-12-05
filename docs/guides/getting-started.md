@@ -104,8 +104,8 @@ stale. See [agent access](agent-access.md) for the harness folders, the repo-ski
 
    An orchestrated run is refused when neither `implement.verify` nor `implement.final.verify` has a check, so a run
    never reports a pass it did not earn. `--print` shows the refusal as a `blocked:` line and the start screen shows it
-   under `Review:` with `⛔`. Add a check with the `gv-configure` skill (`good-vibes guide configure`), or set
-   `implement.require_checks = false`.
+   under `Review:` with `⛔`. Add a check to `good-vibes.local.toml` with `good-vibes guide configure` (or to the
+   project file when the repo has one), or set `implement.require_checks = false`.
 
 6. Check the change:
 
@@ -146,8 +146,8 @@ good-vibes update
 ```
 
 It replaces the managed block in `AGENTS.md` and every `.agents/skills/gv-*/SKILL.md` with the embedded text, creates
-missing skills, and migrates an older bare skill folder before replacing it. Each file reports `created`, `updated`, or
-`unchanged`. Hand edits to the block or a repo skill are lost, so move anything you want to keep outside them. Project
+missing skills, and migrates an older bare skill folder before replacing it. Each file reports created, updated, or
+unchanged. Hand edits to the block or a repo skill are lost, so move anything you want to keep outside them. Project
 files stay as they are: `good-vibes.toml`, `rumdl.toml`, the high-level docs, site files, and the `changes/` and `docs/`
 folders. Add `--harness claude` to relink `.claude/skills/` to the refreshed folders.
 
