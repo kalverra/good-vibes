@@ -155,7 +155,11 @@ func (c *command) runInit(harnesses []string, site string, force bool) error {
 	if err != nil {
 		return err
 	}
-	loaded, dir, err := c.load()
+	dir, err := c.initDir()
+	if err != nil {
+		return err
+	}
+	loaded, err := c.loadFrom(dir, "", nil)
 	if err != nil {
 		return err
 	}

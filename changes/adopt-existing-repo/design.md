@@ -325,7 +325,7 @@ Complexity: low (two local cli changes with a clear existing pattern in `verifyR
 
 Risk: medium (root discovery changes the project dir of every command run from a subfolder; cli tests exercise it)
 
-- [ ] Make `projectDir` walk up to the nearest `good-vibes.toml` within the git top-level, then fall back to the
+- [x] Make `projectDir` walk up to the nearest `good-vibes.toml` within the git top-level, then fall back to the
   top-level, then the working directory, keeping `init` on the working directory, with tests that run `check <slug>`
   from `changes/` and `changes/<slug>/`. Update the `--dir` default text in `docs/reference/commands.md`.
 - [ ] Print the declared area list after `propose` only when `--area` is empty or undeclared, with tests for each case.

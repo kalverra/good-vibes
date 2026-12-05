@@ -154,7 +154,8 @@ good-vibes commit rate-limit-api --per task`,
 	root.SetOut(app.Stdout)
 	root.SetErr(app.Stderr)
 	root.Version = app.Version
-	root.PersistentFlags().StringVar(&cmd.dir, "dir", "", "project directory (default: current directory)")
+	root.PersistentFlags().StringVar(&cmd.dir, "dir", "",
+		"project directory (default: nearest good-vibes.toml up to the git root, else the current directory)")
 	root.PersistentFlags().StringArrayVar(&cmd.sets, "set", nil, "override a config setting as key=value (repeatable)")
 	root.AddCommand(
 		cmd.initCmd(),
@@ -225,20 +226,69 @@ var commandGroups = map[string]string{
 	"release":   groupDocs,
 }
 
-// projectDir resolves the project root from --dir or the working directory.
+// projectDir resolves the project root. --dir always wins. Otherwise it walks
+// up from the working directory to the nearest good-vibes.toml, stopping at the
+// git top-level, then falls back to the top-level, then the working directory.
+// Walking up lets check and the flow commands run from changes/ or a run's
+// subfolder and still find the project.
 func (c *command) projectDir() (string, error) {
 	if c.dir != "" {
-		dir, err := filepath.Abs(c.dir)
-		if err != nil {
-			return "", fmt.Errorf("resolve --dir: %w", err)
-		}
-		return dir, nil
+		return absoluteDir(c.dir)
 	}
-	dir, err := c.app.Getwd()
+	cwd, err := c.app.Getwd()
 	if err != nil {
 		return "", fmt.Errorf("find working directory: %w", err)
 	}
-	return dir, nil
+	return projectRoot(cwd), nil
+}
+
+// initDir resolves the folder init creates a project in. Unlike projectDir it
+// never walks up, because init writes the project where the person ran it.
+func (c *command) initDir() (string, error) {
+	if c.dir != "" {
+		return absoluteDir(c.dir)
+	}
+	cwd, err := c.app.Getwd()
+	if err != nil {
+		return "", fmt.Errorf("find working directory: %w", err)
+	}
+	return cwd, nil
+}
+
+// absoluteDir resolves a --dir value to an absolute path.
+func absoluteDir(dir string) (string, error) {
+	absolute, err := filepath.Abs(dir)
+	if err != nil {
+		return "", fmt.Errorf("resolve --dir: %w", err)
+	}
+	return absolute, nil
+}
+
+// projectRoot finds the project that owns cwd. Inside a git work tree it walks
+// up to the nearest good-vibes.toml and stops at the top-level; a tree with no
+// config resolves to the top-level. Outside git the working directory is the
+// project.
+func projectRoot(cwd string) string {
+	repo := gitx.New(cwd)
+	if !repo.IsRepo() {
+		return cwd
+	}
+	top, err := repo.Root()
+	if err != nil {
+		return cwd
+	}
+	for dir := cwd; ; dir = filepath.Dir(dir) {
+		if _, err := os.Stat(filepath.Join(dir, config.ProjectFile)); err == nil {
+			return dir
+		}
+		if filepath.Clean(dir) == filepath.Clean(top) {
+			return top
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return top
+		}
+	}
 }
 
 // load merges config and enforces min_version. It also returns the project dir.

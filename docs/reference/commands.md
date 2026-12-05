@@ -20,11 +20,13 @@ good-vibes keeps changes light: a proposal says why, a design says how, and docs
 
 Agents: run `good-vibes guide` first.
 
-Every command accepts `--dir` to point at another project and `--set` `key=value` to override a config setting. Help is
-styled by fang, grouped by task, and includes examples for the common paths. Run `good-vibes <command> --help` for the
-full text. `good-vibes --version` prints the resolved build version: the release tag from a release build, a
-pseudo-version with its commit from a checkout build, or `dev` when the binary carries no version.
-`good-vibes completion <shell>` prints a completion script.
+Every command accepts `--dir` to point at another project and `--set` `key=value` to override a config setting. Without
+`--dir`, a command finds the project at the nearest `good-vibes.toml` from the working directory up to the git
+top-level, then falls back to the top-level, then the working directory; `init` always uses the working directory, so it
+creates the project where it runs. Help is styled by fang, grouped by task, and includes examples for the common paths.
+Run `good-vibes <command> --help` for the full text. `good-vibes --version` prints the resolved build version: the
+release tag from a release build, a pseudo-version with its commit from a checkout build, or `dev` when the binary
+carries no version. `good-vibes completion <shell>` prints a completion script.
 
 ## Setup
 

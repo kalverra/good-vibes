@@ -45,6 +45,9 @@ type harness struct {
 	home    string
 	out     *bytes.Buffer
 	version string
+	// cwd overrides the directory commands resolve as the working directory.
+	// Empty uses dir, the project root.
+	cwd string
 	// adapter, when set, replaces the built-in harness registry.
 	adapter agent.Adapter
 	// opts records the options the command passed to the registry.
@@ -90,6 +93,10 @@ func (h *harness) run(args ...string) error {
 	h.t.Helper()
 	h.out.Reset()
 	dir := h.dir
+	cwd := h.dir
+	if h.cwd != "" {
+		cwd = h.cwd
+	}
 	// Most command tests start orchestrated runs with no project checks. A test
 	// that needs the gate on sets the variable in h.env, which wins here.
 	environ := append([]string{"GOOD_VIBES_IMPLEMENT__REQUIRE_CHECKS=false"}, h.env...)
@@ -102,7 +109,7 @@ func (h *harness) run(args ...string) error {
 		UserConfigDir: filepath.Join(h.home, ".config", "good-vibes"),
 		UserCacheDir:  filepath.Join(h.home, ".cache", "good-vibes"),
 		CachePath:     filepath.Join(dir, "cache", "models.json"),
-		Getwd:         func() (string, error) { return dir, nil },
+		Getwd:         func() (string, error) { return cwd, nil },
 		Home:          func() (string, error) { return h.home, nil },
 		Now:           func() time.Time { return fixedNow },
 		Discover:      h.discover,
@@ -1489,6 +1496,52 @@ func TestCheckPasses(t *testing.T) {
 
 	assert.Contains(t, h.mustRun("check", "rate-limit-api"), "ok")
 	assert.Contains(t, h.mustRun("check"), "ok")
+}
+
+func TestCheckFindsProjectFromChangesSubdirectories(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	gitIn(t, h.dir, "init", "-q")
+	h.mustRun("init")
+	h.mustRun("propose", "rate-limit-api")
+	fillProposal(t, h, "rate-limit-api")
+	h.mustRun("accept", "rate-limit-api", "--by", "adam", "--in", "https://example.com/pr/1")
+	h.mustRun("design", "rate-limit-api")
+	fillDesign(t, h, "rate-limit-api")
+
+	for _, rel := range []string{"changes", filepath.Join("changes", "rate-limit-api")} {
+		h.cwd = h.path(rel)
+		assert.Contains(t, h.mustRun("check", "rate-limit-api"), "ok", "from %s", rel)
+	}
+}
+
+func TestCheckFallsBackToGitRootWithoutConfig(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	gitIn(t, h.dir, "init", "-q")
+	h.mustRun("propose", "rate-limit-api")
+	fillProposal(t, h, "rate-limit-api")
+	h.mustRun("accept", "rate-limit-api", "--by", "adam", "--in", "https://example.com/pr/1")
+	h.mustRun("design", "rate-limit-api")
+	fillDesign(t, h, "rate-limit-api")
+
+	h.cwd = h.path("changes")
+	assert.Contains(t, h.mustRun("check", "rate-limit-api"), "ok")
+}
+
+func TestInitKeepsWorkingDirectoryInSubfolder(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	gitIn(t, h.dir, "init", "-q")
+	h.mustRun("init")
+
+	nested := h.path("nested")
+	require.NoError(t, os.MkdirAll(nested, 0o750))
+	h.cwd = nested
+	h.mustRun("init")
+
+	assert.FileExists(t, filepath.Join(nested, "good-vibes.toml"))
+	assert.FileExists(t, filepath.Join(nested, "AGENTS.md"))
 }
 
 func TestCheckFails(t *testing.T) {
