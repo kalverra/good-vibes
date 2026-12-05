@@ -18,9 +18,22 @@ type Price struct {
 	Output     float64
 	CacheRead  float64
 	CacheWrite float64
+	// CacheWrite1h is the 1-hour cache write rate. Zero means the provider
+	// publishes none, so Estimate falls back to CacheWrite.
+	CacheWrite1h float64
 	// Mode names the service tier the price belongs to, such as "priority",
 	// "fast", or "flex". Empty means the standard price.
 	Mode string
+}
+
+// Tokens is one spend's token counts. CacheWrite1h is the part of CacheWrite
+// written at the 1-hour lifetime.
+type Tokens struct {
+	Input        int
+	CacheRead    int
+	CacheWrite   int
+	CacheWrite1h int
+	Output       int
 }
 
 // Compact renders the input and output price for a narrow menu column.
@@ -44,9 +57,11 @@ func (p Price) Detail() string {
 }
 
 // Estimate prices token counts at this rate. Fresh input is input minus both
-// cache parts. A zero cache rate falls back to the input rate.
-func (p Price) Estimate(input, cacheRead, cacheWrite, output int) float64 {
-	fresh := max(input-cacheRead-cacheWrite, 0)
+// cache parts. A zero cache rate falls back to the input rate. The 1-hour part
+// of the writes prices at CacheWrite1h, falling back to CacheWrite and then
+// input; the rest prices at CacheWrite.
+func (p Price) Estimate(t Tokens) float64 {
+	fresh := max(t.Input-t.CacheRead-t.CacheWrite, 0)
 	readRate := p.CacheRead
 	if readRate == 0 {
 		readRate = p.Input
@@ -55,10 +70,16 @@ func (p Price) Estimate(input, cacheRead, cacheWrite, output int) float64 {
 	if writeRate == 0 {
 		writeRate = p.Input
 	}
+	write1hRate := p.CacheWrite1h
+	if write1hRate == 0 {
+		write1hRate = writeRate
+	}
+	write5m := max(t.CacheWrite-t.CacheWrite1h, 0)
 	return (float64(fresh)*p.Input +
-		float64(cacheRead)*readRate +
-		float64(cacheWrite)*writeRate +
-		float64(output)*p.Output) / 1_000_000
+		float64(t.CacheRead)*readRate +
+		float64(write5m)*writeRate +
+		float64(t.CacheWrite1h)*write1hRate +
+		float64(t.Output)*p.Output) / 1_000_000
 }
 
 // formatUSD keeps at least two decimals and trims floating-point noise for
@@ -91,10 +112,11 @@ type model struct {
 // cost is a raw price block. Missing fields stay nil so a half-published price
 // does not look free.
 type cost struct {
-	input      *float64
-	output     *float64
-	cacheRead  *float64
-	cacheWrite *float64
+	input        *float64
+	output       *float64
+	cacheRead    *float64
+	cacheWrite   *float64
+	cacheWrite1h *float64
 }
 
 // New builds a catalog from provider -> model -> standard price. Mode-specific
@@ -115,6 +137,10 @@ func New(entries map[string]map[string]Price) *Catalog {
 			if price.CacheWrite > 0 {
 				cacheWrite := price.CacheWrite
 				raw.cacheWrite = &cacheWrite
+			}
+			if price.CacheWrite1h > 0 {
+				cacheWrite1h := price.CacheWrite1h
+				raw.cacheWrite1h = &cacheWrite1h
 			}
 			out[id] = model{cost: &raw}
 		}
@@ -259,7 +285,9 @@ func (c *Catalog) lookup(provider, model string) (Price, bool) {
 		return Price{}, false
 	}
 	if found, ok := models[model]; ok {
-		return found.price("")
+		if price, ok := found.price(""); ok {
+			return withCacheWrite1h(provider, price), true
+		}
 	}
 	for _, suffix := range modeSuffixes {
 		base, found := strings.CutSuffix(model, suffix.suffix)
@@ -268,11 +296,26 @@ func (c *Catalog) lookup(provider, model string) (Price, bool) {
 		}
 		if entry, ok := models[base]; ok {
 			if price, ok := entry.price(suffix.mode); ok {
-				return price, true
+				return withCacheWrite1h(provider, price), true
 			}
 		}
 	}
 	return Price{}, false
+}
+
+// anthropicCacheWrite1hRate is Anthropic's published 1-hour cache write
+// multiplier on the input rate. models.dev publishes only the 5-minute rate.
+const anthropicCacheWrite1hRate = 2
+
+// withCacheWrite1h derives the 1-hour cache write rate for an Anthropic price
+// that publishes none. Only the Claude harness reports the split today, and
+// every other provider leaves the rate zero so Estimate falls back to
+// CacheWrite.
+func withCacheWrite1h(provider string, price Price) Price {
+	if strings.EqualFold(provider, "anthropic") && price.CacheWrite1h == 0 {
+		price.CacheWrite1h = anthropicCacheWrite1hRate * price.Input
+	}
+	return price
 }
 
 // modeSuffixes are model id suffixes that select a models.dev service tier.
@@ -292,7 +335,7 @@ var modeSuffixes = []struct {
 func (c *Catalog) unique(model string) (Price, bool) {
 	var found Price
 	matches := 0
-	for _, models := range c.providers {
+	for provider, models := range c.providers {
 		entry, ok := models[model]
 		if !ok {
 			continue
@@ -301,7 +344,7 @@ func (c *Catalog) unique(model string) (Price, bool) {
 		if !ok {
 			continue
 		}
-		found = price
+		found = withCacheWrite1h(provider, price)
 		matches++
 	}
 	if matches == 1 {
@@ -335,6 +378,9 @@ func (m model) price(mode string) (Price, bool) {
 	}
 	if raw.cacheWrite != nil {
 		price.CacheWrite = *raw.cacheWrite
+	}
+	if raw.cacheWrite1h != nil {
+		price.CacheWrite1h = *raw.cacheWrite1h
 	}
 	return price, true
 }

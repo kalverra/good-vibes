@@ -21,23 +21,26 @@ const (
 // Usage is one harness report of token and cost spend. A narrator reports
 // deltas; a display adds them to an agent's totals. InputTokens includes fresh
 // and cached prompt tokens. CacheReadTokens and CacheWriteTokens are parts of
-// InputTokens, so neither exceeds InputTokens or is added to it. Cache write
-// tokens only feed pricing. OutputTokens includes reasoning or thinking tokens
+// InputTokens, so neither exceeds InputTokens or is added to it.
+// CacheWrite1hTokens is the part of CacheWriteTokens written at the 1-hour
+// lifetime, so it never exceeds CacheWriteTokens. Cache write tokens only feed
+// pricing. OutputTokens includes reasoning or thinking tokens
 // when the harness reports them separately. CostUSD is valid only when HasCost
 // is true. Model names the model this spend belongs to; a narrator leaves it
 // empty because a streamed delta carries no model. ModelMS is the time the
 // model spent streaming and CommandMS is the time tools spent running. A
 // harness that reports neither leaves them zero.
 type Usage struct {
-	Model            string
-	InputTokens      int
-	OutputTokens     int
-	CacheReadTokens  int
-	CacheWriteTokens int
-	CostUSD          float64
-	HasCost          bool
-	ModelMS          int64
-	CommandMS        int64
+	Model              string
+	InputTokens        int
+	OutputTokens       int
+	CacheReadTokens    int
+	CacheWriteTokens   int
+	CacheWrite1hTokens int
+	CostUSD            float64
+	HasCost            bool
+	ModelMS            int64
+	CommandMS          int64
 }
 
 // Note is one short line of activity. Text has no newlines and is already

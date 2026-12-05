@@ -432,12 +432,13 @@ so a panel can read that project whatever space is active.
 `cache_write_tokens`. `fresh_input_tokens` is `input_tokens` minus both cache kinds, floored at zero, and
 `cache_hit_rate` is the cache-read fraction of input, or null when input is zero. Input includes cache-read and
 cache-write tokens; both are subsets, not extra totals. Only Claude Code reports cache writes; every other harness
-reports zero and its writes stay inside fresh input. `models` lists one row per model with that model's tokens,
-`cost_usd`, and `has_cost`, in spend order, and is omitted when the usage records no model. A scope with an unpriced
-model keeps the priced models' spend, so its cost is a lower bound. Run usage sums checkpointed work, unlanded lane
-checkpoints, any open in-flight window, and the final gate's spend that no checkpoint holds yet. Phase and lane usage
-stay scoped to that phase, and a landed lane's source checkpoints are already folded into the run. `cost_per_task` on
-the run and each phase is spend per finished task, or null when spend or finished tasks are unknown.
+reports zero and its writes stay inside fresh input. A Claude 1-hour cache write is priced at its own rate; a 5-minute
+write uses the catalog's cache-write rate. `models` lists one row per model with that model's tokens, `cost_usd`, and
+`has_cost`, in spend order, and is omitted when the usage records no model. A scope with an unpriced model keeps the
+priced models' spend, so its cost is a lower bound. Run usage sums checkpointed work, unlanded lane checkpoints, any
+open in-flight window, and the final gate's spend that no checkpoint holds yet. Phase and lane usage stay scoped to that
+phase, and a landed lane's source checkpoints are already folded into the run. `cost_per_task` on the run and each phase
+is spend per finished task, or null when spend or finished tasks are unknown.
 
 In a parallel group `roles` holds one entry per agent slot per lane: `role` is always the base role (`worker`,
 `reviewer-1`) and `team` is the lane's phase marker (`p3`). Each role also carries `cost_share` and `time_share`, that

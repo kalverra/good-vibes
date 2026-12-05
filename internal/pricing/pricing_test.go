@@ -94,7 +94,7 @@ func TestParseAPIPrices(t *testing.T) {
 			name:    "harness provider",
 			harness: "claude",
 			model:   "claude-sonnet-4-5",
-			want:    pricing.Price{Input: 3, Output: 15, CacheRead: 0.3, CacheWrite: 3.75},
+			want:    pricing.Price{Input: 3, Output: 15, CacheRead: 0.3, CacheWrite: 3.75, CacheWrite1h: 6},
 			ok:      true,
 		},
 		{
@@ -115,7 +115,7 @@ func TestParseAPIPrices(t *testing.T) {
 			name:    "unique bare id",
 			harness: "",
 			model:   "claude-sonnet-4-5",
-			want:    pricing.Price{Input: 3, Output: 15, CacheRead: 0.3, CacheWrite: 3.75},
+			want:    pricing.Price{Input: 3, Output: 15, CacheRead: 0.3, CacheWrite: 3.75, CacheWrite1h: 6},
 			ok:      true,
 		},
 		{name: "missing cost", harness: "claude", model: "claude-opus-4-1"},
@@ -211,23 +211,66 @@ func TestPriceEstimate(t *testing.T) {
 	t.Run("all four rates", func(t *testing.T) {
 		t.Parallel()
 		price := pricing.Price{Input: 3, Output: 15, CacheRead: 0.3, CacheWrite: 3.75}
-		got := price.Estimate(1_000_000, 200_000, 100_000, 50_000)
+		got := price.Estimate(pricing.Tokens{
+			Input: 1_000_000, CacheRead: 200_000, CacheWrite: 100_000, Output: 50_000,
+		})
 		assert.InDelta(t, 3.285, got, 1e-9)
 	})
 
 	t.Run("zero cache rates fall back to input", func(t *testing.T) {
 		t.Parallel()
 		price := pricing.Price{Input: 2, Output: 8}
-		got := price.Estimate(1_000_000, 400_000, 0, 100_000)
+		got := price.Estimate(pricing.Tokens{Input: 1_000_000, CacheRead: 400_000, Output: 100_000})
 		assert.InDelta(t, 2.8, got, 1e-9)
 	})
 
 	t.Run("cache reads larger than input clamp fresh input to zero", func(t *testing.T) {
 		t.Parallel()
 		price := pricing.Price{Input: 3, Output: 15, CacheRead: 0.3}
-		got := price.Estimate(100_000, 300_000, 0, 0)
+		got := price.Estimate(pricing.Tokens{Input: 100_000, CacheRead: 300_000})
 		assert.InDelta(t, 0.09, got, 1e-9)
 	})
+
+	t.Run("1-hour writes price at their own rate", func(t *testing.T) {
+		t.Parallel()
+		price := pricing.Price{Input: 4, CacheWrite: 5, CacheWrite1h: 8}
+		got := price.Estimate(pricing.Tokens{Input: 3_000, CacheWrite: 3_000, CacheWrite1h: 1_000})
+		assert.InDelta(t, 0.018, got, 1e-9, "$0.008 at 1h plus $0.010 at 5m")
+	})
+
+	t.Run("no 1-hour rate falls back to the write rate", func(t *testing.T) {
+		t.Parallel()
+		price := pricing.Price{Input: 3, CacheWrite: 3.75}
+		got := price.Estimate(pricing.Tokens{Input: 2_000, CacheWrite: 2_000, CacheWrite1h: 1_000})
+		assert.InDelta(t, 0.0075, got, 1e-9)
+	})
+}
+
+func TestPriceDerivesAnthropicCacheWrite1h(t *testing.T) {
+	t.Parallel()
+	catalog := pricing.New(map[string]map[string]pricing.Price{
+		"anthropic": {
+			"claude-derived": {Input: 4, Output: 20, CacheWrite: 5},
+			"claude-explicit": {
+				Input: 4, Output: 20, CacheWrite: 5, CacheWrite1h: 9,
+			},
+		},
+		"openrouter": {
+			"claude-resold": {Input: 4, Output: 20, CacheWrite: 5},
+		},
+	})
+
+	derived, ok := catalog.Price("claude", "claude-derived")
+	require.True(t, ok)
+	assert.InDelta(t, 8.0, derived.CacheWrite1h, 1e-9, "Anthropic 1-hour writes cost 2x input")
+
+	explicit, ok := catalog.Price("claude", "claude-explicit")
+	require.True(t, ok)
+	assert.InDelta(t, 9.0, explicit.CacheWrite1h, 1e-9, "a catalog rate wins over the derivation")
+
+	resold, ok := catalog.Price("opencode", "openrouter/claude-resold")
+	require.True(t, ok)
+	assert.Zero(t, resold.CacheWrite1h, "another provider keeps the write-rate fallback")
 }
 
 func TestCacheRoundTrip(t *testing.T) {

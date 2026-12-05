@@ -657,12 +657,13 @@ func (a *roleAdapter) usage() (*harness.Usage, []harness.Usage, []harness.Comman
 	for model, total := range totals {
 		previous := a.counted[model]
 		spent := harness.Usage{
-			InputTokens:      total.InputTokens - previous.InputTokens,
-			OutputTokens:     total.OutputTokens - previous.OutputTokens,
-			CacheReadTokens:  total.CacheReadTokens - previous.CacheReadTokens,
-			CacheWriteTokens: total.CacheWriteTokens - previous.CacheWriteTokens,
-			ModelMS:          total.ModelMS - previous.ModelMS,
-			CommandMS:        total.CommandMS - previous.CommandMS,
+			InputTokens:        total.InputTokens - previous.InputTokens,
+			OutputTokens:       total.OutputTokens - previous.OutputTokens,
+			CacheReadTokens:    total.CacheReadTokens - previous.CacheReadTokens,
+			CacheWriteTokens:   total.CacheWriteTokens - previous.CacheWriteTokens,
+			CacheWrite1hTokens: total.CacheWrite1hTokens - previous.CacheWrite1hTokens,
+			ModelMS:            total.ModelMS - previous.ModelMS,
+			CommandMS:          total.CommandMS - previous.CommandMS,
 		}
 		if total.HasCost {
 			spent.CostUSD = total.CostUSD - previous.CostUSD
@@ -687,12 +688,13 @@ func (a *roleAdapter) usage() (*harness.Usage, []harness.Usage, []harness.Comman
 		if !spent.HasCost {
 			price, ok := a.runner.opts.Prices.Price(a.inner.Name(), priceModel)
 			if ok {
-				spent.CostUSD = price.Estimate(
-					spent.InputTokens,
-					spent.CacheReadTokens,
-					spent.CacheWriteTokens,
-					spent.OutputTokens,
-				)
+				spent.CostUSD = price.Estimate(pricing.Tokens{
+					Input:        spent.InputTokens,
+					CacheRead:    spent.CacheReadTokens,
+					CacheWrite:   spent.CacheWriteTokens,
+					CacheWrite1h: spent.CacheWrite1hTokens,
+					Output:       spent.OutputTokens,
+				})
 				spent.HasCost = true
 			}
 		}
@@ -704,6 +706,7 @@ func (a *roleAdapter) usage() (*harness.Usage, []harness.Usage, []harness.Comman
 		sum.OutputTokens += spent.OutputTokens
 		sum.CacheReadTokens += spent.CacheReadTokens
 		sum.CacheWriteTokens += spent.CacheWriteTokens
+		sum.CacheWrite1hTokens += spent.CacheWrite1hTokens
 		sum.ModelMS += spent.ModelMS
 		sum.CommandMS += spent.CommandMS
 		sum.CostUSD += spent.CostUSD
@@ -746,6 +749,7 @@ func usageSpent(usage harness.Usage) bool {
 		usage.OutputTokens != 0 ||
 		usage.CacheReadTokens != 0 ||
 		usage.CacheWriteTokens != 0 ||
+		usage.CacheWrite1hTokens != 0 ||
 		usage.CostUSD != 0 ||
 		usage.ModelMS != 0 ||
 		usage.CommandMS != 0

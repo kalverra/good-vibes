@@ -152,6 +152,35 @@ func TestUsageReturnsOnlyEachTurnDelta(t *testing.T) {
 	assert.Len(t, fake.callsMatching("agent", "start"), 1, "the session is reused")
 }
 
+func TestUsagePricesCacheWritesByLifetime(t *testing.T) {
+	t.Parallel()
+	fake := newFakeHerdr()
+	ledger := &fakeLedger{id: "session-1", totals: map[string]harness.Usage{
+		"claude-sonnet": {
+			InputTokens:        2_000,
+			CacheWriteTokens:   2_000,
+			CacheWrite1hTokens: 1_000,
+		},
+	}}
+	adapter, runner := wrapLedger(t, fake, ledger, nil)
+
+	first := runUsageTurn(t, adapter, runner.worktree, "one", "", "claude-sonnet")
+	require.NotNil(t, first.Usage)
+	assert.Equal(t, 1_000, first.Usage.CacheWrite1hTokens)
+	// $0.006 for 1,000 at 2x the $3 input plus $0.00375 for the 5-minute part.
+	assert.InDelta(t, 0.00975, first.Usage.CostUSD, 1e-9)
+
+	ledger.totals["claude-sonnet"] = harness.Usage{
+		InputTokens:        4_000,
+		CacheWriteTokens:   4_000,
+		CacheWrite1hTokens: 2_000,
+	}
+	second := runUsageTurn(t, adapter, runner.worktree, "two", first.Session, "claude-sonnet")
+	require.NotNil(t, second.Usage)
+	assert.Equal(t, 1_000, second.Usage.CacheWrite1hTokens, "the 1-hour count is a delta too")
+	assert.InDelta(t, 0.00975, second.Usage.CostUSD, 1e-9)
+}
+
 func TestUsageReturnsPricedByModelBesideSum(t *testing.T) {
 	t.Parallel()
 	fake := newFakeHerdr()
@@ -183,6 +212,7 @@ func TestUsageReturnsPricedByModelBesideSum(t *testing.T) {
 		sum.OutputTokens += entry.OutputTokens
 		sum.CacheReadTokens += entry.CacheReadTokens
 		sum.CacheWriteTokens += entry.CacheWriteTokens
+		sum.CacheWrite1hTokens += entry.CacheWrite1hTokens
 		sum.CostUSD += entry.CostUSD
 	}
 	assert.Equal(t, result.Usage.InputTokens, sum.InputTokens, "the entries sum to Result.Usage")

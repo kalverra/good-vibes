@@ -715,7 +715,7 @@ type GateState struct {
 	// turns and review rounds since the gate last wrote one. It is saved with
 	// the run, so a resume keeps it. Approval moves it into the final checkpoint
 	// or the checkpoint the summary re-snapshots and then clears it.
-	Spent Usage `json:"spent,omitempty"`
+	Spent Usage `json:"spent,omitzero"`
 }
 
 // DocCheck is one impact doc's outcome at approval. Updated is a fact the

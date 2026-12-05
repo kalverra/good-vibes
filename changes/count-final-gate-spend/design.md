@@ -52,7 +52,7 @@ says what run usage sums and which harnesses report cache writes.
 
 ### Gate spend lives on the gate
 
-Add `Spent Usage` (`json:"spent,omitempty"`) to `GateState`. It holds the gate's spend that no checkpoint holds yet. The
+Add `Spent Usage` (`json:"spent,omitzero"`) to `GateState`. It holds the gate's spend that no checkpoint holds yet. The
 `work` and `review` closures add their window to `state.Spent` instead of the local `totals`, and the next save persists
 it. A resume reads it back and keeps adding. The round and budget resets leave it alone, and so does the `GateState`
 that `resync` creates only when none exists.
@@ -200,9 +200,13 @@ Complexity: low (one new token field parsed from a known JSON path, one subtract
 Risk: low (pricing affects reported cost only, and a fixture with known 5-minute and 1-hour splits fixes the expected
 dollars)
 
-- [ ] Price Claude cache writes by lifetime: add `CacheWrite1hTokens` to `harness.Usage`, parse
+- [x] Price Claude cache writes by lifetime: add `CacheWrite1hTokens` to `harness.Usage`, parse
       `cache_creation.ephemeral_1h_input_tokens` in the Claude ledger, and subtract it in the runner's delta. Add
       `CacheWrite1h` to `pricing.Price`, derive it as 2× input for `anthropic` prices that lack it, and change
       `Estimate` to take a `Tokens` struct that prices each part at its own rate with the existing fallbacks. Cover a
       mixed-lifetime JSONL fixture, a legacy line with no split, a non-Anthropic price, and an explicit catalog rate. In
       the usage paragraph of `internal/orchestrate/doc.go`, say a Claude 1-hour cache write is priced at its own rate.
+
+## Reviews
+
+- [x] Final review: claude@claude-sonnet-5-5

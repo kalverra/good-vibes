@@ -96,6 +96,9 @@ func readClaudeSession(path string, messages map[string]claudeMessageUsage) erro
 					OutputTokens             int `json:"output_tokens"`
 					CacheCreationInputTokens int `json:"cache_creation_input_tokens"`
 					CacheReadInputTokens     int `json:"cache_read_input_tokens"`
+					CacheCreation            struct {
+						Ephemeral1hInputTokens int `json:"ephemeral_1h_input_tokens"`
+					} `json:"cache_creation"`
 				} `json:"usage"`
 			} `json:"message"`
 		}
@@ -111,9 +114,10 @@ func readClaudeSession(path string, messages map[string]claudeMessageUsage) erro
 				InputTokens: line.Message.Usage.InputTokens +
 					line.Message.Usage.CacheCreationInputTokens +
 					line.Message.Usage.CacheReadInputTokens,
-				OutputTokens:     line.Message.Usage.OutputTokens,
-				CacheReadTokens:  line.Message.Usage.CacheReadInputTokens,
-				CacheWriteTokens: line.Message.Usage.CacheCreationInputTokens,
+				OutputTokens:       line.Message.Usage.OutputTokens,
+				CacheReadTokens:    line.Message.Usage.CacheReadInputTokens,
+				CacheWriteTokens:   line.Message.Usage.CacheCreationInputTokens,
+				CacheWrite1hTokens: line.Message.Usage.CacheCreation.Ephemeral1hInputTokens,
 			},
 		}
 	}
@@ -135,6 +139,7 @@ func claudeTotals(messages map[string]claudeMessageUsage) map[string]Usage {
 		total.OutputTokens += message.usage.OutputTokens
 		total.CacheReadTokens += message.usage.CacheReadTokens
 		total.CacheWriteTokens += message.usage.CacheWriteTokens
+		total.CacheWrite1hTokens += message.usage.CacheWrite1hTokens
 		totals[message.model] = total
 	}
 	return totals

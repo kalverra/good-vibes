@@ -60,6 +60,36 @@ func TestClaudeSessionUsage(t *testing.T) {
 	}, totals)
 }
 
+func TestClaudeSessionUsageSplitsCacheWriteLifetimes(t *testing.T) {
+	config := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", config)
+	project := filepath.Join(config, "projects", "-work-tree")
+	writeSessionFile(t, filepath.Join(project, "session-1.jsonl"), []string{
+		// A 1-hour write.
+		`{"type":"assistant","message":{"id":"msg-1h","model":"claude-sonnet-5-5","usage":{"input_tokens":0,"output_tokens":10,"cache_creation_input_tokens":1000,"cache_creation":{"ephemeral_1h_input_tokens":1000,"ephemeral_5m_input_tokens":0}}}}`,
+		// A 5-minute write.
+		`{"type":"assistant","message":{"id":"msg-5m","model":"claude-sonnet-5-5","usage":{"input_tokens":0,"output_tokens":10,"cache_creation_input_tokens":1000,"cache_creation":{"ephemeral_1h_input_tokens":0,"ephemeral_5m_input_tokens":1000}}}}`,
+		// A legacy line with no lifetime split.
+		`{"type":"assistant","message":{"id":"msg-legacy","model":"claude-sonnet-5-5","usage":{"input_tokens":0,"output_tokens":10,"cache_creation_input_tokens":1000}}}`,
+	})
+
+	adapter, err := harness.Lookup("claude", harness.Options{})
+	require.NoError(t, err)
+	ledger, ok := adapter.(harness.Ledger)
+	require.True(t, ok)
+
+	totals, _, err := ledger.SessionUsage("/work/tree", "session-1")
+	require.NoError(t, err)
+	assert.Equal(t, map[string]harness.Usage{
+		"claude-sonnet-5-5": {
+			InputTokens:        3000,
+			OutputTokens:       30,
+			CacheWriteTokens:   3000,
+			CacheWrite1hTokens: 1000,
+		},
+	}, totals)
+}
+
 func TestClaudeSessionUsageMissingLog(t *testing.T) {
 	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
 
