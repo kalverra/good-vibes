@@ -247,6 +247,7 @@ func TestEachTurnPreCheckStopsBeforeNextWorkerTurn(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProject(t)
 	cfg = startWithEachTurnCheck(t, cfg)
+	cfg.Implement.Wait.Timeout = "0s"
 	var calls []preCheckCall
 	exec := func(_ context.Context, checkDir, command string) (string, error) {
 		calls = append(calls, preCheckCall{dir: checkDir, command: command})
@@ -318,6 +319,7 @@ func TestEachTurnPreCheckTimeoutStopsBeforeWorkerTurn(t *testing.T) {
 	cfg.Implement.PreChecks = map[string]config.PreCheckConfig{
 		"focus": {Run: "focus", Remedy: "Fix focus.", Timeout: "10ms", EachTurn: true},
 	}
+	cfg.Implement.Wait.Timeout = "0s"
 	calls := 0
 	exec := func(ctx context.Context, _, _ string) (string, error) {
 		calls++
@@ -338,6 +340,85 @@ func TestEachTurnPreCheckTimeoutStopsBeforeWorkerTurn(t *testing.T) {
 	assert.Equal(t, orchestrate.Stopped, run.Status)
 	assert.Zero(t, fake.workerCount(), "a timed-out check stops before the turn")
 	assert.Equal(t, 2, calls)
+}
+
+func TestEachTurnPreCheckHoldsUntilItPasses(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProjectWithDesign(t, runOnePhaseDesign)
+	cfg = startWithEachTurnCheck(t, cfg)
+	cfg.Implement.Wait.Timeout = "1h"
+	cfg.Implement.Wait.Poll = "2ms"
+
+	calls := 0
+	failures := 0
+	var holds []orchestrate.Hold
+	var blocker orchestrate.Blocker
+	exec := func(context.Context, string, string) (string, error) {
+		calls++
+		if calls >= 3 {
+			saved, err := orchestrate.NewStore(dir).Latest(runSlug)
+			require.NoError(t, err)
+			require.NotNil(t, saved.Hold)
+			holds = append(holds, *saved.Hold)
+			require.NotNil(t, saved.Blocker)
+			blocker = *saved.Blocker
+		}
+		if calls == 1 || calls >= 4 {
+			return "", nil
+		}
+		failures++
+		return "focus gate closed", errors.New("exit status 1")
+	}
+	fake := &fakeHarness{}
+
+	run, output, err := startWithPreCheckClock(
+		context.Background(), t, dir, cfg, fake, nil, exec, time.Now,
+	)
+
+	require.NoError(t, err, output)
+	assert.Equal(t, 2, failures, "the check fails twice then passes")
+	assert.Equal(t, 1, fake.workerCount(), "the held worker turn runs once")
+	assert.Nil(t, run.Hold, "a passing check clears the hold")
+	assert.Nil(t, run.Blocker, "a passing check clears the blocker")
+	require.Len(t, holds, 2)
+	assert.Equal(t, orchestrate.HoldPreCheck, holds[0].Kind)
+	assert.Equal(t, holds[0].Since, holds[1].Since, "a repeated failure keeps the hold start")
+	assert.Equal(t, holds[0].Until, holds[1].Until, "a repeated failure keeps the first deadline")
+	assert.Equal(t, "worker", blocker.Role)
+	assert.Contains(t, blocker.Question, "focus: exit status 1")
+	assert.Equal(t, "Fix focus.", blocker.Remedy)
+}
+
+func TestEachTurnPreCheckHoldDeadlineStops(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProjectWithDesign(t, runOnePhaseDesign)
+	cfg = startWithEachTurnCheck(t, cfg)
+	cfg.Implement.Wait.Timeout = "25ms"
+	cfg.Implement.Wait.Poll = "2ms"
+
+	calls := 0
+	exec := func(context.Context, string, string) (string, error) {
+		calls++
+		if calls == 1 {
+			return "", nil
+		}
+		return "focus gate closed", errors.New("exit status 1")
+	}
+	fake := &fakeHarness{}
+
+	run, output, err := startWithPreCheckClock(
+		context.Background(), t, dir, cfg, fake, nil, exec, time.Now,
+	)
+
+	require.ErrorIs(t, err, orchestrate.ErrStopped, output)
+	assert.Contains(t, err.Error(), "pre-checks failed:")
+	assert.Equal(t, orchestrate.Stopped, run.Status)
+	assert.Zero(t, fake.workerCount(), "an expired hold never starts the turn")
+	assert.Empty(t, run.Pending, "a pre-check hold never sets a prompt")
+	require.NotNil(t, run.Blocker)
+	assert.Equal(t, "worker", run.Blocker.Role)
+	assert.Contains(t, run.Blocker.Question, "focus gate closed")
+	assert.Nil(t, run.Hold, "a stop is not a live hold")
 }
 
 func TestEachTurnPreCheckCanceledContextStopsRun(t *testing.T) {

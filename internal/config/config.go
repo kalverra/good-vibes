@@ -178,6 +178,9 @@ type PublishConfig struct {
 type WaitConfig struct {
 	// Timeout is the longest one hold lasts. Zero stops at once, as before.
 	Timeout string `toml:"timeout"`
+	// Poll is how often a lane re-runs a failed each_turn pre-check while it
+	// holds. Zero uses the 30s default.
+	Poll string `toml:"poll"`
 }
 
 // ImplementConfig controls orchestrated runs.
@@ -1882,6 +1885,7 @@ func (c Config) Validate() error {
 	}{
 		{key: "implement.call_timeout", value: c.Implement.CallTimeout},
 		{key: "implement.wait.timeout", value: c.Implement.Wait.Timeout},
+		{key: "implement.wait.poll", value: c.Implement.Wait.Poll},
 		{key: "implement.max_run_duration", value: c.Implement.MaxRunDuration},
 	} {
 		if err := validateDuration(duration.key, duration.value); err != nil {

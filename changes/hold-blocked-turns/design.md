@@ -318,7 +318,7 @@ covered by fakes and one manual pass)
 - [x] Hold a hosted agent's request file: add `Answered` to the runner's `Holder`, and have `takeTurn` and `takeTurns`
   hold a hosted request as `question` until the agent settles a new turn, reading the request path again after each
   answer. A headless request still stops. Update the blocker section of `docs/reference/run-state.md`.
-- [ ] Hold a failed `each_turn` pre-check: `checkEnvironment` saves a worker `Blocker` with the check's message and
+- [x] Hold a failed `each_turn` pre-check: `checkEnvironment` saves a worker `Blocker` with the check's message and
       remedy and a `pre-check` hold, re-runs the checks every `implement.wait.poll` until they pass or the hold ends,
       and then runs the turn. Add `implement.wait.poll` to config, and update the pre-check section of
       `docs/concepts/orchestrated-runs.md`.

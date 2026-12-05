@@ -1333,9 +1333,13 @@ func (l *lane) workerTurn(
 }
 
 // checkEnvironment runs the opted-in each_turn readiness checks before a
-// worker turn. A failing check stops the run before the turn, so the cursor
-// stays at the work stage and a plain resume runs the same turn. The checks run
-// from the lane's worktree, because that is the tree the worker writes.
+// worker turn. A failing check stops the run, or holds the worker turn in place
+// and re-runs the checks every implement.wait.poll until they pass. The worker
+// turn has not started, so a pre-check hold sets no pending marker and nothing
+// can double send.
+//
+// The checks run from the lane's worktree, because that is the tree the worker
+// writes.
 func (l *lane) checkEnvironment(ctx context.Context) error {
 	checks := l.r.opts.Config.Implement.PreChecks
 	if !hasEachTurnPreCheck(checks) {
@@ -1345,21 +1349,130 @@ func (l *lane) checkEnvironment(ctx context.Context) error {
 	if l.worktree != nil {
 		dir = l.worktree.Dir
 	}
-	err := implement.RunPreChecks(ctx, implement.PreCheckOptions{
-		Dir:      dir,
-		Checks:   checks,
-		Exec:     l.r.opts.PreCheckExec,
-		EachTurn: true,
-		Warn:     func(line string) { l.r.report("%s", line) },
-		Now:      l.r.opts.Now,
-	})
+	run := func(runCtx context.Context) error {
+		return implement.RunPreChecks(runCtx, implement.PreCheckOptions{
+			Dir:      dir,
+			Checks:   checks,
+			Exec:     l.r.opts.PreCheckExec,
+			EachTurn: true,
+			Warn:     func(line string) { l.r.report("%s", line) },
+			Now:      l.r.opts.Now,
+		})
+	}
+	err := run(ctx)
 	if err == nil {
 		return nil
 	}
 	if ctx.Err() != nil {
 		return l.recorder().Stop(stopReason(ctx))
 	}
-	return l.recorder().Stop(err.Error())
+	if l.r.waitTimeout <= 0 {
+		return l.recorder().Stop(err.Error())
+	}
+	// A failed pre-check before a worker turn holds like any other blocker. The
+	// worker has not started, so only the blocker and hold are saved.
+	hold := l.newHold(HoldPreCheck)
+	if saveErr := l.savePreCheckHold(preCheckBlocker(err), hold); saveErr != nil {
+		return saveErr
+	}
+	for {
+		if !l.waitPreCheck(ctx, hold.Until) {
+			return l.stopPreCheck(ctx, hold, err)
+		}
+		err = run(ctx)
+		if err == nil {
+			return l.clearBlocker("worker")
+		}
+		if ctx.Err() != nil {
+			return l.stopPreCheck(ctx, hold, err)
+		}
+		// The check failed again. Keep the first deadline and refresh the
+		// message in case a different check now fails.
+		if saveErr := l.savePreCheckHold(preCheckBlocker(err), hold); saveErr != nil {
+			return saveErr
+		}
+	}
+}
+
+// savePreCheckHold saves a failed per-turn check as a worker blocker and a
+// pre-check hold without touching pending, because the worker turn never
+// started. A hold can last minutes, so the save sends its own state event.
+func (l *lane) savePreCheckHold(blocker *Blocker, hold *Hold) error {
+	savedBlocker := *blocker
+	savedHold := *hold
+	if err := l.recorder().SaveWith(func(cur *Cursor) {
+		cur.Blocker = &savedBlocker
+		cur.Hold = &savedHold
+	}); err != nil {
+		return err
+	}
+	l.observe(EventState, nil)
+	return nil
+}
+
+// preCheckBlocker words a failed per-turn check for a person. The question is
+// the readiness report, so it carries the failing checks and their output; the
+// remedy is every configured next action that clears them.
+func preCheckBlocker(err error) *Blocker {
+	blocker := &Blocker{Role: "worker", Question: err.Error()}
+	var checkErr *implement.PreCheckError
+	if !errors.As(err, &checkErr) {
+		return blocker
+	}
+	remedies := make([]string, 0, len(checkErr.Failures))
+	for _, failure := range checkErr.Failures {
+		if remedy := strings.TrimSpace(failure.Remedy); remedy != "" {
+			remedies = append(remedies, remedy)
+		}
+	}
+	blocker.Remedy = strings.Join(remedies, " ")
+	return blocker
+}
+
+// waitPreCheck waits one poll interval, or reports false when the hold's
+// deadline, the run deadline, or a halt ends the wait.
+func (l *lane) waitPreCheck(ctx context.Context, until time.Time) bool {
+	waitCtx, done := l.holdContext(ctx, until)
+	defer done()
+	poll := l.r.waitPoll
+	if poll <= 0 {
+		poll = defaultWaitPoll
+	}
+	timer := time.NewTimer(poll)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+		return true
+	case <-waitCtx.Done():
+		return false
+	}
+}
+
+// stopPreCheck ends a pre-check hold as a stop that keeps the saved blocker.
+// A deadline uses the readiness report as the reason, as today's stop does. It
+// leaves pending alone: a worker prompt that was already in flight still
+// settles on resume instead of being sent again.
+func (l *lane) stopPreCheck(ctx context.Context, hold *Hold, err error) error {
+	reason := ""
+	switch {
+	case ctx.Err() != nil:
+		reason = stopReason(ctx)
+	case l.r.isHalted():
+	case !l.r.opts.Now().Before(hold.Until):
+		reason = err.Error()
+	}
+	var saved *Blocker
+	if saveErr := l.recorder().SaveWith(func(cur *Cursor) {
+		saved = nextBlocker(cur.Blocker, "worker", "", nil)
+		cur.Blocker = saved
+		cur.Hold = nil
+	}); saveErr != nil {
+		return saveErr
+	}
+	if reason == "" {
+		reason = blockedReason(saved)
+	}
+	return l.recorder().Stop(reason)
 }
 
 // hasEachTurnPreCheck reports whether any enabled check opts into a per-turn

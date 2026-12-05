@@ -167,6 +167,10 @@ func (r *runner) setupResync(repo *gitx.Repo) error {
 	cfg := r.opts.Config
 	r.callTimeout = parseDuration(cfg.Implement.CallTimeout)
 	r.waitTimeout = parseDuration(cfg.Implement.Wait.Timeout)
+	r.waitPoll = parseDuration(cfg.Implement.Wait.Poll)
+	if r.waitPoll <= 0 {
+		r.waitPoll = defaultWaitPoll
+	}
 	r.maxDuration = parseDuration(cfg.Implement.MaxRunDuration)
 	prompts, err := loadReviewPrompts(cfg, r.policy, r.opts.ProjectDir)
 	if err != nil {

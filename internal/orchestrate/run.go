@@ -30,6 +30,10 @@ import (
 // ErrStopped reports a run that stopped and can resume.
 var ErrStopped = errors.New("run stopped")
 
+// defaultWaitPoll is how often a lane re-runs a failed each_turn pre-check
+// while it holds, when config leaves the interval unset.
+const defaultWaitPoll = 30 * time.Second
+
 // Options configures one orchestrated run.
 type Options struct {
 	ProjectDir string
@@ -363,6 +367,7 @@ type runner struct {
 
 	callTimeout time.Duration
 	waitTimeout time.Duration
+	waitPoll    time.Duration
 	maxDuration time.Duration
 	display     herdr.Display
 	prompts     promptSet
@@ -518,6 +523,10 @@ func (r *runner) setup(ctx context.Context, repo *gitx.Repo, resume bool, initia
 	r.warnStaleBinary(repo)
 	r.callTimeout = parseDuration(cfg.Implement.CallTimeout)
 	r.waitTimeout = parseDuration(cfg.Implement.Wait.Timeout)
+	r.waitPoll = parseDuration(cfg.Implement.Wait.Poll)
+	if r.waitPoll <= 0 {
+		r.waitPoll = defaultWaitPoll
+	}
 	r.maxDuration = parseDuration(cfg.Implement.MaxRunDuration)
 	prompts, err := loadReviewPrompts(cfg, r.policy, r.opts.ProjectDir)
 	if err != nil {

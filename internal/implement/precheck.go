@@ -75,7 +75,7 @@ func RunPreChecks(ctx context.Context, opts PreCheckOptions) error {
 	if now == nil {
 		now = time.Now
 	}
-	var failures []preCheckFailure
+	var failures []PreCheckFailure
 	for _, name := range config.SortedPreCheckNames(opts.Checks) {
 		check := opts.Checks[name]
 		if check.Disabled || (opts.EachTurn && !check.EachTurn) {
@@ -98,11 +98,11 @@ func RunPreChecks(ctx context.Context, opts PreCheckOptions) error {
 		if err == nil {
 			continue
 		}
-		failure := preCheckFailure{name: name, remedy: check.Remedy, output: output}
+		failure := PreCheckFailure{Name: name, Remedy: check.Remedy, Output: output}
 		if timedOut {
-			failure.reason = fmt.Sprintf("timed out after %s", timeout)
+			failure.Reason = fmt.Sprintf("timed out after %s", timeout)
 		} else {
-			failure.reason = err.Error()
+			failure.Reason = err.Error()
 		}
 		failures = append(failures, failure)
 	}
@@ -121,17 +121,17 @@ func RunPreChecks(ctx context.Context, opts PreCheckOptions) error {
 		}
 		warnSlowCheck(opts.Warn, check.Name, elapsed)
 		if err != nil {
-			failures = append(failures, preCheckFailure{
-				name:   check.Name,
-				reason: err.Error(),
-				remedy: check.Remedy,
+			failures = append(failures, PreCheckFailure{
+				Name:   check.Name,
+				Reason: err.Error(),
+				Remedy: check.Remedy,
 			})
 		}
 	}
 	if len(failures) == 0 {
 		return nil
 	}
-	return errors.New(formatPreCheckFailures(failures))
+	return &PreCheckError{Failures: failures}
 }
 
 // warnSlowCheck calls warn for a check slower than SlowPreCheckThreshold,
@@ -143,27 +143,42 @@ func warnSlowCheck(warn func(string), name string, elapsed time.Duration) {
 	warn(fmt.Sprintf("slow pre-check: %s took %s", name, elapsed.Round(10*time.Millisecond)))
 }
 
-// preCheckFailure is one check that did not pass.
-type preCheckFailure struct {
-	name   string
-	reason string
-	output string
-	remedy string
+// PreCheckError is a failed readiness pass. It lists every check that did not
+// pass, so a caller can save the message and remedy for each one.
+type PreCheckError struct {
+	Failures []PreCheckFailure
+}
+
+// Error renders the same report a readiness failure prints.
+func (e *PreCheckError) Error() string {
+	return formatPreCheckFailures(e.Failures)
+}
+
+// PreCheckFailure is one readiness check that did not pass.
+type PreCheckFailure struct {
+	// Name is the configured check's name.
+	Name string
+	// Reason is the command's exit error or timeout.
+	Reason string
+	// Output is the command's combined output.
+	Output string
+	// Remedy is the configured next action.
+	Remedy string
 }
 
 // formatPreCheckFailures renders one readiness report. Blank output is omitted
 // and every output line is indented under its check.
-func formatPreCheckFailures(failures []preCheckFailure) string {
+func formatPreCheckFailures(failures []PreCheckFailure) string {
 	var report strings.Builder
 	report.WriteString("pre-checks failed:")
 	for _, failure := range failures {
-		fmt.Fprintf(&report, "\n  %s: %s", failure.name, failure.reason)
-		if output := strings.TrimSpace(failure.output); output != "" {
+		fmt.Fprintf(&report, "\n  %s: %s", failure.Name, failure.Reason)
+		if output := strings.TrimSpace(failure.Output); output != "" {
 			for line := range strings.SplitSeq(output, "\n") {
 				fmt.Fprintf(&report, "\n    %s", strings.TrimSuffix(line, "\r"))
 			}
 		}
-		fmt.Fprintf(&report, "\n    next: %s", failure.remedy)
+		fmt.Fprintf(&report, "\n    next: %s", failure.Remedy)
 	}
 	return report.String()
 }

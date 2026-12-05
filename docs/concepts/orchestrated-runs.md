@@ -48,8 +48,11 @@ final lineup, so a resume uses them even after config changes.
 
 Before a start or resume claims the run, the binary runs every enabled pre-check and the built-in checks the ship recipe
 needs. A failure stops before any worker turn and changes no saved run. A check opted into `each_turn` also runs from
-the worktree before every worker turn. The [configuration reference](../reference/config.md#pre-checks) lists the fields
-and merges.
+the worktree before every worker turn. If it fails, the worker turn holds in place: the cursor saves a `worker` blocker
+with the check's message and remedy and a `pre-check` hold, then the lane re-runs the checks every `implement.wait.poll`
+(default `30s`) until they pass, the wait deadline passes, or the run halts. The worker turn has not started, so a hold
+never replays a prompt. `implement.wait.timeout = "0s"` stops at once, as before. The
+[configuration reference](../reference/config.md#pre-checks) lists the fields and merges.
 
 A new orchestrated run is refused when neither gate has a check, unless `implement.require_checks = false`. A resume
 skips that gate and keeps the checks the run saved.
@@ -192,13 +195,14 @@ refreshes the docs indexes, deletes the change folder, and writes a `close` chec
 
 ## Stopping and observing
 
-A run stops on a round limit, the gate's fail limit, three identical verify failures, two unchanged fix turns, a failed
-pre-check, a harness error, a turn timeout, or the run's time limit. A hosted turn blocked in a Herdr pane holds
-instead: the run stays `running` with the blocker and a hold saved, and the lane continues when a person answers, the
-wait deadline passes, or the run halts. `implement.wait.timeout` sets that deadline; `"0s"` stops at once, as before.
-`--resume` continues the newest run and `--run <id>` a named one. Every worker and reviewer turn leaves a transcript in
-`.good-vibes/runs/<id>/`, and every gate writes its own verify log. Only one process drives a change at a time; a claim
-beside the run records names the holder.
+A run stops on a round limit, the gate's fail limit, three identical verify failures, two unchanged fix turns, a harness
+error, a turn timeout, or the run's time limit. A failed `each_turn` pre-check and a hosted turn blocked in a Herdr pane
+hold instead: the run stays `running` with the blocker and a hold saved, and the lane continues when the condition
+clears, the wait deadline passes, or the run halts. A pre-check hold re-runs its checks every `implement.wait.poll`; a
+hosted turn continues when a person answers. `implement.wait.timeout` sets the hold deadline; `"0s"` stops at once, as
+before. `--resume` continues the newest run and `--run <id>` a named one. Every worker and reviewer turn leaves a
+transcript in `.good-vibes/runs/<id>/`, and every gate writes its own verify log. Only one process drives a change at a
+time; a claim beside the run records names the holder.
 
 `good-vibes watch <slug>` draws a read-only dashboard from the same run view, and `status --json` prints the feed the
 Herdr panel reads. [Run inside Herdr](../guides/herdr.md) owns the panel, the wall, and the agents, and the

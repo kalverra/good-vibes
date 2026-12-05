@@ -137,6 +137,9 @@ package orchestrate
 //
 // {{BLOCKER_FIELDS}}
 //
+// A failed `each_turn` pre-check also saves a `worker` blocker before its turn, with the readiness report as the
+// `question` and the configured remedy as the `remedy`; no `pending` is set because the prompt never started.
+//
 // Every turn's prompt includes an `## If you need a person` section and an absolute request path inside the lane's
 // worktree, such as `.good-vibes/runs/<id>/blockers/worker-p1-t1-a1.json`. A hosted turn also names a done file under
 // `.good-vibes/runs/<id>/turns/` for the agent to write when its work is finished. A valid request marks the turn blocked
@@ -151,16 +154,18 @@ package orchestrate
 //
 // ## Holding in place
 //
-// A hosted turn blocked in its pane does not stop the run; the lane holds. The cursor saves `hold` beside `pending` and
-// `blocker`, so a view can tell a running wait from a stop. `kind` is `blocked`, `question`, `pre-check`, or `retry`;
-// `since` and `until` bound the wait; `try` and `of` name a retry's place in its budget.
+// A hosted turn blocked in its pane or a failed `each_turn` pre-check does not stop the run; the lane holds. The cursor
+// saves `hold` beside `pending` and `blocker`, so a view can tell a running wait from a stop. `kind` is `blocked`,
+// `question`, `pre-check`, or `retry`; `since` and `until` bound the wait; `try` and `of` name a retry's place in its
+// budget.
 //
-// Run status stays `running` while a lane holds. The lane waits until the agent clears, the hold deadline passes, the run
-// deadline passes, or another lane stops the run. Then it runs the same turn again through `pending`, so a prompted turn
-// settles instead of sending its prompt twice. A `question` hold instead settles the new turn the person's answer started.
-// A turn that blocks again stays in the same hold under the first deadline. A hold that ends in a stop leaves the
-// `blocker` and `pending` a stop saves today and clears `hold`; a resume clears a stale `hold` on load, because the
-// process that waited is gone. `implement.wait.timeout = "0s"` turns every hold back into that stop.
+// Run status stays `running` while a lane holds. The lane waits until the agent clears or the pre-check passes, the hold
+// deadline passes, the run deadline passes, or another lane stops the run. A pre-check hold re-runs its checks every
+// `implement.wait.poll`. Then the lane runs the same turn again through `pending`, so a prompted turn settles instead of
+// sending its prompt twice. A `question` hold instead settles the new turn the person's answer started. A turn that blocks
+// again stays in the same hold under the first deadline. A hold that ends in a stop leaves the `blocker` and `pending` a
+// stop saves today and clears `hold`; a resume clears a stale `hold` on load, because the process that waited is gone.
+// `implement.wait.timeout = "0s"` turns every hold back into that stop.
 //
 // ## The one read model
 //

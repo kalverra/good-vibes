@@ -158,8 +158,12 @@ require_checks = true
 [implement.wait]
 # How long a lane waits in place on a blocker before it stops. A hosted agent
 # blocked on a dialog holds the run in "running" status while a person answers;
+# a failed each_turn pre-check holds the worker turn while the lane re-checks;
 # "0s" stops at once, as before.
 timeout = "30m"
+# How often a lane re-runs a failed each_turn pre-check while it holds. "0s"
+# uses the 30s default.
+poll = "30s"
 
 [implement.verify]
 # Gate failures in a row before the run stops; a third identical failure stops
@@ -794,8 +798,10 @@ own_map = true
 #
 # `permissions = "yolo"` skips the worker's and reviewers' harness permission checks and prints a warning; reviewers are
 # still reset if they change the worktree. `call_timeout` bounds one turn and stops the run on expiry; `max_run_duration`
-# bounds the whole run. Both stop resumably. `implement.wait.timeout` bounds one hold on a blocked hosted turn: the run
-# stays running while a person answers, then stops with the saved blocker if the deadline passes. "0s" stops at once.
+# bounds the whole run. Both stop resumably. `implement.wait.timeout` bounds one hold: a blocked hosted turn waits for a
+# person, and a failed per-turn pre-check waits for its checks to pass. The run stays running, then stops with the saved
+# blocker if the deadline passes. `implement.wait.poll` sets how often a pre-check hold re-runs its checks; "0s" stops at
+# once.
 #
 # ### Verify gate
 #
