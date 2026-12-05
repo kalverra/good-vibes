@@ -39,6 +39,10 @@ the run style (`Mode: ◂ Orchestrated ▸`), the round limit, the total task pr
 change also shows its complexity and risk badges (`c:<badge> r:<badge>`) and the run profile when one applies. A resume
 also shows the run id, position, round, and stop reason in the same header.
 
+For an orchestrated run the header also names where the gate checks came from, like `--print`, and shows the `⛔`
+warning when the gates have no checks. See the [`checks from` line](../reference/commands.md#good-vibes-implement) for
+what the source names.
+
 Below the header, a two-column workspace keeps context beside the controls it belongs to. The left pane lists an
 **All phases** row for a multi-phase run, every phase in order, and the final gate when the change enables one. Each
 phase takes two lines: its name, then a task badge and a compact agent summary such as

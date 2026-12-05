@@ -1092,6 +1092,28 @@ func (l Loaded) ChecksFrom() []Origin {
 	return origins
 }
 
+// ChecksFromText names where the gate checks came from for --print and the
+// start screen. The first origin's layer prefixes the line, so a single local
+// file reads "checks from local: good-vibes.local.toml". A config with no gate
+// check reads "checks none".
+func (l Loaded) ChecksFromText() string {
+	origins := l.ChecksFrom()
+	if len(origins) == 0 {
+		return "checks none"
+	}
+	first := origins[0]
+	parts := make([]string, 0, len(origins))
+	if first.File != "" {
+		parts = append(parts, first.File)
+	} else {
+		parts = append(parts, string(first.Layer))
+	}
+	for _, origin := range origins[1:] {
+		parts = append(parts, origin.String())
+	}
+	return "checks from " + string(first.Layer) + ": " + strings.Join(parts, ", ")
+}
+
 // source is one layer's flattened values and the origin to report for them.
 type source struct {
 	def     Origin

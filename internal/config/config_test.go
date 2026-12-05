@@ -3226,6 +3226,63 @@ run = "go test -race ./..."
 	}
 }
 
+func TestChecksFromText(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		project string
+		local   string
+		want    string
+	}{
+		{
+			name: "neither gate has a check",
+			want: "checks none",
+		},
+		{
+			name: "the local file supplies the verify gate",
+			local: `
+[[implement.verify.checks]]
+name = "test"
+run = "go test ./..."
+`,
+			want: "checks from local: good-vibes.local.toml",
+		},
+		{
+			name: "each file supplies one gate",
+			project: `
+[[implement.verify.checks]]
+name = "test"
+run = "go test ./..."
+`,
+			local: `
+[[implement.final.verify.checks]]
+name = "race"
+run = "go test -race ./..."
+`,
+			want: "checks from project: good-vibes.toml, local: good-vibes.local.toml",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			if tt.project != "" {
+				write(t, filepath.Join(dir, config.ProjectFile), tt.project)
+			}
+			if tt.local != "" {
+				write(t, filepath.Join(dir, config.LocalFile), tt.local)
+			}
+			loaded, err := config.Load(config.Options{
+				Dir:            dir,
+				UserConfigPath: filepath.Join(dir, "absent.toml"),
+				Environ:        []string{},
+			})
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, loaded.ChecksFromText())
+		})
+	}
+}
+
 func TestHasProjectFile(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

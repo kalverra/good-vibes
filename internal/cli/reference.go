@@ -395,7 +395,9 @@ var referenceLong = map[string]string{
 			"saved against the tree it leaves, so its rewrites are reusable too. The",
 			"output is the same set of check sections the verify log holds, and the",
 			"command exits non-zero on a failure. An unknown check name fails and",
-			"lists the configured names.",
+			"lists the configured names. In a run worktree the local layer is read",
+			"from the main checkout's project folder and every other layer from the",
+			"worktree, so a worker runs the same local checks the gate does.",
 		),
 		para(
 			"`--exec -- <command>` runs one ad-hoc command, such as a check's quick",
@@ -490,6 +492,15 @@ var referenceLong = map[string]string{
 			"saved run unchanged. Both paths read the current merged user and project",
 			"checks, not the saved run settings, and `--print` never runs a check.",
 			"See [pre-checks](config.md#pre-checks) for the fields and validation.",
+		),
+		para(
+			"Starting a session or run, including a resume, writes `/.good-vibes/`",
+			"and `/good-vibes.local.toml` to the repository's `info/exclude` when",
+			"`.gitignore` does not already hide them and git does not track them, so",
+			"private run state and local checks stay out of `git status`. A project in",
+			"a subdirectory gets paths prefixed with its folder. `--print` writes",
+			"nothing, and a failed exclude write only warns before the session or run",
+			"starts.",
 		),
 		para(
 			"With `--style orchestrated`, or with a profile, the start screen opens",

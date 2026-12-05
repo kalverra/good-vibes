@@ -6846,8 +6846,10 @@ func TestRoleFormGateWarningFollowsTheReviewLine(t *testing.T) {
 
 	orchestrated := testFinalStartPlan(t, testRoles(), nil)
 	orchestrated.Choices[orchestrated.Initial].Gate = warning
+	orchestrated.Choices[orchestrated.Initial].ChecksFrom = "checks from local: good-vibes.local.toml"
 	profile := planStart(1)
 	profile.Choices[1].Gate = warning
+	profile.Choices[1].ChecksFrom = "checks from local: good-vibes.local.toml"
 
 	for _, tc := range []struct {
 		name  string
@@ -6859,11 +6861,10 @@ func TestRoleFormGateWarningFollowsTheReviewLine(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			form := newRoleForm(formOptions{
-				catalog:    testCatalog(),
-				change:     "rate-limit-api",
-				start:      tc.start,
-				brief:      rosterBrief(),
-				checksFrom: "checks from local: good-vibes.local.toml",
+				catalog: testCatalog(),
+				change:  "rate-limit-api",
+				start:   tc.start,
+				brief:   rosterBrief(),
 			})
 
 			header := plain(form.renderHeader(160))
@@ -6884,6 +6885,33 @@ func TestRoleFormGateWarningFollowsTheReviewLine(t *testing.T) {
 	})
 	header := plain(form.renderHeader(160))
 	assert.NotContains(t, header, "⛔", "the single-session choice hides the gate warning")
+}
+
+func TestRoleFormChecksFromFollowsTheSelectedChoice(t *testing.T) {
+	t.Parallel()
+	plan := planStart(1)
+	plan.Choices[1].ChecksFrom = "checks from local: good-vibes.local.toml"
+	plan.Choices = append(plan.Choices, orchestrate.StartChoice{
+		Style:      StyleOrchestrated,
+		Label:      "project checks",
+		Profile:    "project",
+		Roles:      testRoles(),
+		ChecksFrom: "checks from project: good-vibes.toml",
+	})
+
+	form := newRoleForm(formOptions{
+		catalog: testCatalog(),
+		change:  "rate-limit-api",
+		start:   plan,
+		brief:   rosterBrief(),
+	})
+	require.Contains(t, plain(form.renderHeader(160)), "checks from local: good-vibes.local.toml")
+
+	form.changeStyle(1)
+	header := plain(form.renderHeader(160))
+	assert.Contains(t, header, "checks from project: good-vibes.toml")
+	assert.NotContains(t, header, "checks from local: good-vibes.local.toml",
+		"the source line follows the selected choice")
 }
 
 func TestRoleFormGateWarningClearsOnAProfileWithChecks(t *testing.T) {

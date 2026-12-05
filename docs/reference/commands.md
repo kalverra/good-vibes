@@ -549,6 +549,11 @@ root. A failure stops before a harness turn, a run record, or a worktree exists,
 failed resume leaves the saved run unchanged. Both paths read the current merged user and project checks, not the saved
 run settings, and `--print` never runs a check. See [pre-checks](config.md#pre-checks) for the fields and validation.
 
+Starting a session or run, including a resume, writes `/.good-vibes/` and `/good-vibes.local.toml` to the repository's
+`info/exclude` when `.gitignore` does not already hide them and git does not track them, so private run state and local
+checks stay out of `git status`. A project in a subdirectory gets paths prefixed with its folder. `--print` writes
+nothing, and a failed exclude write only warns before the session or run starts.
+
 With `--style orchestrated`, or with a profile, the start screen opens an orchestrated run: a worktree, a worker,
 verify, and reviewers under the configured review cadence. The header's `Review:` line says where review happens. A new
 run whose gates both lack a check shows its remedy as a `⛔` line under `Review:`, matching the `--print` blocked line.
@@ -852,7 +857,8 @@ name. A fixing check prints the paths it changed. A passing check is recorded ag
 lane's current phase and task as its source, so the next gate reuses it when nothing changed and shows
 `reused from agent p2 t3`. A fixing check is saved against the tree it leaves, so its rewrites are reusable too. The
 output is the same set of check sections the verify log holds, and the command exits non-zero on a failure. An unknown
-check name fails and lists the configured names.
+check name fails and lists the configured names. In a run worktree the local layer is read from the main checkout's
+project folder and every other layer from the worktree, so a worker runs the same local checks the gate does.
 
 `--exec -- <command>` runs one ad-hoc command, such as a check's quick form, in the same environment without recording a
 pass; its output streams through and its exit status is the command's. Outside a run both forms use the current

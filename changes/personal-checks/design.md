@@ -208,3 +208,7 @@ Risk: low (output text and a skill rule; characterization tests on the start pla
 - [x] Change step 1 of `internal/templates/files/skills/configure/SKILL.md` to pick `good-vibes.toml` when it exists and
       `good-vibes.local.toml` when it does not, and to name the written file in the report. Refresh the repo's managed
       `gv-configure` copy so `good-vibes check` reports no drift.
+
+## Reviews
+
+- [x] Final review: claude@claude-sonnet-5-5

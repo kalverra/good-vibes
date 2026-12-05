@@ -687,6 +687,20 @@ func assertPreviewMatchesPrint(t *testing.T, seen tui.PickOptions, out string) {
 	if blocked {
 		assert.Contains(t, out, "blocked: "+def.Gate.Text)
 	}
+	assert.Equal(t, printedChecksFrom(t, out), def.ChecksFrom,
+		"preview carries the checks source --print writes")
+}
+
+// printedChecksFrom reads the checks source line from --print's text.
+func printedChecksFrom(t *testing.T, out string) string {
+	t.Helper()
+	for line := range strings.SplitSeq(out, "\n") {
+		if strings.HasPrefix(line, "checks from ") || line == "checks none" {
+			return line
+		}
+	}
+	t.Fatalf("no checks source line in:\n%s", out)
+	return ""
 }
 
 // printedPlan reads the default plan from --print's text. Style is empty when

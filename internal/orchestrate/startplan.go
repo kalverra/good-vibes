@@ -60,7 +60,10 @@ type StartChoice struct {
 	PairRating string
 	// Gate explains why this choice would be refused for having no project
 	// checks, evaluated against the choice's own final-gate config.
-	Gate         *Warning
+	Gate *Warning
+	// ChecksFrom names where this choice's gate checks came from, for the
+	// start screen and --print.
+	ChecksFrom   string
 	cfg          config.Config // plans the final gate for an edited roster
 	adopted      bool          // the project has a good-vibes.toml
 	canPlanFinal bool          // true when PlanStart populated cfg for StyleOrchestrated

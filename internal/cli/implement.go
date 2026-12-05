@@ -360,7 +360,6 @@ type startInputs struct {
 	catalog     tui.Catalog
 	refresh     func(context.Context) (tui.Catalog, error)
 	opensScreen bool
-	checksFrom  string
 }
 
 // prepareStart gathers a new run's plan, brief, and warnings. It loads each
@@ -376,11 +375,16 @@ func (c *command) prepareStart(
 	interactive := isTerminalReader(c.app.Stdin) && isTerminal(c.app.Stdout)
 	opens := !flags.print && !flags.noPick && (interactive || c.app.Preview != nil)
 	var profiles map[string]config.Config
+	var profileLoaded map[string]config.Loaded
 	if opens {
 		var err error
-		profiles, err = c.profileConfigs(cfg, flags)
+		profileLoaded, err = c.profileConfigs(cfg, flags)
 		if err != nil {
 			return startInputs{}, err
+		}
+		profiles = make(map[string]config.Config, len(profileLoaded))
+		for name, profile := range profileLoaded {
+			profiles[name] = profile.Config
 		}
 	}
 	catalog, refresh := c.catalogFor(cfg)
@@ -398,18 +402,27 @@ func (c *command) prepareStart(
 	if err != nil {
 		return startInputs{}, err
 	}
-	// The default choice carries any risk overlay, so report the checks the
-	// run would actually execute rather than only the base config's lists.
-	effective := loaded
-	if choice := prepared.Plan.Default(); choice.FinalConfig != nil {
-		effective.Config.Implement.Final = *choice.FinalConfig
+	// Each choice can carry a risk overlay or a profile's final gate, so report
+	// the checks that choice would actually execute. A named profile reads its
+	// own origins; every other choice reads the base config's.
+	for i := range prepared.Plan.Choices {
+		choice := &prepared.Plan.Choices[i]
+		source := loaded
+		if choice.Profile != "" {
+			if profile, ok := profileLoaded[choice.Profile]; ok {
+				source = profile
+			}
+		}
+		if choice.FinalConfig != nil {
+			source.Config.Implement.Final = *choice.FinalConfig
+		}
+		choice.ChecksFrom = source.ChecksFromText()
 	}
 	return startInputs{
 		PreparedStart: prepared,
 		catalog:       catalog,
 		refresh:       refresh,
 		opensScreen:   opens,
-		checksFrom:    checksFromText(effective.ChecksFrom()),
 	}, nil
 }
 
@@ -449,7 +462,6 @@ func (c *command) chooseStart(
 		ProfileSource: flags.profileSource,
 		Brief:         in.Brief,
 		Start:         &in.Plan,
-		ChecksFrom:    in.checksFrom,
 		Stdin:         c.app.Stdin,
 		Stdout:        c.app.Stdout,
 	}
@@ -457,20 +469,20 @@ func (c *command) chooseStart(
 }
 
 // profileConfigs reloads the merged config once per named profile, so the
-// start screen can show each profile's lineup.
-func (c *command) profileConfigs(cfg config.Config, flags implementFlags) (map[string]config.Config, error) {
+// start screen can show each profile's lineup and where its checks came from.
+func (c *command) profileConfigs(cfg config.Config, flags implementFlags) (map[string]config.Loaded, error) {
 	names := make([]string, 0, len(cfg.Implement.Profiles))
 	for name := range cfg.Implement.Profiles {
 		names = append(names, name)
 	}
 	sort.Strings(names)
-	configs := make(map[string]config.Config, len(names))
+	configs := make(map[string]config.Loaded, len(names))
 	for _, name := range names {
 		loaded, _, err := c.loadWith(name, flags.configFlags())
 		if err != nil {
 			return nil, fmt.Errorf("profile %q: %w", name, err)
 		}
-		configs[name] = loaded.Config
+		configs[name] = loaded
 	}
 	return configs, nil
 }
@@ -1053,7 +1065,7 @@ func (c *command) printRunPlan(
 	writeRolePlan(c.app.Stdout, roles, final)
 	writeRatingRoster(c.app.Stdout, roster, hasFinalReviewers(final), todoRatings(todo))
 	writeFinalPlan(c.app.Stdout, final, cfg.Implement.Final.Verify)
-	writef(c.app.Stdout, "%s\n", prepared.checksFrom)
+	writef(c.app.Stdout, "%s\n", choice.ChecksFrom)
 	if choice.Gate != nil {
 		writef(c.app.Stdout, "blocked: %s\n", choice.Gate.Text)
 	}
@@ -1222,26 +1234,6 @@ func writeFinalPlan(w io.Writer, final *orchestrate.FinalLineup, verify config.V
 		return
 	}
 	writef(w, "final verify %s\n", strings.Join(verify.Commands(), "; "))
-}
-
-// checksFromText names where the gate checks came from. The first origin's
-// layer prefixes the line, so a single local file reads
-// "checks from local: good-vibes.local.toml".
-func checksFromText(origins []config.Origin) string {
-	if len(origins) == 0 {
-		return "checks none"
-	}
-	first := origins[0]
-	parts := make([]string, 0, len(origins))
-	if first.File != "" {
-		parts = append(parts, first.File)
-	} else {
-		parts = append(parts, string(first.Layer))
-	}
-	for _, origin := range origins[1:] {
-		parts = append(parts, origin.String())
-	}
-	return "checks from " + string(first.Layer) + ": " + strings.Join(parts, ", ")
 }
 
 // writeShipPlan prints the recipe the run follows when it ends.
