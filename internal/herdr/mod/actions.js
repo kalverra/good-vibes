@@ -63,11 +63,29 @@ function canRun(change, run) {
   return !run && change.status === "designed" && !change.waiting && Boolean(change.project);
 }
 
-// canResume reports whether the run stopped before finishing. A live run owns
-// its agents, and a done run has nothing left to continue.
+// canResume reports whether the run stopped before finishing, or a saved hold
+// outlived its deadline. A live hold still owns its agents, and a done run has
+// nothing left to continue.
 function canResume(run) {
   if (!run) return false;
-  return run.status === "stopped" || run.status === "failed";
+  if (run.status === "stopped" || run.status === "failed") return true;
+  return run.status === "running" && savedHoldExpired(run);
+}
+
+// savedHoldExpired reports whether every saved blocker hold on the run has
+// passed its deadline. The process that waited is gone, so the run reads as
+// stopped. One live or open-ended hold means the run still waits.
+function savedHoldExpired(run) {
+  const holds = [run.blocker?.hold, ...(run.lanes ?? []).map((lane) => lane?.blocker?.hold)];
+  const now = Date.now();
+  let expired = false;
+  for (const hold of holds) {
+    if (!hold) continue;
+    const until = Date.parse(hold.until ?? "");
+    if (!Number.isFinite(until) || until > now) return false;
+    expired = true;
+  }
+  return expired;
 }
 
 // resume sends the command into the run's own shell when it is idle there, so

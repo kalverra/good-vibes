@@ -6,6 +6,7 @@ import { h_flex, v_flex } from "gpui-base";
 import {
   agents,
   focused,
+  notify,
   panes,
   run as runCommand,
   setAgentOrder,
@@ -36,12 +37,14 @@ export default class Panel extends View {
     this.expandedQueuedGroups = new Set();
     this.expandedUsage = new Set();
     this.expandedPhaseUsage = new Set();
+    this.notifiedHolds = new Set();
   }
 
   render(cx) {
     this.feed.checkProjects(cx);
     const t = theme();
     const rows = this.rows();
+    this.noteHolds(rows);
     const selected = rows.find((row) => row.key === this.selected) ?? rows[0] ?? null;
     if (selected) this.selected = selected.key;
     return v_flex()
@@ -862,9 +865,36 @@ export default class Panel extends View {
       );
   }
 
+  /**
+   * Raises one notification per live hold. The key carries the run, lane, role,
+   * and start, so a feed poll or a redraw never repeats one.
+   */
+  noteHolds(rows = this.rows()) {
+    if (!this.notifiedHolds) this.notifiedHolds = new Set();
+    const now = Date.now();
+    for (const { change } of rows) {
+      const run = change?.run;
+      if (!run || run.status !== "running") continue;
+      for (const { blocker, hold } of runHolds(run)) {
+        if (!holdLive(hold, now)) continue;
+        const key = [run.id, blocker.lane ?? 0, blocker.role ?? "", hold.since ?? ""].join(
+          "\u0000",
+        );
+        if (this.notifiedHolds.has(key)) continue;
+        this.notifiedHolds.add(key);
+        notify({
+          title: `good-vibes: ${change.slug} needs you`,
+          body: holdHeading(hold, blocker),
+          level: "warning",
+        });
+      }
+    }
+  }
+
   /** A top-of-card banner that puts the saved blocker and its recovery action first. */
   stopBanner(t, change, run, blocked) {
     const blocker = resolvedBlocker(run);
+    const held = liveHold(run);
     const first = blocked[0] ?? null;
     const terminal = blocker
       ? blockerTerminal(run, blocker, liveTerminals())
@@ -876,7 +906,11 @@ export default class Panel extends View {
         : "";
     const reason = cleanStopReason(run.stop_reason);
     const resume = resumeButton(change, run);
-    const title = label ? `${label} needs you` : "Run stopped";
+    const title = held
+      ? holdHeading(held.hold, held.blocker)
+      : label
+        ? `${label} needs you`
+        : "Run stopped";
     const meta = blocker ? blockerMeta(blocker) : "";
     const question = blocker ? String(blocker.question ?? "").trim() : "";
     const remedy = blocker ? String(blocker.remedy ?? "").trim() : "";
@@ -1317,6 +1351,92 @@ function resolvedBlocker(run) {
   return null;
 }
 
+// runHolds returns every saved blocker hold in design order: the run blocker
+// first, then each lane. The run blocker is normally the first lane's copy, so
+// duplicate keys collapse.
+function runHolds(run) {
+  if (!run) return [];
+  const held = [];
+  const seen = new Set();
+  for (const blocker of [run.blocker, ...(run.lanes ?? []).map((lane) => lane?.blocker)]) {
+    if (!blocker?.hold) continue;
+    const key = `${blocker.lane ?? 0}\u0000${blocker.role ?? ""}\u0000${blocker.hold.since ?? ""}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    held.push({ blocker, hold: blocker.hold });
+  }
+  return held;
+}
+
+// liveHold returns the first hold still waiting on a running run, in design
+// order. A hold past its deadline reads as a stop, not a wait.
+function liveHold(run) {
+  if (!run || run.status !== "running") return null;
+  const now = Date.now();
+  return runHolds(run).find(({ hold }) => holdLive(hold, now)) ?? null;
+}
+
+function holdLive(hold, now = Date.now()) {
+  if (!hold) return false;
+  const until = Date.parse(hold.until ?? "");
+  return !Number.isFinite(until) || until > now;
+}
+
+// holdHeading words a live hold the way the run view does, so the panel and
+// the terminal agree.
+function holdHeading(hold, blocker) {
+  const until = holdClock(hold);
+  switch (hold?.kind) {
+    case "retry": {
+      const tries = Number(hold.of) > 0 ? ` ${hold.try}/${hold.of}` : "";
+      return `transient failure · retry${tries} at ${until}`;
+    }
+    case "pre-check": {
+      const name = preCheckName(blocker?.question);
+      return name
+        ? `pre-check ${name} failed · rechecking, gives up at ${until}`
+        : `pre-check failed · rechecking, gives up at ${until}`;
+    }
+    default: {
+      const role = roleLabel(blockerRoleParts(blocker).role);
+      return `${role} needs you · waiting ${holdWait(hold)}, gives up at ${until}`;
+    }
+  }
+}
+
+// holdClock formats a hold deadline as a wall clock time.
+function holdClock(hold) {
+  const until = new Date(hold?.until ?? "");
+  if (Number.isNaN(until.getTime())) return "—";
+  const hours = String(until.getHours()).padStart(2, "0");
+  const minutes = String(until.getMinutes()).padStart(2, "0");
+  return `${hours}:${minutes}`;
+}
+
+// holdWait renders the wait so far: seconds under a minute, then minutes, then
+// hours and minutes.
+function holdWait(hold) {
+  const since = Date.parse(hold?.since ?? "");
+  if (!Number.isFinite(since)) return "0s";
+  const wait = Math.max(0, Date.now() - since);
+  if (wait < 60000) return `${Math.floor(wait / 1000)}s`;
+  if (wait < 3600000) return `${Math.floor(wait / 60000)}m`;
+  return `${Math.floor(wait / 3600000)}h${Math.floor(wait / 60000) % 60}m`;
+}
+
+// preCheckName reads the first failing check's name from the blocker's
+// readiness report, whose first content line is "  <name>: <reason>".
+function preCheckName(question) {
+  for (const raw of String(question ?? "").split("\n")) {
+    const line = raw.trim();
+    if (!line || line.startsWith("pre-checks failed")) continue;
+    const colon = line.indexOf(":");
+    if (colon < 0) return "";
+    return line.slice(0, colon).trim();
+  }
+  return "";
+}
+
 // blockerRoleParts splits a lane-qualified role such as reviewer-2-p1 into its
 // base role and team, so the panel can match the agent labels the runner sets.
 function blockerRoleParts(blocker) {
@@ -1391,7 +1511,8 @@ function shouldStopBanner(run, blocked) {
     run.status === "stopped" ||
     run.status === "failed" ||
     blocked.length > 0 ||
-    Boolean(resolvedBlocker(run))
+    Boolean(resolvedBlocker(run)) ||
+    Boolean(liveHold(run))
   );
 }
 

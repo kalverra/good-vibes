@@ -315,6 +315,41 @@ if (scenario === "blocker") {
   const selected = run({ blocker: saved });
   root = panel.stopBanner(t, change(selected), selected, []);
   click(root, "good-vibes-resume-a-change");
+} else if (scenario === "hold") {
+  const saved = blocker({
+    role: "worker",
+    agent: "a-change-worker-phase2",
+    hold: {
+      kind: "blocked",
+      since: new Date(Date.now() - 120000).toISOString(),
+      until: new Date(Date.now() + 3600000).toISOString(),
+    },
+  });
+  const selected = run({ status: "running", stop_reason: "", blocker: saved });
+  state.terminals = [
+    {
+      address: "t50",
+      name: "a-change-worker-phase2",
+      labels: { "gv.run": "run-1", "gv.role": "worker" },
+    },
+  ];
+  state.panes = [{ pane: "p50", terminal: "t50" }];
+  root = panel.stopBanner(t, change(selected), selected, []);
+  const rows = [{ key: "/repo\u0000a-change", change: change(selected), project: "/repo" }];
+  for (let poll = 0; poll < 2; poll++) panel.noteHolds(rows);
+  click(root, "good-vibes-open-worker");
+} else if (scenario === "hold-expired") {
+  const saved = blocker({
+    role: "worker",
+    hold: {
+      kind: "blocked",
+      since: "2026-11-02T10:00:00Z",
+      until: "2026-11-02T10:30:00Z",
+    },
+  });
+  const selected = run({ status: "running", stop_reason: "", blocker: saved });
+  root = panel.stopBanner(t, change(selected), selected, []);
+  click(root, "good-vibes-resume-a-change");
 } else if (scenario === "forecast") {
   const selected = run({
     status: "running",
@@ -495,4 +530,37 @@ func TestModStopBannerResumesWithoutAnAgent(t *testing.T) {
 
 	opened := report.commandArgs("tab.new")
 	require.NotNil(t, opened)
+}
+
+func TestModHoldBannerWaitsWithoutResume(t *testing.T) {
+	t.Parallel()
+	report := runPanelScenario(t, "hold")
+
+	view := report.joined()
+	assert.Contains(t, view, "Worker needs you · waiting")
+	assert.Contains(t, view, "gives up at", "the banner names the hold deadline")
+	assert.NotContains(t, view, "Resume", "a live hold continues by itself")
+
+	open := report.commandArgs("terminal.show")
+	require.NotNil(t, open, "the hold banner still opens the blocked agent")
+	assert.Equal(t, "t50", open["terminal"])
+	assert.Nil(t, report.commandArgs("tab.new"))
+
+	require.Len(t, report.Notes, 1, "a repeated feed poll notifies once per hold")
+	assert.Contains(t, report.Notes[0]["title"], "needs you")
+	assert.Contains(t, report.Notes[0]["body"], "gives up at")
+}
+
+func TestModHoldBannerResumesAfterDeadline(t *testing.T) {
+	t.Parallel()
+	report := runPanelScenario(t, "hold-expired")
+
+	view := report.joined()
+	assert.Contains(t, view, "Worker needs you")
+	assert.NotContains(t, view, "waiting")
+	assert.NotContains(t, view, "gives up at")
+
+	opened := report.commandArgs("tab.new")
+	require.NotNil(t, opened, "an expired hold reads as a stop and offers Resume")
+	assert.Equal(t, []any{"good-vibes", "implement", "a-change", "--run", "run-1"}, opened["argv"])
 }

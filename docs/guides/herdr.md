@@ -150,9 +150,10 @@ sync still does the real merge before the final gate.
 **Alert banner.** A stopped or failed run, or a live agent that reports `blocked`, puts an alert banner between the
 progress bar and the telemetry strip. It reads the feed's saved blocker first: `<Role> needs you`, the phase and task
 when the blocker saved them, the agent's name, and the full question and remedy as wrapped text. **Open <role>** shows
-the agent's own pane when it has one, and peeks at a sub-agent without one. **Resume** continues the run from the same
-banner. A headless request whose turn already ended keeps its question and remedy and offers **Resume** only. An older
-run with no saved blocker keeps the live-agent and cleaned stop-reason fallback, with **Open** beside **Resume**.
+the agent's own pane when it has one, and peeks at a sub-agent without one. A live hold replaces the heading with its
+deadline (`Worker needs you · waiting 2m, gives up at 16:40`), keeps **Open**, hides **Resume**, and raises one
+notification per hold; a pre-check hold reads `pre-check <name> failed · rechecking, gives up at 16:40`. A hold past its
+deadline offers **Resume**; a headless request keeps its question, and an older run keeps its live-agent fallback.
 
 **Phase stream.** Below the header, the feed's phases form one ascending list. The feed already includes a phase that
 only a lane names, so the panel draws it without merging lanes itself:
@@ -198,10 +199,11 @@ is normal before a resume and after a run ends.
 
 **Blocked flow.** The alert banner, the matching phase card, and the matching agent pill are highlighted. Press **Open**
 to reach the exact agent: its native pane when the wall gave it one, or a peek when it is still a sub-agent without a
-pane. Answer it, then press **Resume** in the banner. An explicit request from a turn that already ended keeps the saved
-question in the banner even when its agent is gone, so answer from the transcript and resume. Herdr's own blocked-agent
-toast opens the agent that reported `blocked`. The panel sends the run's resume command to the run terminal when that
-terminal is still live and sitting at a shell; otherwise it opens a new tab with the same command.
+pane. Answer it, and the run keeps waiting in place; it continues by itself once the agent clears, with no new prompt
+and no **Resume** to press. If the dialog stays until the hold deadline, the run stops and the banner offers **Resume**,
+which settles the same turn. An explicit request from a turn that already ended keeps the saved question, so answer from
+the transcript and resume. The panel sends the resume command to the run terminal when it is idle at a shell, else opens
+a new tab.
 
 **Actions.** A designed change that has never run gets a **Run** button in its header, which opens a `gv <slug>` tab and
 starts `good-vibes implement <slug>` there. The button lands on the start screen. When the change resolves a pair, that
@@ -425,25 +427,20 @@ can find or focus it by that name. Run `herdr agent` or `hc --help` for the full
 
 ### When an agent blocks
 
-An interactive agent may ask for permission or wait for an answer. This includes a startup dialog, such as a
-folder-trust prompt. The binary sees `blocked`, stops the run, and names the agent in the stop reason. The run reports
-`blocked`, and Herdr raises its own note or toast so you know to look. A new agent that reports `blocked` gets up to 10
-seconds to clear it first, because some programs, such as Antigravity, report `blocked` while they log in. Only a status
-that holds counts as a dialog.
+An interactive agent may ask for permission or wait for an answer, including a startup dialog such as a folder-trust
+prompt. The binary sees `blocked`, saves a `blocked` hold, and leaves the run `running`. The panel banner names the
+agent, **Open**, and the deadline, and one notification arrives. A new agent that reports `blocked` gets up to 10
+seconds to clear it first, because some programs, such as Antigravity, report `blocked` while they log in.
 
-1. Open the agent and answer it. In the desktop app, press **Open** in the alert banner to reach the exact pane, or use
-   the highlighted agent pill or row. In the multiplexer, open its pane. A running turn finishes; a startup dialog just
-   gets out of the way.
-2. Resume the run. In the desktop app, press **Resume** on the panel; otherwise run the
-   `good-vibes implement <slug> --run <id>` command from the stop reason. `--resume` also works when the blocked run is
-   the newest one.
+1. Open the agent and answer it. In the desktop app, press **Open** in the alert banner, or use the highlighted agent
+   pill or row. In the multiplexer, open its pane. A running turn finishes; a startup dialog just gets out of the way.
+2. Let the run continue. It settles the same turn and sends no new prompt. A startup dialog that kept the prompt from
+   arriving sends it now. A second question stays in the same hold under the first deadline.
 
-The resume settles a turn that was already running instead of sending its prompt again. A prompt that never reached the
-agent, because a startup dialog was open, is sent now. If the agent blocks on a second question, the run stops again the
-same way. In the desktop app, a dialog that appears while an earlier turn is settling also stops the run.
-
-To avoid permission prompts altogether, set `[implement] permissions = "yolo"`. The binary prints a warning; use it only
-when you accept the risk.
+If the dialog stays until `implement.wait.timeout` (default `30m`), the run stops the way it did before holds and the
+banner offers **Resume**. `implement.wait.timeout = "0s"` stops on the first block at once. A resume settles a turn that
+was already running instead of sending its prompt again; a dialog that appears while an earlier turn settles also stops
+the run. To avoid permission prompts, set `[implement] permissions = "yolo"`; the binary warns, so accept the risk.
 
 ### Layout and logs
 
