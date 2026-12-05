@@ -140,12 +140,14 @@ package orchestrate
 // Every turn's prompt includes an `## If you need a person` section and an absolute request path inside the lane's
 // worktree, such as `.good-vibes/runs/<id>/blockers/worker-p1-t1-a1.json`. A hosted turn also names a done file under
 // `.good-vibes/runs/<id>/turns/` for the agent to write when its work is finished. A valid request marks the turn blocked
-// even when a headless harness exited cleanly. The binary reads and consumes the file, so a resume cannot apply the same
-// request twice. A repeated hosted block without a new request keeps the saved question and remedy and refreshes the agent
-// name. A successful unblocked turn clears both markers; an unblocked turn that later fails a check or exits nonzero
-// clears the blocker but leaves `pending` alone. A phase boundary drops a stale `worker` pending marker and its blocker
-// left by a handoff turn an older binary stopped on, because the binary assembles the handoff itself now. A close-out turn
-// is the exception: its markers stay so a resume settles it instead of sending the prompt again.
+// even when a headless harness exited cleanly. A hosted request is a `question` hold: the person answers in the pane, the
+// new turn settles, and the request path is read again, so a second question keeps the hold. A headless request still
+// stops at once, because no live session can take an answer. The binary reads and consumes the file, so a resume cannot
+// apply the same request twice. A repeated hosted block without a new request keeps the saved question and remedy and
+// refreshes the agent name. A successful unblocked turn clears both markers; an unblocked turn that later fails a check or
+// exits nonzero clears the blocker but leaves `pending` alone. A phase boundary drops a stale `worker` pending marker and
+// its blocker left by a handoff turn an older binary stopped on, because the binary assembles the handoff itself now. A
+// close-out turn is the exception: its markers stay so a resume settles it instead of sending the prompt again.
 //
 // ## Holding in place
 //
@@ -155,10 +157,10 @@ package orchestrate
 //
 // Run status stays `running` while a lane holds. The lane waits until the agent clears, the hold deadline passes, the run
 // deadline passes, or another lane stops the run. Then it runs the same turn again through `pending`, so a prompted turn
-// settles instead of sending its prompt twice. A turn that blocks again stays in the same hold under the first deadline. A
-// hold that ends in a stop leaves the `blocker` and `pending` a stop saves today and clears `hold`; a resume clears a
-// stale `hold` on load, because the process that waited is gone. `implement.wait.timeout = "0s"` turns every hold back
-// into that stop.
+// settles instead of sending its prompt twice. A `question` hold instead settles the new turn the person's answer started.
+// A turn that blocks again stays in the same hold under the first deadline. A hold that ends in a stop leaves the
+// `blocker` and `pending` a stop saves today and clears `hold`; a resume clears a stale `hold` on load, because the
+// process that waited is gone. `implement.wait.timeout = "0s"` turns every hold back into that stop.
 //
 // ## The one read model
 //

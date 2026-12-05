@@ -102,8 +102,8 @@ func (l *lane) takeTurn(ctx context.Context, spec turnSpec) (turnResult, error) 
 	l.observeSession(spec.agent, spec.spec, l.cur().Sessions[spec.sessionKey])
 	result, runErr := l.runTurn(ctx, spec)
 	stopReason := ""
-	if runErr == nil && result.Blocked && l.canHold(spec, result) {
-		result, runErr = l.holdBlocked(ctx, spec, result)
+	if runErr == nil && result.Blocked && l.canHold(spec) {
+		result, runErr = l.holdTurn(ctx, spec, result)
 		if expired, ok := errors.AsType[*holdExpired](runErr); ok {
 			runErr = nil
 			stopReason = expired.reason
@@ -173,17 +173,29 @@ type holdExpired struct {
 func (h *holdExpired) Error() string { return "hold expired" }
 
 // canHold reports whether a blocked turn can wait in place. Only a hosted
-// adapter holds a dialog; a request file still stops until the question hold
-// lands, and a zero wait timeout keeps today's stop.
-func (l *lane) canHold(spec turnSpec, result harness.Result) bool {
+// adapter holds: a dialog and a request file both wait for a person in the
+// pane, while a headless request still stops because no live session can take
+// an answer. A zero wait timeout keeps today's stop.
+func (l *lane) canHold(spec turnSpec) bool {
 	if l.r.waitTimeout <= 0 {
-		return false
-	}
-	if result.BlockRequest != nil {
 		return false
 	}
 	_, ok := spec.adapter.(harness.Holder)
 	return ok
+}
+
+// holdTurn holds a blocked turn in place until its blocker clears. A hosted
+// agent blocked in its pane waits on a dialog; one that wrote a request file
+// waits for the person's answer as a new turn.
+func (l *lane) holdTurn(
+	ctx context.Context,
+	spec turnSpec,
+	result harness.Result,
+) (harness.Result, error) {
+	if result.BlockRequest != nil {
+		return l.holdQuestion(ctx, spec, result)
+	}
+	return l.holdBlocked(ctx, spec, result)
 }
 
 // holdBlocked saves the lane's hold and waits for the agent to leave its blocked
@@ -197,23 +209,16 @@ func (l *lane) holdBlocked(
 	result harness.Result,
 ) (harness.Result, error) {
 	holder := spec.adapter.(harness.Holder)
-	hold := &Hold{Kind: HoldBlocked, Since: l.r.opts.Now()}
-	hold.Until = hold.Since.Add(l.r.waitTimeout)
+	hold := l.newHold(HoldBlocked)
 	if err := l.saveHold(spec, result, hold); err != nil {
 		return result, err
 	}
 	for {
 		if err := l.waitUnblocked(ctx, holder, hold.Until); err != nil {
-			switch {
-			case ctx.Err() != nil:
-				return result, &holdExpired{reason: stopReason(ctx)}
-			case l.r.isHalted():
-				return result, &holdExpired{}
-			case errors.Is(err, context.DeadlineExceeded), !l.r.opts.Now().Before(hold.Until):
-				return result, &holdExpired{}
-			default:
-				return result, err
+			if expired := l.holdExpiredFrom(ctx, err, hold.Until); expired != nil {
+				return result, expired
 			}
+			return result, err
 		}
 		next, runErr := l.runTurn(ctx, spec)
 		result = next
@@ -230,9 +235,82 @@ func (l *lane) holdBlocked(
 	}
 }
 
+// holdQuestion holds a hosted agent that wrote a request file until the person
+// answers in the pane. Each answer is a new turn: the person's reply starts it,
+// the runner settles it, and the lane reads the request path again. A new
+// request keeps the same hold; none ends it. It returns a *holdExpired when the
+// deadline, the run deadline, or a group halt ends the hold.
+func (l *lane) holdQuestion(
+	ctx context.Context,
+	spec turnSpec,
+	result harness.Result,
+) (harness.Result, error) {
+	hold := l.newHold(HoldQuestion)
+	if err := l.saveHold(spec, result, hold); err != nil {
+		return result, err
+	}
+	for {
+		next, err := l.waitAnswered(ctx, spec, hold.Until)
+		if err != nil {
+			if expired := l.holdExpiredFrom(ctx, err, hold.Until); expired != nil {
+				return result, expired
+			}
+			return result, err
+		}
+		result = next
+		if !result.Blocked {
+			return result, nil
+		}
+		// The answer turn asked another question. Keep the first deadline and
+		// wait for the next answer.
+		if err := l.saveHold(spec, result, hold); err != nil {
+			return result, err
+		}
+	}
+}
+
+// newHold starts a hold at the configured timeout.
+func (l *lane) newHold(kind string) *Hold {
+	hold := &Hold{Kind: kind, Since: l.r.opts.Now()}
+	hold.Until = hold.Since.Add(l.r.waitTimeout)
+	return hold
+}
+
+// holdExpiredFrom maps a wait error to a *holdExpired when the hold ended for
+// one of its own reasons, and returns nil when it is a real failure. The last
+// case covers a runner that returns its own deadline error.
+func (l *lane) holdExpiredFrom(ctx context.Context, err error, until time.Time) *holdExpired {
+	switch {
+	case ctx.Err() != nil:
+		return &holdExpired{reason: stopReason(ctx)}
+	case l.r.isHalted():
+		return &holdExpired{}
+	case errors.Is(err, context.DeadlineExceeded), !l.r.opts.Now().Before(until):
+		return &holdExpired{}
+	default:
+		return nil
+	}
+}
+
 // waitUnblocked waits on the agent until it is free, the hold deadline passes,
 // the run deadline passes, or the run halts.
 func (l *lane) waitUnblocked(ctx context.Context, holder harness.Holder, until time.Time) error {
+	waitCtx, done := l.holdContext(ctx, until)
+	defer done()
+	return holder.Unblocked(waitCtx)
+}
+
+// waitAnswered settles the new turn a person's answer started under the same
+// exits as a blocked hold: the hold deadline, the run deadline, or a halt.
+func (l *lane) waitAnswered(ctx context.Context, spec turnSpec, until time.Time) (harness.Result, error) {
+	waitCtx, done := l.holdContext(ctx, until)
+	defer done()
+	return l.answerTurn(waitCtx, spec)
+}
+
+// holdContext bounds a wait by the hold deadline and cancels it when the run
+// halts. The returned done function releases the watcher.
+func (l *lane) holdContext(ctx context.Context, until time.Time) (context.Context, func()) {
 	waitCtx, cancel := context.WithDeadline(ctx, until)
 	done := make(chan struct{})
 	go func() {
@@ -243,10 +321,10 @@ func (l *lane) waitUnblocked(ctx context.Context, holder harness.Holder, until t
 		}
 		close(done)
 	}()
-	err := holder.Unblocked(waitCtx)
-	cancel()
-	<-done
-	return err
+	return waitCtx, func() {
+		cancel()
+		<-done
+	}
 }
 
 // saveHold records the markers a blocked turn saves today plus the hold that
@@ -407,13 +485,13 @@ func (l *lane) holdBlockedTurns(
 			continue
 		}
 		result := results[i].Result
-		if !result.Blocked || !l.canHold(spec, result) {
+		if !result.Blocked || !l.canHold(spec) {
 			continue
 		}
 		// The batch already saved its shared step, so a held re-run must not
 		// save it again.
 		spec.batch = true
-		held, holdErr := l.holdBlocked(ctx, spec, result)
+		held, holdErr := l.holdTurn(ctx, spec, result)
 		results[i] = turnResult{Result: held}
 		if holdErr == nil {
 			continue
@@ -446,19 +524,33 @@ func (l *lane) observeTurnStart(spec turnSpec) {
 
 // runTurn reads the role's session, builds its request, and runs the harness.
 func (l *lane) runTurn(ctx context.Context, spec turnSpec) (harness.Result, error) {
-	session := l.cur().Sessions[spec.sessionKey]
-	req := harness.Request{
+	return l.callHarness(ctx, spec, l.turnRequest(spec))
+}
+
+// answerTurn rebuilds the turn's request and settles the new turn a person's
+// answer started. It re-reads the request path after the call, so a second
+// question keeps the hold and none ends it.
+func (l *lane) answerTurn(ctx context.Context, spec turnSpec) (harness.Result, error) {
+	holder, ok := spec.adapter.(harness.Holder)
+	if !ok {
+		return harness.Result{}, errors.New("adapter cannot take an answer")
+	}
+	return l.harnessCall(ctx, spec, l.turnRequest(spec), holder.Answered, false)
+}
+
+// turnRequest builds the harness request for one role turn.
+func (l *lane) turnRequest(spec turnSpec) harness.Request {
+	return harness.Request{
 		Dir:           l.worktree.Dir,
 		Prompt:        spec.prompt,
 		Mode:          harness.Batch,
 		Model:         modelFor(l.r.opts.Config, spec.spec),
-		Session:       session,
+		Session:       l.cur().Sessions[spec.sessionKey],
 		Permissions:   l.workerPermissions(),
 		Role:          spec.role,
 		Step:          spec.step,
 		ResumePending: l.resumePending(spec.role),
 	}
-	return l.callHarness(ctx, spec, req)
 }
 
 // turnGuard is the state a turn may not change, read before the call and

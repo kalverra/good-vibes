@@ -2172,6 +2172,19 @@ func (l *lane) clearTaskReviewerSessions() {
 
 // callHarness runs one adapter turn with a timeout and a transcript.
 func (l *lane) callHarness(ctx context.Context, spec turnSpec, req harness.Request) (harness.Result, error) {
+	return l.harnessCall(ctx, spec, req, spec.adapter.Run, true)
+}
+
+// harnessCall runs one harness call with a transcript, usage, and the turn's
+// request file. bounded adds the per-turn call timeout; an answered turn waits
+// on a person, so the hold deadline bounds it instead.
+func (l *lane) harnessCall(
+	ctx context.Context,
+	spec turnSpec,
+	req harness.Request,
+	call func(context.Context, harness.Request) (harness.Result, error),
+	bounded bool,
+) (harness.Result, error) {
 	logFile, err := l.r.openLog(spec.logName)
 	if err != nil {
 		return harness.Result{}, err
@@ -2231,13 +2244,13 @@ func (l *lane) callHarness(ctx context.Context, spec turnSpec, req harness.Reque
 	}
 
 	callCtx := ctx
-	if l.r.callTimeout > 0 {
+	if bounded && l.r.callTimeout > 0 {
 		var cancel context.CancelFunc
 		callCtx, cancel = context.WithTimeout(ctx, l.r.callTimeout)
 		defer cancel()
 	}
 	turnStarted := l.r.opts.Now()
-	result, runErr := spec.adapter.Run(callCtx, req)
+	result, runErr := call(callCtx, req)
 	// The wall clock covers every turn, including harnesses that report no
 	// token usage, so phase and agent timing stays accurate.
 	l.addRoleDuration(spec.role, l.r.opts.Now().Sub(turnStarted))

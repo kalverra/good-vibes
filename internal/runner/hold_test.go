@@ -88,6 +88,112 @@ func TestUnblockedWaitsForAgent(t *testing.T) {
 	})
 }
 
+// answerHost plays scripted agent states for an answer turn. get and wait pop
+// their own queues and repeat the last state when a queue runs out.
+type answerHost struct {
+	mu    sync.Mutex
+	gets  []agentInfo
+	waits []agentInfo
+	last  agentInfo
+	polls int
+}
+
+func (h *answerHost) probe(context.Context) error { return nil }
+
+func (h *answerHost) get(context.Context, string) (agentInfo, bool, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.polls++
+	if len(h.gets) > 0 {
+		h.last = h.gets[0]
+		h.gets = h.gets[1:]
+	}
+	return h.last, true, nil
+}
+
+func (h *answerHost) start(context.Context, string, string, harness.Command, string) (agentInfo, error) {
+	return agentInfo{}, nil
+}
+
+func (h *answerHost) prompt(context.Context, string, string) (agentInfo, error) {
+	return agentInfo{}, nil
+}
+
+func (h *answerHost) wait(context.Context, string) (agentInfo, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.waits) > 0 {
+		h.last = h.waits[0]
+		h.waits = h.waits[1:]
+	}
+	return h.last, nil
+}
+
+func (h *answerHost) read(context.Context, string, int) (string, error) { return "", nil }
+
+func (h *answerHost) stop(context.Context, string) error { return nil }
+
+func (h *answerHost) getsCount() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.polls
+}
+
+// TestAnsweredWaitsForAnswerTurn pins the answer rule: the question turn's
+// counter never counts as the answer, and the new turn is settled and returned.
+func TestAnsweredWaitsForAnswerTurn(t *testing.T) {
+	t.Parallel()
+
+	t.Run("turn counter moves", func(t *testing.T) {
+		t.Parallel()
+		host := &answerHost{
+			gets: []agentInfo{
+				{Status: statusIdle, Turn: 4},
+				{Status: statusIdle, Turn: 4},
+				{Status: statusWorking, Turn: 5},
+			},
+			waits: []agentInfo{{Status: statusIdle, Turn: 5}},
+			last:  agentInfo{Status: statusIdle, Turn: 4},
+		}
+		runner := &Runner{host: host, opts: Options{Settle: SettleOptions{Poll: time.Millisecond}}}
+		adapter := &roleAdapter{runner: runner, role: "worker", name: "worker"}
+
+		_, err := adapter.Answered(context.Background(), harness.Request{})
+		require.NoError(t, err)
+		assert.GreaterOrEqual(t, host.getsCount(), 3, "the question turn is polled past, not taken")
+	})
+
+	t.Run("working status without a counter", func(t *testing.T) {
+		t.Parallel()
+		host := &answerHost{
+			gets: []agentInfo{
+				{Status: statusIdle},
+				{Status: statusWorking},
+			},
+			waits: []agentInfo{{Status: statusIdle}},
+			last:  agentInfo{Status: statusIdle},
+		}
+		runner := &Runner{host: host, opts: Options{Settle: SettleOptions{Poll: time.Millisecond}}}
+		adapter := &roleAdapter{runner: runner, role: "worker", name: "worker"}
+
+		_, err := adapter.Answered(context.Background(), harness.Request{})
+		require.NoError(t, err)
+		assert.GreaterOrEqual(t, host.getsCount(), 2)
+	})
+
+	t.Run("context ends", func(t *testing.T) {
+		t.Parallel()
+		host := &answerHost{last: agentInfo{Status: statusIdle, Turn: 4}}
+		runner := &Runner{host: host, opts: Options{Settle: SettleOptions{Poll: time.Hour}}}
+		adapter := &roleAdapter{runner: runner, role: "worker", name: "worker"}
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
+		defer cancel()
+
+		_, err := adapter.Answered(ctx, harness.Request{})
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+	})
+}
+
 // TestSettleBeforePromptReturnsBlocked pins that a still-blocked earlier turn is
 // an unprompted block the lane can hold, not an error.
 func TestSettleBeforePromptReturnsBlocked(t *testing.T) {

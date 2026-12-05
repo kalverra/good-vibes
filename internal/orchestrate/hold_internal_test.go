@@ -14,14 +14,17 @@ import (
 	"github.com/kalverra/good-vibes/internal/harness"
 )
 
-// holdAdapter is a hosted adapter whose Unblocked the test supplies.
+// holdAdapter is a hosted adapter whose Unblocked and Answered the test
+// supplies.
 type holdAdapter struct {
 	turnAdapterFunc
 
 	mu       sync.Mutex
 	runs     int
 	unblocks int
+	answers  int
 	unblock  func(context.Context) error
+	answered func(context.Context, harness.Request) (harness.Result, error)
 }
 
 func (a *holdAdapter) Unblocked(ctx context.Context) error {
@@ -31,10 +34,28 @@ func (a *holdAdapter) Unblocked(ctx context.Context) error {
 	return a.unblock(ctx)
 }
 
+// Answered settles a new turn after a question. A test that supplies no
+// answered function runs the adapter again, as a plain answer turn would.
+func (a *holdAdapter) Answered(ctx context.Context, req harness.Request) (harness.Result, error) {
+	a.mu.Lock()
+	a.answers++
+	a.mu.Unlock()
+	if a.answered != nil {
+		return a.answered(ctx, req)
+	}
+	return a.turnAdapterFunc(ctx, req)
+}
+
 func (a *holdAdapter) counts() (runs, unblocks int) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return a.runs, a.unblocks
+}
+
+func (a *holdAdapter) answerCount() int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.answers
 }
 
 // TestHoldBlockedTurnSettlesOnceAndClears pins the exactly-once rule: a hosted
@@ -398,6 +419,111 @@ func TestTakeTurnsHoldDeadlineStops(t *testing.T) {
 	assert.Nil(t, l.cur().Hold, "a stop is not a live hold")
 	assert.Equal(t, "sess-1", l.cur().Sessions["reviewer-1"], "the other reviewer still settles")
 	assert.Contains(t, l.r.run.StopReason, "blocked")
+}
+
+// TestHoldQuestionAnswersInPane pins the question hold: a hosted request waits
+// for the person's answer in the pane, a second request keeps the same hold, and
+// no request ends it with every marker cleared.
+func TestHoldQuestionAnswersInPane(t *testing.T) {
+	t.Parallel()
+
+	l, _, _ := newTurnLane(t)
+	l.r.waitTimeout = time.Hour
+	logName := "worker-p1-t1-a1.log"
+	requestPath := l.blockRequestPath(logName)
+	adapter := &holdAdapter{}
+	adapter.turnAdapterFunc = func(context.Context, harness.Request) (harness.Result, error) {
+		writeBlockRequest(t, requestPath)
+		return harness.Result{Session: "sess-1"}, nil
+	}
+	answers := 0
+	adapter.answered = func(context.Context, harness.Request) (harness.Result, error) {
+		answers++
+		require.NotNil(t, l.cur().Hold)
+		assert.Equal(t, HoldQuestion, l.cur().Hold.Kind)
+		if answers == 1 {
+			// The agent asks another question after the first answer.
+			writeBlockRequest(t, requestPath)
+			return harness.Result{Session: "sess-2"}, nil
+		}
+		return harness.Result{Session: "sess-3"}, nil
+	}
+
+	_, err := l.takeTurn(context.Background(), turnSpecFor(adapter, logName))
+	require.NoError(t, err)
+
+	assert.Equal(t, 2, adapter.answerCount(), "each answer is a new turn, and a second request holds again")
+	assert.Empty(t, l.cur().Pending, "the question turn finished, so no prompt is in flight")
+	assert.Nil(t, l.cur().Blocker)
+	assert.Nil(t, l.cur().Hold, "the second answer ends the hold")
+	assert.Equal(t, "sess-3", l.cur().Sessions["worker"])
+}
+
+// TestHoldQuestionHeadlessStops pins that a request from a headless harness
+// still stops at once, since no live session can take an answer.
+func TestHoldQuestionHeadlessStops(t *testing.T) {
+	t.Parallel()
+
+	l, _, _ := newTurnLane(t)
+	l.r.waitTimeout = time.Hour
+	logName := "worker-p1-t1-a1.log"
+	requestPath := l.blockRequestPath(logName)
+	adapter := turnAdapterFunc(func(context.Context, harness.Request) (harness.Result, error) {
+		writeBlockRequest(t, requestPath)
+		return harness.Result{Session: "sess-1", Prompted: true}, nil
+	})
+
+	_, err := l.takeTurn(context.Background(), turnSpecFor(adapter, logName))
+	require.ErrorIs(t, err, ErrStopped)
+	assert.Equal(t, "worker", l.cur().Pending)
+	require.NotNil(t, l.cur().Blocker)
+	assert.Equal(t, "Which way?", l.cur().Blocker.Question)
+	assert.Nil(t, l.cur().Hold, "a headless request is a stop, not a hold")
+}
+
+// TestTakeTurnsHoldsQuestionReviewer pins that a reviewer's request is held in
+// the batch: the other verdicts settle, the waited reviewer's verdict is read
+// after the answer, and the batch clears every marker.
+func TestTakeTurnsHoldsQuestionReviewer(t *testing.T) {
+	t.Parallel()
+
+	l, _, _ := newTurnLane(t)
+	l.r.waitTimeout = time.Hour
+	verdictOne := l.runFile("reviewer-1.md")
+	verdictTwo := l.runFile("reviewer-2.md")
+	adapterOne := turnAdapterFunc(func(context.Context, harness.Request) (harness.Result, error) {
+		writeTurnVerdict(t, verdictOne)
+		return harness.Result{Session: "sess-1"}, nil
+	})
+	logName := "reviewer-2-p1-a1.log"
+	requestPath := l.blockRequestPath(logName)
+	asked := &holdAdapter{}
+	asked.turnAdapterFunc = func(context.Context, harness.Request) (harness.Result, error) {
+		writeBlockRequest(t, requestPath)
+		return harness.Result{Session: "sess-2"}, nil
+	}
+	asked.answered = func(context.Context, harness.Request) (harness.Result, error) {
+		require.NotNil(t, l.cur().Hold)
+		assert.Equal(t, HoldQuestion, l.cur().Hold.Kind)
+		writeTurnVerdict(t, verdictTwo)
+		return harness.Result{Session: "sess-2b"}, nil
+	}
+
+	results, err := l.takeTurns(context.Background(), []turnSpec{
+		turnReviewerSpec(adapterOne, "reviewer-1", "reviewer-1-p1-a1.log", verdictOne),
+		turnReviewerSpec(asked, "reviewer-2", logName, verdictTwo),
+	})
+	require.NoError(t, err)
+	require.Len(t, results, 2)
+	assert.False(t, results[1].Blocked, "the answered reviewer settles before the batch returns")
+	assert.Equal(t, 1, asked.answerCount())
+	assert.Empty(t, l.cur().Pending)
+	assert.Nil(t, l.cur().Blocker)
+	assert.Nil(t, l.cur().Hold)
+	assert.Equal(t, "sess-1", l.cur().Sessions["reviewer-1"])
+	assert.Equal(t, "sess-2b", l.cur().Sessions["reviewer-2"])
+	assert.FileExists(t, verdictOne)
+	assert.FileExists(t, verdictTwo)
 }
 
 // TestHoldEndsWhenRunHalts pins that a sibling lane's stop ends a hold as a

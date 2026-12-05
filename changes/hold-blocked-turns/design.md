@@ -315,7 +315,7 @@ settle guard, and the pre-check hold must save a blocker with no turn in flight)
 Risk: high (a wrong settle reads the wrong verdict or skips a turn; it touches persisted markers and live Herdr panes,
 covered by fakes and one manual pass)
 
-- [ ] Hold a hosted agent's request file: add `Answered` to the runner's `Holder`, and have `takeTurn` and `takeTurns`
+- [x] Hold a hosted agent's request file: add `Answered` to the runner's `Holder`, and have `takeTurn` and `takeTurns`
   hold a hosted request as `question` until the agent settles a new turn, reading the request path again after each
   answer. A headless request still stops. Update the blocker section of `docs/reference/run-state.md`.
 - [ ] Hold a failed `each_turn` pre-check: `checkEnvironment` saves a worker `Blocker` with the check's message and

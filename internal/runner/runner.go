@@ -368,6 +368,59 @@ func (a *roleAdapter) Unblocked(ctx context.Context) error {
 	}
 }
 
+// Answered waits for a person's answer to start and settle a new turn, and
+// returns that turn's transcript and usage. It records the agent's turn counter
+// first, so the question turn already on screen is never mistaken for the
+// answer. A host that reports no counter falls back to the working status.
+func (a *roleAdapter) Answered(ctx context.Context, req harness.Request) (harness.Result, error) {
+	info, ok, err := a.runner.host.get(ctx, a.name)
+	if err != nil {
+		return harness.Result{}, err
+	}
+	if !ok {
+		return harness.Result{}, fmt.Errorf("agent %s disappeared while waiting for an answer", a.name)
+	}
+	baseline := info.Turn
+	for !answeredTurn(info, baseline) {
+		if err := sleepCtx(ctx, a.runner.pollInterval()); err != nil {
+			return harness.Result{}, err
+		}
+		info, ok, err = a.runner.host.get(ctx, a.name)
+		if err != nil {
+			return harness.Result{}, err
+		}
+		if !ok {
+			return harness.Result{}, fmt.Errorf("agent %s disappeared while waiting for an answer", a.name)
+		}
+	}
+	info, err = a.settle(ctx)
+	if err != nil {
+		return harness.Result{}, err
+	}
+	if info, err = a.settleAfterDoneFile(ctx, req, info); err != nil {
+		return harness.Result{}, err
+	}
+	a.transcript(ctx, req)
+	if info.Status == statusBlocked {
+		result := a.blocked(true)
+		result.Usage, result.ByModel, result.Commands = a.usage()
+		return result, nil
+	}
+	result := a.settled()
+	result.Usage, result.ByModel, result.Commands = a.usage()
+	return result, nil
+}
+
+// answeredTurn reports whether info is a turn the person's answer started. A
+// host without a turn counter reports only the working status, so the answer
+// turn is caught while it runs.
+func answeredTurn(info agentInfo, baseline int) bool {
+	if info.Status == statusWorking {
+		return true
+	}
+	return info.Turn > 0 && baseline > 0 && info.Turn > baseline
+}
+
 // pollInterval is how often a hold checks a blocked agent. Tests shorten it
 // through Settle.Poll.
 func (r *Runner) pollInterval() time.Duration {

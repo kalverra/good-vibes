@@ -397,6 +397,11 @@ func (h *hostedHoldHarness) Unblocked(context.Context) error {
 	return nil
 }
 
+// Answered runs the answer turn the way the same fake harness would.
+func (h *hostedHoldHarness) Answered(ctx context.Context, req harness.Request) (harness.Result, error) {
+	return h.Run(ctx, req)
+}
+
 func (h *hostedHoldHarness) unblockCount() int {
 	h.mu.Lock()
 	defer h.mu.Unlock()
