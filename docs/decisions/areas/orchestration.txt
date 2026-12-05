@@ -4,6 +4,7 @@
 
 ## Live
 
+- [Satisfy the checks gate without adopting the repo](../orchestration/personal-checks.md) (2026-12-05): Let a person satisfy the checks gate from good-vibes.local.toml, so a repo that has not run init can still start a real orchestrated run.
 - [Refuse an orchestrated run that has no checks to run](../orchestration/empty-gate-guard.md) (2026-12-04): Add a built-in readiness pre-check that fails an orchestrated start when neither the verify gate nor the final gate has a project check.
 - [Make the test suite fast](../orchestration/fast-tests.md) (2026-12-04): Cut the git processes a run starts, give `-short` a real fast tier, and remove the tests' network calls and fixed sleeps, so the suite and the per-round gate run in a fraction of today's time.
 - [End agent turns on a done file](../orchestration/done-file-turns.md) (2026-12-03): A hosted agent's turn ends when the agent writes its done file and stops working, not when the runner guesses from processes and quiet timers.
