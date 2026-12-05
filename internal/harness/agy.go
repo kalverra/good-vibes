@@ -79,6 +79,12 @@ func agyArgs(req Request, prompt string) []string {
 		args = append(args, "--conversation", req.Session)
 	}
 	args = append(args, agyPermissionArgs(req.Permissions)...)
+	if req.System != "" && req.Session == "" && prompt != "" {
+		// Antigravity has no system-prompt flag, so a fresh conversation reads
+		// the system text as the first part of its prompt. A resumed
+		// conversation already holds it.
+		prompt = req.System + "\n\n" + prompt
+	}
 	if prompt != "" {
 		if req.Mode == Batch {
 			args = append(args, "-p="+prompt)

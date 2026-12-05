@@ -1670,18 +1670,29 @@ summary: How limits apply per key.
 `, body)
 }
 
-// finalGatePrompt returns the last final gate reviewer's prompt.
+// finalGatePrompt returns the last final gate reviewer's turn prompt.
 func finalGatePrompt(t *testing.T, fake *fakeHarness) string {
 	t.Helper()
+	return finalGateRequest(fake).Prompt
+}
+
+// finalGateSystem returns the last final gate reviewer's system text.
+func finalGateSystem(t *testing.T, fake *fakeHarness) string {
+	t.Helper()
+	return finalGateRequest(fake).System
+}
+
+// finalGateRequest returns the last final gate reviewer request.
+func finalGateRequest(fake *fakeHarness) harness.Request {
 	fake.mu.Lock()
 	defer fake.mu.Unlock()
-	var prompt string
+	var last harness.Request
 	for _, request := range fake.reviewerRequests {
 		if request.Step.Kind == orchestrate.StepFinalReview {
-			prompt = request.Prompt
+			last = request
 		}
 	}
-	return prompt
+	return last
 }
 
 func TestRunFinalReviewPromptOmitsDocs(t *testing.T) {
@@ -1705,11 +1716,13 @@ func TestRunFinalReviewPromptOmitsDocs(t *testing.T) {
 	assert.Equal(t, orchestrate.Done, run.Status)
 
 	prompt := finalGatePrompt(t, fake)
+	system := finalGateSystem(t, fake)
 	require.NotEmpty(t, prompt)
+	require.NotEmpty(t, system)
 	assert.NotContains(t, prompt, "## Docs", "the code reviewer leaves docs to the docs pass")
-	assert.NotContains(t, prompt, "Cross-doc duplication")
-	assert.NotContains(t, prompt, "Tests, Docs, Performance")
-	assert.Contains(t, prompt, "Tests, Performance", "the ranking drops Docs")
+	assert.NotContains(t, system, "Cross-doc duplication")
+	assert.NotContains(t, system, "Tests, Docs, Performance")
+	assert.Contains(t, system, "Tests, Performance", "the ranking drops Docs")
 }
 
 func TestRunFinalDocsPassMapOmitsADRs(t *testing.T) {
@@ -1734,8 +1747,9 @@ func TestRunFinalDocsPassMapOmitsADRs(t *testing.T) {
 	assert.Equal(t, orchestrate.Done, run.Status)
 
 	prompt := finalGatePrompt(t, fake)
+	system := finalGateSystem(t, fake)
 	require.NotEmpty(t, prompt)
-	assert.Contains(t, prompt, "You are the docs pass")
+	assert.Contains(t, system, "You are the docs pass")
 	assert.Contains(t, prompt, "## Docs\n")
 	assert.Contains(
 		t,
@@ -1871,18 +1885,19 @@ reviewer: docs:fake
 	}, run.Gate.Checked[0].Reasons)
 
 	fake.mu.Lock()
-	var codePrompt, docsPrompt string
+	var codePrompt, docsPrompt, docsSystem string
 	for _, req := range fake.reviewerRequests {
 		switch {
 		case strings.HasSuffix(req.Step.Output, "final-docs-r1.md"):
 			docsPrompt = req.Prompt
+			docsSystem = req.System
 		case strings.Contains(req.Step.Output, "final-review-"):
 			codePrompt = req.Prompt
 		}
 	}
 	fake.mu.Unlock()
 	require.NotEmpty(t, docsPrompt, "the docs pass ran with its own verdict path")
-	assert.Contains(t, docsPrompt, "You are the docs pass")
+	assert.Contains(t, docsSystem, "You are the docs pass")
 	assert.Contains(t, docsPrompt, "## Docs to check")
 	assert.Contains(t, docsPrompt, "- docs/concepts/work.md")
 	assert.NotContains(t, codePrompt, "## Docs", "the code reviewer leaves docs to the docs pass")

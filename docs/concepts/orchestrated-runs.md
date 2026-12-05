@@ -109,11 +109,17 @@ the proposal.
 ## Reviewer prompts
 
 Reviewers get the design, the diff packet, and a one-line verify summary. `implement.review_context` adds the project's
-standards on the first turn, and review-stage lenses join the same block. The packet holds `index.md`, `source.diff`,
-`generated.diff` when a file is generated, and one whole patch per source file. Each verdict and its prompt are saved
-beside the packet. A reviewer's conversation continues only while its adapter still holds the saved session. A hosted
-agent that was lost, or a saved token from another live agent, clears the token and sends the full prompt, so a fresh
-conversation always gets the documents it missed.
+standards, and review-stage lenses join the same block. A task, phase, or handoff reviewer reads the standards in its
+first prompt only. A final reviewer and the docs pass split their prompts: role rules, the verdict format, the ranking,
+and the review standards form run-constant **system text**, while each round's turn carries the proposal, design, docs
+map, packet paths, verify line, and findings. The system text is byte-identical for every turn of one agent, so it stays
+in the harness's cached prefix. Claude reads it from `--append-system-prompt` with
+`--exclude-dynamic-system-prompt-sections`; a harness without a system-prompt flag gets it prepended to a fresh
+conversation's first prompt. The packet holds `index.md`, `source.diff`, `generated.diff` when a file is generated, and
+one whole patch per source file. Each verdict and its prompt are saved beside the packet. A reviewer's conversation
+continues only while its adapter still holds the saved session. A hosted agent that was lost, or a saved token from
+another live agent, clears the token and sends the full prompt, so a fresh conversation always gets the documents it
+missed. The runner also restarts an agent whose system text changed.
 [Reviewer standards and prompts](../reference/config.md#reviewer-standards-and-prompts) owns the template fields and
 overrides.
 

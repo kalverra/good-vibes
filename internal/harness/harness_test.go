@@ -107,6 +107,46 @@ func TestClaudeBatchReadOnly(t *testing.T) { //nolint:paralleltest // uses PATH
 	}, readArgs(t, binDir))
 }
 
+// TestClaudeSystemPrompt pins the system text flags on both a print-mode turn
+// and an interactive start. The same bytes ride in --append-system-prompt, so
+// every turn of one agent reads a stable prefix.
+func TestClaudeSystemPrompt(t *testing.T) { //nolint:paralleltest // uses PATH
+	requireUnix(t)
+	binDir := t.TempDir()
+	writeFake(t, binDir, "claude", "")
+	setPath(t, binDir)
+
+	adapter, err := harness.Lookup("claude", harness.Options{})
+	require.NoError(t, err)
+	_, err = adapter.Run(context.Background(), harness.Request{
+		Dir:    t.TempDir(),
+		Prompt: "review",
+		System: "run-constant standards",
+		Mode:   harness.Batch,
+	})
+	require.NoError(t, err)
+	args := readArgs(t, binDir)
+	assert.Equal(t, "run-constant standards", flagValueForTest(args, "--append-system-prompt"))
+	assert.Contains(t, args, "--exclude-dynamic-system-prompt-sections")
+
+	start, err := adapter.(harness.Starter).Start(harness.Request{
+		Dir:    t.TempDir(),
+		System: "run-constant standards",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "run-constant standards", flagValueForTest(start.Args, "--append-system-prompt"))
+	assert.Contains(t, start.Args, "--exclude-dynamic-system-prompt-sections")
+}
+
+// flagValueForTest returns the argument after flag, or "".
+func flagValueForTest(args []string, flag string) string {
+	index := argIndex(args, flag)
+	if index < 0 || index+1 >= len(args) {
+		return ""
+	}
+	return args[index+1]
+}
+
 func TestClaudeBatchEditsAndYolo(t *testing.T) { //nolint:paralleltest // uses PATH
 	requireUnix(t)
 	for _, test := range []struct { //nolint:paralleltest // uses PATH
@@ -304,6 +344,47 @@ func TestOpencode(t *testing.T) { //nolint:paralleltest // uses PATH
 		"--session", "oc-0",
 		"do the task",
 	}, readArgs(t, binDir))
+}
+
+// TestOpencodeSystemPrompt pins the fallback: a harness without a system-prompt
+// flag prepends the system text to a fresh conversation's first prompt and
+// leaves a resumed conversation alone.
+func TestOpencodeSystemPrompt(t *testing.T) { //nolint:paralleltest // uses PATH
+	requireUnix(t)
+	binDir := t.TempDir()
+	writeFake(t, binDir, "opencode", "")
+	setPath(t, binDir)
+
+	adapter, err := harness.Lookup("opencode", harness.Options{})
+	require.NoError(t, err)
+	_, err = adapter.Run(context.Background(), harness.Request{
+		Dir:     t.TempDir(),
+		Prompt:  "review",
+		System:  "run-constant standards",
+		Mode:    harness.Batch,
+		Session: "",
+	})
+	require.NoError(t, err)
+	fresh := readArgs(t, binDir)
+	require.NotEmpty(t, fresh)
+	// The fake writes one argv element per line line-by-line, so a multi-line
+	// argument reads back as several lines. Joining restores the argument.
+	assert.True(t, strings.HasSuffix(strings.Join(fresh, "\n"), "run-constant standards\n\nreview"),
+		"a fresh session reads the system text before its prompt")
+
+	_, err = adapter.Run(context.Background(), harness.Request{
+		Dir:     t.TempDir(),
+		Prompt:  "review",
+		System:  "run-constant standards",
+		Mode:    harness.Batch,
+		Session: "oc-0",
+	})
+	require.NoError(t, err)
+	resumed := readArgs(t, binDir)
+	require.NotEmpty(t, resumed)
+	assert.Equal(t, "review", resumed[len(resumed)-1],
+		"a resumed conversation already holds the system text")
+	assert.NotContains(t, strings.Join(resumed, "\n"), "run-constant standards")
 }
 
 // TestOpencodeInteractivePrompt pins the prompt to --prompt: the interactive

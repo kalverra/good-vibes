@@ -48,6 +48,7 @@ type warmSpare struct {
 type spareSpec struct {
 	harness     string
 	model       string
+	system      string
 	permissions harness.Permissions
 	bin         string
 	args        []string
@@ -58,6 +59,7 @@ type spareSpec struct {
 func (s spareSpec) equal(other spareSpec) bool {
 	return s.harness == other.harness &&
 		s.model == other.model &&
+		s.system == other.system &&
 		s.permissions == other.permissions &&
 		s.bin == other.bin &&
 		slices.Equal(s.args, other.args) &&
@@ -74,6 +76,7 @@ func specFor(
 	command, err := starter.Start(harness.Request{
 		Dir:         req.Dir,
 		Model:       req.Model,
+		System:      req.System,
 		SessionPin:  pin,
 		Permissions: req.Permissions,
 		Role:        req.Role,
@@ -84,6 +87,7 @@ func specFor(
 	return spareSpec{
 		harness:     inner.Name(),
 		model:       req.Model,
+		system:      req.System,
 		permissions: req.Permissions,
 		bin:         command.Bin,
 		args:        slices.Clone(command.Args),
@@ -397,6 +401,7 @@ func (a *roleAdapter) adopt(ctx context.Context, spare *warmSpare, req harness.R
 	a.session = newSessionToken(spare.name)
 	a.pin = spare.pin
 	a.model = req.Model
+	a.system = req.System
 	a.ledgerID = ""
 	a.counted = nil
 	if warmer, ok := a.runner.host.(warmHost); ok {

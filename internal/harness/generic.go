@@ -34,8 +34,14 @@ func expandTemplate(template []string, req Request) ([]string, error) {
 	if len(template) == 0 {
 		return nil, errors.New("generic harness needs harness.generic.command; set an argv template")
 	}
+	prompt := req.Prompt
+	if req.System != "" && req.Session == "" {
+		// A generic harness has no system-prompt field, so a fresh conversation
+		// reads the system text as the first part of its prompt.
+		prompt = req.System + "\n\n" + prompt
+	}
 	values := map[string]string{
-		"prompt":      req.Prompt,
+		"prompt":      prompt,
 		"dir":         req.Dir,
 		"model":       req.Model,
 		"session":     req.Session,

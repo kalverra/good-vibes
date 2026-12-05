@@ -320,7 +320,7 @@ runners cover agent starts, resumes, and the prompt sent)
       OpenCode adapters, and clear the saved session and send the full prompt when it will not. Cover a three-round
       hosted final gate where reviewer 1 and the docs pass each keep one agent, and a round whose agent was lost. Update
       the final gate and reviewer prompt paragraphs of `docs/concepts/orchestrated-runs.md`.
-- [ ] Add `Request.System` and split the final reviewer and docs pass prompts into run-constant system text (role rules,
+- [x] Add `Request.System` and split the final reviewer and docs pass prompts into run-constant system text (role rules,
       verdict format, review standards) and per-round turn text. Claude passes it with `--append-system-prompt` and
       `--exclude-dynamic-system-prompt-sections` at start and in print mode; other adapters prepend it to a fresh
       session's prompt; the runner restarts an agent whose system text changed. Cover argv, byte-identical system text

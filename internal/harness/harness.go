@@ -84,6 +84,12 @@ type TurnFiles struct {
 type Request struct {
 	Dir    string
 	Prompt string
+	// System is role text that stays byte-identical for every turn of one
+	// agent in a run: role rules, a verdict format, and the review standards.
+	// Claude carries it in --append-system-prompt; every other adapter prepends
+	// it to the first prompt of a fresh session, and a hosted runner restarts an
+	// agent whose system text changed.
+	System string
 	// Mode selects an interactive session or a single batch turn.
 	Mode Mode
 	// Model overrides the harness default when non-empty.
@@ -184,6 +190,15 @@ type Adapter interface {
 // rebuilds the conversation in a new process.
 type SessionProbe interface {
 	Resumes(session string) bool
+}
+
+// SystemPrompt is an adapter whose Start command carries Request.System in the
+// session itself. A hosted runner leaves the first prompt alone for such an
+// adapter; every other adapter gets System prepended to a fresh conversation's
+// first prompt.
+type SystemPrompt interface {
+	// SystemInStart reports whether Start passes Request.System.
+	SystemInStart() bool
 }
 
 // Command is one harness argv ready to execute.

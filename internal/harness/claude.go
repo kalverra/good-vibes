@@ -58,6 +58,12 @@ func (claudeAdapter) Resumes(session string) bool {
 	return session != ""
 }
 
+// SystemInStart reports that Start carries Request.System with
+// --append-system-prompt, so a hosted runner does not repeat it in the prompt.
+func (claudeAdapter) SystemInStart() bool {
+	return true
+}
+
 // claudeArgs builds the argv for a session. An empty prompt starts the
 // interactive UI without submitting a turn.
 func claudeArgs(req Request, prompt string) []string {
@@ -72,6 +78,14 @@ func claudeArgs(req Request, prompt string) []string {
 	}
 	if req.Session != "" {
 		args = append(args, "--resume", req.Session)
+	}
+	if req.System != "" {
+		// The system text is run-constant, so it stays in Claude Code's cached
+		// prefix. Excluding the dynamic sections keeps that prefix stable.
+		args = append(args,
+			"--append-system-prompt", req.System,
+			"--exclude-dynamic-system-prompt-sections",
+		)
 	}
 	args = append(args, claudePermissionArgs(req.Permissions, req.Mode)...)
 	if settings := claudeSettings(req.Dir); settings != "" {

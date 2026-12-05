@@ -164,6 +164,26 @@ func (r *runner) finalGate(ctx context.Context) error {
 	})
 }
 
+// finalReviewerSystem renders the run-constant system text for one final
+// reviewer. It names only fields that never change between rounds, so every turn
+// of the agent reads the same bytes and keeps the harness's cached prefix.
+func (l *lane) finalReviewerSystem(number int, role Role) (string, error) {
+	return renderPrompt(l.r.prompts.finalReviewerSystem, finalReviewerPrompt{
+		Slug:     l.r.opts.Slug,
+		Reviewer: role.String(),
+		Number:   number,
+		Context:  l.r.prompts.context,
+	})
+}
+
+// finalDocsSystem renders the run-constant system text for the docs pass.
+func (l *lane) finalDocsSystem(role Role) (string, error) {
+	return renderPrompt(l.r.prompts.finalDocsSystem, finalDocsPrompt{
+		Slug:     l.r.opts.Slug,
+		Reviewer: "docs:" + role.String(),
+	})
+}
+
 // finalReviewContext joins the final reviewers' intent and good notes for the
 // worker prompt.
 func finalReviewContext(verdicts []GateVerdict) (string, []string) {
@@ -491,6 +511,10 @@ func (l *lane) finalReview(
 			reviewContext = l.r.prompts.context
 			reviewDocsMap = docsMap
 		}
+		system, err := l.finalReviewerSystem(i+1, role)
+		if err != nil {
+			return nil, nil, l.recorder().Stop(err.Error())
+		}
 		prompt, err := renderPrompt(l.r.prompts.finalReviewer, finalReviewerPrompt{
 			Slug:          l.r.opts.Slug,
 			Reviewer:      role.String(),
@@ -519,6 +543,7 @@ func (l *lane) finalReview(
 			spec:              role,
 			adapter:           adapter,
 			prompt:            prompt,
+			system:            system,
 			step:              harness.Step{Kind: StepFinalReview, Output: path},
 			sessionKey:        sessionKey,
 			logName:           fmt.Sprintf("final-review-r%d-%d.log", review, i+1),
@@ -579,6 +604,10 @@ func (l *lane) finalDocsPass(
 		return Verdict{}, errors.New("final docs pass has no adapter")
 	}
 	l.r.report("final review: docs pass")
+	system, err := l.finalDocsSystem(role)
+	if err != nil {
+		return Verdict{}, err
+	}
 	prompt, err := renderPrompt(l.r.prompts.finalDocs, finalDocsPrompt{
 		Slug:        l.r.opts.Slug,
 		Reviewer:    reviewer,
@@ -599,6 +628,7 @@ func (l *lane) finalDocsPass(
 		spec:              role,
 		adapter:           adapter,
 		prompt:            prompt,
+		system:            system,
 		step:              harness.Step{Kind: StepFinalReview, Output: path},
 		sessionKey:        "docs-final",
 		logName:           fmt.Sprintf("final-docs-r%d.log", review),
@@ -656,6 +686,10 @@ func (l *lane) reaskFinalDocs(
 	stage := fmt.Sprintf("final-docs-r%d-docs", review)
 	reviewerView, promptPath, promptArchivePath := l.finalDocsPromptPaths(stage, view)
 	l.r.report("final review: docs pass left %d doc(s) without a verdict; asking again", len(missing))
+	system, err := l.finalDocsSystem(l.lineup().Reviewers[0])
+	if err != nil {
+		return Verdict{}, err
+	}
 	prompt, err := renderPrompt(l.r.prompts.finalReviewerDocs, finalReviewerDocsPrompt{
 		Slug:        l.r.opts.Slug,
 		Reviewer:    verdict.Reviewer,
@@ -675,6 +709,7 @@ func (l *lane) reaskFinalDocs(
 		spec:              l.lineup().Reviewers[0],
 		adapter:           l.docsAdapter(),
 		prompt:            prompt,
+		system:            system,
 		step:              harness.Step{Kind: StepFinalReview, Output: path},
 		sessionKey:        "docs-final",
 		logName:           fmt.Sprintf("final-docs-r%d-docs.log", review),
@@ -729,6 +764,10 @@ func (l *lane) reaskDocVerdicts(
 			i+1,
 			len(missing),
 		)
+		system, err := l.finalReviewerSystem(i+1, role)
+		if err != nil {
+			return nil, err
+		}
 		prompt, err := renderPrompt(l.r.prompts.finalReviewerDocs, finalReviewerDocsPrompt{
 			Slug:        l.r.opts.Slug,
 			Reviewer:    role.String(),
@@ -749,6 +788,7 @@ func (l *lane) reaskDocVerdicts(
 			agent:             i + 1,
 			adapter:           l.reviewerAdapters()[i],
 			prompt:            prompt,
+			system:            system,
 			step:              harness.Step{Kind: StepFinalReview, Output: path},
 			sessionKey:        fmt.Sprintf("reviewer-%d-final", i+1),
 			logName:           fmt.Sprintf("final-review-r%d-%d-docs.log", review, i+1),

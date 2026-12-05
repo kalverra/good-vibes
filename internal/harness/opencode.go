@@ -121,6 +121,12 @@ func (a *opencodeAdapter) args(req Request, prompt string) ([]string, []string, 
 	if req.Session != "" {
 		args = append(args, "--session", req.Session)
 	}
+	if req.System != "" && req.Session == "" && prompt != "" {
+		// OpenCode has no system-prompt flag, so a fresh conversation reads the
+		// system text as the first part of its prompt. A resumed conversation
+		// already holds it.
+		prompt = req.System + "\n\n" + prompt
+	}
 	switch req.Permissions {
 	case ReadOnly:
 		// OpenCode has no read-only flag. A reviewer needs an agent

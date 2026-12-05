@@ -234,7 +234,10 @@ func TestRunFinalGateKeepsReviewerAndDocsAgents(t *testing.T) {
 	require.NotEmpty(t, second.Prompt)
 	require.NotEmpty(t, third.Prompt)
 	assert.Contains(t, first.Prompt, "## Design", "round 1 sends the full reviewer prompt")
-	assert.Contains(t, first.Prompt, "Name the rule in every finding.")
+	assert.Contains(t, first.System, "Name the rule in every finding.")
+	assert.NotEmpty(t, first.System)
+	assert.Equal(t, first.System, second.System, "the system text is byte-identical in round 2")
+	assert.Equal(t, first.System, third.System, "the system text is byte-identical in round 3")
 	assert.NotContains(t, second.Prompt, "## Design", "round 2 sends the slim prompt")
 	assert.NotContains(t, second.Prompt, "Name the rule in every finding.")
 	assert.NotContains(t, third.Prompt, "## Design", "round 3 sends the slim prompt")
@@ -251,7 +254,9 @@ func TestRunFinalGateKeepsReviewerAndDocsAgents(t *testing.T) {
 	assert.NotEmpty(t, docsSecond.Session)
 	assert.Equal(t, docsSecond.Session, docsThird.Session, "the docs pass resumes its own session")
 	assert.NotEqual(t, second.Session, docsSecond.Session, "the docs pass does not share reviewer 1's agent")
-	assert.Contains(t, docsFirst.Prompt, "You are the docs pass")
+	assert.Contains(t, docsFirst.System, "You are the docs pass")
+	assert.Equal(t, docsFirst.System, docsSecond.System, "the docs system text is byte-identical in round 2")
+	assert.Equal(t, docsFirst.System, docsThird.System, "the docs system text is byte-identical in round 3")
 }
 
 // TestRunFinalGateLostReviewerGetsFullPrompt drops reviewer 1's agent after
@@ -287,7 +292,9 @@ func TestRunFinalGateLostReviewerGetsFullPrompt(t *testing.T) {
 	assert.Empty(t, second.Session, "a lost agent gets no session")
 	assert.Contains(t, second.Prompt, "## Design", "a lost agent gets the full prompt")
 	assert.Contains(t, second.Prompt, "## Proposal")
-	assert.Contains(t, second.Prompt, "Name the rule in every finding.", "a lost agent gets the standards again")
+	assert.Contains(t, second.System, "Name the rule in every finding.", "a lost agent gets the standards again")
+	assert.Equal(t, finalPrompt(fake, "final-review-r1-1.md").System, second.System,
+		"the new agent reads the same system text")
 	assert.NotEmpty(t, run.Sessions["reviewer-1-final"], "the new agent's token is saved")
 
 	docsSecond := finalPrompt(fake, "final-docs-r2.md")

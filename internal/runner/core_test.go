@@ -525,6 +525,77 @@ func TestRoleAdapterResumesOnlyItsLiveAgent(t *testing.T) {
 	assert.True(t, probe.Resumes(second.Session))
 }
 
+// TestRoleAdapterRestartsOnNewSystem pins that a live agent whose system text
+// differs cannot carry the turn: the runner stops it and starts a fresh agent
+// with the new system text.
+func TestRoleAdapterRestartsOnNewSystem(t *testing.T) {
+	t.Parallel()
+	fake := newFakeHC()
+	runner := newCoreRunner(t, fake)
+	var systems []string
+	adapter, err := runner.Wrap(fakeAdapter{name: "claude", systems: &systems}, "worker")
+	require.NoError(t, err)
+
+	first, err := adapter.Run(context.Background(), harness.Request{
+		Dir:    runner.worktree,
+		Prompt: "first",
+		System: "system-one",
+		Stdout: &strings.Builder{},
+	})
+	require.NoError(t, err)
+	require.NotEmpty(t, first.Session)
+	require.Len(t, systems, 1)
+	assert.Equal(t, "system-one", systems[0])
+
+	second, err := adapter.Run(context.Background(), harness.Request{
+		Dir:     runner.worktree,
+		Prompt:  "second",
+		System:  "system-two",
+		Session: first.Session,
+		Stdout:  &strings.Builder{},
+	})
+	require.NoError(t, err)
+	assert.NotEqual(t, first.Session, second.Session, "a system change starts a new conversation")
+	assert.Len(t, systems, 2)
+	assert.Equal(t, "system-two", systems[1])
+	assert.Len(t, fake.callsMatching("run"), 2, "the old agent is stopped and a new one starts")
+}
+
+// TestRoleAdapterPrependsSystemOnFreshPrompt pins the hosted fallback for a
+// harness with no system-prompt flag: only a fresh agent's first prompt carries
+// the system text.
+func TestRoleAdapterPrependsSystemOnFreshPrompt(t *testing.T) {
+	t.Parallel()
+	fake := newFakeHC()
+	runner := newCoreRunner(t, fake)
+	adapter, err := runner.Wrap(fakeAdapter{name: "opencode"}, "worker")
+	require.NoError(t, err)
+
+	first, err := adapter.Run(context.Background(), harness.Request{
+		Dir:    runner.worktree,
+		Prompt: "first",
+		System: "system-one",
+		Stdout: &strings.Builder{},
+	})
+	require.NoError(t, err)
+	sends := fake.callsMatching("send")
+	require.Len(t, sends, 1)
+	assert.Equal(t, "system-one\n\nfirst", sends[0][len(sends[0])-1])
+
+	_, err = adapter.Run(context.Background(), harness.Request{
+		Dir:     runner.worktree,
+		Prompt:  "second",
+		System:  "system-one",
+		Session: first.Session,
+		Stdout:  &strings.Builder{},
+	})
+	require.NoError(t, err)
+	sends = fake.callsMatching("send")
+	require.Len(t, sends, 2)
+	assert.Equal(t, "second", sends[1][len(sends[1])-1], "a resumed agent keeps the system text it has")
+	assert.Len(t, fake.callsMatching("run"), 1, "the same system text keeps one agent")
+}
+
 func TestCoreTurnStartsChildAndPrompts(t *testing.T) {
 	t.Parallel()
 	fake := newFakeHC()

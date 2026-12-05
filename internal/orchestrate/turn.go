@@ -52,11 +52,14 @@ func mayTouchNothing() mayTouch {
 
 // turnSpec is one role turn.
 type turnSpec struct {
-	role       string // lane-local key: "worker", "reviewer-2"
-	spec       Role   // harness and model, for usage and events
-	agent      int    // 0 for the worker, 1..N for reviewers
-	adapter    harness.Adapter
-	prompt     string
+	role    string // lane-local key: "worker", "reviewer-2"
+	spec    Role   // harness and model, for usage and events
+	agent   int    // 0 for the worker, 1..N for reviewers
+	adapter harness.Adapter
+	prompt  string
+	// system is run-constant role text for this agent, such as the verdict
+	// format and review standards. A turn without it sends none.
+	system     string
 	step       harness.Step
 	sessionKey string // key in Cursor.Sessions
 	logName    string
@@ -823,6 +826,7 @@ func (l *lane) turnRequest(spec turnSpec) harness.Request {
 	return harness.Request{
 		Dir:           l.worktree.Dir,
 		Prompt:        spec.prompt,
+		System:        spec.system,
 		Mode:          harness.Batch,
 		Model:         modelFor(l.r.opts.Config, spec.spec),
 		Session:       l.cur().Sessions[spec.sessionKey],

@@ -18,9 +18,17 @@ const (
 	finalWorkerTemplate     = "final-worker"
 	finalReviewerTemplate   = "final-reviewer"
 	closeoutTemplate        = "closeout"
+	// finalReviewerSystemTemplate is the run-constant half of the final
+	// reviewer prompt: role rules, verdict format, and review standards. It is
+	// not configurable, so one agent's system text never changes between
+	// rounds.
+	finalReviewerSystemTemplate = "final-reviewer-system"
 	// finalDocsTemplate is the embedded docs pass prompt. It owns the doc
 	// judgment the code reviewers used to hold. It is not configurable.
 	finalDocsTemplate = "final-docs"
+	// finalDocsSystemTemplate is the run-constant half of the docs pass prompt:
+	// role rules, verdict format, and doc rules.
+	finalDocsSystemTemplate = "final-docs-system"
 	// finalReviewerDocsTemplate is the embedded doc re-ask prompt. It is not
 	// configurable, so it keeps its own name.
 	finalReviewerDocsTemplate = "final-reviewer-docs"
@@ -32,16 +40,21 @@ var promptFiles embed.FS
 // promptSet is the parsed reviewer prompt templates and the context they share
 // for one run.
 type promptSet struct {
-	reviewer      *template.Template
-	handoff       *template.Template
-	integration   *template.Template
-	finalWorker   *template.Template
-	finalReviewer *template.Template
+	reviewer    *template.Template
+	handoff     *template.Template
+	integration *template.Template
+	finalWorker *template.Template
+	// finalReviewer is the per-round turn text. finalReviewerSystem is the
+	// run-constant text the agent reads on every turn.
+	finalReviewer       *template.Template
+	finalReviewerSystem *template.Template
 	// closeout drafts the close-out after the final gate.
 	closeout *template.Template
 	// finalDocs is the embedded docs pass prompt. It is not configurable: it is
-	// one mechanical turn after the code reviewers.
-	finalDocs *template.Template
+	// one mechanical turn after the code reviewers. finalDocsSystem is its
+	// run-constant text.
+	finalDocs       *template.Template
+	finalDocsSystem *template.Template
 	// finalReviewerDocs is the embedded doc re-ask prompt. It is not
 	// configurable: it is a mechanical follow-up to the final review.
 	finalReviewerDocs *template.Template
@@ -118,8 +131,11 @@ func loadReviewPrompts(cfg config.Config, policy Policy, projectDir string) (pro
 	if err != nil {
 		return promptSet{}, fmt.Errorf("implement.prompts.final_reviewer: %w", err)
 	}
-	if context != "" && !strings.Contains(finalReviewerSource, ".Context") {
-		return promptSet{}, reviewContextError("implement.prompts.final_reviewer", policy, lenses)
+	// The review standards live in the run-constant system text, so a turn
+	// override never drops them.
+	finalReviewerSystem, _, err := loadPromptTemplate(finalReviewerSystemTemplate, "", projectDir)
+	if err != nil {
+		return promptSet{}, fmt.Errorf("final reviewer system prompt: %w", err)
 	}
 
 	finalReviewerDocs, _, err := loadPromptTemplate(finalReviewerDocsTemplate, "", projectDir)
@@ -132,6 +148,11 @@ func loadReviewPrompts(cfg config.Config, policy Policy, projectDir string) (pro
 		return promptSet{}, fmt.Errorf("final docs prompt: %w", err)
 	}
 
+	finalDocsSystem, _, err := loadPromptTemplate(finalDocsSystemTemplate, "", projectDir)
+	if err != nil {
+		return promptSet{}, fmt.Errorf("final docs system prompt: %w", err)
+	}
+
 	closeout, _, err := loadPromptTemplate(
 		closeoutTemplate,
 		policy.Prompts.Closeout,
@@ -142,16 +163,18 @@ func loadReviewPrompts(cfg config.Config, policy Policy, projectDir string) (pro
 	}
 
 	return promptSet{
-		reviewer:          reviewer,
-		handoff:           handoff,
-		integration:       integration,
-		finalWorker:       finalWorker,
-		finalReviewer:     finalReviewer,
-		finalDocs:         finalDocs,
-		finalReviewerDocs: finalReviewerDocs,
-		closeout:          closeout,
-		context:           context,
-		finalDocsAsked:    strings.Contains(finalReviewerSource, ".ImpactDocs"),
+		reviewer:            reviewer,
+		handoff:             handoff,
+		integration:         integration,
+		finalWorker:         finalWorker,
+		finalReviewer:       finalReviewer,
+		finalReviewerSystem: finalReviewerSystem,
+		finalDocs:           finalDocs,
+		finalDocsSystem:     finalDocsSystem,
+		finalReviewerDocs:   finalReviewerDocs,
+		closeout:            closeout,
+		context:             context,
+		finalDocsAsked:      strings.Contains(finalReviewerSource, ".ImpactDocs"),
 	}, nil
 }
 

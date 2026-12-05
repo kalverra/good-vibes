@@ -146,8 +146,17 @@ Name the attacker and the asset.
 		Context:     prompts.context,
 	})
 	require.NoError(t, err)
-	assert.Contains(t, final, "### Lens: Threat model")
-	assert.Contains(t, final, "Name the attacker and the asset.")
+	assert.NotContains(t, final, "### Lens: Threat model", "standards live in the system text")
+
+	system, err := renderPrompt(prompts.finalReviewerSystem, finalReviewerPrompt{
+		Slug:     "rate-limit-api",
+		Reviewer: "claude:top",
+		Number:   1,
+		Context:  prompts.context,
+	})
+	require.NoError(t, err)
+	assert.Contains(t, system, "### Lens: Threat model")
+	assert.Contains(t, system, "Name the attacker and the asset.")
 }
 
 func TestLoadReviewPromptsRejectsOverrideWithoutContextForLenses(t *testing.T) {
@@ -172,14 +181,6 @@ func TestLoadReviewPromptsRejectsOverrideWithoutContextForLenses(t *testing.T) {
 			label: "implement.prompts.handoff_reviewer",
 			config: config.PromptConfig{
 				HandoffReviewer: "handoff.md",
-			},
-		},
-		{
-			name:  "final reviewer",
-			file:  "final.md",
-			label: "implement.prompts.final_reviewer",
-			config: config.PromptConfig{
-				FinalReviewer: "final.md",
 			},
 		},
 	}
@@ -292,7 +293,7 @@ func TestDefaultFinalReviewerTemplateOmitsDocs(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, prompts.finalDocsAsked, "the default template is not held to doc verdicts")
 
-	prompt, err := renderPrompt(prompts.finalReviewer, finalReviewerPrompt{
+	data := finalReviewerPrompt{
 		Slug:        "rate-limit-api",
 		Reviewer:    "claude:top",
 		Number:      1,
@@ -304,16 +305,21 @@ func TestDefaultFinalReviewerTemplateOmitsDocs(t *testing.T) {
 			Entries: []string{"internal/docs"},
 			Changed: []string{"internal/docs/lint.go", "internal/docs/names.go"},
 		}},
-	})
+	}
+	prompt, err := renderPrompt(prompts.finalReviewer, data)
 	require.NoError(t, err)
-	assert.NotContains(t, prompt, "## Docs to check")
-	assert.NotContains(t, prompt, "## Docs checked")
-	assert.NotContains(t, prompt, "## Docs\n")
-	assert.NotContains(t, prompt, "[Limits](concepts/limits.md)")
-	assert.NotContains(t, prompt, "Cross-doc duplication")
-	assert.NotContains(t, prompt, "Code-retelling in `docs/`")
-	assert.NotContains(t, prompt, "Glossary scope")
-	assert.Contains(t, prompt, "Correctness, Architecture/Design, Tests, Performance, Naming/Comments")
+	system, err := renderPrompt(prompts.finalReviewerSystem, data)
+	require.NoError(t, err)
+	for name, text := range map[string]string{"turn": prompt, "system": system} {
+		assert.NotContains(t, text, "## Docs to check", name)
+		assert.NotContains(t, text, "## Docs checked", name)
+		assert.NotContains(t, text, "## Docs\n", name)
+		assert.NotContains(t, text, "[Limits](concepts/limits.md)", name)
+		assert.NotContains(t, text, "Cross-doc duplication", name)
+		assert.NotContains(t, text, "Code-retelling in `docs/`", name)
+		assert.NotContains(t, text, "Glossary scope", name)
+	}
+	assert.Contains(t, system, "Correctness, Architecture/Design, Tests, Performance, Naming/Comments")
 }
 
 // TestDefaultFinalReviewerDocsTemplate checks that the doc re-ask prompt names
@@ -355,7 +361,7 @@ func TestDefaultFinalDocsTemplate(t *testing.T) {
 	prompts, err := loadConfigPrompts(config.Config{}, t.TempDir())
 	require.NoError(t, err)
 
-	prompt, err := renderPrompt(prompts.finalDocs, finalDocsPrompt{
+	data := finalDocsPrompt{
 		Slug:        "rate-limit-api",
 		Reviewer:    "docs:claude:top",
 		DocsMap:     "# demo\n\n## Concept\n\n- [Limits](concepts/limits.md): How limits apply.\n",
@@ -371,18 +377,23 @@ func TestDefaultFinalDocsTemplate(t *testing.T) {
 			SourcePath: "/tmp/diffs/final-r1/source.diff",
 		},
 		VerdictPath: "/tmp/final-docs-r1.md",
-	})
+	}
+	prompt, err := renderPrompt(prompts.finalDocs, data)
 	require.NoError(t, err)
 	assert.Contains(t, prompt, "## Docs to check")
 	assert.Contains(t, prompt, "- docs/concepts/living-docs.md (internal/docs: lint.go)")
 	assert.Contains(t, prompt, "This change touched: docs/concepts/limits.md")
-	assert.Contains(t, prompt, "Cross-doc duplication")
-	assert.Contains(t, prompt, "Code-retelling in `docs/`")
-	assert.Contains(t, prompt, "Glossary scope")
 	assert.Contains(t, prompt, "/tmp/final-docs-r1.md")
-	assert.Contains(t, prompt, "docs:claude:top")
 	assert.Contains(t, prompt, "done file")
 	assert.Contains(t, prompt, "written last")
+
+	system, err := renderPrompt(prompts.finalDocsSystem, data)
+	require.NoError(t, err)
+	assert.Contains(t, system, "Cross-doc duplication")
+	assert.Contains(t, system, "Code-retelling in `docs/`")
+	assert.Contains(t, system, "Glossary scope")
+	assert.Contains(t, system, "docs:claude:top")
+	assert.Contains(t, system, "every listed doc still holds")
 }
 
 // TestDefaultReviewPromptsAllowDoneFile pins that every review template leaves
@@ -516,7 +527,9 @@ func TestLoadReviewPromptsUsesFinalOverrides(t *testing.T) {
 	assert.Contains(t, reviewer, "Apply the rules.")
 }
 
-func TestLoadReviewPromptsRejectsFinalReviewerOverrideWithoutContext(t *testing.T) {
+// TestFinalReviewerOverrideKeepsSystemStandards pins that a turn-only override
+// cannot drop the review standards: they live in the embedded system text.
+func TestFinalReviewerOverrideKeepsSystemStandards(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	require.NoError(t, fsx.WriteFile(filepath.Join(dir, "final-reviewer.md"), []byte(
@@ -528,11 +541,14 @@ func TestLoadReviewPromptsRejectsFinalReviewerOverrideWithoutContext(t *testing.
 		Prompts:       config.PromptConfig{FinalReviewer: "final-reviewer.md"},
 	}}
 
-	_, err := loadConfigPrompts(cfg, dir)
-
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "implement.prompts.final_reviewer")
-	assert.Contains(t, err.Error(), ".Context")
+	prompts, err := loadConfigPrompts(cfg, dir)
+	require.NoError(t, err)
+	system, err := renderPrompt(prompts.finalReviewerSystem, finalReviewerPrompt{
+		Slug:    "rate-limit-api",
+		Context: prompts.context,
+	})
+	require.NoError(t, err)
+	assert.Contains(t, system, "Apply the rules.")
 }
 
 func TestLoadReviewPromptsUsesOverride(t *testing.T) {

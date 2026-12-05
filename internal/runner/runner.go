@@ -283,12 +283,15 @@ type roleAdapter struct {
 	role    string
 	// base and alt are the role's two agent names. A live agent keeps its
 	// name; a warm spare starts under the other one. name is the live agent.
-	base     string
-	alt      string
-	name     string
-	session  string
-	pin      string
-	model    string
+	base    string
+	alt     string
+	name    string
+	session string
+	pin     string
+	model   string
+	// system is the run-constant system text the live agent was started with.
+	// A turn whose system text differs stops the agent and starts a new one.
+	system   string
 	ledgerID string
 	counted  map[string]harness.Usage
 	// commandsSeen is how many of the session's shell commands earlier turns
@@ -311,6 +314,11 @@ func (a *roleAdapter) Run(ctx context.Context, req harness.Request) (harness.Res
 
 	if req.ResumePending && !started {
 		return a.resume(ctx, req, info)
+	}
+	if req.System != "" && started && !systemInStart(a.inner) {
+		// A fresh hosted agent that has no system-prompt flag reads the system
+		// text as the first part of its prompt. A kept agent already holds it.
+		req.Prompt = req.System + "\n\n" + req.Prompt
 	}
 	switch info.Status {
 	case statusBlocked:
@@ -498,6 +506,7 @@ func (a *roleAdapter) ensure(ctx context.Context, req harness.Request) (agentInf
 	start, err := a.starter.Start(harness.Request{
 		Dir:         req.Dir,
 		Model:       req.Model,
+		System:      req.System,
 		SessionPin:  pin,
 		Permissions: req.Permissions,
 		Role:        a.role,
@@ -516,6 +525,7 @@ func (a *roleAdapter) ensure(ctx context.Context, req harness.Request) (agentInf
 	a.session = newSessionToken(a.name)
 	a.pin = pin
 	a.model = req.Model
+	a.system = req.System
 	a.ledgerID = ""
 	a.counted = nil
 	a.commandsSeen = 0
@@ -589,13 +599,33 @@ func (a *roleAdapter) keep(req harness.Request) bool {
 		if a.session == "" {
 			a.session = newSessionToken(a.name)
 		}
+		if a.system == "" {
+			a.system = req.System
+		}
 		return true
 	case req.Session != "" && (req.Session == a.session || a.session == ""):
+		if a.session != "" && a.system != req.System {
+			// The live agent reads different system text, so the conversation
+			// it holds cannot carry this turn. Start a fresh agent.
+			return false
+		}
 		a.session = req.Session
+		if a.system == "" {
+			// A process resume adopts an agent this process did not start. Its
+			// system text is assumed to match the role the run saved.
+			a.system = req.System
+		}
 		return true
 	default:
 		return false
 	}
+}
+
+// systemInStart reports whether adapter carries Request.System in its session
+// start command rather than the first prompt.
+func systemInStart(adapter harness.Adapter) bool {
+	provider, ok := adapter.(harness.SystemPrompt)
+	return ok && provider.SystemInStart()
 }
 
 // needsPin reports whether the live agent has no session pin in this process.
