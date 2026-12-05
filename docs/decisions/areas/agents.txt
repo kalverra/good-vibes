@@ -4,6 +4,7 @@
 
 ## Live
 
+- [Remove good-vibes from a repo in one command](../agents/uninstall.md) (2026-12-05): Add an uninstall command that removes repo-managed files by default, reports what it keeps, and supports `--all` to rip out all repo and user-level good-vibes state in one command.
 - [Tell a repo when its good-vibes skills are out of date](../agents/skill-drift-check.md) (2026-12-04): good-vibes warns when a repo's skills or AGENTS.md block are older than the binary, and when the binary is older than the repo's copies, so a new flow rule reaches every repo.
 - [Give harnesses access to good-vibes folders](../agents/harness-folder-access.md) (2026-12-02): Every session good-vibes opens in a run worktree gets read access to the main checkout from its launch flags, so no harness stalls on a folder prompt and no user config changes.
 - [Add a safe repository update command](../agents/update-command.md) (2026-11-18): Add a dedicated repository `update` command with the same optional harness selection as `init`.
