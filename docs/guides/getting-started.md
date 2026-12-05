@@ -171,9 +171,9 @@ entry only when the path it covers is gone, so the entry for `.good-vibes/` stay
 wrote are pruned only when empty.
 
 Your work is kept and named: a filled-in high-level doc, an ADR, an active change folder, `.good-vibes/` with its run
-history and worktrees, `good-vibes.local.toml`, and a trial folder under `.good-vibes/trial/`. An edited config or skill
-is listed as a question, and `--yes` keeps it. Uninstall refuses while an orchestrated run is running; stop it and run
-again. Without a terminal it needs `--yes`. Review the result with `git status`; a rerun finishes an interrupted plan.
+history and worktrees, and `good-vibes.local.toml`. An edited config or skill is listed as a question, and `--yes` keeps
+it. Uninstall refuses while an orchestrated run is running; stop it and run again. Without a terminal it needs `--yes`.
+Review the result with `git status`; a rerun finishes an interrupted plan.
 
 To remove the rest, run `good-vibes uninstall --all`. It unregisters the stopped worktrees before deleting
 `.good-vibes/`, removes the managed skill stubs from your harness folders, and removes your user config and cache

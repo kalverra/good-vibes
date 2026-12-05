@@ -341,3 +341,7 @@ active-run refusal, dry-run preview, confirmation, and temp-dir fixture tests)
       Homebrew, Go, and `mise` binary removal commands; test `--all` with `--dry-run`, stopped worktrees, user stubs,
       user config/cache, and outside-repo runs, and document `--all` in `docs/reference/commands.md` and
       `docs/guides/getting-started.md`.
+
+## Reviews
+
+- [x] Final review: claude@claude-sonnet-5-5

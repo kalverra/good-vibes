@@ -128,6 +128,9 @@ func (c *command) runUninstall(all, dryRun, yes bool) error {
 	}
 	printUninstallPlan(c.app.Stdout, plan)
 	if dryRun {
+		if !hasUninstallWork(plan) {
+			writef(c.app.Stdout, "nothing to remove\n")
+		}
 		if all {
 			writeBinaryRemovalHints(c.app.Stdout)
 		}
@@ -150,7 +153,6 @@ func (c *command) runUninstall(all, dryRun, yes bool) error {
 			return err
 		}
 		if !ok {
-			writef(c.app.Stdout, "nothing was changed\n")
 			return errors.New("uninstall cancelled; nothing was changed")
 		}
 	}
@@ -253,9 +255,8 @@ func applyUninstall(out io.Writer, dir string, items []uninstallItem) error {
 			if err := os.RemoveAll(full); err != nil {
 				return fmt.Errorf("remove %s: %w", item.Path, err)
 			}
-		case kindBlock, kindIgnore:
-			continue
 		default:
+			// Blocks and ignore entries are applied in the later passes.
 			continue
 		}
 		changed++
@@ -1331,10 +1332,6 @@ func countFiles(root string) (int, error) {
 
 // printUninstallPlan prints the three lists. Empty groups are omitted.
 func printUninstallPlan(out io.Writer, plan uninstallPlan) {
-	if len(plan.Items) == 0 {
-		writef(out, "nothing to remove\n")
-		return
-	}
 	for _, group := range []struct {
 		action uninstallAction
 		title  string

@@ -252,19 +252,24 @@ func TestUninstallDryRunCustomLayout(t *testing.T) {
 func TestUninstallRoundTrip(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		name string
-		args []string
+		name   string
+		args   []string
+		update bool
 	}{
 		{name: "no site", args: nil},
 		{name: "hugo", args: []string{"--site", "hugo"}},
 		{name: "mkdocs", args: []string{"--site", "mkdocs"}},
 		{name: "harness", args: []string{"--harness", "claude"}},
+		{name: "after update", args: []string{"--harness", "claude"}, update: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			h := newHarness(t)
 			h.mustRun(append([]string{"init"}, tt.args...)...)
+			if tt.update {
+				h.mustRun("update", "--harness", "claude")
+			}
 
 			h.mustRun("uninstall", "--yes")
 

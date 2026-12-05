@@ -206,37 +206,28 @@ good-vibes skills remove --dir ~/.config/my-harness/skills
 
 Builds a plan of what good-vibes wrote in this repo and prints the paths it will remove, ask about, or keep. It removes
 only files that match what init or update writes, and asks before removing a file you edited. Pass --dry-run to inspect
-the plan without changing anything, or --yes to remove the matched files without a prompt. Uninstall refuses while an
-orchestrated run is running.
+the plan without changing anything, or --yes to remove the matched files without a prompt. --all also removes
+.good-vibes/ after unregistering its worktrees, the managed user skill stubs, and the user config and cache folders,
+then prints the binary removal commands. Uninstall refuses while an orchestrated run is running.
 
 A path counts as managed when its bytes still match what init or update would write today: `good-vibes.toml`,
 `rumdl.toml`, each high-level doc still holding its starter text, a repo skill that holds only its matching `SKILL.md`,
-a matching copied harness skill, a starter site file, and a `.gitkeep` holding one newline. Managed blocks in
-`AGENTS.md` and `CLAUDE.md` are found by their markers, not by file name: uninstall removes the block and the one blank
-line before it, keeps any text outside it, and removes the file when only the `# Agents` heading is left. A file with
-one marker is kept and reported. An edited config or skill is listed as a question, and a high-level doc or site file
-with person text is kept and named.
-
-A good-vibes `.gitignore` entry is dropped only when the path it covers is gone after apply. A section header whose
-entries are all gone goes with the blank line before it, and an empty `.gitignore` is removed. An entry that still
-covers a kept path stays. By default uninstall keeps and names runtime state: `.good-vibes/` with its run history and
-worktrees, `good-vibes.local.toml`, a trial folder under `.good-vibes/trial/`, active change folders, and docs with
-content. The changes, docs, and skill folders it wrote are pruned only when empty.
+a matching copied harness skill, a starter site file, and a `.gitkeep` holding one newline. Managed `AGENTS.md` and
+`CLAUDE.md` blocks are found by their markers, not by file name. An edited config or skill is listed as a question, and
+a high-level doc or site file with person text is kept and named.
 
 `--all` extends the plan past the repo. It unregisters each stopped worktree under `.good-vibes/worktrees/` before
-deleting `.good-vibes/`, so git's worktree bookkeeping stays clean, and then drops the now-empty ignore entry. It
-removes the managed `gv-*` and legacy `good-vibes-*` skill stubs in every harness folder that exists, keeping a stub
-without the managed marker and naming it. It removes the per-user config folder the binary reads (`~/.config/good-vibes`
-on macOS and Linux) and cache folder (`~/Library/Caches/good-vibes` on macOS, `~/.cache/good-vibes` on Linux).
-`good-vibes.local.toml` and a trial folder outside `.good-vibes/` still stay. Outside a git repo, `--all` skips the repo
-plan and cleans only the user state. It never deletes the binary itself; after apply or in a dry run it prints the
-Homebrew (`brew uninstall good-vibes`), Go (`rm "$(command -v good-vibes)"`), and `mise uninstall good-vibes` commands.
+deleting `.good-vibes/`, so git's worktree bookkeeping stays clean, and drops the now-empty ignore entry. It removes the
+managed `gv-*` and legacy `good-vibes-*` stubs from every harness folder that exists, keeping a stub without the managed
+marker and naming it, then removes the user config folder the binary reads and the user cache folder. Outside a git
+repo, `--all` skips the repo plan and cleans only the user state. It never deletes the binary; after apply or in a dry
+run it prints the Homebrew, Go, and `mise` removal commands.
 
-`--dry-run` prints the remove, ask, and keep lists and writes nothing. Otherwise uninstall asks once before applying the
-plan and once for each edited path; `--yes` removes the matched paths without a prompt and keeps every edited one.
-Without a terminal it refuses unless `--yes` is passed. Uninstall refuses while any orchestrated run is `running`,
-naming each slug and run id and pointing at `good-vibes status <slug>`; a stopped run does not block. Review the result
-with `git status`; a rerun finishes an interrupted plan.
+`--dry-run` prints the remove, ask, and keep lists, including good-vibes ignore entries and runtime state, and writes
+nothing. Otherwise uninstall asks once before applying the plan and once for each edited path; `--yes` removes the
+matched paths without a prompt and keeps every edited one. Without a terminal it refuses unless `--yes` is passed.
+Uninstall refuses while any orchestrated run is `running`, naming each slug and run id and pointing at
+`good-vibes status <slug>`; a stopped run does not block.
 
 ```sh
 good-vibes uninstall
