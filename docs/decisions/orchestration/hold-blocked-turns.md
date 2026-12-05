@@ -246,6 +246,13 @@ once, with the resume path unchanged.
 
 ## Docs checked
 
-- docs/concepts/configuration.md — still true: the diff adds `implement.wait` and `implement.retry` keys and their validation, but the layer order, env naming, and profile merge rules this doc owns are unchanged; the new keys are documented in docs/reference/config.md, which the change updated. (docs:claude@claude-opus-5-5)
-- docs/concepts/implement-sessions.md — still true: precheck.go only exports the failure type (`PreCheckError`) and prints the same report, so a session's pre-check behavior is unchanged; harness.go adds the `Holder` interface and rewords `Blocked`, which only affect orchestrated runs and are covered in the updated docs/concepts/orchestrated-runs.md. Nothing in the adapter, folder-access, or discovery sections changed. (docs:claude@claude-opus-5-5)
-- docs/concepts/living-docs.md — still true: docs_test.go swaps one `assert` for `require` with no behavior change. (docs:claude@claude-opus-5-5)
+- docs/concepts/configuration.md — still true: the diff adds `implement.wait` and `implement.retry` keys and their
+  validation, but the layer order, env naming, and profile merge rules this doc owns are unchanged; the new keys are
+  documented in docs/reference/config.md, which the change updated. (docs:claude@claude-opus-5-5)
+- docs/concepts/implement-sessions.md — still true: precheck.go only exports the failure type (`PreCheckError`) and
+  prints the same report, so a session's pre-check behavior is unchanged; harness.go adds the `Holder` interface and
+  rewords `Blocked`, which only affect orchestrated runs and are covered in the updated
+  docs/concepts/orchestrated-runs.md. Nothing in the adapter, folder-access, or discovery sections changed.
+  (docs:claude@claude-opus-5-5)
+- docs/concepts/living-docs.md — still true: docs_test.go swaps one `assert` for `require` with no behavior change.
+  (docs:claude@claude-opus-5-5)
