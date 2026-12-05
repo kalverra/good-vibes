@@ -485,6 +485,46 @@ func newCoreRunnerBuilder(
 	return runner
 }
 
+// TestRoleAdapterResumesOnlyItsLiveAgent pins the hosted probe rule: a saved
+// token continues only while the role's agent is live and holds it.
+func TestRoleAdapterResumesOnlyItsLiveAgent(t *testing.T) {
+	t.Parallel()
+	fake := newFakeHC()
+	runner := newCoreRunner(t, fake)
+	adapter, err := runner.Wrap(fakeAdapter{name: "claude"}, "final-reviewer-1")
+	require.NoError(t, err)
+	probe, ok := adapter.(harness.SessionProbe)
+	require.True(t, ok, "a hosted role adapter reports whether a session resumes")
+
+	first, err := adapter.Run(context.Background(), harness.Request{
+		Dir:    runner.worktree,
+		Prompt: "round 1",
+		Stdout: &strings.Builder{},
+		Role:   "reviewer-1",
+		Step:   harness.Step{Kind: "final-review", Output: "verdict.md"},
+	})
+	require.NoError(t, err)
+	require.NotEmpty(t, first.Session)
+	assert.True(t, probe.Resumes(first.Session))
+	assert.False(t, probe.Resumes("another-session"))
+
+	fake.finish(first.Agent)
+	assert.False(t, probe.Resumes(first.Session), "a lost agent cannot continue its conversation")
+
+	second, err := adapter.Run(context.Background(), harness.Request{
+		Dir:     runner.worktree,
+		Prompt:  "round 2",
+		Stdout:  &strings.Builder{},
+		Role:    "reviewer-1",
+		Session: first.Session,
+		Step:    harness.Step{Kind: "final-review", Output: "verdict.md"},
+	})
+	require.NoError(t, err)
+	require.NotEmpty(t, second.Session)
+	assert.NotEqual(t, first.Session, second.Session, "a fresh agent gets a new token")
+	assert.True(t, probe.Resumes(second.Session))
+}
+
 func TestCoreTurnStartsChildAndPrompts(t *testing.T) {
 	t.Parallel()
 	fake := newFakeHC()

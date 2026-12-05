@@ -1,6 +1,6 @@
 ---
 slug: converge-review-loop
-status: designed
+status: implementing
 created: "2026-12-05"
 summary: Suggest each phase's review cadence from its ratings and the phase count, and make every final-gate round build on the one before it instead of starting over.
 accepted_by:

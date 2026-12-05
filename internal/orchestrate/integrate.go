@@ -328,7 +328,7 @@ func (r *runner) integrateTree(ctx context.Context, scope integrationScope) (Usa
 			if err != nil {
 				return err
 			}
-			docs := l.promptDocs("worker", design.Body, scope.handoffs)
+			docs := l.promptDocs(l.workerAdapter(), "worker", design.Body, scope.handoffs)
 			feedback := ""
 			if attempt > 1 {
 				feedback = l.feedback()

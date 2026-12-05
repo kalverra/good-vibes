@@ -563,6 +563,20 @@ func (a *roleAdapter) findAgent(
 	return info, ok, err
 }
 
+// Resumes reports whether this role's live agent still holds session. A fresh
+// process has no token yet and may adopt the saved one, so only a different
+// live token or a missing agent answers false. The probe is bounded like the
+// setup check, so a slow Herdr call cannot hold up a prompt.
+func (a *roleAdapter) Resumes(session string) bool {
+	if session == "" || (a.session != "" && a.session != session) {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), probeTimeout)
+	defer cancel()
+	_, ok, err := a.runner.host.get(ctx, a.name)
+	return err == nil && ok
+}
+
 // keep reports whether a live agent continues this turn's conversation, and
 // adopts the turn's token when this process has none yet.
 func (a *roleAdapter) keep(req harness.Request) bool {

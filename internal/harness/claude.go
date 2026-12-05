@@ -53,6 +53,11 @@ func (claudeAdapter) Models(context.Context) ([]string, error) {
 	return slices.Clone(claudeModels), nil
 }
 
+// Resumes reports that --resume restores a conversation in a new process.
+func (claudeAdapter) Resumes(session string) bool {
+	return session != ""
+}
+
 // claudeArgs builds the argv for a session. An empty prompt starts the
 // interactive UI without submitting a turn.
 func claudeArgs(req Request, prompt string) []string {

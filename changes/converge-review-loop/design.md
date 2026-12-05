@@ -315,7 +315,7 @@ freshness; a mismatch silently sends the wrong prompt, as the bug this fixes did
 Risk: medium (a mistake costs money or drops review context but leaves the run's code and git state alone; fake hosted
 runners cover agent starts, resumes, and the prompt sent)
 
-- [ ] Give the final docs pass its own role and agent, and make `promptDocs` ask the adapter whether a saved session
+- [x] Give the final docs pass its own role and agent, and make `promptDocs` ask the adapter whether a saved session
       will resume: add `harness.SessionProbe`, implement it on the runner's `roleAdapter` and the headless Claude and
       OpenCode adapters, and clear the saved session and send the full prompt when it will not. Cover a three-round
       hosted final gate where reviewer 1 and the docs pass each keep one agent, and a round whose agent was lost. Update

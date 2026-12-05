@@ -178,6 +178,14 @@ type Adapter interface {
 	Run(ctx context.Context, req Request) (Result, error)
 }
 
+// SessionProbe reports whether a request carrying session would continue that
+// conversation rather than start a new one. A hosted adapter answers false once
+// its live agent is gone; a headless adapter answers true because a resume flag
+// rebuilds the conversation in a new process.
+type SessionProbe interface {
+	Resumes(session string) bool
+}
+
 // Command is one harness argv ready to execute.
 type Command struct {
 	Bin  string

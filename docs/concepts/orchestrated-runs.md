@@ -111,8 +111,11 @@ the proposal.
 Reviewers get the design, the diff packet, and a one-line verify summary. `implement.review_context` adds the project's
 standards on the first turn, and review-stage lenses join the same block. The packet holds `index.md`, `source.diff`,
 `generated.diff` when a file is generated, and one whole patch per source file. Each verdict and its prompt are saved
-beside the packet. [Reviewer standards and prompts](../reference/config.md#reviewer-standards-and-prompts) owns the
-template fields and overrides.
+beside the packet. A reviewer's conversation continues only while its adapter still holds the saved session. A hosted
+agent that was lost, or a saved token from another live agent, clears the token and sends the full prompt, so a fresh
+conversation always gets the documents it missed.
+[Reviewer standards and prompts](../reference/config.md#reviewer-standards-and-prompts) owns the template fields and
+overrides.
 
 ## Review verdicts
 
@@ -177,13 +180,15 @@ recipe keys.
 ## Final gate
 
 After the last phase's handoff, the gate syncs the run with its base, runs `final.verify` on the whole change, and asks
-the final reviewers to judge it against the proposal. Before each review round it resets `Final review:` boxes in
+the final reviewers to judge it against the proposal. Each reviewer keeps its own agent across rounds, so a later round
+resumes the conversation instead of rebuilding it. Before each review round it resets `Final review:` boxes in
 `design.md` and ticks each approval. An issue or a failed verify goes to the final worker, and the gate runs again.
 
-After the code reviewers, one **docs pass** judges every doc on the impact list or touched by the diff, in its own
-session. A stale doc becomes a `[Docs]` issue; a listed doc with no verdict is re-asked once and then reported as not
-judged. The [configuration reference](../reference/config.md#final-gate) owns the gate settings, the docs pass key, and
-the budgets. The [living docs](living-docs.md) concept owns the docs rules.
+After the code reviewers, one **docs pass** judges every doc on the impact list or touched by the diff. It runs on its
+own agent, with reviewer 1's harness and model, so alternating with the code reviewer never stops either conversation. A
+stale doc becomes a `[Docs]` issue; a listed doc with no verdict is re-asked once and then reported as not judged. The
+[configuration reference](../reference/config.md#final-gate) owns the gate settings, the docs pass key, and the budgets.
+The [living docs](living-docs.md) concept owns the docs rules.
 
 ## Close-out
 

@@ -410,7 +410,7 @@ func (l *lane) finalWorkerTurn(
 	if err != nil {
 		return err
 	}
-	docs := l.promptDocs("worker", design.Body, func() string { return l.allHandoffs(todo) })
+	docs := l.promptDocs(l.workerAdapter(), "worker", design.Body, func() string { return l.allHandoffs(todo) })
 	final := l.r.policy.FinalVerify
 	prompt, err := renderPrompt(l.r.prompts.finalWorker, finalWorkerPrompt{
 		Slug:       l.r.opts.Slug,
@@ -481,7 +481,7 @@ func (l *lane) finalReview(
 		sessionKey := fmt.Sprintf("reviewer-%d-final", i+1)
 		// A resumed reviewer conversation already holds the documents and
 		// review context. The diff and verify output are new.
-		docs := l.promptDocs(sessionKey, design.Body, func() string { return handoffs })
+		docs := l.promptDocs(adapter, sessionKey, design.Body, func() string { return handoffs })
 		reviewContext := ""
 		reviewDocsMap := ""
 		if docs.Fresh {
@@ -574,6 +574,10 @@ func (l *lane) finalDocsPass(
 	_ = os.Remove(path)
 	stage := fmt.Sprintf("final-docs-r%d", review)
 	reviewerView, promptPath, promptArchivePath := l.finalDocsPromptPaths(stage, view)
+	adapter := l.docsAdapter()
+	if adapter == nil {
+		return Verdict{}, errors.New("final docs pass has no adapter")
+	}
 	l.r.report("final review: docs pass")
 	prompt, err := renderPrompt(l.r.prompts.finalDocs, finalDocsPrompt{
 		Slug:        l.r.opts.Slug,
@@ -593,7 +597,7 @@ func (l *lane) finalDocsPass(
 	verdicts, err := l.runReviewers(ctx, []reviewerTurn{{
 		role:              "docs",
 		spec:              role,
-		adapter:           l.reviewerAdapters()[0],
+		adapter:           adapter,
 		prompt:            prompt,
 		step:              harness.Step{Kind: StepFinalReview, Output: path},
 		sessionKey:        "docs-final",
@@ -669,7 +673,7 @@ func (l *lane) reaskFinalDocs(
 	answers, err := l.runReviewers(ctx, []reviewerTurn{{
 		role:              "docs",
 		spec:              l.lineup().Reviewers[0],
-		adapter:           l.reviewerAdapters()[0],
+		adapter:           l.docsAdapter(),
 		prompt:            prompt,
 		step:              harness.Step{Kind: StepFinalReview, Output: path},
 		sessionKey:        "docs-final",

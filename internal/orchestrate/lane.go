@@ -54,7 +54,11 @@ type lane struct {
 	roles     Roles
 	worker    harness.Adapter
 	reviewers []harness.Adapter
-	turns     *herdrrunner.Runner
+	// docs is the final gate's docs-pass adapter. It uses reviewer 1's role but
+	// runs as its own agent, so switching between the two turns never restarts
+	// either conversation.
+	docs  harness.Adapter
+	turns *herdrrunner.Runner
 	// warmer starts the next fresh agent while verify and review run. It is
 	// nil for a run without Herdr agents, unless a test injects a fake.
 	warmer warmer
@@ -204,6 +208,12 @@ func (l *lane) workerAdapter() harness.Adapter {
 // reviewerAdapters are the lane's reviewer harnesses.
 func (l *lane) reviewerAdapters() []harness.Adapter {
 	return l.reviewers
+}
+
+// docsAdapter is the final gate's docs-pass harness, or nil when the pass is
+// off.
+func (l *lane) docsAdapter() harness.Adapter {
+	return l.docs
 }
 
 // save persists this lane's progress through its recorder.
@@ -958,7 +968,7 @@ func (l *lane) phaseFixTurn(ctx context.Context, phase change.Phase) error {
 	if err != nil {
 		return err
 	}
-	docs := l.promptDocs("worker", design.Body, l.latestHandoff)
+	docs := l.promptDocs(l.workerAdapter(), "worker", design.Body, l.latestHandoff)
 	verify := l.r.opts.Config.Implement.Verify
 	prompt := renderPhaseFix(phaseFixPrompt{
 		Slug:       l.r.opts.Slug,
@@ -1229,8 +1239,19 @@ type promptDocs struct {
 // The design is the technical contract, so the proposal is sent only when
 // there is no design. The design's TODO is cut, since the prompt carries the
 // current task. handoff loads the inlined handoffs, already cut to their
-// forward-looking sections; nil sends none.
-func (l *lane) promptDocs(sessionKey, design string, handoff func() string) promptDocs {
+// forward-looking sections; nil sends none. When adapter reports that the saved
+// session will not resume, the stale token is cleared so this turn sends the
+// full prompt and starts a new conversation.
+func (l *lane) promptDocs(
+	adapter harness.Adapter,
+	sessionKey, design string,
+	handoff func() string,
+) promptDocs {
+	if session := l.cur().Sessions[sessionKey]; session != "" {
+		if probe, ok := adapter.(harness.SessionProbe); ok && !probe.Resumes(session) {
+			l.cur().Sessions[sessionKey] = ""
+		}
+	}
 	if l.cur().Sessions[sessionKey] != "" {
 		return promptDocs{}
 	}
@@ -1321,7 +1342,7 @@ func (l *lane) workerTurn(
 			Siblings:   siblings,
 		})
 	} else {
-		docs := l.promptDocs("worker", designBody, l.latestHandoff)
+		docs := l.promptDocs(l.workerAdapter(), "worker", designBody, l.latestHandoff)
 		var todo []change.Phase
 		earlier := ""
 		workingSet := ""
@@ -1588,14 +1609,21 @@ func (l *lane) verifyAttempt(
 // names. Repeating the same lineup in the same phase keeps the working
 // adapters, which keeps their panes and the conversations that go with them.
 func (l *lane) useRoles(roles Roles) error {
-	return l.resolveRoles(roles, l.agentRole, fmt.Sprintf("phase-%d", l.cur().Phase), l.reportLabel)
+	return l.resolveRoles(
+		roles,
+		l.agentRole,
+		fmt.Sprintf("phase-%d", l.cur().Phase),
+		l.reportLabel,
+		false,
+	)
 }
 
 // useFinalRoles is useRoles with the final gate's names, which carry no phase
-// suffix so the gate keeps its own agents.
+// suffix so the gate keeps its own agents. The docs pass gets its own adapter
+// when the gate's policy turns it on.
 func (l *lane) useFinalRoles(roles Roles) error {
 	label := func(role string) string { return "final " + role }
-	return l.resolveRoles(roles, finalAgentRole, "final", label)
+	return l.resolveRoles(roles, finalAgentRole, "final", label, l.r.policy.DocsPass)
 }
 
 // resolveRoles builds the lane's adapters under the names the namer returns.
@@ -1604,8 +1632,10 @@ func (l *lane) resolveRoles(
 	namer func(string) string,
 	key string,
 	label func(string) string,
+	withDocs bool,
 ) error {
-	if l.adapterKey == key && sameAgents(roles, l.roles) {
+	docsReady := !withDocs || l.docs != nil
+	if l.adapterKey == key && sameAgents(roles, l.roles) && docsReady {
 		l.roles.MaxRounds = roles.MaxRounds
 		l.roles.Cadence = roles.Cadence
 		return nil
@@ -1658,7 +1688,7 @@ func (l *lane) resolveRoles(
 	}
 	l.worker = worker
 	l.r.reportRole(label("worker"), roles.Worker)
-	newRoles := make([]string, 0, 1+len(roles.Reviewers))
+	newRoles := make([]string, 0, 2+len(roles.Reviewers))
 	if l.retiree != nil {
 		newRoles = append(newRoles, workerRole)
 	}
@@ -1683,7 +1713,28 @@ func (l *lane) resolveRoles(
 		l.r.reportRole(label("reviewer"), role)
 		reviewers = append(reviewers, adapter)
 	}
+	var docsAdapter harness.Adapter
+	if withDocs && len(roles.Reviewers) > 0 {
+		docsRole := namer("docs")
+		adapter, err := l.r.opts.Harness(
+			roles.Reviewers[0].Harness,
+			harnessOptions(cfg, roles.Reviewers[0].Harness),
+		)
+		if err != nil {
+			return err
+		}
+		adapter, err = l.wrapAdapter(adapter, docsRole, roleSignature(cfg, roles.Reviewers[0]))
+		if err != nil {
+			return err
+		}
+		if l.retiree != nil {
+			newRoles = append(newRoles, docsRole)
+		}
+		l.r.reportRole(label("docs"), roles.Reviewers[0])
+		docsAdapter = adapter
+	}
 	l.reviewers = reviewers
+	l.docs = docsAdapter
 	l.adapterKey = key
 	if l.retiree != nil {
 		l.retireDroppedRoles(newRoles)
@@ -2100,7 +2151,7 @@ func (l *lane) review(
 		_ = os.Remove(path)
 		reviewerView, promptPath, promptArchivePath := l.reviewerPromptPaths(stem, i+1, "", view)
 		sessionKey := l.reviewerSessionKey(i)
-		docs := l.promptDocs(sessionKey, design.Body, nil)
+		docs := l.promptDocs(adapter, sessionKey, design.Body, nil)
 		reviewContext := ""
 		if docs.Fresh {
 			reviewContext = l.r.prompts.context
@@ -2170,7 +2221,7 @@ func (l *lane) reviewHandoff(
 		path := l.runFile(name)
 		_ = os.Remove(path)
 		sessionKey := l.reviewerSessionKey(i)
-		docs := l.promptDocs(sessionKey, design.Body, nil)
+		docs := l.promptDocs(adapter, sessionKey, design.Body, nil)
 		reviewContext := ""
 		if docs.Fresh {
 			reviewContext = l.r.prompts.context

@@ -64,6 +64,11 @@ func (a *opencodeAdapter) Models(ctx context.Context) ([]string, error) {
 	return parseModelLines(string(out)), nil
 }
 
+// Resumes reports that --session restores a conversation in a new process.
+func (*opencodeAdapter) Resumes(session string) bool {
+	return session != ""
+}
+
 // parseModelLines keeps model ids from command output. A model id has no
 // whitespace and names a provider, so blank lines, headers, and log lines are
 // dropped instead of failing the whole list.

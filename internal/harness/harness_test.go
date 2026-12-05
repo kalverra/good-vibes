@@ -38,6 +38,26 @@ func TestModelTier(t *testing.T) {
 	assert.Empty(t, opts.Model(""))
 }
 
+// TestHeadlessAdaptersResume pins which harnesses restore a conversation in a
+// new process without a live agent behind it.
+func TestHeadlessAdaptersResume(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"claude", "opencode"} {
+		adapter, err := harness.Lookup(name, harness.Options{})
+		require.NoError(t, err)
+		probe, ok := adapter.(harness.SessionProbe)
+		require.True(t, ok, "%s resumes a session headlessly", name)
+		assert.True(t, probe.Resumes("session-1"))
+		assert.False(t, probe.Resumes(""))
+	}
+	for _, name := range []string{"agy", "generic"} {
+		adapter, err := harness.Lookup(name, harness.Options{Command: []string{"agent", "{prompt}"}})
+		require.NoError(t, err)
+		_, ok := adapter.(harness.SessionProbe)
+		assert.False(t, ok, "%s keeps the old behavior", name)
+	}
+}
+
 func TestClaudeInteractive(t *testing.T) { //nolint:paralleltest // uses PATH
 	requireUnix(t)
 	binDir := t.TempDir()
