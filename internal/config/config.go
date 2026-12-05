@@ -183,6 +183,19 @@ type WaitConfig struct {
 	Poll string `toml:"poll"`
 }
 
+// RetryConfig controls how a lane retries a turn a harness failed with a
+// transient error.
+type RetryConfig struct {
+	// MaxTries is the total attempts at one turn, including the first. One
+	// turns retries off.
+	MaxTries int `toml:"max_tries"`
+	// Backoff is the pause after a retryable failure. It doubles each try.
+	Backoff string `toml:"backoff"`
+	// Patterns are case-insensitive text that marks a retryable failure. The
+	// error text and the last lines of the turn transcript are searched.
+	Patterns []string `toml:"patterns"`
+}
+
 // ImplementConfig controls orchestrated runs.
 type ImplementConfig struct {
 	// Style selects how implement starts: "session" or "orchestrated".
@@ -220,6 +233,8 @@ type ImplementConfig struct {
 	CallTimeout string `toml:"call_timeout"`
 	// Wait bounds how long a lane holds on a blocker before it stops.
 	Wait WaitConfig `toml:"wait"`
+	// Retry retries a turn a harness failed with a transient error.
+	Retry RetryConfig `toml:"retry"`
 	// MaxRunDuration bounds a whole run. Zero or empty means no limit.
 	MaxRunDuration string `toml:"max_run_duration"`
 	// RequireChecks refuses a new orchestrated run when neither gate has a
@@ -1886,11 +1901,15 @@ func (c Config) Validate() error {
 		{key: "implement.call_timeout", value: c.Implement.CallTimeout},
 		{key: "implement.wait.timeout", value: c.Implement.Wait.Timeout},
 		{key: "implement.wait.poll", value: c.Implement.Wait.Poll},
+		{key: "implement.retry.backoff", value: c.Implement.Retry.Backoff},
 		{key: "implement.max_run_duration", value: c.Implement.MaxRunDuration},
 	} {
 		if err := validateDuration(duration.key, duration.value); err != nil {
 			return err
 		}
+	}
+	if err := c.validateRetry(); err != nil {
+		return err
 	}
 	if err := c.validateProfiles(); err != nil {
 		return err
@@ -1925,6 +1944,22 @@ func (c Config) Validate() error {
 		return err
 	}
 	return c.validateLenses()
+}
+
+// validateRetry checks the transient-failure retry settings.
+func (c Config) validateRetry() error {
+	if c.Implement.Retry.MaxTries < 0 {
+		return fmt.Errorf(
+			"implement.retry.max_tries must not be negative, got %d",
+			c.Implement.Retry.MaxTries,
+		)
+	}
+	for i, pattern := range c.Implement.Retry.Patterns {
+		if strings.TrimSpace(pattern) == "" {
+			return fmt.Errorf("implement.retry.patterns[%d] must not be empty", i)
+		}
+	}
+	return nil
 }
 
 func (c Config) validatePublish() error {

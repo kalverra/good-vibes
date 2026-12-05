@@ -96,6 +96,9 @@ environment names, and profile rules.
 | `implement.call_timeout` | `30m` | One harness turn. A timeout stops the run and keeps it resumable. |
 | `implement.wait.timeout` | `30m` | How long a lane waits in place on a blocker before it stops. A hosted agent blocked on a dialog holds the run in "running" status while a person answers; a failed each_turn pre-check holds the worker turn while the lane re-checks; "0s" stops at once, as before. |
 | `implement.wait.poll` | `30s` | How often a lane re-runs a failed each_turn pre-check while it holds. "0s" uses the 30s default. |
+| `implement.retry.max_tries` | `3` | Total attempts at one turn, including the first, when a harness fails with a transient error. 1 turns retries off. |
+| `implement.retry.backoff` | `20s` | Pause after a retryable failure. It doubles each try. |
+| `implement.retry.patterns` | `["rate limit", "rate_limit", "429", "overloaded", "529", "503", "ECONNRESET", "connection reset"]` | Case-insensitive text that marks a transient failure: a rate limit, an overload, a dropped connection. The error text and the last lines of the turn transcript are searched. |
 | `implement.max_run_duration` | `0s` | A whole run. "0s" means no limit. |
 | `implement.require_checks` | `true` | Refuse a new orchestrated run when neither implement.verify nor implement.final.verify has a check. A run with no checks would report a pass it never earned. A resume keeps the run it started; false allows a new run with no project checks. |
 | `implement.pre_checks.<name>.*` |  | Named readiness checks run before implement starts: `run`, `remedy`, optional `timeout`, `each_turn`, and `disabled` |
@@ -402,6 +405,11 @@ bounds the whole run. Both stop resumably. `implement.wait.timeout` bounds one h
 person, and a failed per-turn pre-check waits for its checks to pass. The run stays running, then stops with the saved
 blocker if the deadline passes. `implement.wait.poll` sets how often a pre-check hold re-runs its checks; "0s" stops at
 once.
+
+`implement.retry` retries a turn whose harness failure looks transient: a rate limit, an overload, or a dropped
+connection. A failure whose error text or transcript tail matches `patterns` is retried up to `max_tries` attempts,
+pausing `backoff` between tries and doubling the pause each time. A turn with a prompt still in flight, a
+`call_timeout`, and a real failure stop at once. Retries spend no verify, round, or no-change budget.
 
 ### Verify gate
 

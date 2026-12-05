@@ -368,9 +368,17 @@ type runner struct {
 	callTimeout time.Duration
 	waitTimeout time.Duration
 	waitPoll    time.Duration
-	maxDuration time.Duration
-	display     herdr.Display
-	prompts     promptSet
+	// retryMaxTries is the total attempts at one turn when its failure matches
+	// a transient pattern. One turns retries off.
+	retryMaxTries int
+	// retryBackoff is the first pause between tries; it doubles each try.
+	retryBackoff time.Duration
+	// retryPatterns mark a harness failure as transient. They match the error
+	// text and the turn transcript tail, case-insensitively.
+	retryPatterns []string
+	maxDuration   time.Duration
+	display       herdr.Display
+	prompts       promptSet
 	// policy is the run's effective settings, built once after the resume plan
 	// sets the team count. Lanes only read it.
 	policy Policy
@@ -516,6 +524,14 @@ func (r *runner) snapshotRunMetadata(cfg config.Config, proposal *change.Proposa
 	}
 }
 
+// applyRetryConfig reads the transient-failure retry settings. A run reads them
+// at start and resync, the same way it reads the call timeout.
+func (r *runner) applyRetryConfig(cfg config.Config) {
+	r.retryMaxTries = cfg.Implement.Retry.MaxTries
+	r.retryBackoff = parseDuration(cfg.Implement.Retry.Backoff)
+	r.retryPatterns = append([]string(nil), cfg.Implement.Retry.Patterns...)
+}
+
 // setup creates or reattaches the worktree, seeds the run lane's lineup, and
 // resolves the adapters.
 func (r *runner) setup(ctx context.Context, repo *gitx.Repo, resume bool, initial Roles) error {
@@ -527,6 +543,7 @@ func (r *runner) setup(ctx context.Context, repo *gitx.Repo, resume bool, initia
 	if r.waitPoll <= 0 {
 		r.waitPoll = defaultWaitPoll
 	}
+	r.applyRetryConfig(cfg)
 	r.maxDuration = parseDuration(cfg.Implement.MaxRunDuration)
 	prompts, err := loadReviewPrompts(cfg, r.policy, r.opts.ProjectDir)
 	if err != nil {

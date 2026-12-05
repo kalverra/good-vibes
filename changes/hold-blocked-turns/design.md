@@ -332,7 +332,7 @@ Complexity: medium (a bounded retry loop in the Turn module, with clear exclusio
 Risk: medium (a bad pattern spends extra turns or hides a failure, but tries are bounded and headless fakes cover each
 exclusion)
 
-- [ ] Retry a failed turn that matches `implement.retry.patterns`, has no `Pending`, and did not time out, in both
+- [x] Retry a failed turn that matches `implement.retry.patterns`, has no `Pending`, and did not time out, in both
       `takeTurn` and `takeTurns`. Save a `retry` hold between tries, back off with doubling, reuse the failed result's
       session, and append `--- retry n/m ---` to the transcript. Retries spend no verify, round, or no-change budget.
       Add `implement.retry` to config, and add retries to "Stopping and observing" in

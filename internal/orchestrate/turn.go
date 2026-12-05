@@ -66,6 +66,11 @@ type turnSpec struct {
 	// batch marks a turn that runs beside others on one lane. The batch saves
 	// the shared step once, before its goroutines start.
 	batch bool
+	// retry is the try a retried turn starts, counting the first try as 1. It
+	// is zero on a turn's first try. retryOf is the try budget the retry
+	// marker names.
+	retry   int
+	retryOf int
 }
 
 // turnResult is what the turn left: the harness result, the tree before it, and
@@ -102,14 +107,39 @@ func (l *lane) takeTurn(ctx context.Context, spec turnSpec) (turnResult, error) 
 	l.observeSession(spec.agent, spec.spec, l.cur().Sessions[spec.sessionKey])
 	result, runErr := l.runTurn(ctx, spec)
 	stopReason := ""
-	if runErr == nil && result.Blocked && l.canHold(spec) {
-		result, runErr = l.holdTurn(ctx, spec, result)
-		if expired, ok := errors.AsType[*holdExpired](runErr); ok {
-			runErr = nil
-			stopReason = expired.reason
+	tries := 1
+	var guardStop error
+	for {
+		if runErr == nil && result.Blocked && l.canHold(spec) {
+			result, runErr = l.holdTurn(ctx, spec, result)
+			if expired, ok := errors.AsType[*holdExpired](runErr); ok {
+				runErr = nil
+				stopReason = expired.reason
+			}
 		}
+		if runErr == nil {
+			break
+		}
+		if !l.retryable(spec, runErr, tries) {
+			break
+		}
+		// A failed try is guarded before the next one starts, as a failed turn
+		// is today. The retry then runs from the tree the guard left.
+		if guardErr := l.enforceTurn(guard, true); guardErr != nil {
+			guardStop = guardErr
+			break
+		}
+		tries++
+		next, attempted, nextErr := l.retryAttempt(ctx, spec, result, runErr, tries)
+		if !attempted {
+			break
+		}
+		result, runErr = next, nextErr
 	}
 	out := turnResult{Result: result, before: guard.before}
+	if guardStop != nil {
+		return out, guardStop
+	}
 	if runErr != nil {
 		guardErr := l.enforceTurn(guard, true)
 		if clearErr := l.clearBlocker(spec.role); clearErr != nil {
@@ -353,6 +383,190 @@ func (l *lane) saveHold(spec turnSpec, result harness.Result, hold *Hold) error 
 	return nil
 }
 
+// retryable reports whether a failed try can run again. A role whose prompt is
+// still in flight never retries, because a second send could double it. A call
+// timeout and a failure that matches no configured pattern stop at once, as
+// does a turn with no tries left.
+func (l *lane) retryable(spec turnSpec, runErr error, try int) bool {
+	if l.r.retryMaxTries <= try || len(l.r.retryPatterns) == 0 {
+		return false
+	}
+	if l.cur().Pending == spec.role {
+		return false
+	}
+	if _, ok := errors.AsType[*callTimeoutError](runErr); ok {
+		return false
+	}
+	return l.matchesRetry(runErr, l.turnLogPath(spec.logName))
+}
+
+// retryAttempt pauses for the try's backoff and runs the turn once more. It
+// reports whether the try ran; false means the wait ended first, so the caller
+// keeps the last failure. The failed result's session is reused, and the retry
+// appends to the same transcript after a marker.
+func (l *lane) retryAttempt(
+	ctx context.Context,
+	spec turnSpec,
+	result harness.Result,
+	runErr error,
+	try int,
+) (harness.Result, bool, error) {
+	backoff := l.retryWait(try)
+	hold := l.newRetryHold(try, l.r.retryMaxTries, backoff)
+	if err := l.saveRetryHold(spec, result, hold); err != nil {
+		return result, false, err
+	}
+	if err := l.waitRetry(ctx, backoff); err != nil {
+		_ = l.clearHold(HoldRetry)
+		return result, false, runErr
+	}
+	if err := l.clearHold(HoldRetry); err != nil {
+		return result, false, err
+	}
+	spec.retry = try
+	spec.retryOf = l.r.retryMaxTries
+	next, err := l.runTurn(ctx, spec)
+	return next, true, err
+}
+
+// saveRetryHold saves the pause between tries and the session the failed try
+// named, so the retry continues the same conversation. A retry is not a person
+// blocker, so no pending or blocker marker is touched. It sends its own state
+// event because the pause can outlast a display's poll.
+func (l *lane) saveRetryHold(spec turnSpec, result harness.Result, hold *Hold) error {
+	if result.Session != "" {
+		l.cur().Sessions[spec.sessionKey] = result.Session
+		l.observeSession(spec.agent, spec.spec, result.Session)
+	}
+	saved := *hold
+	if err := l.recorder().SaveWith(func(cur *Cursor) {
+		next := saved
+		cur.Hold = &next
+	}); err != nil {
+		return err
+	}
+	l.observe(EventState, nil)
+	return nil
+}
+
+// clearHold drops a hold of one kind once the lane stops waiting.
+func (l *lane) clearHold(kind string) error {
+	cur := l.cur()
+	if cur.Hold == nil || cur.Hold.Kind != kind {
+		return nil
+	}
+	if err := l.recorder().SaveWith(func(cur *Cursor) {
+		if cur.Hold != nil && cur.Hold.Kind == kind {
+			cur.Hold = nil
+		}
+	}); err != nil {
+		return err
+	}
+	l.observe(EventState, nil)
+	return nil
+}
+
+// newRetryHold starts a pause between tries. Its deadline is the next try's
+// time, so a view can say when the retry runs.
+func (l *lane) newRetryHold(try, of int, backoff time.Duration) *Hold {
+	since := l.r.opts.Now()
+	return &Hold{
+		Kind:  HoldRetry,
+		Since: since,
+		Until: since.Add(backoff),
+		Try:   try,
+		Of:    of,
+	}
+}
+
+// retryWait is the pause before a try. The first retry waits the configured
+// backoff and each later retry doubles it.
+func (l *lane) retryWait(try int) time.Duration {
+	backoff := l.r.retryBackoff
+	for n := 2; n < try; n++ {
+		backoff *= 2
+	}
+	return backoff
+}
+
+// waitRetry sleeps out the backoff, ending early when the context or the run
+// ends.
+func (l *lane) waitRetry(ctx context.Context, backoff time.Duration) error {
+	if backoff <= 0 {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-l.r.haltSignal():
+			return errors.New("run halted")
+		default:
+			return nil
+		}
+	}
+	timer := time.NewTimer(backoff)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-l.r.haltSignal():
+		return errors.New("run halted")
+	}
+}
+
+// Retry pattern matching reads only the error and the tail of the turn's own
+// transcript, so a broad pattern cannot match unrelated earlier output.
+const retryTranscriptLines = 40
+
+// matchesRetry reports whether a failure's text or the tail of its transcript
+// names a configured transient error. The transcript hint's path is cut from
+// the error text first, because a run id holds time digits that a short pattern
+// such as "429" would otherwise match.
+func (l *lane) matchesRetry(runErr error, logPath string) bool {
+	if l.matchesRetryPattern(retryErrorText(runErr)) {
+		return true
+	}
+	content, err := os.ReadFile(logPath) //nolint:gosec // run folder path
+	if err != nil {
+		return false
+	}
+	lines := strings.Split(strings.TrimRight(string(content), "\n"), "\n")
+	if len(lines) > retryTranscriptLines {
+		lines = lines[len(lines)-retryTranscriptLines:]
+	}
+	return l.matchesRetryPattern(strings.Join(lines, "\n"))
+}
+
+// retryErrorText is a turn error without the transcript hint's path. The path
+// carries the run id, whose timestamp digits a short pattern like "429" can
+// match by accident.
+func retryErrorText(runErr error) string {
+	text := runErr.Error()
+	if head, _, ok := strings.Cut(text, "; transcript: "); ok {
+		return head
+	}
+	if head, _, ok := strings.Cut(text, " (transcript: "); ok {
+		return head
+	}
+	return text
+}
+
+// matchesRetryPattern reports whether text holds one configured pattern. The
+// match ignores case, so a harness's uppercase error reads the same as a
+// lowercase pattern.
+func (l *lane) matchesRetryPattern(text string) bool {
+	text = strings.ToLower(text)
+	for _, pattern := range l.r.retryPatterns {
+		if pattern == "" {
+			continue
+		}
+		if strings.Contains(text, strings.ToLower(pattern)) {
+			return true
+		}
+	}
+	return false
+}
+
 // takeTurns runs a batch of reviewer turns in parallel. It snapshots the
 // worktree and guards it once, because parallel reviewers share one tree, and
 // it saves their shared step once before any goroutine starts. Marks and
@@ -401,9 +615,9 @@ func (l *lane) takeTurns(ctx context.Context, specs []turnSpec) ([]turnResult, e
 	}
 	wg.Wait()
 
-	// Every reviewer has finished, so a blocked one can wait in place without
-	// delaying a sibling's turn. Holds run in index order and replace their
-	// slots before the batch settles its markers and resets the worktree.
+	// Every reviewer has finished. A transient failure is retried before a
+	// blocked reviewer waits in place, so a held retry does not delay either.
+	l.retryTurns(ctx, specs, results, errs)
 	holdStopReason := l.holdBlockedTurns(ctx, specs, results, errs)
 
 	var settleErr error
@@ -466,6 +680,36 @@ func (l *lane) takeTurns(ctx context.Context, specs []turnSpec) ([]turnResult, e
 		)
 	}
 	return results, nil
+}
+
+// retryTurns retries each failed reviewer whose failure matches a transient
+// pattern, in index order. A retry that blocks leaves a blocked result for the
+// hold pass. The batch already saved its shared step, so a retry must not save
+// it again.
+func (l *lane) retryTurns(
+	ctx context.Context,
+	specs []turnSpec,
+	results []turnResult,
+	errs []error,
+) {
+	for i, spec := range specs {
+		if errs[i] == nil {
+			continue
+		}
+		spec.batch = true
+		result, runErr := results[i].Result, errs[i]
+		tries := 1
+		for runErr != nil && l.retryable(spec, runErr, tries) {
+			tries++
+			next, attempted, nextErr := l.retryAttempt(ctx, spec, result, runErr, tries)
+			if !attempted {
+				break
+			}
+			result, runErr = next, nextErr
+		}
+		results[i] = turnResult{Result: result}
+		errs[i] = runErr
+	}
 }
 
 // holdBlockedTurns holds each blocked reviewer that can wait in place, in index

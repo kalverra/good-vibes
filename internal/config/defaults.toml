@@ -165,6 +165,17 @@ timeout = "30m"
 # uses the 30s default.
 poll = "30s"
 
+[implement.retry]
+# Total attempts at one turn, including the first, when a harness fails with a
+# transient error. 1 turns retries off.
+max_tries = 3
+# Pause after a retryable failure. It doubles each try.
+backoff = "20s"
+# Case-insensitive text that marks a transient failure: a rate limit, an
+# overload, a dropped connection. The error text and the last lines of the
+# turn transcript are searched.
+patterns = ["rate limit", "rate_limit", "429", "overloaded", "529", "503", "ECONNRESET", "connection reset"]
+
 [implement.verify]
 # Gate failures in a row before the run stops; a third identical failure stops
 # earlier. A run saves the budget at start, so a resume keeps it even when
@@ -802,6 +813,11 @@ own_map = true
 # person, and a failed per-turn pre-check waits for its checks to pass. The run stays running, then stops with the saved
 # blocker if the deadline passes. `implement.wait.poll` sets how often a pre-check hold re-runs its checks; "0s" stops at
 # once.
+#
+# `implement.retry` retries a turn whose harness failure looks transient: a rate limit, an overload, or a dropped
+# connection. A failure whose error text or transcript tail matches `patterns` is retried up to `max_tries` attempts,
+# pausing `backoff` between tries and doubling the pause each time. A turn with a prompt still in flight, a
+# `call_timeout`, and a real failure stop at once. Retries spend no verify, round, or no-change budget.
 #
 # ### Verify gate
 #

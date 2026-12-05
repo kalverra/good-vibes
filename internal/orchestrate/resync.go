@@ -171,6 +171,7 @@ func (r *runner) setupResync(repo *gitx.Repo) error {
 	if r.waitPoll <= 0 {
 		r.waitPoll = defaultWaitPoll
 	}
+	r.applyRetryConfig(cfg)
 	r.maxDuration = parseDuration(cfg.Implement.MaxRunDuration)
 	prompts, err := loadReviewPrompts(cfg, r.policy, r.opts.ProjectDir)
 	if err != nil {

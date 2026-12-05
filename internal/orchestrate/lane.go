@@ -2283,6 +2283,36 @@ func (l *lane) clearTaskReviewerSessions() {
 	}
 }
 
+// callTimeoutError marks a turn the per-turn call timeout ended. A retry never
+// retries one, because a hang more likely means a real problem than a hiccup.
+type callTimeoutError struct {
+	role    string
+	timeout time.Duration
+	hint    string
+}
+
+func (e *callTimeoutError) Error() string {
+	return fmt.Sprintf("%s timed out after %s; %s", e.role, e.timeout, e.hint)
+}
+
+// openTurnLog opens the turn's transcript. A retry appends to the same file
+// after a marker, so the whole attempt chain reads in order and the transcript
+// hint still points at the last output.
+func (l *lane) openTurnLog(spec turnSpec) (*os.File, error) {
+	if spec.retry == 0 {
+		return l.r.openLog(spec.logName)
+	}
+	file, err := l.r.openLogAppend(spec.logName)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := fmt.Fprintf(file, "--- retry %d/%d ---\n", spec.retry, spec.retryOf); err != nil {
+		_ = file.Close()
+		return nil, err
+	}
+	return file, nil
+}
+
 // callHarness runs one adapter turn with a timeout and a transcript.
 func (l *lane) callHarness(ctx context.Context, spec turnSpec, req harness.Request) (harness.Result, error) {
 	return l.harnessCall(ctx, spec, req, spec.adapter.Run, true)
@@ -2298,7 +2328,7 @@ func (l *lane) harnessCall(
 	call func(context.Context, harness.Request) (harness.Result, error),
 	bounded bool,
 ) (harness.Result, error) {
-	logFile, err := l.r.openLog(spec.logName)
+	logFile, err := l.openTurnLog(spec)
 	if err != nil {
 		return harness.Result{}, err
 	}
@@ -2383,12 +2413,11 @@ func (l *lane) harnessCall(
 	}
 	if runErr != nil {
 		if callCtx.Err() != nil && ctx.Err() == nil {
-			return result, fmt.Errorf(
-				"%s timed out after %s; %s",
-				spec.role,
-				l.r.callTimeout,
-				l.transcriptHint(spec.logName),
-			)
+			return result, &callTimeoutError{
+				role:    spec.role,
+				timeout: l.r.callTimeout,
+				hint:    l.transcriptHint(spec.logName),
+			}
 		}
 		return result, fmt.Errorf("%s: %w; %s", spec.role, runErr, l.transcriptHint(spec.logName))
 	}
@@ -2424,10 +2453,15 @@ func (l *lane) observeSession(agent int, role Role, session string) {
 	})
 }
 
+// turnLogPath is the transcript file for one turn.
+func (l *lane) turnLogPath(logName string) string {
+	return filepath.Join(l.r.runs.Dir(l.runID()), logName)
+}
+
 // transcriptHint points a person at the turn's transcript and repeats the last
 // output line. It runs only on a failed turn, so the read cost is paid once.
 func (l *lane) transcriptHint(logName string) string {
-	path := filepath.Join(l.r.runs.Dir(l.runID()), logName)
+	path := l.turnLogPath(logName)
 	shown := path
 	if rel, err := filepath.Rel(l.r.opts.ProjectDir, path); err == nil && !strings.HasPrefix(rel, "..") {
 		shown = rel

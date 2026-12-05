@@ -196,8 +196,12 @@ refreshes the docs indexes, deletes the change folder, and writes a `close` chec
 ## Stopping and observing
 
 A run stops on a round limit, the gate's fail limit, three identical verify failures, two unchanged fix turns, a harness
-error, a turn timeout, or the run's time limit. A failed `each_turn` pre-check and a hosted turn blocked in a Herdr pane
-hold instead: the run stays `running` with the blocker and a hold saved, and the lane continues when the condition
+error, a turn timeout, or the run's time limit. A harness error that matches `implement.retry.patterns` retries instead:
+the lane pauses `implement.retry.backoff`, doubling it each try, and runs the turn again up to
+`implement.retry.max_tries` attempts. A call timeout, a prompt still in flight, and a failure that matches no pattern
+stop at once, and retries spend no verify, round, or no-change budget. The pause between tries is a `retry` hold, so the
+run stays `running` without waiting on a person. A failed `each_turn` pre-check and a hosted turn blocked in a Herdr
+pane hold instead: the run stays `running` with the blocker and a hold saved, and the lane continues when the condition
 clears, the wait deadline passes, or the run halts. A pre-check hold re-runs its checks every `implement.wait.poll`; a
 hosted turn continues when a person answers. `implement.wait.timeout` sets the hold deadline; `"0s"` stops at once, as
 before. `--resume` continues the newest run and `--run <id>` a named one. Every worker and reviewer turn leaves a

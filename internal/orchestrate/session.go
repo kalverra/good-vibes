@@ -225,3 +225,13 @@ func (r *runner) openLog(name string) (*os.File, error) {
 	}
 	return file, nil
 }
+
+// openLogAppend opens one run transcript and keeps what an earlier try wrote.
+func (r *runner) openLogAppend(name string) (*os.File, error) {
+	path := filepath.Join(r.runs.Dir(r.run.ID), name)
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600) //nolint:gosec // run folder
+	if err != nil {
+		return nil, fmt.Errorf("open transcript %s: %w", path, err)
+	}
+	return file, nil
+}
