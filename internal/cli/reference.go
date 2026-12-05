@@ -100,6 +100,18 @@ var referenceLong = map[string]string{
 			"is kept and named.",
 		),
 		para(
+			"`--all` extends the plan past the repo. It unregisters each stopped",
+			"worktree under `.good-vibes/worktrees/` before deleting `.good-vibes/`,",
+			"so git's worktree bookkeeping stays clean, and drops the now-empty ignore",
+			"entry. It removes the managed `gv-*` and legacy `good-vibes-*` stubs from",
+			"every harness folder that exists, keeping a stub without the managed",
+			"marker and naming it, then removes the user config folder the binary",
+			"reads and the user cache folder. A trial folder outside `.good-vibes/`",
+			"still stays. Outside a git repo, `--all` skips the repo plan and cleans",
+			"only the user state. It never deletes the binary; after apply or in a dry",
+			"run it prints the Homebrew, Go, and `mise` removal commands.",
+		),
+		para(
 			"`--dry-run` prints the remove, ask, and keep lists, including good-vibes",
 			"ignore entries and runtime state, and writes nothing. Otherwise uninstall",
 			"asks once before applying the plan and once for each edited path; `--yes`",

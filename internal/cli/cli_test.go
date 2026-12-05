@@ -94,18 +94,20 @@ func (h *harness) run(args ...string) error {
 	// that needs the gate on sets the variable in h.env, which wins here.
 	environ := append([]string{"GOOD_VIBES_IMPLEMENT__REQUIRE_CHECKS=false"}, h.env...)
 	app := cli.App{
-		Version:    h.version,
-		Stdout:     h.out,
-		Stderr:     h.out,
-		Environ:    environ,
-		UserConfig: filepath.Join(dir, "no-user-config.toml"),
-		CachePath:  filepath.Join(dir, "cache", "models.json"),
-		Getwd:      func() (string, error) { return dir, nil },
-		Home:       func() (string, error) { return h.home, nil },
-		Now:        func() time.Time { return fixedNow },
-		Discover:   h.discover,
-		Prices:     h.prices,
-		Quality:    h.quality,
+		Version:       h.version,
+		Stdout:        h.out,
+		Stderr:        h.out,
+		Environ:       environ,
+		UserConfig:    filepath.Join(dir, "no-user-config.toml"),
+		UserConfigDir: filepath.Join(h.home, ".config", "good-vibes"),
+		UserCacheDir:  filepath.Join(h.home, ".cache", "good-vibes"),
+		CachePath:     filepath.Join(dir, "cache", "models.json"),
+		Getwd:         func() (string, error) { return dir, nil },
+		Home:          func() (string, error) { return h.home, nil },
+		Now:           func() time.Time { return fixedNow },
+		Discover:      h.discover,
+		Prices:        h.prices,
+		Quality:       h.quality,
 	}
 	if h.adapter != nil {
 		app.Harnesses = func(_ string, opts agent.Options) (agent.Adapter, error) {

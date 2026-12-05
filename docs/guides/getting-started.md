@@ -175,5 +175,10 @@ history and worktrees, `good-vibes.local.toml`, and a trial folder under `.good-
 is listed as a question, and `--yes` keeps it. Uninstall refuses while an orchestrated run is running; stop it and run
 again. Without a terminal it needs `--yes`. Review the result with `git status`; a rerun finishes an interrupted plan.
 
-Stubs written by `good-vibes skills install` live outside the repo. Remove them with `good-vibes skills remove`; see
-[agent access](agent-access.md#remove).
+To remove the rest, run `good-vibes uninstall --all`. It unregisters the stopped worktrees before deleting
+`.good-vibes/`, removes the managed skill stubs from your harness folders, and removes your user config and cache
+folders. A stub you wrote yourself stays and is named. It also works outside a repo, where it cleans only that user
+state. Uninstall never deletes the binary; it prints the Homebrew, Go, and `mise` commands to remove it.
+
+Stubs written by `good-vibes skills install` live outside the repo. `good-vibes skills remove` removes them without
+touching a repo, and `uninstall --all` removes them too; see [agent access](agent-access.md#remove).

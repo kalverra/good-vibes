@@ -202,7 +202,7 @@ good-vibes skills remove --dir ~/.config/my-harness/skills
 
 ### `good-vibes uninstall`
 
-`good-vibes uninstall [--dry-run] [--yes]`
+`good-vibes uninstall [--all] [--dry-run] [--yes]`
 
 Builds a plan of what good-vibes wrote in this repo and prints the paths it will remove, ask about, or keep. It removes
 only files that match what init or update writes, and asks before removing a file you edited. Pass --dry-run to inspect
@@ -219,9 +219,18 @@ with person text is kept and named.
 
 A good-vibes `.gitignore` entry is dropped only when the path it covers is gone after apply. A section header whose
 entries are all gone goes with the blank line before it, and an empty `.gitignore` is removed. An entry that still
-covers a kept path, such as `.good-vibes/`, stays. Uninstall keeps and names runtime state: `.good-vibes/` with its run
-history and worktrees, `good-vibes.local.toml`, a trial folder under `.good-vibes/trial/`, active change folders, and
-docs with content. The changes, docs, and skill folders it wrote are pruned only when empty.
+covers a kept path stays. By default uninstall keeps and names runtime state: `.good-vibes/` with its run history and
+worktrees, `good-vibes.local.toml`, a trial folder under `.good-vibes/trial/`, active change folders, and docs with
+content. The changes, docs, and skill folders it wrote are pruned only when empty.
+
+`--all` extends the plan past the repo. It unregisters each stopped worktree under `.good-vibes/worktrees/` before
+deleting `.good-vibes/`, so git's worktree bookkeeping stays clean, and then drops the now-empty ignore entry. It
+removes the managed `gv-*` and legacy `good-vibes-*` skill stubs in every harness folder that exists, keeping a stub
+without the managed marker and naming it. It removes the per-user config folder the binary reads (`~/.config/good-vibes`
+on macOS and Linux) and cache folder (`~/Library/Caches/good-vibes` on macOS, `~/.cache/good-vibes` on Linux).
+`good-vibes.local.toml` and a trial folder outside `.good-vibes/` still stay. Outside a git repo, `--all` skips the repo
+plan and cleans only the user state. It never deletes the binary itself; after apply or in a dry run it prints the
+Homebrew (`brew uninstall good-vibes`), Go (`rm "$(command -v good-vibes)"`), and `mise uninstall good-vibes` commands.
 
 `--dry-run` prints the remove, ask, and keep lists and writes nothing. Otherwise uninstall asks once before applying the
 plan and once for each edited path; `--yes` removes the matched paths without a prompt and keeps every edited one.
@@ -233,6 +242,7 @@ with `git status`; a rerun finishes an interrupted plan.
 good-vibes uninstall
 good-vibes uninstall --dry-run
 good-vibes uninstall --yes
+good-vibes uninstall --all
 ```
 
 ### `good-vibes update`

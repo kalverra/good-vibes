@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/kalverra/good-vibes/internal/gitx"
 	"github.com/kalverra/good-vibes/internal/managed"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
 	"github.com/kalverra/good-vibes/internal/templates"
@@ -496,6 +497,109 @@ func TestUninstallRerunIsIdempotent(t *testing.T) {
 	assert.Equal(t, before, snapshotTree(t, h.dir))
 	assert.NotContains(t, out, "removed  ")
 	assert.Contains(t, out, "nothing to remove")
+}
+
+// TestUninstallAllDryRun checks --all lists repo runtime state, user stubs, and
+// user config and cache without writing anything.
+func TestUninstallAllDryRun(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.git("init", "-q", "-b", "main")
+	h.mustRun("init", "--harness", "claude")
+	h.mustRun("skills", "install", "--harness", "claude")
+	writeFile(t, h.path(".good-vibes", "runs", "run.json"), "{}\n")
+	writeFile(t, h.homePath(".config", "good-vibes", "config.toml"), "theme = \"dark\"\n")
+	writeFile(t, h.homePath(".cache", "good-vibes", "models.json"), "{}\n")
+
+	repoBefore := snapshotTree(t, h.dir)
+	homeBefore := snapshotTree(t, h.home)
+	out := h.mustRun("uninstall", "--all", "--dry-run")
+
+	assert.Equal(t, repoBefore, snapshotTree(t, h.dir), "a dry run must not write the repo")
+	assert.Equal(t, homeBefore, snapshotTree(t, h.home), "a dry run must not write the home folder")
+	assert.Contains(t, out, ".good-vibes/")
+	assert.Contains(t, out, "managed skill stub")
+	assert.Contains(t, out, "~/.config/good-vibes/")
+	assert.Contains(t, out, "~/.cache/good-vibes/")
+	assert.Contains(t, out, "brew uninstall good-vibes")
+	assert.Contains(t, out, `rm "$(command -v good-vibes)"`)
+	assert.Contains(t, out, "mise uninstall good-vibes")
+	assert.Contains(t, out, "dry run: nothing was changed")
+}
+
+// TestUninstallAllRemovesRepoAndUserState checks --all clears the repo and the
+// managed user state while leaving a foreign stub in place.
+func TestUninstallAllRemovesRepoAndUserState(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.git("init", "-q", "-b", "main")
+	h.mustRun("init", "--harness", "claude")
+	h.mustRun("skills", "install", "--harness", "claude")
+	writeFile(t, h.homePath(".claude", "skills", "gv-propose", "SKILL.md"), "# Mine\n")
+	writeFile(t, h.path(".good-vibes", "runs", "run.json"), "{}\n")
+	writeFile(t, h.homePath(".config", "good-vibes", "config.toml"), "theme = \"dark\"\n")
+	writeFile(t, h.homePath(".cache", "good-vibes", "models.json"), "{}\n")
+
+	out := h.mustRun("uninstall", "--all", "--yes")
+
+	for _, path := range []string{
+		"good-vibes.toml", "rumdl.toml", "AGENTS.md", "ARCHITECTURE.md",
+		"GLOSSARY.md", ".gitignore", ".good-vibes", ".agents", ".claude",
+		"changes", "docs",
+	} {
+		assert.NoFileExists(t, h.path(path), path)
+	}
+	stub, err := os.ReadFile(h.homePath(".claude", "skills", "gv-propose", "SKILL.md"))
+	require.NoError(t, err)
+	assert.Equal(t, "# Mine\n", string(stub), "a foreign stub stays")
+	assert.NoFileExists(t, h.homePath(".claude", "skills", "gv-design", "SKILL.md"))
+	assert.NoDirExists(t, h.homePath(".config", "good-vibes"))
+	assert.NoDirExists(t, h.homePath(".cache", "good-vibes"))
+	assert.Contains(t, out, "~/.claude/skills/gv-propose/SKILL.md (not managed by good-vibes)")
+	assert.Contains(t, out, "to remove the good-vibes binary:")
+}
+
+// TestUninstallAllUnregistersWorktrees checks a stopped run worktree is
+// unregistered before .good-vibes/ is deleted.
+func TestUninstallAllUnregistersWorktrees(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init", "--harness", "claude")
+	h.git("init", "-q", "-b", "main")
+	h.git("config", "user.email", "test@example.com")
+	h.git("config", "user.name", "Test")
+	h.git("add", "-A")
+	h.git("commit", "-q", "-m", "base")
+	worktreeDir := h.path(".good-vibes", "worktrees", "rate-limit-api")
+	_, err := gitx.New(h.dir).EnsureWorktree(worktreeDir, "gv/rate-limit-api", "")
+	require.NoError(t, err)
+
+	out := h.mustRun("uninstall", "--all", "--yes")
+
+	assert.Contains(t, out, "unregistered .good-vibes/worktrees/rate-limit-api")
+	assert.NoDirExists(t, worktreeDir)
+	assert.NoDirExists(t, h.path(".good-vibes"))
+	assert.NotContains(t, h.gitOutput("worktree", "list", "--porcelain"), worktreeDir)
+}
+
+// TestUninstallAllOutsideRepo checks --all outside a git repo cleans only the
+// user state and leaves the working folder alone.
+func TestUninstallAllOutsideRepo(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("skills", "install", "--harness", "claude")
+	writeFile(t, h.homePath(".config", "good-vibes", "config.toml"), "theme = \"dark\"\n")
+	writeFile(t, h.homePath(".cache", "good-vibes", "models.json"), "{}\n")
+	writeFile(t, h.path("notes.md"), "# Keep me\n")
+
+	out := h.mustRun("uninstall", "--all", "--yes")
+
+	assert.FileExists(t, h.path("notes.md"), "the repo plan is skipped outside a repo")
+	assert.NoFileExists(t, h.homePath(".claude", "skills", "gv-propose", "SKILL.md"))
+	assert.NoDirExists(t, h.homePath(".config", "good-vibes"))
+	assert.NoDirExists(t, h.homePath(".cache", "good-vibes"))
+	assert.NotContains(t, out, "git status")
+	assert.Contains(t, out, "to remove the good-vibes binary:")
 }
 
 // snapshotTree records each file's bytes and each symlink's target under root.

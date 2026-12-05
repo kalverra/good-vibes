@@ -15,6 +15,7 @@ import (
 
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/fsx"
+	"github.com/kalverra/good-vibes/internal/gitx"
 	"github.com/kalverra/good-vibes/internal/managed"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
 	"github.com/kalverra/good-vibes/internal/templates"
@@ -48,9 +49,13 @@ var managedBlockFiles = []string{managed.AgentsFile, "CLAUDE.md"}
 
 // uninstallItem is one path in the uninstall plan.
 type uninstallItem struct {
-	// Path is repo-relative and uses slashes. An ignore item holds the entry
-	// text, because that is the line apply must find in .gitignore.
-	Path   string
+	// Path is repo-relative and uses slashes, or a display path for a user
+	// file. An ignore item holds the entry text, because that is the line
+	// apply must find in .gitignore.
+	Path string
+	// Full is the absolute path of a user-level item outside the repo. Empty
+	// means Path resolves under the project dir.
+	Full   string
 	Kind   string
 	Action uninstallAction
 	Reason string
@@ -62,24 +67,31 @@ type uninstallPlan struct {
 }
 
 func (c *command) uninstallCmd() *cobra.Command {
+	var all bool
 	var dryRun bool
 	var yes bool
 	cmd := &cobra.Command{
 		Use:   "uninstall",
-		Short: "Remove the files good-vibes wrote in this repo",
+		Short: "Remove the files good-vibes wrote in this repo and for the user",
 		Long: "Builds a plan of what good-vibes wrote in this repo and prints the paths it\n" +
 			"will remove, ask about, or keep. It removes only files that match what init or\n" +
 			"update writes, and asks before removing a file you edited. Pass --dry-run to\n" +
 			"inspect the plan without changing anything, or --yes to remove the matched\n" +
-			"files without a prompt. Uninstall refuses while an orchestrated run is running.",
+			"files without a prompt. --all also removes .good-vibes/ after unregistering\n" +
+			"its worktrees, the managed user skill stubs, and the user config and cache\n" +
+			"folders, then prints the binary removal commands. Uninstall refuses while an\n" +
+			"orchestrated run is running.",
 		Example: `good-vibes uninstall
 good-vibes uninstall --dry-run
-good-vibes uninstall --yes`,
+good-vibes uninstall --yes
+good-vibes uninstall --all`,
 		Args: cobra.NoArgs,
 		RunE: func(_ *cobra.Command, _ []string) error {
-			return c.runUninstall(dryRun, yes)
+			return c.runUninstall(all, dryRun, yes)
 		},
 	}
+	cmd.Flags().
+		BoolVar(&all, "all", false, "also remove runtime state, user skill stubs, user config and cache, and print binary removal commands")
 	cmd.Flags().
 		BoolVar(&dryRun, "dry-run", false, "print the remove, ask, and keep lists without changing anything")
 	cmd.Flags().
@@ -89,8 +101,9 @@ good-vibes uninstall --yes`,
 
 // runUninstall guards an active run, builds the plan from the loaded config,
 // prints it, confirms, and applies it. A dry run stops after the plan, and
-// without a terminal --yes is the only way to apply it.
-func (c *command) runUninstall(dryRun, yes bool) error {
+// without a terminal --yes is the only way to apply it. --all adds the user
+// state outside the repo and prints the binary removal commands.
+func (c *command) runUninstall(all, dryRun, yes bool) error {
 	loaded, dir, err := c.load()
 	if err != nil {
 		return err
@@ -98,17 +111,34 @@ func (c *command) runUninstall(dryRun, yes bool) error {
 	if err := refuseActiveRuns(dir); err != nil {
 		return err
 	}
-	plan, err := planUninstall(dir, loaded.Config)
-	if err != nil {
-		return err
+	repo := gitx.New(dir).IsRepo()
+	var plan uninstallPlan
+	if repo || !all {
+		plan, err = c.planUninstall(dir, loaded.Config, all)
+		if err != nil {
+			return err
+		}
+	}
+	if all {
+		userPlan, err := c.planUserState()
+		if err != nil {
+			return err
+		}
+		plan.Items = append(plan.Items, userPlan.Items...)
 	}
 	printUninstallPlan(c.app.Stdout, plan)
 	if dryRun {
+		if all {
+			writeBinaryRemovalHints(c.app.Stdout)
+		}
 		writef(c.app.Stdout, "dry run: nothing was changed\n")
 		return nil
 	}
 	if !hasUninstallWork(plan) {
 		writef(c.app.Stdout, "nothing to remove\n")
+		if all {
+			writeBinaryRemovalHints(c.app.Stdout)
+		}
 		return nil
 	}
 	if !yes {
@@ -131,7 +161,12 @@ func (c *command) runUninstall(dryRun, yes bool) error {
 	if err := applyUninstall(c.app.Stdout, dir, items); err != nil {
 		return err
 	}
-	writef(c.app.Stdout, "review the result with: git status\n")
+	if repo {
+		writef(c.app.Stdout, "review the result with: git status\n")
+	}
+	if all {
+		writeBinaryRemovalHints(c.app.Stdout)
+	}
 	return nil
 }
 
@@ -200,13 +235,21 @@ func applyUninstall(out io.Writer, dir string, items []uninstallItem) error {
 		if item.Action != actionRemove {
 			continue
 		}
-		full := filepath.Join(dir, filepath.FromSlash(item.Path))
+		full := uninstallTarget(dir, item)
 		switch item.Kind {
 		case kindFile, kindLink:
 			if err := os.Remove(full); err != nil && !errors.Is(err, fs.ErrNotExist) {
 				return fmt.Errorf("remove %s: %w", item.Path, err)
 			}
+			if item.Full != "" {
+				pruneEmptyDir(filepath.Dir(full))
+			}
 		case kindDir:
+			if item.Path == ".good-vibes" {
+				if err := unregisterRepoWorktrees(out, dir); err != nil {
+					return err
+				}
+			}
 			if err := os.RemoveAll(full); err != nil {
 				return fmt.Errorf("remove %s: %w", item.Path, err)
 			}
@@ -241,6 +284,81 @@ func applyUninstall(out io.Writer, dir string, items []uninstallItem) error {
 		writef(out, "nothing to remove\n")
 	}
 	return nil
+}
+
+// uninstallTarget resolves one item to an absolute path. A user-level item
+// carries its own absolute path.
+func uninstallTarget(dir string, item uninstallItem) string {
+	if item.Full != "" {
+		return item.Full
+	}
+	return filepath.Join(dir, filepath.FromSlash(item.Path))
+}
+
+// unregisterRepoWorktrees removes every linked worktree under
+// .good-vibes/worktrees/ before the folder is deleted, so git's worktree
+// bookkeeping stays clean. A folder that is not a git repo, or has no
+// worktrees folder, has nothing to unregister.
+func unregisterRepoWorktrees(out io.Writer, dir string) error {
+	repo := gitx.New(dir)
+	if !repo.IsRepo() {
+		return nil
+	}
+	root := filepath.Join(dir, ".good-vibes", "worktrees")
+	entries, err := os.ReadDir(root)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read .good-vibes/worktrees: %w", err)
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		worktree := filepath.Join(root, entry.Name())
+		if _, err := os.Lstat(filepath.Join(worktree, ".git")); err != nil {
+			continue
+		}
+		if err := repo.RemoveWorktree(worktree); err != nil {
+			return fmt.Errorf("unregister worktree %s: %w", entry.Name(), err)
+		}
+		writef(out, "unregistered %s\n", relSlash(dir, worktree))
+	}
+	return nil
+}
+
+// writeBinaryRemovalHints prints how to remove the binary itself. Uninstall
+// never deletes a package manager's file, because that breaks its metadata.
+func writeBinaryRemovalHints(out io.Writer) {
+	writef(out, "\nto remove the good-vibes binary:\n")
+	writef(out, "  Homebrew: brew uninstall good-vibes\n")
+	writef(out, "  Go:       rm \"$(command -v good-vibes)\"\n")
+	writef(out, "  mise:     mise uninstall good-vibes\n")
+}
+
+// userConfigDir returns the per-user config folder uninstall --all removes.
+func (c *command) userConfigDir() (string, error) {
+	if c.app.UserConfigDir != "" {
+		return c.app.UserConfigDir, nil
+	}
+	path, err := config.DefaultUserPath()
+	if err != nil {
+		return "", fmt.Errorf("find user config dir: %w", err)
+	}
+	return filepath.Dir(path), nil
+}
+
+// userCacheDir returns the per-user cache folder uninstall --all removes.
+func (c *command) userCacheDir() (string, error) {
+	if c.app.UserCacheDir != "" {
+		return c.app.UserCacheDir, nil
+	}
+	dir, err := os.UserCacheDir()
+	if err != nil {
+		return "", fmt.Errorf("find user cache dir: %w", err)
+	}
+	return filepath.Join(dir, "good-vibes"), nil
 }
 
 // applyManagedBlock strips the managed block from one file. It removes the file
@@ -484,7 +602,12 @@ func refuseActiveRuns(dir string) error {
 
 // planUninstall classifies every path init or update can write. It reads the
 // repo and writes nothing, so a dry run leaves every file and mtime unchanged.
-func planUninstall(dir string, cfg config.Config) (uninstallPlan, error) {
+// all moves .good-vibes/ from keep to remove, so its ignore entry can go too.
+func (c *command) planUninstall(
+	dir string,
+	cfg config.Config,
+	all bool,
+) (uninstallPlan, error) {
 	var plan uninstallPlan
 
 	if err := planConfigFiles(dir, &plan); err != nil {
@@ -508,13 +631,101 @@ func planUninstall(dir string, cfg config.Config) (uninstallPlan, error) {
 	if err := planManagedBlocks(dir, &plan); err != nil {
 		return uninstallPlan{}, err
 	}
+	if err := planKeptState(dir, cfg, all, &plan); err != nil {
+		return uninstallPlan{}, err
+	}
 	if err := planIgnoreEntries(dir, &plan); err != nil {
 		return uninstallPlan{}, err
 	}
-	if err := planKeptState(dir, cfg, &plan); err != nil {
+	return plan, nil
+}
+
+// planUserState classifies the state good-vibes keeps outside the repo: the
+// managed skill stubs in each harness folder and the user config and cache
+// folders. Files without the managed marker are kept and named.
+func (c *command) planUserState() (uninstallPlan, error) {
+	var plan uninstallPlan
+	home, err := c.app.Home()
+	if err != nil {
+		return uninstallPlan{}, fmt.Errorf("find home directory: %w", err)
+	}
+	for _, harness := range skillHarnessNames() {
+		root := filepath.Join(home, filepath.FromSlash(userSkillDirs[harness]))
+		info, err := os.Stat(root)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return uninstallPlan{}, fmt.Errorf("check %s: %w", root, err)
+		}
+		if !info.IsDir() {
+			continue
+		}
+		for _, skill := range templates.SkillNames() {
+			planUserStub(home, filepath.Join(root, templates.SkillName(skill), "SKILL.md"), &plan)
+			planUserStub(home, filepath.Join(root, templates.LegacyStubName(skill), "SKILL.md"), &plan)
+		}
+	}
+	configDir, err := c.userConfigDir()
+	if err != nil {
 		return uninstallPlan{}, err
 	}
+	cacheDir, err := c.userCacheDir()
+	if err != nil {
+		return uninstallPlan{}, err
+	}
+	planUserFolder(home, configDir, "user config", &plan)
+	planUserFolder(home, cacheDir, "user cache", &plan)
 	return plan, nil
+}
+
+// planUserStub classifies one user-level stub file by the managed marker. A
+// marker-less file belongs to the person and is reported, not removed.
+func planUserStub(home, path string, plan *uninstallPlan) {
+	state, _, err := stubStateAt(path)
+	if err != nil {
+		plan.Items = append(plan.Items, uninstallItem{
+			Path: displaySkillPath(home, path), Full: path, Kind: kindFile,
+			Action: actionKeep, Reason: err.Error(),
+		})
+		return
+	}
+	switch state {
+	case stubMissing:
+		return
+	case stubManaged:
+		plan.Items = append(plan.Items, uninstallItem{
+			Path: displaySkillPath(home, path), Full: path, Kind: kindFile,
+			Action: actionRemove, Reason: "managed skill stub",
+		})
+	case stubForeign:
+		plan.Items = append(plan.Items, uninstallItem{
+			Path: displaySkillPath(home, path), Full: path, Kind: kindFile,
+			Action: actionKeep, Reason: "not managed by good-vibes",
+		})
+	}
+}
+
+// planUserFolder lists a user config or cache folder when it is present.
+func planUserFolder(home, path, reason string, plan *uninstallPlan) {
+	info, err := os.Stat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return
+	}
+	if err != nil {
+		plan.Items = append(plan.Items, uninstallItem{
+			Path: displaySkillPath(home, path), Full: path, Kind: kindDir,
+			Action: actionKeep, Reason: err.Error(),
+		})
+		return
+	}
+	if !info.IsDir() {
+		return
+	}
+	plan.Items = append(plan.Items, uninstallItem{
+		Path: displaySkillPath(home, path), Full: path, Kind: kindDir,
+		Action: actionRemove, Reason: reason,
+	})
 }
 
 // planConfigFiles classifies good-vibes.toml and rumdl.toml. An edited config is
@@ -944,6 +1155,13 @@ func planIgnoreEntries(dir string, plan *uninstallPlan) error {
 		ignored := filepath.Join(dir, filepath.FromSlash(covered))
 		_, statErr := os.Lstat(ignored)
 		if statErr == nil {
+			if plannedForRemoval(plan, covered) {
+				plan.Items = append(plan.Items, uninstallItem{
+					Path: line, Kind: kindIgnore, Action: actionRemove,
+					Reason: "path " + covered + " is removed by this plan",
+				})
+				continue
+			}
 			plan.Items = append(plan.Items, uninstallItem{
 				Path: line, Kind: kindIgnore, Action: actionKeep,
 				Reason: "still covers " + covered,
@@ -958,6 +1176,25 @@ func planIgnoreEntries(dir string, plan *uninstallPlan) error {
 		})
 	}
 	return nil
+}
+
+// plannedForRemoval reports whether a path that still exists on disk is
+// already slated for removal by another planned item.
+func plannedForRemoval(plan *uninstallPlan, covered string) bool {
+	for _, item := range plan.Items {
+		if item.Action != actionRemove {
+			continue
+		}
+		switch item.Kind {
+		case kindFile, kindDir, kindLink:
+		default:
+			continue
+		}
+		if strings.TrimSuffix(item.Path, "/") == covered {
+			return true
+		}
+	}
+	return false
 }
 
 // knownIgnoreSections maps each good-vibes section header to the entries init
@@ -976,12 +1213,17 @@ func knownIgnoreSections() map[string][]string {
 }
 
 // planKeptState names the runtime state and person-owned folders uninstall
-// leaves behind by default.
-func planKeptState(dir string, cfg config.Config, plan *uninstallPlan) error {
+// leaves behind by default. all moves .good-vibes/ to the remove list.
+func planKeptState(dir string, cfg config.Config, all bool, plan *uninstallPlan) error {
 	if exists(dir, ".good-vibes") {
+		action := actionKeep
+		reason := "run history and worktrees; pass --all to remove"
+		if all {
+			action = actionRemove
+			reason = "run history and worktrees; worktrees are unregistered first"
+		}
 		plan.Items = append(plan.Items, uninstallItem{
-			Path: ".good-vibes", Kind: kindDir, Action: actionKeep,
-			Reason: "run history and worktrees; pass --all to remove",
+			Path: ".good-vibes", Kind: kindDir, Action: action, Reason: reason,
 		})
 	}
 	if exists(dir, "good-vibes.local.toml") {

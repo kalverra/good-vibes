@@ -53,7 +53,12 @@ type App struct {
 	Stderr     io.Writer
 	Environ    []string
 	UserConfig string
-	Getwd      func() (string, error)
+	// UserConfigDir and UserCacheDir override the per-user folders uninstall
+	// --all removes. Empty uses the folder that holds DefaultUserPath and
+	// os.UserCacheDir()/good-vibes.
+	UserConfigDir string
+	UserCacheDir  string
+	Getwd         func() (string, error)
 	// Home returns the user's home directory for the user-level skill install.
 	// Nil uses os.UserHomeDir. Tests inject a temp home.
 	Home func() (string, error)

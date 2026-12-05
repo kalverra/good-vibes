@@ -90,7 +90,7 @@ type uninstallItem struct {
 
 type uninstallPlan struct{ Items []uninstallItem }
 
-func planUninstall(dir string, cfg config.Config) (uninstallPlan, error)
+func (c *command) planUninstall(dir string, cfg config.Config, all bool) (uninstallPlan, error)
 func applyUninstall(out io.Writer, dir string, items []uninstallItem) error
 ```
 
@@ -187,12 +187,13 @@ When `--all` is passed:
 - **Repo runtime state.** Inside a repo, `.good-vibes/` moves from keep to remove. Before deleting `.good-vibes/`, apply
   unregisters each stopped worktree under `.good-vibes/worktrees/` via `gitx` (followed by `git worktree prune`) so
   git's worktree bookkeeping stays clean. Because `.good-vibes/` is gone after apply, its `.gitignore` entry is dropped
-  too.
+  too: the plan already knows the folder is slated for removal, so the entry is listed as remove rather than kept.
 - **User-level skill stubs.** Every harness folder in `userSkillDirs` that exists is scanned with the same managed
   marker rule as `skills remove`. Managed `gv-*` and legacy `good-vibes-*` stubs are removed and empty folders pruned;
   foreign files are kept and reported.
-- **User config and cache.** The user config directory (`os.UserConfigDir()/good-vibes`) and user cache directory
-  (`os.UserCacheDir()/good-vibes`) are listed in the plan and removed when present.
+- **User config and cache.** The user config directory (the folder holding `config.DefaultUserPath`) and user cache
+  directory (`os.UserCacheDir()/good-vibes`) are listed in the plan and removed when present. Tests inject both through
+  `App.UserConfigDir` and `App.UserCacheDir` so no test touches the real user folders.
 - **Outside a repo.** `good-vibes uninstall --all` still works outside a git repo: it skips the repo plan and cleans
   user-level stubs, config, and cache.
 - **Binary removal hints.** After apply (or in `--dry-run` output), `--all` prints the one-line commands to remove the
@@ -334,7 +335,7 @@ cache cleanup, and running outside a git repo)
 Risk: high (deletes `.good-vibes/` worktrees, run history, and user-level config/cache outside the repo; guarded by
 active-run refusal, dry-run preview, confirmation, and temp-dir fixture tests)
 
-- [ ] Add `--all` to `good-vibes uninstall`: extend the plan and apply steps to unregister stopped worktrees under
+- [x] Add `--all` to `good-vibes uninstall`: extend the plan and apply steps to unregister stopped worktrees under
       `.good-vibes/worktrees/` and remove `.good-vibes/`, remove managed user-level skill stubs across harness folders
       (keeping foreign files), remove user config and cache directories, allow `--all` outside a git repo, and print the
       Homebrew, Go, and `mise` binary removal commands; test `--all` with `--dry-run`, stopped worktrees, user stubs,
