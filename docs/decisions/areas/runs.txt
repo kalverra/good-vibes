@@ -4,6 +4,7 @@
 
 ## Live
 
+- [Count every final-gate round in a run's cost](../runs/count-final-gate-spend.md) (2026-12-05): Keep the final gate's spend in the saved gate state and price cache writes by their real lifetime, so a run's reported cost matches what its harnesses billed.
 - [Type the commits and pull requests good-vibes writes](../runs/conventional-commits.md) (2026-12-03): Give run commits and the pull request titles good-vibes writes a best-effort Conventional Commits header, so a reader of history, including a squash-merged main branch, sees what kind of change landed.
 - [Give the start and resume plans one set of inputs](../runs/start-plan-inputs.md) (2026-12-01): The orchestrator gathers the start plan's inputs in one function and reads the harness and model facts through one machine port, so the start screen, `--no-pick`, `--print`, and the resume preview share their inputs, not only their plan.
 - [Move the Ship recipe and landing out of cli](../runs/landing-module.md) (2026-11-30): Move the Ship recipe, landing recovery, and the ship outcome out of cli into one ship module with one entry per caller.

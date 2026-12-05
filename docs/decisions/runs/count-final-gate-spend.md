@@ -1,4 +1,77 @@
-# Close-out
+---
+id: adr-count-final-gate-spend
+title: Count every final-gate round in a run's cost
+type: decision
+summary: Keep the final gate's spend in the saved gate state and price cache writes by their real lifetime, so a run's reported cost matches what its harnesses billed.
+area: runs
+touched:
+    - internal/harness
+    - internal/orchestrate
+    - internal/pricing
+    - internal/runner
+related:
+    - herdr
+    - implement-sessions
+    - run-state
+closed: "2026-12-05"
+---
+
+# Count every final-gate round in a run's cost
+
+## Context
+
+The `hold-blocked-turns` run (2026-12-05) reported $3.49 of Opus spend. Its Claude transcripts add up to about $13.40.
+The 9 final-gate rounds ran across three orchestrator processes, because the run stopped twice on its round budget and
+was resumed. The final gate keeps its running total in memory, so each restart begins at zero. The `final` checkpoint
+counted only rounds 7 to 9: 3.02M of 9.32M reviewer cache-read tokens and 1.36M of 3.47M docs-pass tokens. The final
+worker's spend is undercounted the same way.
+
+The price was also wrong. Claude Code wrote every cache entry with the 1-hour lifetime, which costs twice the input
+price. The catalog prices every cache write at the 5-minute rate. In this run, cache writes were 1.14M tokens, $9.14 of
+the real total.
+
+A cost report that is a quarter of the real bill hides the problems it exists to show.
+
+## Goals and non-goals
+
+Goals:
+
+- A run's checkpoints, summary, and status report the same spend as its harness transcripts, across any number of
+  restarts.
+- A cache write is priced by its lifetime when the harness reports it.
+
+Non-goals:
+
+- Reducing the spend. `converge-review-loop` does that.
+- Changing how task and phase checkpoints count usage. They already save it per checkpoint.
+
+## Decision
+
+Save the final gate's running spend in the gate's saved state, the way its round and verdicts are saved, and add each
+round to it. Split cache-write tokens by lifetime when a harness reports the split, and price each part at its own rate,
+falling back to today's single rate.
+
+```mermaid
+flowchart LR
+  subgraph Before
+    B1[gate total in memory] -->|restart| B2[total starts at zero]
+    B3[cache writes] --> B4[one write price]
+  end
+  subgraph After
+    A1[gate total in saved gate state]:::new -->|restart| A2[total carries on]
+    A3[cache writes split by lifetime]:::new --> A4[5-minute and 1-hour prices]:::new
+  end
+  classDef new stroke-width:3px
+```
+
+Recomputing spend at the end from every transcript would also work. But it would duplicate the ledger reading each turn
+already does, and it would fail for a harness whose session files are gone.
+
+**Why `low` complexity.** It adds one saved field beside the gate's existing round state and one split in the usage
+parse. Both follow patterns already in the code.
+
+**Why `low` risk.** A mistake changes a reported number, never a run's result, and transcript fixtures with known totals
+test both parts.
 
 ## Overview
 
@@ -77,3 +150,8 @@ flowchart LR
   transcript totals and the run summary.
 - Decide whether a first-review approval on a checkpoint-less run should land its spend on the summary checkpoint, or
   whether that state is unreachable enough to leave alone.
+
+## Docs checked
+
+- docs/concepts/implement-sessions.md — still true: it covers harness adapters and the picker's models.dev prices (input/output per million, cache and tier detail). The diff adds `Usage.CacheWrite1hTokens`, `Price.CacheWrite1h`, and a `Tokens` argument to `Estimate`, all of which feed run costing only. The picker's `Compact` and `Detail` output is unchanged, and the doc never describes cache-write pricing or the Claude ledger fields. (docs:claude@claude-sonnet-5-5)
+- docs/guides/herdr.md — still true: it says a harness with tokens but no cost, such as Claude Code, is priced from the models.dev catalog from each turn's delta. The runner still does that; it now also subtracts the 1-hour cache-write count and prices it at its own rate, which refines the number without changing the described flow. The telemetry paragraph lists the rollup sources as checkpointed work, unlanded lanes, and any open in-flight turn. It is not exhaustive (it already leaves out the close-out turn), and `docs/reference/run-state.md` owns the full list and was updated in this change. (docs:claude@claude-sonnet-5-5)
