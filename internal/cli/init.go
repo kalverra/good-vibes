@@ -218,11 +218,7 @@ func (w *initWriter) writeHighLevelDocs(cfg config.Config) error {
 		} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return fmt.Errorf("check %s: %w", path, err)
 		}
-		content, err := templates.Render(doc.Template, templates.Data{
-			ID:    name,
-			Title: titleFromSlug(name),
-			Type:  name,
-		})
+		content, err := templates.HighLevelStarter(name, doc.Template)
 		if err != nil {
 			return fmt.Errorf("render docs.high_level.%s template: %w", name, err)
 		}

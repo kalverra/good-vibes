@@ -19,6 +19,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/gitx"
 	"github.com/kalverra/good-vibes/internal/lens"
 	"github.com/kalverra/good-vibes/internal/managed"
+	"github.com/kalverra/good-vibes/internal/templates"
 )
 
 const (
@@ -1089,6 +1090,101 @@ func TestCheckHighLevelArchitectureGuard(t *testing.T) {
 	findings, err = check.All(store, opts)
 	require.NoError(t, err)
 	assert.Empty(t, highLevelFindings(findings), "an accepted amending change unlocks the doc")
+}
+
+func TestCheckHighLevelStarterGuard(t *testing.T) {
+	t.Parallel()
+	starter, err := templates.HighLevelStarter("architecture", "architecture.md")
+	require.NoError(t, err)
+	root := t.TempDir()
+	initGitRepo(t, root)
+	require.NoError(t, fsx.WriteFile(filepath.Join(root, "ARCHITECTURE.md"), starter))
+	commitAll(t, root)
+
+	cfg := config.Config{Docs: config.DocsConfig{
+		Root: "docs",
+		HighLevel: map[string]config.HighLevelDoc{
+			"architecture": {
+				Path:     "ARCHITECTURE.md",
+				Template: "architecture.md",
+				Guard:    config.GuardFile,
+			},
+		},
+	}}
+	store := change.NewStore(filepath.Join(root, "changes"))
+	_, err = store.Create("fill", []byte(proposal("proposed", "")))
+	require.NoError(t, err)
+
+	opts := check.Options{
+		ProjectDir: root,
+		Config:     cfg,
+		Changed:    map[string]bool{"ARCHITECTURE.md": true},
+	}
+	fill := []byte("# Architecture\n\n## Overview\n\nThe real system.\n")
+	require.NoError(t, fsx.WriteFile(filepath.Join(root, "ARCHITECTURE.md"), fill))
+	findings, err := check.All(store, opts)
+	require.NoError(t, err)
+	assert.Empty(t, highLevelFindings(findings), "the first fill of a starter is free")
+
+	commitAll(t, root)
+	require.NoError(t, fsx.WriteFile(filepath.Join(root, "ARCHITECTURE.md"),
+		[]byte("# Architecture\n\n## Overview\n\nv2\n")))
+	findings, err = check.All(store, opts)
+	require.NoError(t, err)
+	blocked := highLevelFindings(findings)
+	require.Len(t, blocked, 1, "an edit after the fill is committed is guarded")
+	assert.Contains(t, blocked[0].Message, "architecture")
+
+	require.NoError(t, fsx.WriteFile(
+		filepath.Join(root, "changes", "fill", change.ProposalFile),
+		[]byte(proposal("accepted", "amends:\n  - architecture\n"+acceptedMeta)),
+	))
+	findings, err = check.All(store, opts)
+	require.NoError(t, err)
+	assert.Empty(t, highLevelFindings(findings), "an accepted amending change unlocks the fill")
+
+	require.NoError(t, fsx.WriteFile(
+		filepath.Join(root, "changes", "fill", change.ProposalFile),
+		[]byte(proposal("proposed", "")),
+	))
+	require.NoError(t, os.Remove(filepath.Join(root, "ARCHITECTURE.md")))
+	findings, err = check.All(store, opts)
+	require.NoError(t, err)
+	assert.Len(t, highLevelFindings(findings), 1, "deleting a committed fill is guarded")
+}
+
+func TestCheckHighLevelStarterMissingAtHead(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	initGitRepo(t, root)
+	require.NoError(t, fsx.WriteFile(filepath.Join(root, "README.md"), []byte("# Demo\n")))
+	commitAll(t, root)
+
+	cfg := config.Config{Docs: config.DocsConfig{
+		Root: "docs",
+		HighLevel: map[string]config.HighLevelDoc{
+			"architecture": {
+				Path:     "ARCHITECTURE.md",
+				Template: "architecture.md",
+				Guard:    config.GuardFile,
+			},
+		},
+	}}
+	store := change.NewStore(filepath.Join(root, "changes"))
+	_, err := store.Create("fill", []byte(proposal("proposed", "")))
+	require.NoError(t, err)
+	require.NoError(t, fsx.WriteFile(
+		filepath.Join(root, "ARCHITECTURE.md"),
+		[]byte("# Architecture\n\n## Overview\n\nThe real system.\n"),
+	))
+
+	findings, err := check.All(store, check.Options{
+		ProjectDir: root,
+		Config:     cfg,
+		Changed:    map[string]bool{"ARCHITECTURE.md": true},
+	})
+	require.NoError(t, err)
+	assert.Empty(t, highLevelFindings(findings), "a file missing at HEAD is a starter")
 }
 
 func TestCheckHighLevelReadmeGuard(t *testing.T) {

@@ -128,6 +128,15 @@ ADR under `docs/decisions/<area>/`.
 `docs/`. They describe the system as it is now, not its history. `README.md`, `ARCHITECTURE.md`, and `GLOSSARY.md` sit
 outside the tree but are living docs too.
 
+## Starter doc
+
+A high-level doc whose committed copy is missing or still matches the template its `[docs.high_level.<name>]` table
+names. The guard skips a starter doc, so `init` can write `ARCHITECTURE.md` and the first real fill needs no accepted
+change that amends it. Whitespace is ignored, so a reflow or CRLF does not end the exemption. Once a filled copy is
+committed, the doc is guarded like any other.
+
+_Avoid:_ template doc, placeholder doc
+
 ## Doc budget
 
 A doc type's limits on a doc's written lines, inline code spans per 100 written lines, and fence languages. Zero and an

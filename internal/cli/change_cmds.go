@@ -62,7 +62,7 @@ good-vibes propose review-rename --breaking "Rename [review] to [reviews], or ru
 				return err
 			}
 			if title == "" {
-				title = titleFromSlug(slug)
+				title = templates.TitleFromSlug(slug)
 			}
 			dependencies, err := normalizeDependsOn(dependsOn)
 			if err != nil {
@@ -379,7 +379,7 @@ func (c *command) writeOrConfirmDesign(
 	case errors.Is(err, fs.ErrNotExist):
 		title := markdown.Title(proposal.Body)
 		if title == "" {
-			title = titleFromSlug(ch.Slug)
+			title = templates.TitleFromSlug(ch.Slug)
 		}
 		lenses, err := lens.Load(dir, cfg)
 		if err != nil {
@@ -841,16 +841,4 @@ func writeGroupLanes(out io.Writer, view *runview.View) {
 		}
 		writef(out, "\n")
 	}
-}
-
-// titleFromSlug turns "rate-limit-api" into "Rate Limit Api".
-func titleFromSlug(slug string) string {
-	words := strings.Split(slug, "-")
-	for i, word := range words {
-		if word == "" {
-			continue
-		}
-		words[i] = strings.ToUpper(word[:1]) + word[1:]
-	}
-	return strings.Join(words, " ")
 }

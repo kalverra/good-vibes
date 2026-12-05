@@ -771,11 +771,7 @@ func planHighLevelDocs(dir string, cfg config.Config, plan *uninstallPlan) error
 		if doc.Path == "" || doc.Template == "" {
 			continue
 		}
-		want, err := templates.Render(doc.Template, templates.Data{
-			ID:    name,
-			Title: titleFromSlug(name),
-			Type:  name,
-		})
+		want, err := templates.HighLevelStarter(name, doc.Template)
 		if err != nil {
 			return fmt.Errorf("render docs.high_level.%s template: %w", name, err)
 		}

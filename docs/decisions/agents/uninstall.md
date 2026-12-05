@@ -147,18 +147,19 @@ flowchart LR
 ## Implementation notes
 
 - The design named `os.UserConfigDir()/good-vibes` as the user config folder. The binary actually reads the folder that
-  holds `config.DefaultUserPath`, which is `~/.config/good-vibes` on macOS. Uninstall follows the binary, not the design.
+  holds `config.DefaultUserPath`, which is `~/.config/good-vibes` on macOS. Uninstall follows the binary, not the
+  design.
 - The plan signature changed shape. `planUninstall` is a method that takes `all`, and `planUserState` builds the
   user-level items, because those need the app's home, config, and cache seams. User-level items carry an absolute
   `Full` path so one apply loop covers repo and user state.
 - Repo skills are compared by the managed body, ignoring the version stamp, matching `managed.Inspect`. A skill copied
   from a different release whose text is unchanged is therefore removed rather than asked about.
-- Site files are checked against every embedded starter and a shared path is listed once, so `.github/workflows/docs.yml`
-  is removed regardless of which starter wrote it.
+- Site files are checked against every embedded starter and a shared path is listed once, so
+  `.github/workflows/docs.yml` is removed regardless of which starter wrote it.
 - `pruneUninstallDirs` prunes every empty ancestor of a removed path, not only the changes, docs, and skill folders.
   Nested starter folders such as `layouts/_default/_markup` and `.github/workflows` disappear with the files.
-- Block stripping cannot tell the blank line init added before the block from a blank line the person wrote at the end of
-  their file. A person `AGENTS.md` or `CLAUDE.md` that ended in an extra blank line comes back one line shorter.
+- Block stripping cannot tell the blank line init added before the block from a blank line the person wrote at the end
+  of their file. A person `AGENTS.md` or `CLAUDE.md` that ended in an extra blank line comes back one line shorter.
 - `CLAUDE.md` has no init heading, so a block-only `CLAUDE.md` is removed while one with any other text is kept. A file
   with a single marker is reported in the plan and left untouched; the rest of the plan still applies.
 - Ignore entries are re-checked for existence at apply time as well as plan time, so the "path is gone" rule holds even
@@ -186,4 +187,8 @@ flowchart LR
 
 ## Docs checked
 
-- docs/guides/docs-site.md — still true: the only change in `internal/cli/init.go` is the new `stripManagedBlock` helper, which only `uninstall` calls. `init --site`, the starter files, the ignore entries, and the `--force` skip behavior are unchanged. The guide's "never rewrites them" line is about `update`, and uninstall does not change it. The `uninstall` command is documented in `docs/reference/commands.md`, so the guide does not need to repeat it. (docs:claude@claude-sonnet-5-5)
+- docs/guides/docs-site.md — still true: the only change in `internal/cli/init.go` is the new `stripManagedBlock`
+  helper, which only `uninstall` calls. `init --site`, the starter files, the ignore entries, and the `--force` skip
+  behavior are unchanged. The guide's "never rewrites them" line is about `update`, and uninstall does not change it.
+  The `uninstall` command is documented in `docs/reference/commands.md`, so the guide does not need to repeat it.
+  (docs:claude@claude-sonnet-5-5)

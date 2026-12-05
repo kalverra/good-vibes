@@ -114,6 +114,28 @@ func Render(name string, data Data) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
+// TitleFromSlug turns "rate-limit-api" into "Rate Limit Api".
+func TitleFromSlug(slug string) string {
+	words := strings.Split(slug, "-")
+	for i, word := range words {
+		if word == "" {
+			continue
+		}
+		words[i] = strings.ToUpper(word[:1]) + word[1:]
+	}
+	return strings.Join(words, " ")
+}
+
+// HighLevelStarter renders the configured starter for one high-level doc. Init
+// writes it and the guard compares against it, so the two cannot disagree.
+func HighLevelStarter(name, templateName string) ([]byte, error) {
+	return Render(templateName, Data{
+		ID:    name,
+		Title: TitleFromSlug(name),
+		Type:  name,
+	})
+}
+
 // Names lists every embedded template.
 func Names() []string {
 	var names []string

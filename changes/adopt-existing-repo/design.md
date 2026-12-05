@@ -278,7 +278,7 @@ the same starter)
 
 Risk: medium (a wrong match lets a guarded doc change without a person; fixture tests on real git repos cover it)
 
-- [ ] Add `templates.HighLevelStarter` and move `TitleFromSlug` into `templates`; make `init` render high-level docs
+- [x] Add `templates.HighLevelStarter` and move `TitleFromSlug` into `templates`; make `init` render high-level docs
   through it; add `docs.IsStarter` and have `docs.GuardOnDisk` skip a doc whose `before` is absent or matches its
   rendered starter ignoring whitespace, with docs, check, and final gate tests for every guard case in Verification.
   Update the guard text in `docs/reference/change-files.md` and the high-level docs section of

@@ -137,12 +137,14 @@ amends: [readme, architecture, glossary]
 
 The list is how a person accepts an edit to a guarded page. `good-vibes check` fails an edit to `README.md` or
 `ARCHITECTURE.md` (`guard = "file"`) that no accepted change amends, and the same for a change to or removal of a
-`GLOSSARY.md` term (`guard = "entries"`). Adding a glossary term is free; amending `readme` is for changes that alter
-the project's top-level overview, positioning, or quickstart. A `proposed` or `rejected` change does not unlock a doc,
-even with `flow.require_accept` off: the guard exists to require a person. The rule runs under `--fast` too, so the
-pre-commit hook catches a session-style edit. `good-vibes propose <slug> --amends architecture,glossary` writes the
-list, and it can be edited by hand at any point. `check` reports an `amends` error for a name that is not a configured
-high-level doc.
+`GLOSSARY.md` term (`guard = "entries"`). A [starter doc](config.md#high-level-docs) is the exception: while the
+committed copy is missing or still matches the template `init` rendered, the guard skips it, so the first real fill
+needs no `amends`. Once a filled copy is committed, the guard applies to every edit. Adding a glossary term is free;
+amending `readme` is for changes that alter the project's top-level overview, positioning, or quickstart. A `proposed`
+or `rejected` change does not unlock a doc, even with `flow.require_accept` off: the guard exists to require a person.
+The rule runs under `--fast` too, so the pre-commit hook catches a session-style edit.
+`good-vibes propose <slug> --amends architecture,glossary` writes the list, and it can be edited by hand at any point.
+`check` reports an `amends` error for a name that is not a configured high-level doc.
 
 ### `area`
 

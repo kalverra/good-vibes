@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/markdown"
+	"github.com/kalverra/good-vibes/internal/templates"
 )
 
 // Entry is one term in an entries-guarded doc. Body is the definition with
@@ -111,11 +113,23 @@ func Guard(name string, cfg config.HighLevelDoc, before, after []byte, allowed b
 	}
 }
 
+// IsStarter reports whether before is absent or still holds the starter its
+// doc template renders, once whitespace is ignored. A rumdl reflow or CRLF line
+// endings leave the doc a starter; any real content ends the exemption.
+func IsStarter(before, starter []byte) bool {
+	if len(before) == 0 {
+		return true
+	}
+	return slices.EqualFunc(bytes.Fields(before), bytes.Fields(starter), bytes.Equal)
+}
+
 // GuardOnDisk applies a configured guard to a doc whose after copy lives on
 // disk. The caller reads before from the revision it is comparing against. A
-// missing after copy counts as empty content, so a deleted doc compares as all
-// removals. Reading both sides here keeps check and the final gate on one load
-// path as well as one rule.
+// starter doc is skipped until its first real fill: before is absent or still
+// matches the configured template once whitespace is ignored. A doc with no
+// template has no starter and is always guarded. A missing after copy counts as
+// empty content, so a deleted doc compares as all removals. Reading both sides
+// here keeps check and the final gate on one load path as well as one rule.
 func GuardOnDisk(
 	name string,
 	cfg config.HighLevelDoc,
@@ -123,6 +137,19 @@ func GuardOnDisk(
 	afterPath string,
 	allowed bool,
 ) (Violation, bool, error) {
+	if cfg.Template != "" {
+		starter, err := templates.HighLevelStarter(name, cfg.Template)
+		if err != nil {
+			return Violation{}, false, fmt.Errorf(
+				"render docs.high_level.%s starter: %w",
+				name,
+				err,
+			)
+		}
+		if IsStarter(before, starter) {
+			return Violation{}, false, nil
+		}
+	}
 	after, err := os.ReadFile(afterPath) //nolint:gosec // path comes from config
 	if errors.Is(err, fs.ErrNotExist) {
 		after = nil

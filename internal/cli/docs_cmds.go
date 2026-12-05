@@ -993,7 +993,7 @@ good-vibes docs template reference --id retry-policy > docs/reference/retry-poli
 				return errors.New("--id is required")
 			}
 			if title == "" {
-				title = titleFromSlug(id)
+				title = templates.TitleFromSlug(id)
 			}
 			content, err := templates.Render(templates.DocFile(docType.Template), templates.Data{
 				ID:    id,

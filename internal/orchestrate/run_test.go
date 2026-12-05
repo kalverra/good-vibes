@@ -24,6 +24,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/herdr"
 	"github.com/kalverra/good-vibes/internal/markdown"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
+	"github.com/kalverra/good-vibes/internal/templates"
 	"github.com/kalverra/good-vibes/internal/testkit"
 )
 
@@ -2466,6 +2467,35 @@ func TestRunFinalGateBlocksGuardedDocEdit(t *testing.T) {
 		readDesign(t, filepath.Join(runWorktree(t, dir), "GLOSSARY.md")),
 		"the fix turn restored the term",
 	)
+}
+
+func TestRunFinalGateAllowsStarterDocFill(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	cfg.Implement.Final.Verify = gateConfig("true")
+	starter, err := templates.HighLevelStarter("architecture", "architecture.md")
+	require.NoError(t, err)
+	require.NoError(t, fsx.WriteFile(filepath.Join(dir, "ARCHITECTURE.md"), starter))
+	gitRun(t, dir, "add", "ARCHITECTURE.md")
+	gitRun(t, dir, "commit", "-q", "-m", "add architecture starter")
+
+	fill := "# Architecture\n\n## Overview\n\nThe real system.\n"
+	fake := &fakeHarness{}
+	fake.onWorker = func(_ *fakeHarness, req harness.Request) error {
+		if req.Step.Kind != orchestrate.StepTask {
+			return nil
+		}
+		return fsx.WriteFile(filepath.Join(req.Dir, "ARCHITECTURE.md"), []byte(fill))
+	}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+	require.NotNil(t, run.Gate)
+	assert.Equal(t, orchestrate.GateStageApproved, run.Gate.Stage)
+	assert.Zero(t, run.Gate.Round, "the first fill of a starter is not a guarded edit")
+	assert.Equal(t, 2, fake.workerCount(), "two tasks; no final fix turn")
+	assert.Equal(t, fill, readDesign(t, filepath.Join(runWorktree(t, dir), "ARCHITECTURE.md")))
 }
 
 func TestRunFinalGateAllowsGlossaryEntryAddition(t *testing.T) {
