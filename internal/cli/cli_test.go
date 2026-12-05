@@ -644,6 +644,23 @@ func TestProposePrintsDeclaredAreas(t *testing.T) {
 	assert.Contains(t, out, "Orchestrated runs and their worktrees.")
 }
 
+func TestProposeAreaListOnlyWhenUndeclared(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	writeTestFile(t, h.path("good-vibes.toml"),
+		"[docs.areas.herdr]\nsummary = \"The Herdr app and its core.\"\n"+
+			"[docs.areas.runs]\nsummary = \"Orchestrated runs and their worktrees.\"\n")
+
+	declared := h.mustRun("propose", "declared", "--area", "herdr")
+	assert.NotContains(t, declared, "areas:")
+	assert.NotContains(t, declared, "The Herdr app and its core.")
+
+	undeclared := h.mustRun("propose", "undeclared", "--area", "nope")
+	assert.Contains(t, undeclared, "areas:")
+	assert.Contains(t, undeclared, "The Herdr app and its core.")
+}
+
 func TestProposeWithoutAreasPrintsNoList(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

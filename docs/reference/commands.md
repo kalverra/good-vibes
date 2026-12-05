@@ -776,7 +776,8 @@ remote HEAD and falls back to relative paths offline; pr may query the remote an
 `good-vibes propose <slug> [--amends <name>] [--area <name>] [--breaking <name>] [--depends-on <name>] [--replaces <name>] [--ticket <name>] [--title <name>]`
 
 Writes changes/<slug>/proposal.md. Fill in Why, Problem, and Decision before asking for acceptance. When the project
-declares ADR areas, the declared names and their summaries print after the new file.
+declares ADR areas and --area is empty or names an undeclared area, the declared names and their summaries print after
+the new file.
 
 --breaking records one sentence naming the user-visible break and what to do about it. A set value marks the change
 breaking for the ADR and release notes, and check reports a breaking error when the note is not one plain sentence under
@@ -796,10 +797,11 @@ doc.
 
 `--area hedr` writes `area: hedr` into the scaffolded front matter. The name must be lowercase letters, digits, and
 hyphens; `check` reports an `area` error when the repo declares areas and the proposal has none or names an undeclared
-one. After it writes the file, propose prints each declared area with its summary, so the author can pick one; a repo
-with no declared areas prints nothing extra. `--replaces herdr-panel` writes `replaces: [herdr-panel]`, the closed
-changes whose ADRs this change supersedes. `check` reports a `replaces` error for an invalid slug, a duplicate, the
-change itself, or a slug with no ADR in the decisions folder.
+one. After it writes the file, propose prints each declared area with its summary when `--area` is empty or names an
+undeclared area, so the author can pick one; a repo with no declared areas prints nothing extra.
+`--replaces herdr-panel` writes `replaces: [herdr-panel]`, the closed changes whose ADRs this change supersedes. `check`
+reports a `replaces` error for an invalid slug, a duplicate, the change itself, or a slug with no ADR in the decisions
+folder.
 
 propose and design add a section for each configured lens that applies to that stage: after `## Decision` in a proposal
 and before `## TODO` in a design. A lens whose guidance file fails to load stops the command before it writes anything.

@@ -39,8 +39,9 @@ func (c *command) proposeCmd() *cobra.Command {
 		Use:   "propose <slug>",
 		Short: "Scaffold a proposal",
 		Long: "Writes changes/<slug>/proposal.md. Fill in Why, Problem, and Decision\n" +
-			"before asking for acceptance. When the project declares ADR areas, the\n" +
-			"declared names and their summaries print after the new file.\n\n" +
+			"before asking for acceptance. When the project declares ADR areas and\n" +
+			"--area is empty or names an undeclared area, the declared names and their\n" +
+			"summaries print after the new file.\n\n" +
 			"--breaking records one sentence naming the user-visible break and what to do about it. A set value marks the\n" +
 			"change breaking for the ADR and release notes, and check reports a breaking error when the note is not one\n" +
 			"plain sentence under docs.lint.summary_max characters.",
@@ -105,7 +106,7 @@ good-vibes propose review-rename --breaking "Rename [review] to [reviews], or ru
 				return err
 			}
 			writef(c.app.Stdout, "created %s\n", relative(dir, created.ProposalPath()))
-			if err := writeDeclaredAreas(c.app.Stdout, loaded.Config.Docs); err != nil {
+			if err := writeDeclaredAreas(c.app.Stdout, loaded.Config.Docs, area); err != nil {
 				return err
 			}
 			if !hasRepoSkill(dir, "propose") {
@@ -131,9 +132,15 @@ good-vibes propose review-rename --breaking "Rename [review] to [reviews], or ru
 }
 
 // writeDeclaredAreas lists the declared ADR areas and their summaries after a
-// proposal is scaffolded, so its author can pick one with --area. A project
-// with no areas prints nothing.
-func writeDeclaredAreas(w io.Writer, docsCfg config.DocsConfig) error {
+// proposal is scaffolded, so its author can pick one with --area. It prints
+// nothing when --area already names a declared area, or when the project
+// declares no areas.
+func writeDeclaredAreas(w io.Writer, docsCfg config.DocsConfig, area string) error {
+	if area != "" {
+		if _, ok := docsCfg.Areas[area]; ok {
+			return nil
+		}
+	}
 	names := docsCfg.AreaNames()
 	if len(names) == 0 {
 		return nil
