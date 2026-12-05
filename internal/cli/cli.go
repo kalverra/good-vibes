@@ -277,18 +277,49 @@ func projectRoot(cwd string) string {
 	if err != nil {
 		return cwd
 	}
+	// Git reports a symlink-resolved top-level while the working directory may
+	// not be, so resolve both before comparing. Walking the original path keeps
+	// command output in the caller's path form, but the containment check stops
+	// the walk at the repo. Without it a /var path against /private/var never
+	// matches the top-level and climbs into the folder above the repo, where a
+	// stray config could be adopted.
+	resolvedTop := resolveSymlinks(top)
 	for dir := cwd; ; dir = filepath.Dir(dir) {
+		resolvedDir := resolveSymlinks(dir)
+		if !withinDir(resolvedTop, resolvedDir) {
+			return top
+		}
 		if _, err := os.Stat(filepath.Join(dir, config.ProjectFile)); err == nil {
 			return dir
 		}
-		if filepath.Clean(dir) == filepath.Clean(top) {
-			return top
+		if resolvedDir == resolvedTop {
+			return dir
 		}
 		parent := filepath.Dir(dir)
 		if parent == dir {
 			return top
 		}
 	}
+}
+
+// withinDir reports whether dir is parent or a folder below it.
+func withinDir(parent, dir string) bool {
+	rel, err := filepath.Rel(parent, dir)
+	if err != nil {
+		return false
+	}
+	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
+}
+
+// resolveSymlinks returns p with symlinks resolved, or p unchanged when it
+// cannot be resolved. The fallback keeps a missing path from becoming an
+// empty project root.
+func resolveSymlinks(p string) string {
+	resolved, err := filepath.EvalSymlinks(p)
+	if err != nil {
+		return p
+	}
+	return resolved
 }
 
 // load merges config and enforces min_version. It also returns the project dir.

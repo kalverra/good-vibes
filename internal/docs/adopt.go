@@ -32,6 +32,17 @@ type Adopted struct {
 	Summary    string
 }
 
+// Skipped is one doc `docs adopt` left alone, and why. A malformed block must
+// be fixed by hand because prepending a second header would corrupt it.
+type Skipped struct {
+	Rel    string
+	Reason string
+}
+
+// malformedFrontMatterReason is the skip message for a doc that opens a front
+// matter block without closing it.
+const malformedFrontMatterReason = "malformed front matter, fix by hand"
+
 // adoptKeywordTypes are the doc-type names a file stem or heading can name
 // when its folder says nothing. Decision is never guessed: an undated hand
 // list is not an ADR.
@@ -41,11 +52,13 @@ var adoptKeywordTypes = []string{"runbook", "reference", "concept"}
 // paths, it limits the work to those files and folders, which must sit under
 // the docs root. It never moves a file, never touches a doc that already has
 // front matter, and skips high-level docs. write=false plans without writing.
-func (s Scan) Adopt(cfg config.DocsConfig, paths []string, write bool) ([]Adopted, error) {
-	root := docsRoot(cfg)
+// It returns the docs it adopted and the docs it left alone, such as one with
+// malformed front matter that only a person can fix.
+func (s Scan) Adopt(cfg config.DocsConfig, paths []string, write bool) ([]Adopted, []Skipped, error) {
+	root := cfg.RootDir()
 	filters, err := adoptFilters(s.ProjectDir, root, paths)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	used := make(map[string]bool, len(s.Docs))
 	for _, doc := range s.Docs {
@@ -54,14 +67,19 @@ func (s Scan) Adopt(cfg config.DocsConfig, paths []string, write bool) ([]Adopte
 		}
 	}
 	candidates := make([]Broken, 0)
+	skipped := make([]Skipped, 0)
 	for _, broken := range s.Broken {
-		if !errors.Is(broken.Err, ErrNoFrontMatter) {
-			continue
-		}
 		if !underDocsRoot(broken.Rel, root) {
 			continue
 		}
 		if !matchesAdoptFilters(broken.Rel, filters) {
+			continue
+		}
+		if errors.Is(broken.Err, ErrMalformedFrontMatter) {
+			skipped = append(skipped, Skipped{Rel: broken.Rel, Reason: malformedFrontMatterReason})
+			continue
+		}
+		if !errors.Is(broken.Err, ErrNoFrontMatter) {
 			continue
 		}
 		candidates = append(candidates, broken)
@@ -73,15 +91,16 @@ func (s Scan) Adopt(cfg config.DocsConfig, paths []string, write bool) ([]Adopte
 		absolute := filepath.Join(s.ProjectDir, filepath.FromSlash(broken.Rel))
 		content, err := os.ReadFile(absolute) //nolint:gosec // path comes from the scanned docs tree
 		if err != nil {
-			return adopted, fmt.Errorf("read %s: %w", broken.Rel, err)
+			return adopted, skipped, fmt.Errorf("read %s: %w", broken.Rel, err)
 		}
 		if _, _, ok := frontmatter.Split(content); ok {
 			// The file gained front matter after the scan; leave it alone.
 			continue
 		}
-		if startsWithFrontMatter(content) {
+		if frontmatter.Opens(content) {
 			// An opening delimiter with no valid close is already a hand-made
 			// block. Prepending a second one would corrupt the file.
+			skipped = append(skipped, Skipped{Rel: broken.Rel, Reason: malformedFrontMatterReason})
 			continue
 		}
 		docsRel := docsRelative(broken.Rel, root)
@@ -104,25 +123,17 @@ func (s Scan) Adopt(cfg config.DocsConfig, paths []string, write bool) ([]Adopte
 			Summary: entry.Summary,
 		})
 		if err != nil {
-			return adopted, fmt.Errorf("render %s front matter: %w", broken.Rel, err)
+			return adopted, skipped, fmt.Errorf("render %s front matter: %w", broken.Rel, err)
 		}
 		if write {
 			if err := fsx.WriteFileAtomic(absolute, frontmatter.Join(header, content)); err != nil {
-				return adopted, fmt.Errorf("write %s: %w", broken.Rel, err)
+				return adopted, skipped, fmt.Errorf("write %s: %w", broken.Rel, err)
 			}
 		}
 		adopted = append(adopted, entry)
 	}
-	return adopted, nil
-}
-
-// docsRoot returns the cleaned project-relative docs root.
-func docsRoot(cfg config.DocsConfig) string {
-	root := strings.TrimSpace(cfg.Root)
-	if root == "" {
-		root = "docs"
-	}
-	return path.Clean(filepath.ToSlash(root))
+	sort.Slice(skipped, func(i, j int) bool { return skipped[i].Rel < skipped[j].Rel })
+	return adopted, skipped, nil
 }
 
 // adoptFilters resolves the paths a caller named. An empty list means every doc
@@ -188,14 +199,6 @@ func matchesAdoptFilters(rel string, filters []string) bool {
 		}
 	}
 	return false
-}
-
-// startsWithFrontMatter reports whether content already opens with a front
-// matter delimiter. Split may reject the block as malformed, but a second
-// delimiter would only make it worse.
-func startsWithFrontMatter(content []byte) bool {
-	text := strings.TrimPrefix(string(content), "\uFEFF")
-	return text == "---" || strings.HasPrefix(text, "---\n") || strings.HasPrefix(text, "---\r\n")
 }
 
 // adoptTitle returns the first level-one heading, else the stem in title case.

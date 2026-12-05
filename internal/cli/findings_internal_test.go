@@ -39,7 +39,7 @@ func TestPrintFindingsGroupsMatchingWarnings(t *testing.T) {
 	assert.Equal(t, 1, errorsFound)
 	assert.Equal(t, 5, warnings)
 	assert.Contains(t, out.String(),
-		"warn: front-matter: 5 docs have no YAML front matter "+
+		"warn: front-matter: 5 files: no YAML front matter "+
 			"(fix: good-vibes docs adopt; --verbose lists them)")
 	assert.Contains(t, out.String(),
 		"docs/changed.md: error: front-matter: no YAML front matter")

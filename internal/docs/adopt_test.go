@@ -30,7 +30,7 @@ summary: Already carries front matter.
 	cfg := testConfig()
 	scan := scanWith(t, root, cfg)
 
-	adopted, err := scan.Adopt(cfg, nil, true)
+	adopted, _, err := scan.Adopt(cfg, nil, true)
 	require.NoError(t, err)
 	require.Len(t, adopted, 2)
 
@@ -61,7 +61,7 @@ summary: Already carries front matter.
 	tree := docs.NewTree(root, cfg)
 	next, err := tree.Scan()
 	require.NoError(t, err)
-	second, err := next.Adopt(cfg, nil, true)
+	second, _, err := next.Adopt(cfg, nil, true)
 	require.NoError(t, err)
 	assert.Empty(t, second, "a second run adopts nothing")
 
@@ -79,13 +79,59 @@ func TestAdoptDryRunWritesNothing(t *testing.T) {
 	cfg := testConfig()
 	scan := scanWith(t, root, cfg)
 
-	adopted, err := scan.Adopt(cfg, nil, false)
+	adopted, _, err := scan.Adopt(cfg, nil, false)
 	require.NoError(t, err)
 	require.Len(t, adopted, 1)
 
 	content, err := os.ReadFile(filepath.Join(root, "docs/setup.md")) //nolint:gosec // test fixture path
 	require.NoError(t, err)
 	assert.Equal(t, original, string(content))
+}
+
+func TestAdoptHandlesBOMFrontMatter(t *testing.T) {
+	t.Parallel()
+	valid := "\uFEFF---\nid: bom\ntitle: Bom\ntype: concept\nsummary: A BOM-prefixed doc.\n---\n\n# Bom\n"
+	malformed := "\uFEFF---\ntitle: Broken\n\n# Broken\n"
+	root := newProject(t, map[string]string{
+		"docs/concepts/bom.md": valid,
+		"docs/notes/broken.md": malformed,
+	})
+	cfg := testConfig()
+	scan := scanWith(t, root, cfg)
+
+	adopted, skipped, err := scan.Adopt(cfg, nil, true)
+	require.NoError(t, err)
+	assert.Empty(t, adopted, "a BOM-prefixed header already has front matter")
+	require.Len(t, skipped, 1)
+	assert.Equal(t, "docs/notes/broken.md", skipped[0].Rel)
+	assert.Equal(t, "malformed front matter, fix by hand", skipped[0].Reason)
+
+	loaded, err := docs.Load(filepath.Join(root, "docs/concepts/bom.md"))
+	require.NoError(t, err)
+	assert.Equal(t, "bom", loaded.Meta.ID)
+
+	content, err := os.ReadFile(filepath.Join(root, "docs/notes/broken.md")) //nolint:gosec // test fixture path
+	require.NoError(t, err)
+	assert.Equal(t, malformed, string(content), "a malformed BOM block is left for a person to fix")
+}
+
+func TestAdoptReportsMalformedFrontMatter(t *testing.T) {
+	t.Parallel()
+	original := "---\ntitle: Broken\n\n# Broken\n"
+	root := newProject(t, map[string]string{"docs/notes/broken.md": original})
+	cfg := testConfig()
+	scan := scanWith(t, root, cfg)
+
+	adopted, skipped, err := scan.Adopt(cfg, nil, true)
+	require.NoError(t, err)
+	assert.Empty(t, adopted)
+	require.Len(t, skipped, 1)
+	assert.Equal(t, "docs/notes/broken.md", skipped[0].Rel)
+	assert.Equal(t, "malformed front matter, fix by hand", skipped[0].Reason)
+
+	content, err := os.ReadFile(filepath.Join(root, "docs/notes/broken.md")) //nolint:gosec // test fixture path
+	require.NoError(t, err)
+	assert.Equal(t, original, string(content), "a malformed block is left for a person to fix")
 }
 
 func TestAdoptDistinctIDsFromParentFolders(t *testing.T) {
@@ -97,7 +143,7 @@ func TestAdoptDistinctIDsFromParentFolders(t *testing.T) {
 	cfg := testConfig()
 	scan := scanWith(t, root, cfg)
 
-	adopted, err := scan.Adopt(cfg, nil, true)
+	adopted, _, err := scan.Adopt(cfg, nil, true)
 	require.NoError(t, err)
 	require.Len(t, adopted, 2)
 	assert.NotEqual(t, adopted[0].ID, adopted[1].ID)
@@ -114,7 +160,7 @@ func TestAdoptUsesKeywordAndPaths(t *testing.T) {
 	cfg := testConfig()
 	scan := scanWith(t, root, cfg)
 
-	adopted, err := scan.Adopt(cfg, []string{"docs/notes/runbook-backup.md"}, true)
+	adopted, _, err := scan.Adopt(cfg, []string{"docs/notes/runbook-backup.md"}, true)
 	require.NoError(t, err)
 	require.Len(t, adopted, 1)
 	assert.Equal(t, "runbook-backup", adopted[0].ID)
@@ -134,7 +180,7 @@ func TestAdoptNeverGuessesDecision(t *testing.T) {
 	cfg := decisionConfig()
 	scan := scanWith(t, root, cfg)
 
-	adopted, err := scan.Adopt(cfg, nil, true)
+	adopted, _, err := scan.Adopt(cfg, nil, true)
 	require.NoError(t, err)
 	require.Len(t, adopted, 1)
 	assert.Equal(t, "guide", adopted[0].Type)
@@ -147,7 +193,7 @@ func TestAdoptRejectsPathOutsideDocsRoot(t *testing.T) {
 	cfg := testConfig()
 	scan := scanWith(t, root, cfg)
 
-	_, err := scan.Adopt(cfg, []string{"README.md"}, false)
+	_, _, err := scan.Adopt(cfg, []string{"README.md"}, false)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "outside the docs root")
 }

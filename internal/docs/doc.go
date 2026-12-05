@@ -20,6 +20,11 @@ import (
 // once instead of embedding an absolute one.
 var ErrNoFrontMatter = errors.New("no YAML front matter")
 
+// ErrMalformedFrontMatter reports a doc that opens a front matter block but
+// never closes it. It is separate from ErrNoFrontMatter so adopt does not
+// suggest a header that cannot be safely prepended.
+var ErrMalformedFrontMatter = errors.New("malformed front matter: missing closing ---")
+
 // FrontMatter is the YAML header every living doc carries. Covers names the
 // code the doc describes: project-relative files or directories. Touched
 // records historical code paths on decision docs, and Area and Replaces group
@@ -112,6 +117,9 @@ func Load(path string) (*Doc, error) {
 	}
 	header, body, ok := frontmatter.Split(content)
 	if !ok {
+		if frontmatter.Opens(content) {
+			return nil, ErrMalformedFrontMatter
+		}
 		return nil, ErrNoFrontMatter
 	}
 	return decodeDoc(path, content, header, body)
@@ -146,6 +154,9 @@ func LoadHighLevel(path, docType string) (*Doc, error) {
 func ParseDoc(rel string, content []byte) (*Doc, error) {
 	header, body, ok := frontmatter.Split(content)
 	if !ok {
+		if frontmatter.Opens(content) {
+			return nil, ErrMalformedFrontMatter
+		}
 		return nil, ErrNoFrontMatter
 	}
 	doc, err := decodeDoc(rel, content, header, body)

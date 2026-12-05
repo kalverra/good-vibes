@@ -329,3 +329,7 @@ Risk: medium (root discovery changes the project dir of every command run from a
   top-level, then the working directory, keeping `init` on the working directory, with tests that run `check <slug>`
   from `changes/` and `changes/<slug>/`. Update the `--dir` default text in `docs/reference/commands.md`.
 - [x] Print the declared area list after `propose` only when `--area` is empty or undeclared, with tests for each case.
+
+## Reviews
+
+- [x] Final review: claude@claude-sonnet-5-5

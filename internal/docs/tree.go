@@ -22,10 +22,7 @@ type Tree struct {
 
 // NewTree returns the docs tree for a project.
 func NewTree(projectDir string, cfg config.DocsConfig) *Tree {
-	root := cfg.Root
-	if root == "" {
-		root = "docs"
-	}
+	root := cfg.RootDir()
 	return &Tree{
 		ProjectDir: projectDir,
 		Root:       filepath.Join(projectDir, root),

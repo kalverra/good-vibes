@@ -70,13 +70,9 @@ func (c *command) docsAdoptCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "adopt [path...]",
 		Short: "Add front matter to docs that have none",
-		Long: "Writes front matter into every doc under the docs root that has none. A\n" +
-			"path limits the work to those files and folders. It never moves a file,\n" +
-			"never touches a doc that already has front matter, and skips high-level\n" +
-			"docs. The guesses are a review aid: the id comes from the file stem, the\n" +
-			"title from the first heading, the type from the folder, a keyword, or\n" +
-			"guide, and the summary from the first prose sentence. With --dry-run it\n" +
-			"prints the plan and writes nothing.",
+		Long: "Adds front matter to every doc under the docs root that has none.\n" +
+			"A path limits the work to those files and folders, and --dry-run prints\n" +
+			"the plan without writing anything.",
 		Example: `good-vibes docs adopt --dry-run
 good-vibes docs adopt
 good-vibes docs adopt docs/runbooks`,
@@ -93,11 +89,11 @@ good-vibes docs adopt docs/runbooks`,
 			if err != nil {
 				return err
 			}
-			adopted, err := scan.Adopt(loaded.Config.Docs, paths, !dryRun)
+			adopted, skipped, err := scan.Adopt(loaded.Config.Docs, paths, !dryRun)
 			if err != nil {
 				return err
 			}
-			if len(adopted) == 0 {
+			if len(adopted) == 0 && len(skipped) == 0 {
 				writef(c.app.Stdout, "nothing to adopt\n")
 				return nil
 			}
@@ -111,7 +107,12 @@ good-vibes docs adopt docs/runbooks`,
 					verb, entry.Rel, entry.ID, entry.Title, entry.Type, entry.TypeReason, entry.Summary,
 				)
 			}
-			writef(c.app.Stdout, "Next: review types and summaries, then good-vibes docs index\n")
+			for _, entry := range skipped {
+				writef(c.app.Stdout, "skipped %s: %s\n", entry.Rel, entry.Reason)
+			}
+			if len(adopted) > 0 {
+				writef(c.app.Stdout, "Next: review types and summaries, then good-vibes docs index\n")
+			}
 			return nil
 		},
 	}

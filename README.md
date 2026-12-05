@@ -52,9 +52,8 @@ good-vibes init --harness claude
   `.agents/skills/gv-*/`, `changes/`, and `docs/`. Ask your agent to run **`gv-configure`** once your toolchain is in
   place.
 - **Existing repo:** Safe to run in place — existing files are never overwritten (without `--force`), and `AGENTS.md`
-  keeps your content outside the managed block. Next, ask your agent to run **`gv-configure`** so it inspects your
-  manifests, scripts, and CI to wire up verify and final-gate checks, then run `good-vibes docs index` once any existing
-  docs carry front matter.
+  keeps your content outside the managed block. Ask your agent to run **`gv-adopt`**: it fills the high-level docs, then
+  runs `good-vibes docs adopt --dry-run` to show the front matter it will add before adopting the docs you already have.
 - **After upgrading the binary:** Run `good-vibes update` to refresh the managed `AGENTS.md` block and repo skills
   without touching your config or docs.
 

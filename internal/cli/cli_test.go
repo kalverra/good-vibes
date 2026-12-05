@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -1576,6 +1577,46 @@ func TestCheckFails(t *testing.T) {
 	assert.Contains(t, h.out.String(), "missing \"## Context\" section")
 }
 
+func TestCheckGroupsDocWarningsEndToEnd(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.git("init", "-q")
+	h.mustRun("init")
+	for i := range 12 {
+		rel := fmt.Sprintf("docs/notes/plain-%02d.md", i)
+		require.NoError(t, fsx.WriteFile(
+			h.path(rel),
+			[]byte(fmt.Sprintf("# Plain %d\n\nNo header here.\n", i)),
+		))
+	}
+	h.git("add", "-A")
+	h.git("commit", "-q", "-m", "Add plain docs")
+	require.NoError(t, fsx.WriteFile(
+		h.path("docs/notes/changed.md"),
+		[]byte("# Changed\n\nNo header here.\n"),
+	))
+
+	require.ErrorIs(t, h.run("check"), cli.ErrFindings)
+	out := h.out.String()
+	resolvedDir, err := filepath.EvalSymlinks(h.dir)
+	require.NoError(t, err)
+	assert.Contains(t, out,
+		"warn: front-matter: 12 files: no YAML front matter "+
+			"(fix: good-vibes docs adopt; --verbose lists them)")
+	assert.Contains(t, out, "docs/notes/changed.md: error: front-matter: no YAML front matter")
+	assert.Contains(t, out, "1 error(s), 12 warning(s)")
+	assert.NotContains(t, out, h.dir)
+	assert.NotContains(t, out, resolvedDir)
+	assert.Equal(t, 3, strings.Count(out, "\n"))
+
+	require.ErrorIs(t, h.run("check", "--verbose"), cli.ErrFindings)
+	verbose := h.out.String()
+	assert.Contains(t, verbose, "1 error(s), 12 warning(s)")
+	assert.NotContains(t, verbose, h.dir)
+	assert.NotContains(t, verbose, resolvedDir)
+	assert.Equal(t, 14, strings.Count(verbose, "\n"), "12 warnings, one error, and the totals line")
+}
+
 // writeStaleManaged makes every repo copy differ from this binary and carry
 // the given older stamp.
 func writeStaleManaged(t *testing.T, dir, version string) {
@@ -2205,10 +2246,100 @@ func TestDocsAdopt(t *testing.T) {
 	assert.Contains(t, out, "nothing to adopt")
 }
 
+func TestDocsAdoptReportsMalformedFrontMatter(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	original := "---\ntitle: Broken\n\n# Broken\n"
+	require.NoError(t, fsx.WriteFile(h.path("docs/broken.md"), []byte(original)))
+	require.NoError(t, fsx.WriteFile(
+		h.path("docs/setup.md"),
+		[]byte("# Setup\n\nInstall the service before anything else starts.\n"),
+	))
+
+	out := h.mustRun("docs", "adopt")
+	assert.Contains(t, out, "adopted docs/setup.md")
+	assert.Contains(t, out, "skipped docs/broken.md: malformed front matter, fix by hand")
+	assert.NotContains(t, out, "nothing to adopt")
+
+	content, err := os.ReadFile(h.path("docs/broken.md"))
+	require.NoError(t, err)
+	assert.Equal(t, original, string(content), "a malformed block is left for a person to fix")
+
+	out = h.mustRun("docs", "lint")
+	assert.Contains(t, out, "malformed front matter")
+	assert.NotContains(t, out, "fix: good-vibes docs adopt")
+}
+
+func TestDocsLintGroupsAdoptedTypeWarnings(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	body := "# Concept %d\n\nInstall the service before it starts for real.\n\n" +
+		"## Overview\n\n```mermaid\nflowchart LR\n  A --> B\n```\n"
+	for i := range 6 {
+		rel := fmt.Sprintf("docs/notes/concept-%d.md", i)
+		require.NoError(t, fsx.WriteFile(h.path(rel), []byte(fmt.Sprintf(body, i))))
+	}
+
+	adopted := h.mustRun("docs", "adopt")
+	assert.Equal(t, 6, strings.Count(adopted, "type: concept (keyword)"))
+
+	out := h.mustRun("docs", "lint")
+	assert.Contains(t, out,
+		`warn: type: 6 files: type "concept" belongs under docs/concepts/ (--verbose lists them)`)
+	assert.Equal(t, 1, strings.Count(out, "warn: type:"))
+	assert.Equal(t, 2, strings.Count(out, "\n"), "one grouped warning and the totals line")
+}
+
+func TestAdoptDocsLintAfterCommit(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.git("init")
+	h.git("config", "user.email", "test@example.com")
+	h.git("config", "user.name", "Test")
+
+	body := "# Concept %d\n\nInstall the service before it starts for real.\n\n" +
+		"## Overview\n\n```mermaid\nflowchart LR\n  A --> B\n```\n"
+	for i := range 6 {
+		rel := fmt.Sprintf("docs/notes/concept-%d.md", i)
+		require.NoError(t, fsx.WriteFile(h.path(rel), []byte(fmt.Sprintf(body, i))))
+	}
+	h.git("add", ".")
+	h.git("commit", "-m", "Add docs")
+
+	adopted := h.mustRun("docs", "adopt")
+	assert.Equal(t, 6, strings.Count(adopted, "type: concept (keyword)"))
+
+	err := h.run("docs", "lint")
+	require.ErrorIs(t, err, cli.ErrFindings)
+	assert.Contains(t, h.out.String(), ": error:")
+	assert.NotContains(t, h.out.String(), "warn: type:", "changed docs make type findings errors")
+
+	err = h.run("check")
+	require.Error(t, err)
+	assert.Contains(t, h.out.String(), ": error:")
+
+	h.git("add", ".")
+	h.git("commit", "-m", "Adopt front matter")
+
+	out := h.mustRun("docs", "lint")
+	assert.Contains(t, out,
+		`warn: type: 6 files: type "concept" belongs under docs/concepts/ (--verbose lists them)`)
+	assert.NotContains(t, out, ": error:", "committed docs count as existing")
+
+	out = h.mustRun("check")
+	assert.Contains(t, out,
+		`warn: type: 6 files: type "concept" belongs under docs/concepts/ (--verbose lists them)`)
+	assert.NotContains(t, out, ": error:", "committed docs count as existing")
+}
+
 func TestInitReportsDocsWithoutFrontMatter(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	require.NoError(t, fsx.WriteFile(h.path("docs/setup.md"), []byte("# Setup\n\nInstall the service.\n")))
+	require.NoError(t, fsx.WriteFile(
+		h.path("docs/broken.md"),
+		[]byte("---\ntitle: Broken\n\n# Broken\n"),
+	))
 
 	out := h.mustRun("init")
 	assert.Contains(t, out, "found 1 docs without front matter: good-vibes docs adopt")

@@ -168,17 +168,22 @@ good-vibes guide configure   # write the per-turn and final-gate checks
 good-vibes docs adopt --dry-run
 good-vibes docs adopt
 good-vibes docs index
+git add docs
+git commit -m "docs: adopt front matter"
 good-vibes docs lint
 good-vibes check
 ```
 
 Before you adopt the docs, fill `ARCHITECTURE.md` and `GLOSSARY.md` from the code. They are starter docs until you
 commit a filled copy, so the high-level guard lets the edit through. Commit the whole fill in one commit; from the next
-commit, edit either file only inside a change that lists `architecture` or `glossary` in `amends`.
+commit, edit `ARCHITECTURE.md` only inside a change that lists `architecture` in `amends`, and change or remove a
+`GLOSSARY.md` term only inside one that lists `glossary`. Adding a glossary term stays free.
 
 The dry run lists each doc that lacks front matter, the type it guessed, and whether the guess came from its folder, a
 keyword, or the default. The real run prepends a header and never moves a doc or touches one that already has front
-matter. Review every guessed type and summary in `git diff` before you continue.
+matter. Review every guessed type and summary in `git diff` before you continue. Commit the reviewed headers before you
+run lint or check: until they are committed, every adopted doc counts as a changed doc, and its type and section
+findings are errors.
 
 Fix what lint and check report before opening your first real change. The docs root and high-level docs come from
 `good-vibes.toml`; a repo with no existing docs can skip the adopt steps.

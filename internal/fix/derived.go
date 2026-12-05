@@ -23,11 +23,7 @@ func IsDerived(cfg config.DocsConfig, rel string) bool {
 	if cfg.Nav != "" && rel == path.Clean(filepath.ToSlash(cfg.Nav)) {
 		return true
 	}
-	root := cfg.Root
-	if root == "" {
-		root = "docs"
-	}
-	root = path.Clean(filepath.ToSlash(root))
+	root := cfg.RootDir()
 	under, ok := strings.CutPrefix(rel, root+"/")
 	if !ok {
 		return false

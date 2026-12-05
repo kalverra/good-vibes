@@ -189,6 +189,30 @@ func TestLoadReturnsNoFrontMatterSentinel(t *testing.T) {
 	assert.NotContains(t, err.Error(), path)
 }
 
+func TestLoadReturnsMalformedFrontMatterSentinel(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "broken.md")
+	require.NoError(t, fsx.WriteFile(path, []byte("---\ntitle: Broken\n\n# Broken\n")))
+
+	_, err := docs.Load(path)
+	require.ErrorIs(t, err, docs.ErrMalformedFrontMatter)
+	assert.NotErrorIs(t, err, docs.ErrNoFrontMatter)
+	assert.NotContains(t, err.Error(), path)
+}
+
+func TestLintMalformedFrontMatterDoesNotSuggestAdopt(t *testing.T) {
+	t.Parallel()
+	root := newProject(t, map[string]string{
+		"docs/notes/broken.md": "---\ntitle: Broken\n\n# Broken\n",
+	})
+
+	findings := scan(t, root).Lint(testConfig(), docs.LintOptions{})
+	require.Len(t, findings, 1)
+	assert.Equal(t, "front-matter", findings[0].Rule)
+	assert.Contains(t, findings[0].Message, "malformed front matter")
+	assert.Empty(t, findings[0].Fix)
+}
+
 func TestLintNoFrontMatterFindingNamesAdopt(t *testing.T) {
 	t.Parallel()
 	root := newProject(t, map[string]string{"docs/concepts/plain.md": "# No header\n"})

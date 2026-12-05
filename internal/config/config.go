@@ -2634,6 +2634,16 @@ func (c Config) DocsDir(projectDir string) string {
 	return filepath.Join(projectDir, c.Docs.Root)
 }
 
+// RootDir returns the cleaned, slash-separated docs root, defaulting to docs.
+// Every caller that resolves the root uses this, so the default lives once.
+func (d DocsConfig) RootDir() string {
+	root := strings.TrimSpace(d.Root)
+	if root == "" {
+		root = "docs"
+	}
+	return path.Clean(filepath.ToSlash(root))
+}
+
 // DecisionsDir returns the folder where `done` writes ADRs. It reports false
 // when no "decision" doc type is configured.
 func (c Config) DecisionsDir(projectDir string) (string, bool) {

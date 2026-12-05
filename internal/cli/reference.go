@@ -416,9 +416,10 @@ var referenceLong = map[string]string{
 		),
 		para(
 			"Findings print repo-relative paths. Warnings that share a rule and",
-			"message print as one count line when there are five or more, naming the",
-			"command that clears them; `--verbose` lists every finding. Errors always",
-			"print one per file, because each one blocks.",
+			"message print as one count line (`warn: <rule>: <n> files: <message>`)",
+			"when there are five or more, naming the command that clears them;",
+			"`--verbose` lists every finding. Errors always print one per file, because",
+			"each one blocks.",
 		),
 	),
 	"fix": ref(
@@ -877,9 +878,10 @@ var referenceLong = map[string]string{
 		),
 		para(
 			"Findings print repo-relative paths. Warnings that share a rule and",
-			"message print as one count line when there are five or more, naming the",
-			"command that clears them; `--verbose` lists every finding. Errors always",
-			"print one per file, because each one blocks.",
+			"message print as one count line (`warn: <rule>: <n> files: <message>`)",
+			"when there are five or more, naming the command that clears them;",
+			"`--verbose` lists every finding. Errors always print one per file, because",
+			"each one blocks.",
 		),
 	),
 	"docs list": ref(
@@ -1015,9 +1017,9 @@ var referenceLong = map[string]string{
 			"[doc name checks](config.md#doc-name-checks).",
 		),
 		para(
-			"Warnings that share a rule and message print as one count line when",
-			"there are five or more, naming the command that clears them; `--verbose`",
-			"lists every finding.",
+			"Warnings that share a rule and message print as one count line",
+			"(`warn: <rule>: <n> files: <message>`) when there are five or more, naming",
+			"the command that clears them; `--verbose` lists every finding.",
 		),
 	),
 	"docs fences": ref(
@@ -1030,9 +1032,9 @@ var referenceLong = map[string]string{
 			"[fence checks](config.md#fence-checks).",
 		),
 		para(
-			"Warnings that share a rule and message print as one count line when",
-			"there are five or more, naming the command that clears them; `--verbose`",
-			"lists every finding.",
+			"Warnings that share a rule and message print as one count line",
+			"(`warn: <rule>: <n> files: <message>`) when there are five or more, naming",
+			"the command that clears them; `--verbose` lists every finding.",
 		),
 	),
 	"docs coverage": ref(

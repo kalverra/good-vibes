@@ -13,12 +13,13 @@ pass.
 flowchart TD
   START[Existing repo] --> CONFIG["gv-configure: choose project checks"]
   CONFIG --> DRAFT[Draft the high-level docs from the code]
-  DRAFT --> COMMIT[Commit the full fill in one commit]
-  COMMIT --> DRY["docs adopt --dry-run"]
+  DRAFT --> COMMIT_FILL[Commit the full fill in one commit]
+  COMMIT_FILL --> DRY["docs adopt --dry-run"]
   DRY --> ADOPT["docs adopt"]
   ADOPT --> REVIEW[Review every guessed type and summary in git diff]
   REVIEW --> INDEX["docs index"]
-  INDEX --> LINT["docs lint"]
+  INDEX --> COMMIT_HEADERS[Commit the headers and maps]
+  COMMIT_HEADERS --> LINT["docs lint"]
   LINT --> CHECK["check"]
   CHECK -->|findings| FIX[Fix the docs or adopt again]
   FIX --> LINT
@@ -40,8 +41,9 @@ Read the code and fill both:
 - `ARCHITECTURE.md` shows the parts, how they fit, and the invariants a reader cannot infer from one file.
 - `GLOSSARY.md` fixes the domain terms the code and docs use. Replace the example term with the real ones.
 
-Commit the complete fill in one commit. The guard applies from the next commit: after that, change either file only
-inside a change that lists `architecture` or `glossary` in `amends`.
+Commit the complete fill in one commit. The guard applies from the next commit: after that, edit `ARCHITECTURE.md` only
+inside a change that lists `architecture` in `amends`, and change or remove a `GLOSSARY.md` term only inside one that
+lists `glossary`. Adding a glossary term stays free.
 
 ## 3. Plan the front matter
 
@@ -63,22 +65,33 @@ It prepends a header to each doc it listed. Review every guessed `type` and `sum
 that are wrong. An adopted doc outside its type's folder still gets the type warning; moving it is a later, separate
 change.
 
-## 5. Verify
+## 5. Commit the adopted headers
 
 ```sh
 good-vibes docs index
+git add docs
+git commit -m "docs: adopt front matter"
+```
+
+`docs index` lists the adopted docs in the maps. Commit the headers and maps before the checks: until the headers are
+committed, every adopted doc counts as a changed doc, so lint reports its type and section findings as errors.
+
+## 6. Verify
+
+```sh
 good-vibes docs lint
 good-vibes check
 ```
 
-`docs index` lists the adopted docs in the maps. `docs lint` reports the remaining name, type, and summary findings.
-`good-vibes check` runs the high-level guard and the doc pass together, so it catches anything the separate commands
-missed. Fix what they report before opening the first real change.
+`docs lint` reports the remaining name, type, and summary findings. `good-vibes check` runs the high-level guard and the
+doc pass together, so it catches anything the separate commands missed. Fix what they report before opening the first
+real change.
 
 ## Rules
 
 - Finish the config before the docs. A first `check` that also fails on a placeholder command hides the doc findings.
-- Commit the full high-level fill at once. A partial fill becomes a guarded file on the next commit, and the fix is a
-  proposed `amends` entry.
+- Commit the full high-level fill at once. A partial `ARCHITECTURE.md` fill becomes a guarded file on the next commit,
+  and the fix is a proposed `amends` entry. A partial `GLOSSARY.md` fill still takes new terms; only changing or
+  removing an existing one needs `amends`.
 - Never move a doc or edit its body while adopting it. `docs adopt` only adds a header, and the diff stays reviewable.
 - Do not edit the managed `AGENTS.md` block or a repo skill by hand. `good-vibes update` owns both.

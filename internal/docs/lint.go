@@ -174,7 +174,9 @@ func lintDoc(
 		lintHighLevelDoc(doc, highLevel, add)
 	case hasType:
 		if want := typePrefix(cfg, docType.Dir); !strings.HasPrefix(doc.Rel, want) {
-			add("type", fmt.Sprintf("type %q belongs under %s, got %s", doc.Meta.Type, want, doc.Rel))
+			// The printer adds the file's path, so the message stays path-free
+			// and every doc of the same type shares one grouped warning.
+			add("type", fmt.Sprintf("type %q belongs under %s", doc.Meta.Type, want))
 		}
 		lintSections(doc.Body, docType.RequiredSections, add)
 		lintDiagrams(doc.Body, docType.RequiredSections, docType.DiagramSections, add)
@@ -711,9 +713,5 @@ func others(paths []string, self string) []string {
 // typePrefix returns the project-relative folder a doc type expects, with a
 // trailing slash.
 func typePrefix(cfg config.DocsConfig, dir string) string {
-	root := cfg.Root
-	if root == "" {
-		root = "docs"
-	}
-	return path.Join(root, dir) + "/"
+	return path.Join(cfg.RootDir(), dir) + "/"
 }

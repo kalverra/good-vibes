@@ -85,8 +85,9 @@ Doc types are configuration. A project can rename a folder, add a type, and requ
 
 Three single files sit outside `docs/`: `README.md` is the repository's Diátaxis front door, `ARCHITECTURE.md` shows the
 system as diagrams, and `GLOSSARY.md` fixes the words the code and docs use. All three are configured under
-`[docs.high_level.<name>]`, and `good-vibes init` writes any with a `template` when the file is missing. A project can
-rename one, add another, or turn one off without changing lint.
+`[docs.high_level.<name>]`, and `good-vibes init` writes any with a `template` when the file is missing. A
+template-backed doc is a [starter doc](../../GLOSSARY.md#starter-doc) the guard skips until a filled copy is committed;
+see the [config reference](../reference/config.md). A project can rename, add, or turn one off without a lint change.
 
 `README.md` uses `guard = "file"`, has no template, and omits YAML front matter by default so GitHub does not render a
 metadata table at the top of the repository. It follows two rules: act as a Diátaxis front door and signpost that routes
@@ -102,16 +103,16 @@ term is free; redefining or removing one needs a change that amends the glossary
 ignoring case and that each has a definition.
 
 Any other top-level Markdown file outside `docs/` emits a `root-doc` finding unless it is a standard repository
-meta-file (listed in [the front matter reference](../reference/doc-front-matter.md#lint-rules)) or matches
-`docs.lint.root_doc_ignore`. Move stray manuals under `docs/`, register them under `[docs.high_level]`, or ignore them
-explicitly.
+meta-file (listed in [the front matter reference](../reference/doc-front-matter.md#lint-rules)), matches
+`docs.lint.root_doc_ignore`, or belongs under `docs/` or `[docs.high_level]`.
 
 ## Front matter
 
-Every doc under `docs/` starts with YAML front matter: an id, a title, a type, and a one-sentence summary. High-level
-docs may omit front matter; front-matter-free high-level docs skip front-matter checks and are excluded from `llms.txt`
-and `docs list`, while body and shape checks still run. The full field list is in
-[the front matter reference](../reference/doc-front-matter.md).
+Every doc under `docs/` starts with YAML front matter: an id, a title, a type, and a one-sentence summary;
+`good-vibes docs adopt` adds a header to docs that lack one; see
+[the commands reference](../reference/commands.md#good-vibes-docs-adopt). High-level docs may omit front matter: they
+skip front-matter checks, are excluded from `llms.txt` and `docs list`, and still get body and shape checks. The full
+field list is in [the front matter reference](../reference/doc-front-matter.md).
 
 `covers` names the code a doc describes. Each entry is a plain project-relative path, a file or a directory, and a
 directory covers every path under it. Globs are not allowed: an old `sources` glob grew to match files the doc never
@@ -266,9 +267,8 @@ holds at least one tracked file directly. The docs root, the change folder, hidd
 globs are skipped. An entry covers its own directory and everything under it, and a file entry covers the directory that
 holds it.
 
-The report is advice, not a gate. A project maps the packages worth a doc first and leaves the rest for later; the
-command keeps the gaps visible without making every unmapped folder a failing check. See
-[the config reference](../reference/config.md#coverage-report).
+The report is advice, not a gate: map the packages worth a doc first and leave the rest; the command keeps the gaps
+visible without failing every unmapped folder. See [the config reference](../reference/config.md#coverage-report).
 
 ## Lint levels
 

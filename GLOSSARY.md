@@ -46,8 +46,9 @@ _Avoid:_ empty section, blank section
 A file or block good-vibes writes into a repo: a repo skill under `.agents/skills/gv-*/SKILL.md`, a copied harness
 skill, or the block between `<!-- good-vibes:begin -->` and `<!-- good-vibes:end -->` in `AGENTS.md` or `CLAUDE.md`.
 Each copy carries an inline stamp, an HTML comment naming the version that last changed its text, so it can be compared
-with the running binary without a separate record file. `good-vibes check` reports a copy as older, newer, missing,
-differing, or edited, and `good-vibes update` rewrites stale copies.
+with the running binary without a separate record file. `good-vibes check` reports a repo skill or the `AGENTS.md` block
+as older, newer, missing, differing, or edited. It does not inspect the `CLAUDE.md` block, which `init` and
+`update --harness claude` refresh. `good-vibes update` rewrites stale copies.
 
 _Avoid:_ generated file, template copy
 

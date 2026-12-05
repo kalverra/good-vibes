@@ -5,12 +5,17 @@ import "bytes"
 
 const delimiter = "---"
 
+// bom is the UTF-8 byte order mark. Some editors write it before the first
+// line, and it must not hide the opening delimiter.
+var bom = []byte("\uFEFF")
+
 // Split returns the YAML header and the body of a document that starts with a
 // front matter block. The header excludes the delimiter lines, and a single
 // blank line after the closing delimiter is treated as a separator, not body.
-// When the document has no front matter, ok is false and body is the whole
-// content.
+// A leading UTF-8 BOM is ignored. When the document has no front matter, ok is
+// false and body is the whole content without the BOM.
 func Split(content []byte) (header, body []byte, ok bool) {
+	content = bytes.TrimPrefix(content, bom)
 	first, rest, _, ok := cutLine(content)
 	if !ok || string(first) != delimiter {
 		return nil, content, false
@@ -31,6 +36,17 @@ func Split(content []byte) (header, body []byte, ok bool) {
 		}
 		rest = rest[n:]
 	}
+}
+
+// Opens reports whether content starts with a front matter delimiter, whether
+// or not a closing delimiter follows. Split ignores a leading UTF-8 BOM, so
+// this does too; otherwise a BOM-prefixed block would look malformed. A second
+// delimiter must never be prepended to a file this reports true for.
+func Opens(content []byte) bool {
+	text := bytes.TrimPrefix(content, bom)
+	return bytes.Equal(text, []byte(delimiter)) ||
+		bytes.HasPrefix(text, []byte(delimiter+"\n")) ||
+		bytes.HasPrefix(text, []byte(delimiter+"\r\n"))
 }
 
 // skipBlankLine drops one empty line, in LF or CRLF form. It is the separator

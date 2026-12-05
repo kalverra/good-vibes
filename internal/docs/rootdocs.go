@@ -32,10 +32,7 @@ func (s Scan) lintRootDocs(cfg config.DocsConfig) []Finding {
 		return nil
 	}
 	highLevel := highLevelPaths(cfg)
-	docsRoot := cfg.Root
-	if docsRoot == "" {
-		docsRoot = "docs"
-	}
+	docsRoot := cfg.RootDir()
 	var findings []Finding
 	for _, entry := range entries {
 		if entry.IsDir() {

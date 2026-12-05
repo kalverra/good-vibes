@@ -88,7 +88,6 @@ good-vibes check --verbose`,
 				findings = append(findings, markdownFindings...)
 			}
 
-			errorsFound, warnings := 0, 0
 			lines := make([]findingLine, 0, len(findings))
 			for _, finding := range findings {
 				lines = append(lines, findingLine{
@@ -99,7 +98,7 @@ good-vibes check --verbose`,
 					Fix:      finding.Fix,
 				})
 			}
-			errorsFound, warnings = printFindings(c.app.Stdout, dir, lines, verbose)
+			errorsFound, warnings := printFindings(c.app.Stdout, dir, lines, verbose)
 			switch {
 			case len(findings) == 0 && len(args) == 1:
 				writef(c.app.Stdout, "%s: ok\n", args[0])

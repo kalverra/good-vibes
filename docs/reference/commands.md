@@ -363,9 +363,9 @@ harness skill, and upgrade good-vibes when the repo copies are newer.
 check also validates `## Reviews` syntax when the section is present, errors when `status: done` leaves any `## TODO` or
 `## Reviews` checkbox unchecked, and warns when all tasks are checked while `## Reviews` boxes remain open.
 
-Findings print repo-relative paths. Warnings that share a rule and message print as one count line when there are five
-or more, naming the command that clears them; `--verbose` lists every finding. Errors always print one per file, because
-each one blocks.
+Findings print repo-relative paths. Warnings that share a rule and message print as one count line
+(`warn: <rule>: <n> files: <message>`) when there are five or more, naming the command that clears them; `--verbose`
+lists every finding. Errors always print one per file, because each one blocks.
 
 ```sh
 good-vibes check
@@ -970,10 +970,8 @@ good-vibes docs generate --check
 
 `good-vibes docs adopt [path...] [--dry-run]`
 
-Writes front matter into every doc under the docs root that has none. A path limits the work to those files and folders.
-It never moves a file, never touches a doc that already has front matter, and skips high-level docs. The guesses are a
-review aid: the id comes from the file stem, the title from the first heading, the type from the folder, a keyword, or
-guide, and the summary from the first prose sentence. With --dry-run it prints the plan and writes nothing.
+Adds front matter to every doc under the docs root that has none. A path limits the work to those files and folders, and
+--dry-run prints the plan without writing anything.
 
 adopt writes only a header. It never moves a file, never touches a doc that already has front matter, and skips
 high-level docs. A path limits the work to those files and folders, and each must sit under the docs root. The id comes
@@ -1108,8 +1106,8 @@ every doc as changed, so a bad sample fails even in a doc this change did not to
 and reports `fences-<lang>` findings; `check --fast` skips it because a check may compile code. See
 [fence checks](config.md#fence-checks).
 
-Warnings that share a rule and message print as one count line when there are five or more, naming the command that
-clears them; `--verbose` lists every finding.
+Warnings that share a rule and message print as one count line (`warn: <rule>: <n> files: <message>`) when there are
+five or more, naming the command that clears them; `--verbose` lists every finding.
 
 ```sh
 good-vibes docs fences
@@ -1204,9 +1202,9 @@ the working tree as changed. `--all` treats every doc as changed, which is what 
 decision doc's summary when it is not one plain sentence; it leaves every other key and the body alone, and reports the
 other doc types without changing them.
 
-Findings print repo-relative paths. Warnings that share a rule and message print as one count line when there are five
-or more, naming the command that clears them; `--verbose` lists every finding. Errors always print one per file, because
-each one blocks.
+Findings print repo-relative paths. Warnings that share a rule and message print as one count line
+(`warn: <rule>: <n> files: <message>`) when there are five or more, naming the command that clears them; `--verbose`
+lists every finding. Errors always print one per file, because each one blocks.
 
 ```sh
 good-vibes docs lint
@@ -1246,8 +1244,8 @@ changed, so a stale name fails even in a doc this change did not touch. The full
 `names-<name>` findings; `check --fast` skips it because a list command may compile code. See
 [doc name checks](config.md#doc-name-checks).
 
-Warnings that share a rule and message print as one count line when there are five or more, naming the command that
-clears them; `--verbose` lists every finding.
+Warnings that share a rule and message print as one count line (`warn: <rule>: <n> files: <message>`) when there are
+five or more, naming the command that clears them; `--verbose` lists every finding.
 
 ```sh
 good-vibes docs names

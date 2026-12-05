@@ -68,6 +68,19 @@ func TestSplit(t *testing.T) {
 			body:   "body\r\n",
 			ok:     true,
 		},
+		{
+			name:   "utf-8 bom",
+			in:     "\uFEFF---\nslug: demo\n---\n\n# Demo\n",
+			header: "slug: demo\n",
+			body:   "# Demo\n",
+			ok:     true,
+		},
+		{
+			name: "utf-8 bom without front matter",
+			in:   "\uFEFF# Demo\n",
+			body: "# Demo\n",
+			ok:   false,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -76,6 +89,29 @@ func TestSplit(t *testing.T) {
 			assert.Equal(t, tt.ok, ok)
 			assert.Equal(t, tt.header, string(header))
 			assert.Equal(t, tt.body, string(body))
+		})
+	}
+}
+
+func TestOpens(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		in   string
+		want bool
+	}{
+		{name: "closed block", in: "---\nslug: demo\n---\n", want: true},
+		{name: "unclosed block", in: "---\nslug: demo\n", want: true},
+		{name: "bare delimiter", in: "---", want: true},
+		{name: "crlf opener", in: "---\r\nslug: demo\r\n", want: true},
+		{name: "utf-8 bom", in: "\uFEFF---\nslug: demo\n---\n", want: true},
+		{name: "no front matter", in: "# Demo\n---\n", want: false},
+		{name: "four dashes", in: "----\n", want: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tt.want, frontmatter.Opens([]byte(tt.in)))
 		})
 	}
 }

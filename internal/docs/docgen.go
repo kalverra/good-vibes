@@ -11,22 +11,8 @@ package docs
 //
 // ## Adopting existing docs
 //
-// `good-vibes docs adopt [path...] [--dry-run]` adds the header to docs that have none. It writes only a header: it never
-// moves a file, never touches a doc that already has front matter, and skips high-level docs. A path limits the work to
-// those files and folders, and each must sit under the docs root.
-//
-// The guesses are a review aid, and every printed line names the type and why it was chosen:
-//
-// | Field | Rule |
-// | --- | --- |
-// | `id` | the file stem as a lowercase slug; on a clash, the parent folders joined by a hyphen come first |
-// | `title` | the first `#` heading, else the stem in title case |
-// | `type` | the configured type whose folder holds the file, else a stem or heading keyword (`runbook`, `reference`, `concept`), else `guide`; never `decision` |
-// | `summary` | the first prose sentence that passes the summary rule, else the title as a sentence |
-//
-// `--dry-run` prints the plan and writes nothing. Review every guessed type and summary in `git diff`, then run
-// `good-vibes docs index`. An adopted doc outside its type's folder still gets the type and section warnings, which stay
-// warnings until the doc changes; moving docs is out of scope.
+// `good-vibes docs adopt [path...] [--dry-run]` adds the header to docs that have none. A path limits the work to those
+// files and folders, and `--dry-run` prints the plan without writing anything.
 //
 // ## Fields
 //

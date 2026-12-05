@@ -277,7 +277,7 @@ type CoverageReport struct {
 // entry covers the directory that holds it. The report is advice: a gap never
 // fails a command.
 func (s Scan) Coverage(tracked []string, cfg config.Config) CoverageReport {
-	docsRoot := coveragePath(cfg.Docs.Root, "docs")
+	docsRoot := cfg.Docs.RootDir()
 	changeDir := coveragePath(cfg.Change.Dir, "changes")
 	ignores := cfg.Docs.Coverage.Ignores()
 

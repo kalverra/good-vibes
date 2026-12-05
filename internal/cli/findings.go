@@ -59,7 +59,7 @@ func printFindings(w io.Writer, dir string, findings []findingLine, verbose bool
 			continue
 		}
 		printed[key] = true
-		writef(w, "warn: %s: %d docs have %s%s\n",
+		writef(w, "warn: %s: %d files: %s%s\n",
 			finding.Rule,
 			counts[key],
 			finding.Message,

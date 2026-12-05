@@ -9,7 +9,9 @@ area: docs
 complexity: medium
 risk: medium
 amends:
+    - architecture
     - glossary
+    - readme
 ---
 
 # Adopt good-vibes in an existing repo without a failing first check

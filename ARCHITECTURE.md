@@ -148,9 +148,10 @@ flowchart TD
 ```
 
 The design is the contract; a handoff carries state between phases. A guarded high-level doc changes only under an
-accepted proposal that lists it in `amends`. The final gate's docs pass judges the impact list; a code reviewer does not
-judge docs unless a custom template renders `.ImpactDocs`. A stale doc verdict becomes a `[Docs]` issue the final worker
-fixes.
+accepted proposal that lists it in `amends`, once its first real fill is committed; a
+[starter doc](GLOSSARY.md#starter-doc) is exempt until then. The final gate's docs pass judges the impact list; a code
+reviewer does not judge docs unless a custom template renders `.ImpactDocs`. A stale doc verdict becomes a `[Docs]`
+issue the final worker fixes.
 
 ## Cross-cutting concerns
 

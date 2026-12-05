@@ -150,11 +150,13 @@ front matter, `<!-- good-vibes v0.5.0 -->`. The `AGENTS.md` and `CLAUDE.md` bloc
 notice, `<!-- Managed by good-vibes v0.5.0. Edits inside this block are overwritten. -->`. Both comments are inert in
 rendered Markdown, and the embedded skill text and `good-vibes guide` output carry no stamp.
 
-The stamp is a fallback, not the first test. To decide whether a copy is out of date, good-vibes compares the text above
-the stamp with the running binary's text. Equal text is current whatever the stamp says, so a commit build and a release
-that ship the same wording never warn. Only a differing body reads the stamp, to say which side is newer: a release tag,
-a pseudo-version, and the binary's own version are compared as semantic versions. A build Go cannot stamp, such as a
-commit hash or `dev`, reports that the copies differ instead of guessing a direction.
+The stamp is a fallback, not the first test. To decide whether a repo skill or the `AGENTS.md` block is out of date,
+`good-vibes check` compares the text above the stamp with the running binary's text. Equal text is current whatever the
+stamp says, so a commit build and a release that ship the same wording never warn. Only a differing body reads the
+stamp, to say which side is newer: a release tag, a pseudo-version, and the binary's own version are compared as
+semantic versions. A build Go cannot stamp, such as a commit hash or `dev`, reports that the copies differ instead of
+guessing a direction. `check` does not inspect the `CLAUDE.md` block; `init --harness claude` and
+`update --harness claude` keep it current.
 
 `good-vibes update` writes a new stamp when it changes the text, creates a missing copy, or finds a matching copy with
 no stamp. A release whose skill text did not change leaves an existing stamp in place, so the stamp names the version
