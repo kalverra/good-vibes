@@ -138,6 +138,33 @@ func TestClaudeSystemPrompt(t *testing.T) { //nolint:paralleltest // uses PATH
 	assert.Contains(t, start.Args, "--exclude-dynamic-system-prompt-sections")
 }
 
+// TestClaudeEffort pins that a requested reasoning level reaches Claude both in
+// print mode and when the runner starts an interactive agent.
+func TestClaudeEffort(t *testing.T) { //nolint:paralleltest // uses PATH
+	requireUnix(t)
+	binDir := t.TempDir()
+	writeFake(t, binDir, "claude", "")
+	setPath(t, binDir)
+
+	adapter, err := harness.Lookup("claude", harness.Options{})
+	require.NoError(t, err)
+	_, err = adapter.Run(context.Background(), harness.Request{
+		Dir:    t.TempDir(),
+		Prompt: "review",
+		Effort: "max",
+		Mode:   harness.Batch,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "max", flagValueForTest(readArgs(t, binDir), "--effort"))
+
+	start, err := adapter.(harness.Starter).Start(harness.Request{
+		Dir:    t.TempDir(),
+		Effort: "high",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "high", flagValueForTest(start.Args, "--effort"))
+}
+
 // flagValueForTest returns the argument after flag, or "".
 func flagValueForTest(args []string, flag string) string {
 	index := argIndex(args, flag)

@@ -548,6 +548,9 @@ type RunSettings struct {
 	// FinalVerify is the gate the final run executes. A resume keeps it even
 	// when config changed since the run started.
 	FinalVerify config.VerifyConfig `json:"final_verify"`
+	// FinalEffort is the final reviewers' reasoning level. A resume keeps it
+	// even when config changed since the run started.
+	FinalEffort string `json:"final_effort,omitempty"`
 	// VerifyMaxFails is the gate-failure budget for task, phase-review, and
 	// integration rounds. A run saved before this field existed has zero and
 	// keeps reading config.
@@ -639,6 +642,7 @@ func settingsFromConfig(cfg config.Config) RunSettings {
 		ReviewContext:   append([]string(nil), cfg.Implement.ReviewContext...),
 		Prompts:         cfg.Implement.Prompts,
 		FinalVerify:     cfg.Implement.Final.Verify.Clone(),
+		FinalEffort:     cfg.Implement.Final.Effort,
 		VerifyMaxFails:  cfg.Implement.Verify.MaxFails,
 		Ship:            slices.Clone(cfg.Implement.Final.Ship),
 		Teams:           cfg.Implement.Teams,
@@ -705,6 +709,13 @@ type GateState struct {
 	Checks []CheckState `json:"checks,omitempty"`
 	// Issues are the last final review's findings.
 	Issues []string `json:"issues,omitempty"`
+	// Findings are the last review round's findings, each tagged with its
+	// category and the reviewer that raised it. The next round renders them so
+	// the reviewer can confirm the fix.
+	Findings []GateFinding `json:"findings,omitempty"`
+	// Reviewed is the tree id of the worktree the last review round judged.
+	// A later round diffs from it, so it reads only the fix.
+	Reviewed string `json:"reviewed,omitempty"`
 	// Verdicts are the last final review's results.
 	Verdicts []GateVerdict `json:"verdicts,omitempty"`
 	// Impact is every doc that was on a final review's list, across rounds.
@@ -751,6 +762,15 @@ func (g *GateState) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+// GateFinding is one finding from a final review round. Category is the
+// bracketed label the verdict format asks for; an empty category means the
+// next round must treat it as blocking.
+type GateFinding struct {
+	Category string `json:"category,omitempty"`
+	Reviewer string `json:"reviewer,omitempty"`
+	Text     string `json:"text"`
+}
+
 // GateVerdict is one final reviewer's saved result.
 type GateVerdict struct {
 	Reviewer string `json:"reviewer"`
@@ -759,6 +779,9 @@ type GateVerdict struct {
 	Intent string   `json:"intent,omitempty"`
 	Good   []string `json:"good,omitempty"`
 	Issues int      `json:"issues,omitempty"`
+	// Path is the verdict file, so a follow-up round can point the reviewer
+	// back at it.
+	Path string `json:"path,omitempty"`
 	// Docs are the reviewer's verdicts for docs on the impact list.
 	Docs []DocVerdict `json:"docs,omitempty"`
 }

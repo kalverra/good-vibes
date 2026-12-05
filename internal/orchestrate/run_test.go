@@ -1595,6 +1595,7 @@ func TestRunFinalReviewApprovesWholeChange(t *testing.T) {
 	for _, checkpoint := range run.Checkpoints {
 		assert.False(t, checkpoint.Final, "an approving review writes no final checkpoint")
 	}
+	assert.Equal(t, "high", finalGateRequest(fake).Effort, "final reviewers ask for the default effort")
 
 	fake.mu.Lock()
 	defer fake.mu.Unlock()
@@ -1905,6 +1906,126 @@ reviewer: docs:fake
 	summary := readDesign(t, filepath.Join(runWorktree(t, dir), "changes", runSlug, change.SummaryFile))
 	assert.Contains(t, summary, "## Docs checked\n")
 	assert.Contains(t, summary, "the docs pass read it. (docs:fake)")
+}
+
+// apiDoc renders a living doc that covers api.txt.
+func apiDoc(body string) string {
+	return fmt.Sprintf(`---
+id: api
+title: API
+type: concept
+summary: How the API writes files.
+covers:
+  - api.txt
+---
+# API
+
+%s
+`, body)
+}
+
+// commitAPIDoc writes and commits a doc that covers api.txt.
+func commitAPIDoc(t *testing.T, dir string) {
+	t.Helper()
+	require.NoError(t, fsx.WriteFile(
+		filepath.Join(dir, "docs", "concepts", "api.md"),
+		[]byte(apiDoc("The API writes api.txt.")),
+	))
+	gitRun(t, dir, "add", "docs")
+	gitRun(t, dir, "commit", "-q", "-m", "add api doc")
+}
+
+// writeDocsPassVerdict writes an approving docs pass verdict for each doc line.
+func writeDocsPassVerdict(path string, docs ...string) error {
+	var b strings.Builder
+	b.WriteString("---\nverdict: approve\nreviewer: docs:fake\n---\n## Docs checked\n\n")
+	for _, doc := range docs {
+		b.WriteString("- " + doc + "\n")
+	}
+	return fsx.WriteFile(path, []byte(b.String()))
+}
+
+// TestRunFinalFollowUpRoundReadsFixDiff checks that round 2 confirms round 1's
+// findings against a packet built from the reviewed tree, and that the docs
+// pass re-judges only the docs the fix touched while carrying the rest forward.
+func TestRunFinalFollowUpRoundReadsFixDiff(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	commitWorkDoc(t, dir)
+	commitAPIDoc(t, dir)
+	cfg.Implement.ReviewCadence = config.CadenceChange
+	cfg.Implement.Final.Reviewers = []string{"fake"}
+	cfg.Implement.Final.DocsPass = true
+	cfg.Implement.Final.MaxRounds = 3
+	fake := &fakeHarness{}
+	fake.onReviewer = func(_ *fakeHarness, path string) error {
+		switch {
+		case strings.HasSuffix(path, "final-docs-r1.md"):
+			return writeDocsPassVerdict(path,
+				"docs/concepts/work.md — still true: the worker writes work.txt.",
+				"docs/concepts/api.md — still true: the API writes api.txt.")
+		case strings.HasSuffix(path, "final-docs-r2.md"):
+			return writeDocsPassVerdict(path,
+				"docs/concepts/work.md — still true: the fix kept it true.")
+		case strings.Contains(path, "final-review-"):
+			if finalReviewRound(path) == 1 {
+				return writeVerdict(path, "changes",
+					"- [Correctness] work.txt:1 — the worker leaves the round unset. Fix: write the round.")
+			}
+			return writeVerdict(path, "approve", "")
+		}
+		return nil
+	}
+	fake.onWorker = func(_ *fakeHarness, req harness.Request) error {
+		switch req.Step.Kind {
+		case orchestrate.StepTask:
+			return fsx.WriteFile(filepath.Join(req.Dir, "api.txt"), []byte("api\n"))
+		case orchestrate.StepFinalFix:
+			return fsx.WriteFile(filepath.Join(req.Dir, "work.txt"), []byte("fixed work\n"))
+		}
+		return nil
+	}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	require.Equal(t, orchestrate.Done, run.Status)
+
+	second := finalPrompt(fake, "final-review-r2-1.md")
+	require.NotEmpty(t, second.Prompt)
+	assert.Contains(t, second.Prompt, "## Follow-up round")
+	assert.Contains(t, second.Prompt, "final-review-r1-1.md", "round 2 names the previous verdict file")
+	assert.Contains(t, second.Prompt, "diffs/final-r2-fix", "round 2 carries the fix packet")
+	assert.Contains(t, second.Prompt, "Confirm every finding above is fixed")
+	assert.Contains(t, second.Prompt, "only when it is a Correctness bug")
+
+	fixSource := readDesign(t, filepath.Join(
+		runWorktree(t, dir), ".good-vibes", "runs", run.ID, "diffs", "final-r2-fix", "source.diff",
+	))
+	assert.Contains(t, fixSource, "work.txt", "the fix packet holds the file the fix changed")
+	assert.NotContains(t, fixSource, "api.txt", "the fix packet leaves untouched files out")
+	assert.NotContains(t, fixSource, "changes/rate-limit-api/design.md",
+		"the fix packet is not the full-change packet")
+
+	docsSecond := finalPrompt(fake, "final-docs-r2.md")
+	require.NotEmpty(t, docsSecond.Prompt)
+	assert.Contains(t, docsSecond.Prompt, "- docs/concepts/work.md",
+		"the docs pass re-judges the doc whose covered code the fix touched")
+	assert.NotContains(t, docsSecond.Prompt, "- docs/concepts/api.md",
+		"a doc the fix did not touch keeps its previous verdict")
+	assert.NotContains(t, docsSecond.Prompt, "## Docs\n", "a resumed docs pass already holds the map")
+
+	var carried bool
+	for _, verdict := range run.Gate.Verdicts {
+		for _, doc := range verdict.Docs {
+			if doc.Path != "docs/concepts/api.md" {
+				continue
+			}
+			carried = true
+			assert.False(t, doc.Stale)
+			assert.Contains(t, doc.Reason, "API writes api.txt")
+		}
+	}
+	assert.True(t, carried, "the untouched doc keeps the previous verdict")
 }
 
 // TestRunFinalDocsPassMergesACustomReviewer checks that a custom final reviewer

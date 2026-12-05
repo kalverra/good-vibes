@@ -107,12 +107,18 @@ func (r *runner) finalGate(ctx context.Context) error {
 		},
 		verify: verifyFn,
 		review: func(ctx context.Context, lastVerify gate.Result) (reviewOutcome, error) {
-			found, err := r.highLevelIssues()
+			highLevel, err := r.highLevelIssues()
 			if err != nil {
 				return reviewOutcome{}, err
 			}
+			found := highLevel
 			if len(r.run.Final.Reviewers) == 0 {
 				state.Verdicts = nil
+				state.Findings = gateFindings(nil, highLevel)
+				state.Reviewed, err = l.worktree.Tree()
+				if err != nil {
+					return reviewOutcome{}, err
+				}
 				return reviewOutcome{issues: found}, nil
 			}
 			if err := r.syncFinalReviews(); err != nil {
@@ -140,6 +146,7 @@ func (r *runner) finalGate(ctx context.Context) error {
 					lastVerify,
 					verifySkipped,
 					reviewRound,
+					state,
 				)
 				return reviewErr
 			})
@@ -153,6 +160,11 @@ func (r *runner) finalGate(ctx context.Context) error {
 			}
 			state.Impact = mergeImpactDocs(state.Impact, impact)
 			state.Verdicts = gateVerdicts(verdicts)
+			state.Findings = gateFindings(verdicts, highLevel)
+			state.Reviewed, err = l.worktree.Tree()
+			if err != nil {
+				return reviewOutcome{}, err
+			}
 			found = append(found, issues(verdicts)...)
 			return reviewOutcome{verdicts: verdicts, issues: found}, nil
 		},
@@ -316,10 +328,49 @@ func gateVerdicts(verdicts []Verdict) []GateVerdict {
 			Intent:   verdict.Intent,
 			Good:     verdict.Good,
 			Issues:   len(verdict.Issues),
+			Path:     verdict.Path,
 			Docs:     verdict.Docs,
 		})
 	}
 	return saved
+}
+
+// gateFindings saves every finding from the last round with its category and
+// reviewer. The high-level doc guard has no reviewer, so it is tagged gate.
+func gateFindings(verdicts []Verdict, highLevel []string) []GateFinding {
+	findings := make([]GateFinding, 0, len(highLevel)+len(issues(verdicts)))
+	for _, issue := range highLevel {
+		findings = append(findings, GateFinding{
+			Category: findingCategory(issue),
+			Reviewer: "gate",
+			Text:     issue,
+		})
+	}
+	for _, verdict := range verdicts {
+		for _, issue := range verdict.Issues {
+			findings = append(findings, GateFinding{
+				Category: findingCategory(issue),
+				Reviewer: verdict.Reviewer,
+				Text:     issue,
+			})
+		}
+	}
+	return findings
+}
+
+// findingCategory reads the bracketed category the verdict format puts first,
+// such as [Correctness]. An absent or empty category is empty, which the gate
+// treats as blocking.
+func findingCategory(issue string) string {
+	issue = strings.TrimSpace(issue)
+	if !strings.HasPrefix(issue, "[") {
+		return ""
+	}
+	end := strings.Index(issue, "]")
+	if end <= 1 {
+		return ""
+	}
+	return strings.TrimSpace(issue[1:end])
 }
 
 // docChecks records each impact doc's outcome. A doc the final diff edits is
@@ -457,6 +508,44 @@ func (l *lane) finalWorkerTurn(
 	)
 }
 
+// finalFollowUpContext builds the follow-up context from the tree the last
+// review judged. Round 1 has no saved tree, so it gets the zero value.
+func (l *lane) finalFollowUpContext(state *GateState, review int) (finalFollowUp, error) {
+	followUp := finalFollowUp{Active: state != nil && state.Reviewed != "", Round: review, Prior: review - 1}
+	if !followUp.Active {
+		return followUp, nil
+	}
+	followUp.Findings = state.Findings
+	followUp.Verdicts = gateVerdictPaths(state.Verdicts)
+	fixDiff, err := l.worktree.DiffSince(state.Reviewed)
+	if err != nil {
+		return finalFollowUp{}, err
+	}
+	fixPacket, fixLayout, err := l.writeDiffPacket(fixDiff, fmt.Sprintf("final-r%d-fix", review))
+	if err != nil {
+		return finalFollowUp{}, err
+	}
+	followUp.FixDiff = diffViewFor(fixPacket, fixLayout)
+	return followUp, nil
+}
+
+// ensureFollowUpVerdicts names the review files by round when the saved state
+// predates recorded verdict paths, so the follow-up prompt never goes without
+// them.
+func (l *lane) ensureFollowUpVerdicts(followUp *finalFollowUp) {
+	if !followUp.Active || len(followUp.Verdicts) > 0 || followUp.Prior <= 0 {
+		return
+	}
+	for i := range l.reviewerAdapters() {
+		followUp.Verdicts = append(followUp.Verdicts,
+			l.runFile(fmt.Sprintf("final-review-r%d-%d.md", followUp.Prior, i+1)))
+	}
+	if l.r.prompts.finalDocsAsked || l.docsAdapter() != nil {
+		followUp.Verdicts = append(followUp.Verdicts,
+			l.runFile(fmt.Sprintf("final-docs-r%d.md", followUp.Prior)))
+	}
+}
+
 // finalReview runs every final reviewer against the whole diff since the run
 // base. It does not skip a diff that only touches tests and docs: the whole
 // change is what these reviewers judge. Each round gets its own diff packet, so
@@ -468,7 +557,12 @@ func (l *lane) finalReview(
 	verification gate.Result,
 	verifySkipped bool,
 	review int,
+	state *GateState,
 ) ([]Verdict, []docs.ImpactDoc, error) {
+	followUp, err := l.finalFollowUpContext(state, review)
+	if err != nil {
+		return nil, nil, err
+	}
 	diff, err := l.worktree.DiffSince(l.r.run.Base)
 	if err != nil {
 		return nil, nil, err
@@ -486,10 +580,15 @@ func (l *lane) finalReview(
 	}
 	proposalBody := l.readProposal()
 	handoffs := l.allHandoffs(todo)
-	docsMap, touchedDocs, impactDocs, err := l.finalDocs()
+	docsBase := ""
+	if followUp.Active {
+		docsBase = state.Reviewed
+	}
+	docsMap, touchedDocs, impactDocs, err := l.finalDocs(docsBase)
 	if err != nil {
 		return nil, nil, err
 	}
+	l.ensureFollowUpVerdicts(&followUp)
 
 	turns := make([]reviewerTurn, 0, len(l.reviewerAdapters()))
 	for i, adapter := range l.reviewerAdapters() {
@@ -524,6 +623,7 @@ func (l *lane) finalReview(
 			DesignPath:    design.Path,
 			Handoffs:      docs.Handoff,
 			Context:       reviewContext,
+			FollowUp:      followUp,
 			DocsMap:       reviewDocsMap,
 			TouchedDocs:   touchedDocs,
 			ImpactDocs:    impactDocs,
@@ -544,6 +644,7 @@ func (l *lane) finalReview(
 			adapter:           adapter,
 			prompt:            prompt,
 			system:            system,
+			effort:            l.r.policy.FinalEffort,
 			step:              harness.Step{Kind: StepFinalReview, Output: path},
 			sessionKey:        sessionKey,
 			logName:           fmt.Sprintf("final-review-r%d-%d.log", review, i+1),
@@ -570,13 +671,58 @@ func (l *lane) finalReview(
 		missingDocIssues(verdicts, impactDocs)
 	}
 	if l.r.policy.DocsPass && (len(impactDocs) > 0 || len(touchedDocs) > 0) {
-		docsVerdict, err := l.finalDocsPass(ctx, view, docsMap, touchedDocs, impactDocs, review)
+		docsVerdict, err := l.finalDocsPass(ctx, view, docsMap, touchedDocs, impactDocs, review, followUp)
 		if err != nil {
 			return nil, nil, l.recorder().Stop(err.Error())
 		}
 		verdicts = append(verdicts, docsVerdict)
 	}
+	if followUp.Active {
+		verdicts = carryForwardDocVerdicts(verdicts, state.Verdicts, impactDocs)
+	}
 	return verdicts, impactDocs, nil
+}
+
+// gateVerdictPaths lists the verdict files the last round wrote, for the next
+// round's prompt.
+func gateVerdictPaths(verdicts []GateVerdict) []string {
+	paths := make([]string, 0, len(verdicts))
+	for _, verdict := range verdicts {
+		if verdict.Path != "" {
+			paths = append(paths, verdict.Path)
+		}
+	}
+	return paths
+}
+
+// carryForwardDocVerdicts keeps the last round's still-true verdict for every
+// impact doc the fix did not ask about, so a narrow follow-up round does not
+// forget the docs it did not re-read. A stale verdict is not carried: the fix
+// either edited that doc, or the previous finding stays open.
+func carryForwardDocVerdicts(verdicts []Verdict, previous []GateVerdict, judged []docs.ImpactDoc) []Verdict {
+	inRound := make(map[string]bool, len(judged))
+	for _, doc := range judged {
+		inRound[doc.Rel] = true
+	}
+	old := make(map[string][]DocVerdict, len(previous))
+	for _, verdict := range previous {
+		old[verdict.Reviewer] = verdict.Docs
+	}
+	for i := range verdicts {
+		carried := make([]DocVerdict, 0, len(old[verdicts[i].Reviewer]))
+		have := make(map[string]bool, len(verdicts[i].Docs))
+		for _, doc := range verdicts[i].Docs {
+			have[doc.Path] = true
+		}
+		for _, doc := range old[verdicts[i].Reviewer] {
+			if doc.Stale || inRound[doc.Path] || have[doc.Path] {
+				continue
+			}
+			carried = append(carried, doc)
+		}
+		verdicts[i].Docs = append(verdicts[i].Docs, carried...)
+	}
+	return verdicts
 }
 
 // finalDocsPass runs the round's one docs-only review. It owns the doc judgment
@@ -591,6 +737,7 @@ func (l *lane) finalDocsPass(
 	touched []string,
 	impact []docs.ImpactDoc,
 	review int,
+	followUp finalFollowUp,
 ) (Verdict, error) {
 	role := l.lineup().Reviewers[0]
 	reviewer := "docs:" + role.String()
@@ -608,14 +755,23 @@ func (l *lane) finalDocsPass(
 	if err != nil {
 		return Verdict{}, err
 	}
+	// A continuing docs conversation already holds the map; only a fresh one
+	// needs it again.
+	docs := l.promptDocs(adapter, "docs-final", "", nil)
+	docsMapForTurn := ""
+	if docs.Fresh {
+		docsMapForTurn = docsMap
+	}
 	prompt, err := renderPrompt(l.r.prompts.finalDocs, finalDocsPrompt{
 		Slug:        l.r.opts.Slug,
 		Reviewer:    reviewer,
-		DocsMap:     docsMap,
+		DocsMap:     docsMapForTurn,
 		TouchedDocs: touched,
 		ImpactDocs:  impact,
+		FollowUp:    followUp,
 		Diff:        reviewerView,
 		VerdictPath: path,
+		Fresh:       docs.Fresh,
 	})
 	if err != nil {
 		return Verdict{}, err
@@ -629,6 +785,7 @@ func (l *lane) finalDocsPass(
 		adapter:           adapter,
 		prompt:            prompt,
 		system:            system,
+		effort:            l.r.policy.FinalEffort,
 		step:              harness.Step{Kind: StepFinalReview, Output: path},
 		sessionKey:        "docs-final",
 		logName:           fmt.Sprintf("final-docs-r%d.log", review),
@@ -710,6 +867,7 @@ func (l *lane) reaskFinalDocs(
 		adapter:           l.docsAdapter(),
 		prompt:            prompt,
 		system:            system,
+		effort:            l.r.policy.FinalEffort,
 		step:              harness.Step{Kind: StepFinalReview, Output: path},
 		sessionKey:        "docs-final",
 		logName:           fmt.Sprintf("final-docs-r%d-docs.log", review),
@@ -818,13 +976,19 @@ func (l *lane) reaskDocVerdicts(
 	return verdicts, nil
 }
 
-// finalDocs returns the docs map, the docs paths the run diff touches, and the
-// docs whose coverage the diff hit without editing them. The map and impact
-// list come from a fresh scan of the worktree, so a run that forgot `docs
-// index` still gives reviewers the true map. A failed scan costs both, not the
-// run: docs context is advice.
-func (l *lane) finalDocs() (string, []string, []docs.ImpactDoc, error) {
-	changed, err := l.worktree.ChangedSince(l.r.run.Base)
+// finalDocs returns the docs map, the docs paths the diff touches, and the
+// docs whose coverage the diff hit without editing them. base is the tree to
+// compare from: empty means the run base, while a follow-up round passes the
+// reviewed tree so the docs pass sees only the fix. The map and impact list come
+// from a fresh scan of the worktree, so a run that forgot `docs index` still
+// gives reviewers the true map. A failed scan costs both, not the run: docs
+// context is advice.
+func (l *lane) finalDocs(base string) (string, []string, []docs.ImpactDoc, error) {
+	from := l.r.run.Base
+	if base != "" {
+		from = base
+	}
+	changed, err := l.worktree.ChangedSince(from)
 	if err != nil {
 		return "", nil, nil, fmt.Errorf("read the run's doc changes: %w", err)
 	}

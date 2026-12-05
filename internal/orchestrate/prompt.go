@@ -724,6 +724,45 @@ func (p finalWorkerPrompt) IssueList() string {
 	return strings.Join(lines, "\n")
 }
 
+// finalFollowUp is the extra context a final reviewer or docs pass gets from
+// round 2 on. Its zero Active value keeps the first-round prompt unchanged.
+type finalFollowUp struct {
+	Active bool
+	// Round is the current review round number and Prior names the round whose
+	// findings these are.
+	Round int
+	Prior int
+	// Findings are the previous round's findings, tagged with reviewer and
+	// category.
+	Findings []GateFinding
+	// Verdicts are the previous round's verdict file paths.
+	Verdicts []string
+	// FixDiff is the packet from the reviewed tree to the current tree.
+	FixDiff diffView
+}
+
+// FindingsList is one bullet per previous finding.
+func (f finalFollowUp) FindingsList() string {
+	lines := make([]string, 0, len(f.Findings))
+	for _, finding := range f.Findings {
+		line := "- " + finding.Text
+		if finding.Reviewer != "" {
+			line += " (" + finding.Reviewer + ")"
+		}
+		lines = append(lines, line)
+	}
+	return strings.Join(lines, "\n")
+}
+
+// VerdictList is one bullet per previous verdict file.
+func (f finalFollowUp) VerdictList() string {
+	lines := make([]string, 0, len(f.Verdicts))
+	for _, verdict := range f.Verdicts {
+		lines = append(lines, "- "+verdict)
+	}
+	return strings.Join(lines, "\n")
+}
+
 // finalReviewerPrompt is the context for one final gate reviewer turn.
 type finalReviewerPrompt struct {
 	Slug       string
@@ -734,6 +773,9 @@ type finalReviewerPrompt struct {
 	DesignPath string
 	Handoffs   string
 	Context    string
+	// FollowUp is set from round 2 on, when the reviewer checks the last round's
+	// findings against a fix diff.
+	FollowUp finalFollowUp
 	// DocsMap is the docs map (llms.txt) as of the worktree. It is sent only on
 	// a fresh session, like the other static documents.
 	DocsMap string
@@ -784,10 +826,17 @@ type finalDocsPrompt struct {
 	// TouchedDocs are docs-root paths the run diff adds, edits, or deletes.
 	TouchedDocs []string
 	// ImpactDocs are the docs whose coverage the run diff touched and that the
-	// diff did not edit.
-	ImpactDocs  []docs.ImpactDoc
+	// diff did not edit. From round 2 on, only the fix diff's impact docs are
+	// listed.
+	ImpactDocs []docs.ImpactDoc
+	// FollowUp is set from round 2 on, when the docs pass reads the fix diff
+	// and keeps the previous verdict for docs the fix did not touch.
+	FollowUp    finalFollowUp
 	Diff        diffView
 	VerdictPath string
+	// Fresh is true when the docs pass starts a new conversation, so only then
+	// does its prompt carry the docs map.
+	Fresh bool
 }
 
 // TouchedDocList names the docs the run diff touched, or says none did.

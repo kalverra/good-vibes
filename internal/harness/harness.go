@@ -94,6 +94,9 @@ type Request struct {
 	Mode Mode
 	// Model overrides the harness default when non-empty.
 	Model string
+	// Effort asks for a harness reasoning level, such as high or max. Claude
+	// maps it to --effort; an adapter without the notion ignores it.
+	Effort string
 	// Session resumes an earlier conversation when non-empty.
 	Session string
 	// SessionPin asks Start to open a session with this id, so a host can

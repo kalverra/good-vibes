@@ -112,16 +112,16 @@ Reviewers get the design, the diff packet, and a one-line verify summary. `imple
 standards, and review-stage lenses join the same block. A task, phase, or handoff reviewer reads the standards in its
 first prompt only. A final reviewer and the docs pass split their prompts: role rules, the verdict format, the ranking,
 and the review standards form run-constant **system text**, while each round's turn carries the proposal, design, docs
-map, packet paths, verify line, and findings. The system text is byte-identical for every turn of one agent, so it stays
-in the harness's cached prefix. Claude reads it from `--append-system-prompt` with
-`--exclude-dynamic-system-prompt-sections`; a harness without a system-prompt flag gets it prepended to a fresh
-conversation's first prompt. The packet holds `index.md`, `source.diff`, `generated.diff` when a file is generated, and
-one whole patch per source file. Each verdict and its prompt are saved beside the packet. A reviewer's conversation
-continues only while its adapter still holds the saved session. A hosted agent that was lost, or a saved token from
-another live agent, clears the token and sends the full prompt, so a fresh conversation always gets the documents it
-missed. The runner also restarts an agent whose system text changed.
-[Reviewer standards and prompts](../reference/config.md#reviewer-standards-and-prompts) owns the template fields and
-overrides.
+map, packet paths, verify line, and findings. A follow-up round's turn also carries the previous findings, their verdict
+files, and the fix packet. The system text is byte-identical for every turn of one agent, so it stays in the harness's
+cached prefix. Claude reads it from `--append-system-prompt` with `--exclude-dynamic-system-prompt-sections`; a harness
+without a system-prompt flag gets it prepended to a fresh conversation's first prompt. The packet holds `index.md`,
+`source.diff`, `generated.diff` when a file is generated, and one whole patch per source file. Each verdict and its
+prompt are saved beside the packet. A reviewer's conversation continues only while its adapter still holds the saved
+session. A hosted agent that was lost, or a saved token from another live agent, clears the token and sends the full
+prompt, so a fresh conversation always gets the documents it missed. The runner also restarts an agent whose system text
+changed. [Reviewer standards and prompts](../reference/config.md#reviewer-standards-and-prompts) owns the template
+fields and overrides.
 
 ## Review verdicts
 
@@ -190,11 +190,19 @@ the final reviewers to judge it against the proposal. Each reviewer keeps its ow
 resumes the conversation instead of rebuilding it. Before each review round it resets `Final review:` boxes in
 `design.md` and ticks each approval. An issue or a failed verify goes to the final worker, and the gate runs again.
 
+The first review round reads the whole change. After it, the gate saves the tree it judged and the findings it raised. A
+later round gets those findings and verdict files plus a `final-r<k>-fix` packet from the saved tree to the current
+tree. It confirms each finding is fixed, reviews the fix in full, and raises a new issue in code the fix does not touch
+only when that issue is a Correctness bug; the full-change packet stays beside it for reference. The final reviewers ask
+the harness for `implement.final.effort` (default `high`), which Claude maps to `--effort`. Other harnesses ignore it.
+
 After the code reviewers, one **docs pass** judges every doc on the impact list or touched by the diff. It runs on its
 own agent, with reviewer 1's harness and model, so alternating with the code reviewer never stops either conversation. A
-stale doc becomes a `[Docs]` issue; a listed doc with no verdict is re-asked once and then reported as not judged. The
-[configuration reference](../reference/config.md#final-gate) owns the gate settings, the docs pass key, and the budgets.
-The [living docs](living-docs.md) concept owns the docs rules.
+stale doc becomes a `[Docs]` issue; a listed doc with no verdict is re-asked once and then reported as not judged. In a
+follow-up round the docs pass reads the same fix packet and re-judges only the docs the fix touched, or whose covered
+code it touched; every other doc keeps its previous verdict. The
+[configuration reference](../reference/config.md#final-gate) owns the gate settings, the docs pass key, effort, and the
+budgets. The [living docs](living-docs.md) concept owns the docs rules.
 
 ## Close-out
 

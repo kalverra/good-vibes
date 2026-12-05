@@ -1088,6 +1088,16 @@ func TestLoadRejectsNegativeMaxRounds(t *testing.T) {
 	assert.Contains(t, err.Error(), "implement.max_rounds must not be negative")
 }
 
+func TestLoadRejectsUnknownFinalEffort(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, config.ProjectFile), "[implement.final]\neffort = \"extreme\"\n")
+
+	_, err := config.Load(config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "implement.final.effort must be low, medium, high, xhigh, or max")
+}
+
 func TestLoadRejectsNegativeFinalMaxRounds(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -1106,6 +1116,7 @@ func TestLoadFinalConfig(t *testing.T) {
 worker = "claude:top"
 reviewers = ["claude:top"]
 max_rounds = 3
+effort = "max"
 ship = ["merge"]
 
 [[implement.final.verify.checks]]
@@ -1125,6 +1136,7 @@ ship = ["checkout"]
 	assert.Equal(t, "claude:top", plain.Config.Implement.Final.Worker)
 	assert.Equal(t, []string{"claude:top"}, plain.Config.Implement.Final.Reviewers)
 	assert.Equal(t, 3, plain.Config.Implement.Final.MaxRounds)
+	assert.Equal(t, "max", plain.Config.Implement.Final.Effort)
 	assert.Equal(t, []string{config.ShipMerge}, plain.Config.Implement.Final.Ship)
 
 	profile, err := config.Load(config.Options{

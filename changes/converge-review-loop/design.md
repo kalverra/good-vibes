@@ -335,7 +335,7 @@ finding, and a resumed gate must rebuild the fix diff from saved state)
 Risk: medium (a wrong rule lets a finding through the last review, but every deferred finding is listed in the close-out
 and ADR, and fake reviewers drive each path)
 
-- [ ] Add follow-up rounds: save `Reviewed` and `Findings` on `GateState` after each review round. From round 2, render
+- [x] Add follow-up rounds: save `Reviewed` and `Findings` on `GateState` after each review round. From round 2, render
       the previous findings, their verdict paths, and a `final-r<k>-fix` packet from the reviewed tree to the current
       tree, with the confirm-fix, review-the-fix, and Correctness-only-elsewhere rules. Have the docs pass judge only
       the impact docs the fix touched. Add `implement.final.effort` (default `high`) passed as `Request.Effort`, which

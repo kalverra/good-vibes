@@ -116,6 +116,7 @@ environment names, and profile rules.
 | `implement.final.reviewers` | `[]` | Final reviewer roles. A bare tier uses the final worker's harness. Empty falls back to the run's pair or reviewers when a phase uses change cadence. |
 | `implement.final.docs_pass` | `true` | Run one docs-only review turn after the code reviewers. It judges the docs whose coverage the run diff touched. False leaves doc verdicts to a custom final reviewer template that renders .ImpactDocs. |
 | `implement.final.max_rounds` | `0` | Fix rounds in the final gate before the run stops. Zero inherits implement.max_rounds. |
+| `implement.final.effort` | `high` | Reasoning effort for the final reviewers: low, medium, high, xhigh, or max. Claude maps it to --effort; other harnesses ignore it. |
 | `implement.final.ship` | `["ask"]` | What happens when an approved run ends: an ordered recipe of ask, sign, merge, checkout, push, or pr. ask opens the landing screen and must be alone. sign replays the branch signed and comes first. merge fast-forwards the base branch in the main checkout, checkout switches to the run branch, push pushes the base branch after merge, and pr pushes the run branch and opens or updates its pull request. An empty recipe keeps the branch. |
 | `implement.closeout.enabled` | `true` | Write closeout.md in the change folder after the final gate approves. |
 | `implement.closeout.worker` | `""` | Role that writes it: harness, harness:tier, or harness@model. Empty uses the final gate's worker. |
@@ -579,13 +580,21 @@ approved review carries no `## Bad` section. A reviewer that edits the worktree 
 writes its own packet and saves the prompt beside the verdict; see
 [reviewer prompts](../concepts/orchestrated-runs.md#reviewer-prompts) for the layout.
 
-`final.docs_pass` defaults to `true` and adds one docs-only turn after the code reviewers when the impact list or
-touched docs are non-empty; `false` leaves doc verdicts to a custom reviewer template that renders `.ImpactDocs`.
+From the second round, the gate diffs from the tree the last review judged and writes a `final-r<k>-fix` packet. The
+prompt names the last findings and verdict files and asks the reviewer to confirm each fix, review the fix in full, and
+raise a new issue in untouched code only when it is a Correctness bug. The full-change packet stays available for
+reference. `final.effort` sets the reasoning level the review turns request; Claude maps it to `--effort` and other
+harnesses ignore it.
 
-A profile can set `final.verify`, `final.worker`, `final.reviewers`, `final.docs_pass`, `final.max_rounds`, and
-`final.ship`; keys it omits keep their plain value. The run saves the final worker, the final reviewers, the final gate
-config, the ship recipe, and the gate stage. A resume keeps them even when config changed, continues at the saved stage
-with the failed output or issues, and gets a fresh fix budget without repeating the last handoff or a phase.
+`final.docs_pass` defaults to `true` and adds one docs-only turn after the code reviewers when the impact list or
+touched docs are non-empty; `false` leaves doc verdicts to a custom reviewer template that renders `.ImpactDocs`. In a
+follow-up round the docs pass re-judges only the docs the fix touched and carries the previous verdict for the rest.
+
+A profile can set `final.verify`, `final.worker`, `final.reviewers`, `final.docs_pass`, `final.max_rounds`,
+`final.effort`, and `final.ship`; keys it omits keep their plain value. The run saves the final worker, the final
+reviewers, the final gate config, effort, the ship recipe, and the gate stage. A resume keeps them even when config
+changed, continues at the saved stage with the failed output or issues, and gets a fresh fix budget without repeating
+the last handoff or a phase.
 
 `final.ship` applies after an approved run ends. It is an ordered recipe. `ask` opens the landing screen and must be the
 only step. `sign` replays the branch with signed commits and comes first. `merge` fast-forwards the base branch in the

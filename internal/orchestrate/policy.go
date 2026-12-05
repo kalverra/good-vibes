@@ -25,6 +25,9 @@ type Policy struct {
 	ReviewContext   []string
 	Prompts         config.PromptConfig
 	FinalVerify     config.VerifyConfig
+	// FinalEffort is the reasoning level final reviewers ask for. Claude maps
+	// it to --effort; other harnesses ignore it.
+	FinalEffort string
 	// DocsPass runs one docs-only review turn after the final code reviewers.
 	DocsPass bool
 	// Ship is the ordered recipe the run follows when it ends. It is never
@@ -47,6 +50,7 @@ func PolicyFor(run *Run, cfg config.Config) Policy {
 		ReviewContext:   append([]string(nil), cfg.Implement.ReviewContext...),
 		Prompts:         cfg.Implement.Prompts,
 		FinalVerify:     cfg.Implement.Final.Verify.Clone(),
+		FinalEffort:     cfg.Implement.Final.Effort,
 		DocsPass:        cfg.Implement.Final.DocsPass,
 		Ship:            slices.Clone(cfg.Implement.Final.Ship),
 		Teams:           max(1, cfg.Implement.Teams),
@@ -80,6 +84,9 @@ func PolicyFor(run *Run, cfg config.Config) Policy {
 	}
 	if settings.VerifyMaxFails > 0 {
 		policy.MaxVerifyFails = settings.VerifyMaxFails
+	}
+	if settings.FinalEffort != "" {
+		policy.FinalEffort = settings.FinalEffort
 	}
 	if !settings.hasSettings() {
 		return policy

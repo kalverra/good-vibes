@@ -377,6 +377,7 @@ func TestDefaultFinalDocsTemplate(t *testing.T) {
 			SourcePath: "/tmp/diffs/final-r1/source.diff",
 		},
 		VerdictPath: "/tmp/final-docs-r1.md",
+		Fresh:       true,
 	}
 	prompt, err := renderPrompt(prompts.finalDocs, data)
 	require.NoError(t, err)

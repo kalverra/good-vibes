@@ -59,7 +59,10 @@ type turnSpec struct {
 	prompt  string
 	// system is run-constant role text for this agent, such as the verdict
 	// format and review standards. A turn without it sends none.
-	system     string
+	system string
+	// effort asks the harness for a reasoning level. An empty value uses the
+	// harness default.
+	effort     string
 	step       harness.Step
 	sessionKey string // key in Cursor.Sessions
 	logName    string
@@ -829,6 +832,7 @@ func (l *lane) turnRequest(spec turnSpec) harness.Request {
 		System:        spec.system,
 		Mode:          harness.Batch,
 		Model:         modelFor(l.r.opts.Config, spec.spec),
+		Effort:        spec.effort,
 		Session:       l.cur().Sessions[spec.sessionKey],
 		Permissions:   l.workerPermissions(),
 		Role:          spec.role,

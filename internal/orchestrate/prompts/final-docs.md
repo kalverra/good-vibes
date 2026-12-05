@@ -14,6 +14,32 @@ git log, or git status. Do not re-run test suites, linters, or check commands.
 Write the verdict file: {{.VerdictPath}}
 
 Follow the verdict format and doc rules in your system instructions.
+{{if .FollowUp.Active}}
+
+## Follow-up round
+
+The fix changed only part of the change. Judge only the impact docs the fix touched, or whose covered code the fix
+touched. Every other doc keeps its previous verdict.
+
+The last round's verdict files are:
+
+{{.FollowUp.VerdictList}}
+
+{{if .FollowUp.Findings}}Its findings were:
+
+{{.FollowUp.FindingsList}}
+
+{{end}}Read the fix diff in full under {{.FollowUp.FixDiff.Dir}}/files/, or all of it at once in
+{{.FollowUp.FixDiff.SourcePath}}. It runs from the tree the last round judged to the current tree:
+{{.FollowUp.FixDiff.Files}} files changed, {{.FollowUp.FixDiff.Generated}} marked generated.
+
+```text
+{{.FollowUp.FixDiff.Index}}
+```
+
+Confirm any previous docs finding is fixed, then judge the docs below against the fix. The full-change diff below is for
+reference.
+{{end}}
 
 ## Docs to check
 
@@ -23,6 +49,8 @@ diff. Give each one line under `## Docs checked`.
 {{if .ImpactDocs}}{{.ImpactDocList}}{{else}}No doc covers the changed code. Judge the docs the diff touched and the docs
 map below.{{end}}
 
+{{if .Fresh}}
+
 ## Docs
 
 The docs map lists every living doc and its summary. This change touched: {{.TouchedDocList}}.
@@ -30,6 +58,7 @@ The docs map lists every living doc and its summary. This change touched: {{.Tou
 {{if .DocsMap}}{{.DocsMap}}{{else}}The docs map is unavailable because the scan failed; judge the touched docs from the
 worktree.{{end}} An added or raised `budget` override is a `[Docs]` finding unless its reason holds: the doc still needs
 the room, and the reason says what for. A doc the change makes wrong and does not update is a finding.
+{{end}}
 
 ## Diff since the run base
 

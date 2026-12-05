@@ -533,6 +533,9 @@ type FinalConfig struct {
 	// MaxRounds bounds fix rounds in the gate. Zero inherits
 	// implement.max_rounds.
 	MaxRounds int `toml:"max_rounds"`
+	// Effort is the reasoning level the final reviewers ask the harness for.
+	// Claude maps it to --effort; other harnesses ignore it.
+	Effort string `toml:"effort"`
 	// Ship is the ordered recipe an approved run follows to leave its branch:
 	// ask, sign, merge, checkout, push, or pr. An empty recipe keeps the
 	// branch. A nil recipe uses the default, ["ask"].
@@ -1836,8 +1839,8 @@ func (c Config) Validate() error {
 	if c.Implement.MaxRounds < 0 {
 		return errors.New("implement.max_rounds must not be negative")
 	}
-	if c.Implement.Final.MaxRounds < 0 {
-		return errors.New("implement.final.max_rounds must not be negative")
+	if err := c.validateFinalSettings(); err != nil {
+		return err
 	}
 	if err := c.validateVerifyGates(); err != nil {
 		return err
@@ -2475,10 +2478,14 @@ func (c Config) validateProfiles() error {
 	return nil
 }
 
-// validate checks a FinalConfig's round budget, verify gate, and ship recipe.
+// validate checks a FinalConfig's round budget, effort, verify gate, and ship
+// recipe.
 func (f FinalConfig) validate(prefix string) error {
 	if f.MaxRounds < 0 {
 		return fmt.Errorf("%s.max_rounds must not be negative", prefix)
+	}
+	if err := validateFinalEffort(prefix, f.Effort); err != nil {
+		return err
 	}
 	if err := f.Verify.validate(prefix+".verify", true); err != nil {
 		return err
@@ -2487,6 +2494,24 @@ func (f FinalConfig) validate(prefix string) error {
 		return fmt.Errorf("%s.ship %w", prefix, err)
 	}
 	return nil
+}
+
+// validateFinalSettings checks the plain final gate's round budget and effort.
+func (c Config) validateFinalSettings() error {
+	if c.Implement.Final.MaxRounds < 0 {
+		return errors.New("implement.final.max_rounds must not be negative")
+	}
+	return validateFinalEffort("implement.final", c.Implement.Final.Effort)
+}
+
+// validateFinalEffort checks the harness effort a final gate may ask for.
+func validateFinalEffort(prefix, effort string) error {
+	switch effort {
+	case "", "low", "medium", "high", "xhigh", "max":
+		return nil
+	default:
+		return fmt.Errorf("%s.effort must be low, medium, high, xhigh, or max", prefix)
+	}
 }
 
 // validateRatingTables checks the pair, complexity, and risk tables, whose

@@ -76,6 +76,9 @@ func claudeArgs(req Request, prompt string) []string {
 	if req.Model != "" {
 		args = append(args, "--model", req.Model)
 	}
+	if req.Effort != "" {
+		args = append(args, "--effort", req.Effort)
+	}
 	if req.Session != "" {
 		args = append(args, "--resume", req.Session)
 	}
