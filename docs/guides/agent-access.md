@@ -152,7 +152,8 @@ good-vibes skills remove --dir ~/.config/my-harness/skills
 
 `remove` takes the same selectors as `install`. It deletes only files that carry the managed marker, prunes their empty
 `gv-*` folders, and reports a foreign file while leaving it in place. An old marked `good-vibes-<step>` stub goes with
-it. Removing stubs does not affect a repo's own skills or the `guide` command.
+it. Removing stubs does not affect a repo's own skills or the `guide` command; to remove those repo files as well, run
+`good-vibes uninstall` as described in [remove good-vibes](getting-started.md#remove-good-vibes).
 
 ## The loop in a bare repo
 

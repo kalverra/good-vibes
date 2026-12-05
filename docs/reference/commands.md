@@ -211,15 +211,23 @@ orchestrated run is running.
 
 A path counts as managed when its bytes still match what init or update would write today: `good-vibes.toml`,
 `rumdl.toml`, each high-level doc still holding its starter text, a repo skill that holds only its matching `SKILL.md`,
-a matching copied harness skill, a starter site file, and a `.gitkeep` holding one newline. Managed `AGENTS.md` and
-`CLAUDE.md` blocks are found by their markers, not by file name. An edited config or skill is listed as a question, and
-a high-level doc or site file with person text is kept and named.
+a matching copied harness skill, a starter site file, and a `.gitkeep` holding one newline. Managed blocks in
+`AGENTS.md` and `CLAUDE.md` are found by their markers, not by file name: uninstall removes the block and the one blank
+line before it, keeps any text outside it, and removes the file when only the `# Agents` heading is left. A file with
+one marker is kept and reported. An edited config or skill is listed as a question, and a high-level doc or site file
+with person text is kept and named.
 
-`--dry-run` prints the remove, ask, and keep lists, including good-vibes ignore entries and runtime state, and writes
-nothing. Otherwise uninstall asks once before applying the plan and once for each edited path; `--yes` removes the
-matched paths without a prompt and keeps every edited one. Without a terminal it refuses unless `--yes` is passed.
-Uninstall refuses while any orchestrated run is `running`, naming each slug and run id and pointing at
-`good-vibes status <slug>`; a stopped run does not block.
+A good-vibes `.gitignore` entry is dropped only when the path it covers is gone after apply. A section header whose
+entries are all gone goes with the blank line before it, and an empty `.gitignore` is removed. An entry that still
+covers a kept path, such as `.good-vibes/`, stays. Uninstall keeps and names runtime state: `.good-vibes/` with its run
+history and worktrees, `good-vibes.local.toml`, a trial folder under `.good-vibes/trial/`, active change folders, and
+docs with content. The changes, docs, and skill folders it wrote are pruned only when empty.
+
+`--dry-run` prints the remove, ask, and keep lists and writes nothing. Otherwise uninstall asks once before applying the
+plan and once for each edited path; `--yes` removes the matched paths without a prompt and keeps every edited one.
+Without a terminal it refuses unless `--yes` is passed. Uninstall refuses while any orchestrated run is `running`,
+naming each slug and run id and pointing at `good-vibes status <slug>`; a stopped run does not block. Review the result
+with `git status`; a rerun finishes an interrupted plan.
 
 ```sh
 good-vibes uninstall

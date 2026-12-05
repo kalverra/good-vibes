@@ -154,3 +154,26 @@ folders. Add `--harness claude` to relink `.claude/skills/` to the refreshed fol
 If the repo's copies carry a stamp from a newer good-vibes release, `update` refuses before writing anything, so an
 older binary cannot silently downgrade a teammate's work. Upgrade good-vibes and run it again, or pass
 `--allow-downgrade` to replace the copies anyway.
+
+## Remove good-vibes
+
+To back good-vibes out of a repo, inspect the plan first:
+
+```sh
+good-vibes uninstall --dry-run
+good-vibes uninstall
+```
+
+Uninstall removes only files whose bytes still match what `init` or `update` writes: the config files, starter
+high-level docs, repo and copied skills, site files, and `.gitkeep` markers. It strips the managed block from the agent
+files, keeping the text around it and removing a file left with only its heading. It drops a good-vibes `.gitignore`
+entry only when the path it covers is gone, so the entry for `.good-vibes/` stays while that folder exists. Folders it
+wrote are pruned only when empty.
+
+Your work is kept and named: a filled-in high-level doc, an ADR, an active change folder, `.good-vibes/` with its run
+history and worktrees, `good-vibes.local.toml`, and a trial folder under `.good-vibes/trial/`. An edited config or skill
+is listed as a question, and `--yes` keeps it. Uninstall refuses while an orchestrated run is running; stop it and run
+again. Without a terminal it needs `--yes`. Review the result with `git status`; a rerun finishes an interrupted plan.
+
+Stubs written by `good-vibes skills install` live outside the repo. Remove them with `good-vibes skills remove`; see
+[agent access](agent-access.md#remove).

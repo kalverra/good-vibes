@@ -322,7 +322,7 @@ Risk: medium (rewrites `AGENTS.md`, `CLAUDE.md`, and `.gitignore`; byte-equality
       left empty or with only its init heading and keeping one with a single marker; drop good-vibes ignore entries
       whose path is gone, their headers, and an empty `.gitignore`; test byte-identical round trips on a repo with its
       own `AGENTS.md`, `CLAUDE.md`, and `.gitignore`, and the `.good-vibes/` kept case.
-- [ ] Docs: add a "Remove good-vibes" section to `docs/guides/getting-started.md` after "Update an existing repo", and
+- [x] Docs: add a "Remove good-vibes" section to `docs/guides/getting-started.md` after "Update an existing repo", and
       finish the `uninstall` paragraph in `docs/reference/commands.md` with blocks, ignore entries, runtime state, and
       trial folders; link it from the `skills remove` text in `docs/guides/agent-access.md`.
 
