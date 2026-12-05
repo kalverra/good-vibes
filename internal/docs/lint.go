@@ -1,6 +1,7 @@
 package docs
 
 import (
+	"errors"
 	"fmt"
 	"path"
 	"path/filepath"
@@ -50,6 +51,9 @@ type Finding struct {
 	Rule     string
 	Severity Severity
 	Message  string
+	// Fix is a command that clears the finding. It is empty when the rule has
+	// no single command to run.
+	Fix string
 }
 
 // String renders a finding for a terminal: path, rule, then message.
@@ -75,13 +79,17 @@ type LintOptions struct {
 func (s Scan) Lint(cfg config.DocsConfig, opts LintOptions) []Finding {
 	findings := make([]Finding, 0)
 	for _, broken := range s.Broken {
-		findings = append(findings, Finding{
+		finding := Finding{
 			Path:     broken.Path,
 			Rel:      broken.Rel,
 			Rule:     "front-matter",
 			Severity: severityFor(broken.Rel, cfg.Lint, opts.Changed),
 			Message:  broken.Err.Error(),
-		})
+		}
+		if errors.Is(broken.Err, ErrNoFrontMatter) {
+			finding.Fix = "good-vibes docs adopt"
+		}
+		findings = append(findings, finding)
 	}
 	ids := make(map[string][]string, len(s.Docs))
 	idTypes := make(map[string][]string, len(s.Docs))

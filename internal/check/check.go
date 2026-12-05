@@ -40,6 +40,9 @@ type Finding struct {
 	Rule     string
 	Severity Severity
 	Message  string
+	// Fix is a command that clears the finding. It is empty when the rule has
+	// no single command to run.
+	Fix string
 }
 
 // String renders a finding for a terminal: path, rule, then message.
@@ -152,6 +155,7 @@ func Docs(opts Options) ([]Finding, error) {
 			Rule:     "index",
 			Severity: Warn,
 			Message:  stale + " is out of date; run `good-vibes docs index`",
+			Fix:      "good-vibes docs index",
 		})
 	}
 	genFindings, err := generatedDocFindings(scan, opts)
@@ -196,6 +200,7 @@ func Managed(opts Options) ([]Finding, error) {
 			Rule:     "managed-" + state.String(),
 			Severity: Warn,
 			Message:  managedMessage(report, state, results),
+			Fix:      managedUpdateCommand(results),
 		})
 	}
 	return findings, nil
@@ -389,18 +394,18 @@ func highLevelFindings(store *change.Store, opts Options) []Finding {
 		}
 		before, err := repo.ShowHead(rel)
 		if err != nil {
-			findings = append(findings, highLevelError(opts.ProjectDir, rel, err))
+			findings = append(findings, highLevelError(rel, err))
 			continue
 		}
 		abs := filepath.Join(opts.ProjectDir, filepath.FromSlash(rel))
 		violation, blocked, err := docs.GuardOnDisk(name, cfg, before, abs, allowed[name])
 		if err != nil {
-			findings = append(findings, highLevelError(opts.ProjectDir, rel, err))
+			findings = append(findings, highLevelError(rel, err))
 			continue
 		}
 		if blocked {
 			findings = append(findings, Finding{
-				Path:     abs,
+				Path:     rel,
 				Rule:     "high-level",
 				Severity: Error,
 				Message:  violation.Message(),
@@ -435,10 +440,11 @@ func amendedDocs(store *change.Store) map[string]bool {
 }
 
 // highLevelError reports a guard that could not read one side of the
-// comparison, so a broken read never silently passes.
-func highLevelError(projectDir, rel string, err error) Finding {
+// comparison, so a broken read never silently passes. The path is the
+// project-relative one; the printer adds it in front of the message.
+func highLevelError(rel string, err error) Finding {
 	return Finding{
-		Path:     filepath.Join(projectDir, filepath.FromSlash(rel)),
+		Path:     rel,
 		Rule:     "high-level",
 		Severity: Error,
 		Message:  err.Error(),
@@ -452,6 +458,7 @@ func docFinding(finding docs.Finding) Finding {
 		Rule:     finding.Rule,
 		Severity: Severity(finding.Severity),
 		Message:  finding.Message,
+		Fix:      finding.Fix,
 	}
 }
 

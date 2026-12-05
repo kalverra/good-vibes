@@ -11,16 +11,18 @@ import (
 )
 
 func (c *command) checkCmd() *cobra.Command {
-	var fast bool
+	var fast, verbose bool
 	cmd := &cobra.Command{
 		Use:   "check [slug]",
 		Short: "Check proposals, designs, living docs, and managed copies",
 		Long: "Checks one change, or every active change, plus living docs and the repo copies\n" +
 			"good-vibes writes. Exits non-zero on errors; warnings are printed but pass.\n" +
-			"--fast skips the generated index and doc generator checks for a commit hook.",
+			"--fast skips the generated index and doc generator checks for a commit hook.\n" +
+			"--verbose lists every finding instead of grouping matching warnings.",
 		Example: `good-vibes check
 good-vibes check rate-limit-api
-good-vibes check --fast`,
+good-vibes check --fast
+good-vibes check --verbose`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			loaded, dir, err := c.load()
@@ -87,15 +89,17 @@ good-vibes check --fast`,
 			}
 
 			errorsFound, warnings := 0, 0
+			lines := make([]findingLine, 0, len(findings))
 			for _, finding := range findings {
-				if finding.Severity == check.Error {
-					errorsFound++
-				} else {
-					warnings++
-				}
-				writef(c.app.Stdout, "%s: %s: %s: %s\n",
-					relative(dir, finding.Path), finding.Severity, finding.Rule, finding.Message)
+				lines = append(lines, findingLine{
+					Path:     finding.Path,
+					Rule:     finding.Rule,
+					Severity: string(finding.Severity),
+					Message:  finding.Message,
+					Fix:      finding.Fix,
+				})
 			}
+			errorsFound, warnings = printFindings(c.app.Stdout, dir, lines, verbose)
 			switch {
 			case len(findings) == 0 && len(args) == 1:
 				writef(c.app.Stdout, "%s: ok\n", args[0])
@@ -111,6 +115,7 @@ good-vibes check --fast`,
 		},
 	}
 	cmd.Flags().BoolVar(&fast, "fast", false, "skip the generated index and doc generator checks")
+	cmd.Flags().BoolVar(&verbose, "verbose", false, "print every finding instead of grouping matching warnings")
 	return cmd
 }
 

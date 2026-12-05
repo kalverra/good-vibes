@@ -1374,6 +1374,13 @@ own_map = true
 # `readme`, `architecture`, and `glossary` ship with those defaults. Add your own table for another high-level doc. An
 # omitted `guard` is `file`, an empty `template` skips `init`, and `path = ""` turns a doc off without deleting the table.
 #
+# A high-level doc with a `template` starts as a **starter doc**. `init` renders it from that template. While the
+# committed copy is missing or still matches the rendered starter, ignoring whitespace, the guard skips the doc, so the
+# first real fill is free. A reflow or CRLF line endings do not end the exemption. Once a filled copy is committed, the
+# guard applies to every later edit, and deleting the filled copy is a guarded edit too. A doc with an empty `template`
+# has no starter, so the guard applies from its first edit. The guard renders the starter from the same function `init`
+# uses, so `check` and the final gate cannot disagree.
+#
 # YAML front matter is optional on high-level docs. When present, lint checks front matter fields as usual; when omitted,
 # lint skips front-matter checks and `llms.txt` / `docs list` omit the doc, while `required_sections`, `diagram_sections`,
 # `max_prose_lines`, and body checks still run. A missing file is not a finding. With `guard = "entries"`, lint also

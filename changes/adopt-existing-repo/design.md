@@ -291,7 +291,7 @@ Complexity: medium (spans the docs lint rules, two cli printers, and a new write
 Risk: medium (adopt writes into many user files at once; grouping changes every check output line, covered by cli output
 tests)
 
-- [ ] Make every docs and check finding message path-free (sentinel `ErrNoFrontMatter`, relative paths in
+- [x] Make every docs and check finding message path-free (sentinel `ErrNoFrontMatter`, relative paths in
       `highLevelError`), add a `Fix` field set by rules that have one, and route `check`, `docs lint`, `docs names`, and
       `docs fences` through one printer that groups five or more matching warnings into a count line with the fix, with
       a `--verbose` flag that lists every finding. Update `docs/reference/commands.md`.

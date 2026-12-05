@@ -85,6 +85,7 @@ func (s Scan) lintADRFolders(cfg config.DocsConfig, opts LintOptions) []Finding 
 			Rule:     "adr-folder",
 			Severity: severity,
 			Message:  fmt.Sprintf("ADR %q belongs at %s; run good-vibes docs area sync", doc.Meta.ID, want),
+			Fix:      "good-vibes docs area sync",
 		})
 	}
 	return findings

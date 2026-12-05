@@ -179,6 +179,28 @@ func TestScanMissingRoot(t *testing.T) {
 	assert.Empty(t, got.Broken)
 }
 
+func TestLoadReturnsNoFrontMatterSentinel(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "plain.md")
+	require.NoError(t, fsx.WriteFile(path, []byte("# No header\n")))
+
+	_, err := docs.Load(path)
+	require.ErrorIs(t, err, docs.ErrNoFrontMatter)
+	assert.NotContains(t, err.Error(), path)
+}
+
+func TestLintNoFrontMatterFindingNamesAdopt(t *testing.T) {
+	t.Parallel()
+	root := newProject(t, map[string]string{"docs/concepts/plain.md": "# No header\n"})
+
+	findings := scan(t, root).Lint(testConfig(), docs.LintOptions{})
+	require.Len(t, findings, 1)
+	assert.Equal(t, "front-matter", findings[0].Rule)
+	assert.Equal(t, "no YAML front matter", findings[0].Message)
+	assert.NotContains(t, findings[0].Message, root)
+	assert.Equal(t, "good-vibes docs adopt", findings[0].Fix)
+}
+
 func TestLintRules(t *testing.T) {
 	t.Parallel()
 	tests := []struct {

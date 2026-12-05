@@ -310,10 +310,11 @@ good-vibes analyze --min-count 5 --min-runs 3
 
 ### `good-vibes check`
 
-`good-vibes check [slug] [--fast]`
+`good-vibes check [slug] [--fast] [--verbose]`
 
 Checks one change, or every active change, plus living docs and the repo copies good-vibes writes. Exits non-zero on
 errors; warnings are printed but pass. --fast skips the generated index and doc generator checks for a commit hook.
+--verbose lists every finding instead of grouping matching warnings.
 
 check reports a `depends` error when `depends_on` names an invalid slug, repeats an entry, names the change itself, or
 points at a missing or rejected change. It also reports a cycle across active changes, such as `a -> b -> a`. An open
@@ -354,10 +355,15 @@ harness skill, and upgrade good-vibes when the repo copies are newer.
 check also validates `## Reviews` syntax when the section is present, errors when `status: done` leaves any `## TODO` or
 `## Reviews` checkbox unchecked, and warns when all tasks are checked while `## Reviews` boxes remain open.
 
+Findings print repo-relative paths. Warnings that share a rule and message print as one count line when there are five
+or more, naming the command that clears them; `--verbose` lists every finding. Errors always print one per file, because
+each one blocks.
+
 ```sh
 good-vibes check
 good-vibes check rate-limit-api
 good-vibes check --fast
+good-vibes check --verbose
 ```
 
 ### `good-vibes commit`
@@ -1057,18 +1063,23 @@ good-vibes docs dates --check
 
 ### `good-vibes docs fences`
 
-`good-vibes docs fences`
+`good-vibes docs fences [--verbose]`
 
 Runs each docs.fences.<lang> check on the fenced samples in that language, one sample on stdin. Every doc counts as
-changed, so a bad sample fails even in a doc this change did not touch.
+changed, so a bad sample fails even in a doc this change did not touch. --verbose lists every finding instead of
+grouping matching warnings.
 
 fences runs each `[docs.fences.<lang>]` check on the fenced samples in that language, one sample on stdin. It treats
 every doc as changed, so a bad sample fails even in a doc this change did not touch. The full check runs the same rule
 and reports `fences-<lang>` findings; `check --fast` skips it because a check may compile code. See
 [fence checks](config.md#fence-checks).
 
+Warnings that share a rule and message print as one count line when there are five or more, naming the command that
+clears them; `--verbose` lists every finding.
+
 ```sh
 good-vibes docs fences
+good-vibes docs fences --verbose
 ```
 
 ### `good-vibes docs for`
@@ -1148,20 +1159,26 @@ good-vibes docs index
 
 ### `good-vibes docs lint`
 
-`good-vibes docs lint [--all] [--fix]`
+`good-vibes docs lint [--all] [--fix] [--verbose]`
 
 Changed docs must pass; untouched docs warn. Changed files come from git. Use --all in CI to check every doc. With
---fix, rewrite an ADR summary that is not one plain sentence; other doc types are reported, not fixed.
+--fix, rewrite an ADR summary that is not one plain sentence; other doc types are reported, not fixed. --verbose lists
+every finding instead of grouping matching warnings.
 
 lint checks the front matter, the doc's configured type and folder, and required sections. It treats files touched in
 the working tree as changed. `--all` treats every doc as changed, which is what CI should use. `--fix` rewrites a
 decision doc's summary when it is not one plain sentence; it leaves every other key and the body alone, and reports the
 other doc types without changing them.
 
+Findings print repo-relative paths. Warnings that share a rule and message print as one count line when there are five
+or more, naming the command that clears them; `--verbose` lists every finding. Errors always print one per file, because
+each one blocks.
+
 ```sh
 good-vibes docs lint
 good-vibes docs lint --all
 good-vibes docs lint --fix
+good-vibes docs lint --verbose
 ```
 
 ### `good-vibes docs list`
@@ -1185,18 +1202,22 @@ good-vibes docs list --ticket PLAT-123
 
 ### `good-vibes docs names`
 
-`good-vibes docs names`
+`good-vibes docs names [--verbose]`
 
 Runs each docs.names.vocab list command and checks the names in doc code spans. Every doc counts as changed, so a stale
-name fails even in a doc this change did not touch.
+name fails even in a doc this change did not touch. --verbose lists every finding instead of grouping matching warnings.
 
 names runs each configured vocabulary's list command and checks the names in doc code spans. It treats every doc as
 changed, so a stale name fails even in a doc this change did not touch. The full check runs the same rule and reports
 `names-<name>` findings; `check --fast` skips it because a list command may compile code. See
 [doc name checks](config.md#doc-name-checks).
 
+Warnings that share a rule and message print as one count line when there are five or more, naming the command that
+clears them; `--verbose` lists every finding.
+
 ```sh
 good-vibes docs names
+good-vibes docs names --verbose
 ```
 
 ### `good-vibes docs template`

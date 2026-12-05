@@ -648,16 +648,18 @@ func (c *command) docsCoverageCmd() *cobra.Command {
 }
 
 func (c *command) docsLintCmd() *cobra.Command {
-	var all, fix bool
+	var all, fix, verbose bool
 	cmd := &cobra.Command{
 		Use:   "lint",
 		Short: "Check doc front matter and sections",
 		Long: "Changed docs must pass; untouched docs warn. Changed files come from git.\n" +
 			"Use --all in CI to check every doc. With --fix, rewrite an ADR summary\n" +
-			"that is not one plain sentence; other doc types are reported, not fixed.",
+			"that is not one plain sentence; other doc types are reported, not fixed.\n" +
+			"--verbose lists every finding instead of grouping matching warnings.",
 		Example: `good-vibes docs lint
 good-vibes docs lint --all
-good-vibes docs lint --fix`,
+good-vibes docs lint --fix
+good-vibes docs lint --verbose`,
 		Args: cobra.NoArgs,
 		RunE: func(_ *cobra.Command, _ []string) error {
 			tree, loaded, dir, err := c.docsTree()
@@ -693,11 +695,12 @@ good-vibes docs lint --fix`,
 				ChangeDir: loaded.Config.Change.Dir,
 				Decisions: decisions,
 			})
-			return c.printDocFindings(dir, findings)
+			return c.printDocFindings(dir, findings, verbose)
 		},
 	}
 	cmd.Flags().BoolVar(&all, "all", false, "treat every doc as changed, for CI")
 	cmd.Flags().BoolVar(&fix, "fix", false, "rewrite an ADR summary that is not one plain sentence")
+	cmd.Flags().BoolVar(&verbose, "verbose", false, "print every finding instead of grouping matching warnings")
 	return cmd
 }
 
@@ -705,14 +708,17 @@ good-vibes docs lint --fix`,
 // every doc as changed, so a stale name in an untouched doc still fails the
 // command; `docs lint` keeps the changed/existing split.
 func (c *command) docsNamesCmd() *cobra.Command {
-	return &cobra.Command{
+	var verbose bool
+	cmd := &cobra.Command{
 		Use:   "names",
 		Short: "Check names in code spans against configured vocabularies",
 		Long: "Runs each docs.names.vocab list command and checks the names in doc code\n" +
 			"spans. Every doc counts as changed, so a stale name fails even in a doc\n" +
-			"this change did not touch.",
-		Example: `good-vibes docs names`,
-		Args:    cobra.NoArgs,
+			"this change did not touch. --verbose lists every finding instead of\n" +
+			"grouping matching warnings.",
+		Example: `good-vibes docs names
+good-vibes docs names --verbose`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			tree, loaded, dir, err := c.docsTree()
 			if err != nil {
@@ -730,9 +736,11 @@ func (c *command) docsNamesCmd() *cobra.Command {
 				Changed:   changed,
 				ChangeDir: loaded.Config.Change.Dir,
 			})
-			return c.printDocFindings(dir, findings)
+			return c.printDocFindings(dir, findings, verbose)
 		},
 	}
+	cmd.Flags().BoolVar(&verbose, "verbose", false, "print every finding instead of grouping matching warnings")
+	return cmd
 }
 
 // docsFencesCmd sends each fenced code sample in a configured language to that
@@ -740,14 +748,17 @@ func (c *command) docsNamesCmd() *cobra.Command {
 // an untouched doc still fails the command; `docs lint` keeps the
 // changed/existing split.
 func (c *command) docsFencesCmd() *cobra.Command {
-	return &cobra.Command{
+	var verbose bool
+	cmd := &cobra.Command{
 		Use:   "fences",
 		Short: "Run configured checks on fenced code samples in docs",
 		Long: "Runs each docs.fences.<lang> check on the fenced samples in that\n" +
 			"language, one sample on stdin. Every doc counts as changed, so a bad\n" +
-			"sample fails even in a doc this change did not touch.",
-		Example: `good-vibes docs fences`,
-		Args:    cobra.NoArgs,
+			"sample fails even in a doc this change did not touch. --verbose lists\n" +
+			"every finding instead of grouping matching warnings.",
+		Example: `good-vibes docs fences
+good-vibes docs fences --verbose`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			tree, loaded, dir, err := c.docsTree()
 			if err != nil {
@@ -765,9 +776,11 @@ func (c *command) docsFencesCmd() *cobra.Command {
 				Changed:   changed,
 				ChangeDir: loaded.Config.Change.Dir,
 			})
-			return c.printDocFindings(dir, findings)
+			return c.printDocFindings(dir, findings, verbose)
 		},
 	}
+	cmd.Flags().BoolVar(&verbose, "verbose", false, "print every finding instead of grouping matching warnings")
+	return cmd
 }
 
 // changedDocs returns the paths to check as changed.
@@ -790,21 +803,23 @@ func (c *command) changedDocs(scan docs.Scan, dir string, all bool) (map[string]
 }
 
 // printDocFindings reports findings and fails on errors.
-func (c *command) printDocFindings(dir string, findings []docs.Finding) error {
+func (c *command) printDocFindings(dir string, findings []docs.Finding, verbose bool) error {
 	if len(findings) == 0 {
 		writef(c.app.Stdout, "ok\n")
 		return nil
 	}
-	errorsFound, warnings := 0, 0
+	lines := make([]findingLine, 0, len(findings))
 	for _, finding := range findings {
-		if finding.Severity == docs.SeverityError {
-			errorsFound++
-		} else {
-			warnings++
-		}
-		writef(c.app.Stdout, "%s: %s: %s: %s\n",
-			relative(dir, finding.Path), finding.Severity, finding.Rule, finding.Message)
+		lines = append(lines, findingLine{
+			Path:     finding.Path,
+			Rel:      finding.Rel,
+			Rule:     finding.Rule,
+			Severity: string(finding.Severity),
+			Message:  finding.Message,
+			Fix:      finding.Fix,
+		})
 	}
+	errorsFound, warnings := printFindings(c.app.Stdout, dir, lines, verbose)
 	writef(c.app.Stdout, "%d error(s), %d warning(s)\n", errorsFound, warnings)
 	if errorsFound > 0 {
 		return ErrFindings
@@ -872,7 +887,7 @@ good-vibes docs generate --check`,
 			}
 			if check {
 				findings = append(findings, generatedFindings(generated.Compare(results))...)
-				return c.printDocFindings(dir, findings)
+				return c.printDocFindings(dir, findings, false)
 			}
 			failed := make([]generated.Result, 0, len(results))
 			for _, result := range results {
@@ -888,7 +903,7 @@ good-vibes docs generate --check`,
 			if err != nil {
 				return err
 			}
-			return c.printDocFindings(dir, findings)
+			return c.printDocFindings(dir, findings, false)
 		},
 	}
 	cmd.Flags().BoolVar(&check, "check", false, "report drift without writing")

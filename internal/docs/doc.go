@@ -4,6 +4,7 @@ package docs
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -13,6 +14,11 @@ import (
 	"github.com/kalverra/good-vibes/internal/frontmatter"
 	"github.com/kalverra/good-vibes/internal/markdown"
 )
+
+// ErrNoFrontMatter reports a doc with no YAML front matter block. The message
+// carries no path, so a caller that prints a finding adds the relative path
+// once instead of embedding an absolute one.
+var ErrNoFrontMatter = errors.New("no YAML front matter")
 
 // FrontMatter is the YAML header every living doc carries. Covers names the
 // code the doc describes: project-relative files or directories. Touched
@@ -106,7 +112,7 @@ func Load(path string) (*Doc, error) {
 	}
 	header, body, ok := frontmatter.Split(content)
 	if !ok {
-		return nil, fmt.Errorf("%s has no YAML front matter", path)
+		return nil, ErrNoFrontMatter
 	}
 	return decodeDoc(path, content, header, body)
 }
@@ -140,7 +146,7 @@ func LoadHighLevel(path, docType string) (*Doc, error) {
 func ParseDoc(rel string, content []byte) (*Doc, error) {
 	header, body, ok := frontmatter.Split(content)
 	if !ok {
-		return nil, fmt.Errorf("%s has no YAML front matter", rel)
+		return nil, ErrNoFrontMatter
 	}
 	doc, err := decodeDoc(rel, content, header, body)
 	if err != nil {
@@ -155,7 +161,7 @@ func decodeDoc(path string, content, header, body []byte) (*Doc, error) {
 	decoder := yaml.NewDecoder(bytes.NewReader(header))
 	decoder.KnownFields(true)
 	if err := decoder.Decode(&meta); err != nil {
-		return nil, fmt.Errorf("%s: parse front matter: %w", path, err)
+		return nil, fmt.Errorf("parse front matter: %w", err)
 	}
 	// Split drops the header and the blank separator line, so counting the
 	// newlines it dropped gives the file line of the first body line.

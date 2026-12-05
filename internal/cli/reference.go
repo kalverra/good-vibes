@@ -404,6 +404,12 @@ var referenceLong = map[string]string{
 			"unchecked, and warns when all tasks are checked while `## Reviews` boxes",
 			"remain open.",
 		),
+		para(
+			"Findings print repo-relative paths. Warnings that share a rule and",
+			"message print as one count line when there are five or more, naming the",
+			"command that clears them; `--verbose` lists every finding. Errors always",
+			"print one per file, because each one blocks.",
+		),
 	),
 	"fix": ref(
 		para(
@@ -844,6 +850,12 @@ var referenceLong = map[string]string{
 			"sentence; it leaves every other key and the body alone, and reports the",
 			"other doc types without changing them.",
 		),
+		para(
+			"Findings print repo-relative paths. Warnings that share a rule and",
+			"message print as one count line when there are five or more, naming the",
+			"command that clears them; `--verbose` lists every finding. Errors always",
+			"print one per file, because each one blocks.",
+		),
 	),
 	"docs list": ref(
 		para(
@@ -977,6 +989,11 @@ var referenceLong = map[string]string{
 			"because a list command may compile code. See",
 			"[doc name checks](config.md#doc-name-checks).",
 		),
+		para(
+			"Warnings that share a rule and message print as one count line when",
+			"there are five or more, naming the command that clears them; `--verbose`",
+			"lists every finding.",
+		),
 	),
 	"docs fences": ref(
 		para(
@@ -986,6 +1003,11 @@ var referenceLong = map[string]string{
 			"runs the same rule and reports `fences-<lang>` findings; `check --fast`",
 			"skips it because a check may compile code. See",
 			"[fence checks](config.md#fence-checks).",
+		),
+		para(
+			"Warnings that share a rule and message print as one count line when",
+			"there are five or more, naming the command that clears them; `--verbose`",
+			"lists every finding.",
 		),
 	),
 	"docs coverage": ref(

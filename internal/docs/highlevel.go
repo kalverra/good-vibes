@@ -154,6 +154,9 @@ func GuardOnDisk(
 	if errors.Is(err, fs.ErrNotExist) {
 		after = nil
 	} else if err != nil {
+		if pathErr, ok := errors.AsType[*fs.PathError](err); ok {
+			err = pathErr.Err
+		}
 		return Violation{}, false, fmt.Errorf("read %s: %w", cfg.Path, err)
 	}
 	violation, blocked := Guard(name, cfg, before, after, allowed)
