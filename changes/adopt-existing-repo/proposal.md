@@ -8,6 +8,8 @@ accepted_at: "2026-12-01T23:01:23Z"
 area: docs
 complexity: medium
 risk: medium
+amends:
+    - glossary
 ---
 
 # Adopt good-vibes in an existing repo without a failing first check

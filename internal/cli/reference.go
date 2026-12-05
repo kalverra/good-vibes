@@ -27,6 +27,7 @@ var referenceLong = map[string]string{
 	"init": ref(
 		para(
 			"The skills it writes are `gv-configure` for project checks,",
+			"`gv-adopt` for fitting an existing repo's docs and code,",
 			"`gv-docs-prune` for doc compaction, `gv-areas` for ADR area",
 			"reorganization, and `gv-analyze` for review history. None is a",
 			"lifecycle step. init ends with `Optional: good-vibes hooks print`,",
@@ -128,7 +129,7 @@ var referenceLong = map[string]string{
 	"skills install": ref(
 		para(
 			"The set covers the five lifecycle steps plus `gv-configure`,",
-			"`gv-docs-prune`, `gv-areas`, and `gv-analyze`. With no `--harness`, it",
+			"`gv-adopt`, `gv-docs-prune`, `gv-areas`, and `gv-analyze`. With no `--harness`, it",
 			"installs for every harness whose user folder already exists: `claude`",
 			"(`~/.claude/skills`), `codex` (`~/.agents/skills`), `opencode`",
 			"(`~/.config/opencode/skills`), and `agy`",
@@ -192,7 +193,7 @@ var referenceLong = map[string]string{
 	"guide": ref(
 		para(
 			"`guide <skill>` prints the embedded skill (`propose`, `design`,",
-			"`implement`, `docs`, `close`, `configure`, `docs-prune`, `areas`, or",
+			"`implement`, `docs`, `close`, `configure`, `adopt`, `docs-prune`, `areas`, or",
 			"`analyze`) without its front matter, and accepts `gv-<skill>` too.",
 			"An unknown name fails and lists the valid ones. When the repo has its",
 			"own `.agents/skills/gv-<skill>/SKILL.md`, the guide names it and says it",

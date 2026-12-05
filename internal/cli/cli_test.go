@@ -158,8 +158,10 @@ func TestInitCreatesProject(t *testing.T) {
 	assert.Contains(t, out, "created  AGENTS.md")
 	assert.Contains(t, out, "created  .agents/skills/gv-propose/SKILL.md")
 	assert.Contains(t, out, "created  .agents/skills/gv-configure/SKILL.md")
+	assert.Contains(t, out, "created  .agents/skills/gv-adopt/SKILL.md")
 	assert.Contains(t, out, "linked   .claude/skills/gv-propose")
 	assert.Contains(t, out, "linked   .claude/skills/gv-configure")
+	assert.Contains(t, out, "linked   .claude/skills/gv-adopt")
 	assert.Contains(t, out, "Optional: good-vibes hooks print")
 	assert.FileExists(t, h.path("good-vibes.toml"))
 	assert.FileExists(t, h.path("rumdl.toml"))
@@ -173,6 +175,7 @@ func TestInitCreatesProject(t *testing.T) {
 	assert.NotContains(t, string(agents), "gv-configure", "configure is a utility skill, not a lifecycle step")
 	assert.FileExists(t, h.path(".agents/skills/gv-docs/SKILL.md"))
 	assert.FileExists(t, h.path(".agents/skills/gv-configure/SKILL.md"))
+	assert.FileExists(t, h.path(".agents/skills/gv-adopt/SKILL.md"))
 	assert.FileExists(t, h.path(".agents/skills/gv-analyze/SKILL.md"))
 	assert.NoDirExists(t, h.path(".agents/skills/propose"), "skills carry the gv- prefix")
 	propose, err := os.ReadFile(h.path(".agents/skills/gv-propose/SKILL.md"))
@@ -203,6 +206,10 @@ func TestInitCreatesProject(t *testing.T) {
 	target, err = os.Readlink(h.path(".claude/skills/gv-configure"))
 	require.NoError(t, err)
 	assert.Equal(t, filepath.Join("..", "..", ".agents", "skills", "gv-configure"), target)
+
+	target, err = os.Readlink(h.path(".claude/skills/gv-adopt"))
+	require.NoError(t, err)
+	assert.Equal(t, filepath.Join("..", "..", ".agents", "skills", "gv-adopt"), target)
 }
 
 func TestInitSkipsLinkWhenHarnessSkillsSymlinksAgentsSkills(t *testing.T) {

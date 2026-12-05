@@ -313,7 +313,7 @@ Risk: medium (writes into a user's `CLAUDE.md`; temp-repo tests cover each case,
   file-parameterized `mergeAgentsBlock`, covering the missing, same-file, hand-import, and incomplete-block cases.
   Update `docs/guides/getting-started.md` step 1 and `docs/guides/agent-access.md`, and add the glossary term
   `Managed block`.
-- [ ] Add the `gv-adopt` skill template, end `gv-configure` with a pointer to it, refresh this repo's `.agents/skills/`
+- [x] Add the `gv-adopt` skill template, end `gv-configure` with a pointer to it, refresh this repo's `.agents/skills/`
       copies, and update golden and init tests. Add an "Adopt an existing repo" section to
       `docs/guides/getting-started.md`.
 

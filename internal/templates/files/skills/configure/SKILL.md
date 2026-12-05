@@ -98,3 +98,9 @@ flowchart TD
 Report the file you wrote, the settings in it, which checks run per turn versus at the final gate, each generator you
 wired, and each lens with its stages. Leave a real project failure visible instead of weakening or deleting a check to
 make it pass.
+
+## Adopting an existing repo
+
+This skill chooses checks. When the repo already has code or docs, finish by pointing the person at `gv-adopt`
+(`good-vibes guide adopt`): it drafts the high-level docs while they are still starter docs, adds front matter to the
+existing docs, and runs the first `check`.

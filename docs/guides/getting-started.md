@@ -157,6 +157,32 @@ If the repo's copies carry a stamp from a newer good-vibes release, `update` ref
 older binary cannot silently downgrade a teammate's work. Upgrade good-vibes and run it again, or pass
 `--allow-downgrade` to replace the copies anyway.
 
+## Adopt an existing repo
+
+A repo with code and docs needs more than `init`. Ask your agent to use `gv-adopt` (or run `good-vibes guide adopt`), or
+walk through the order yourself:
+
+```sh
+good-vibes init --harness claude
+good-vibes guide configure   # write the per-turn and final-gate checks
+good-vibes docs adopt --dry-run
+good-vibes docs adopt
+good-vibes docs index
+good-vibes docs lint
+good-vibes check
+```
+
+Before you adopt the docs, fill `ARCHITECTURE.md` and `GLOSSARY.md` from the code. They are starter docs until you
+commit a filled copy, so the high-level guard lets the edit through. Commit the whole fill in one commit; from the next
+commit, edit either file only inside a change that lists `architecture` or `glossary` in `amends`.
+
+The dry run lists each doc that lacks front matter, the type it guessed, and whether the guess came from its folder, a
+keyword, or the default. The real run prepends a header and never moves a doc or touches one that already has front
+matter. Review every guessed type and summary in `git diff` before you continue.
+
+Fix what lint and check report before opening your first real change. The docs root and high-level docs come from
+`good-vibes.toml`; a repo with no existing docs can skip the adopt steps.
+
 ## Remove good-vibes
 
 To back good-vibes out of a repo, inspect the plan first:

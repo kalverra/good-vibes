@@ -489,3 +489,41 @@ func TestAreasSkillWalksReorganizeFlow(t *testing.T) {
 	assert.Contains(t, string(stub), "name: gv-areas")
 	assert.Contains(t, string(stub), "good-vibes guide gv-areas")
 }
+
+func TestAdoptSkillWalksAdoptionFlow(t *testing.T) {
+	t.Parallel()
+	assert.Contains(t, templates.SkillNames(), "adopt")
+
+	body, err := templates.SkillBody("adopt")
+	require.NoError(t, err)
+	text := string(body)
+	for _, want := range []string{
+		"good-vibes guide configure",
+		"ARCHITECTURE.md",
+		"GLOSSARY.md",
+		"starter doc",
+		"Commit the complete fill in one commit",
+		"good-vibes docs adopt --dry-run",
+		"good-vibes docs adopt",
+		"good-vibes docs index",
+		"good-vibes docs lint",
+		"good-vibes check",
+	} {
+		assert.Contains(t, text, want)
+	}
+
+	stub, err := templates.StubSkill("adopt")
+	require.NoError(t, err)
+	assert.Contains(t, string(stub), "name: gv-adopt")
+	assert.Contains(t, string(stub), "good-vibes guide gv-adopt")
+}
+
+func TestConfigureSkillPointsToAdopt(t *testing.T) {
+	t.Parallel()
+	body, err := templates.SkillBody("configure")
+	require.NoError(t, err)
+	text := string(body)
+
+	assert.Contains(t, text, "gv-adopt")
+	assert.Contains(t, text, "good-vibes guide adopt")
+}

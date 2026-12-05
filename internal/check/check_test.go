@@ -664,9 +664,9 @@ func TestManagedOlderOneLine(t *testing.T) {
 	finding := findings[0]
 	assert.Equal(t, filepath.Join(dir, filepath.FromSlash(copies[0].Path)), finding.Path)
 	assert.Contains(t, finding.Message,
-		"9 skills and the AGENTS.md block are older than this binary (v0.4.2 < v0.5.0)")
+		"10 skills and the AGENTS.md block are older than this binary (v0.4.2 < v0.5.0)")
 	assert.Contains(t, finding.Message, "run good-vibes update")
-	assert.Contains(t, finding.Message, "and 4 more")
+	assert.Contains(t, finding.Message, "and 5 more")
 }
 
 func TestManagedOlderWithoutStamp(t *testing.T) {
@@ -690,7 +690,7 @@ func TestManagedOlderWithoutStamp(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, findings, 1)
 		assert.Contains(t, findings[0].Message,
-			"9 skills and the AGENTS.md block are older than this binary (no stamp < v0.5.0)")
+			"10 skills and the AGENTS.md block are older than this binary (no stamp < v0.5.0)")
 	})
 
 	t.Run("first stamped copy names the version", func(t *testing.T) {

@@ -99,9 +99,10 @@ files are skipped unless --force is set. AGENTS.md is never overwritten: init on
 --harness claude, init also writes a managed block in CLAUDE.md holding only @AGENTS.md, so Claude Code imports the same
 instructions.
 
-The skills it writes are `gv-configure` for project checks, `gv-docs-prune` for doc compaction, `gv-areas` for ADR area
-reorganization, and `gv-analyze` for review history. None is a lifecycle step. init ends with
-`Optional: good-vibes hooks print`, because a hook file belongs to a third-party manager and init never writes one.
+The skills it writes are `gv-configure` for project checks, `gv-adopt` for fitting an existing repo's docs and code,
+`gv-docs-prune` for doc compaction, `gv-areas` for ADR area reorganization, and `gv-analyze` for review history. None is
+a lifecycle step. init ends with `Optional: good-vibes hooks print`, because a hook file belongs to a third-party
+manager and init never writes one.
 
 On a repo set up by an older release, init moves `.agents/skills/<step>` to `.agents/skills/gv-<step>` when the folder's
 front matter names that step, rewrites only the `name:` value so every hand edit survives, and prints `moved`. It also
@@ -172,10 +173,10 @@ for every harness whose user folder already exists. --dir writes into an explici
 the managed marker is left alone unless --force is set. A marked good-vibes-<step> stub from an older install is
 removed.
 
-The set covers the five lifecycle steps plus `gv-configure`, `gv-docs-prune`, `gv-areas`, and `gv-analyze`. With no
-`--harness`, it installs for every harness whose user folder already exists: `claude` (`~/.claude/skills`), `codex`
-(`~/.agents/skills`), `opencode` (`~/.config/opencode/skills`), and `agy` (`~/.gemini/config/skills`). `--dir` writes
-into an explicit skills folder instead and accepts `~` and relative paths.
+The set covers the five lifecycle steps plus `gv-configure`, `gv-adopt`, `gv-docs-prune`, `gv-areas`, and `gv-analyze`.
+With no `--harness`, it installs for every harness whose user folder already exists: `claude` (`~/.claude/skills`),
+`codex` (`~/.agents/skills`), `opencode` (`~/.config/opencode/skills`), and `agy` (`~/.gemini/config/skills`). `--dir`
+writes into an explicit skills folder instead and accepts `~` and relative paths.
 
 Each stub carries the embedded skill's own description and a managed marker, and points the agent at
 `good-vibes guide gv-<skill>`. A marked `good-vibes-<step>` stub from an older install is deleted, while an unmarked one
@@ -544,10 +545,10 @@ Prints the change flow, or the embedded skill for one skill. No project setup is
 the gv- prefix. When the repo has its own .agents/skills/gv-<skill>/SKILL.md, the guide names it and prints the embedded
 rules below it.
 
-`guide <skill>` prints the embedded skill (`propose`, `design`, `implement`, `docs`, `close`, `configure`, `docs-prune`,
-`areas`, or `analyze`) without its front matter, and accepts `gv-<skill>` too. An unknown name fails and lists the valid
-ones. When the repo has its own `.agents/skills/gv-<skill>/SKILL.md`, the guide names it and says it takes precedence,
-then prints the embedded text below.
+`guide <skill>` prints the embedded skill (`propose`, `design`, `implement`, `docs`, `close`, `configure`, `adopt`,
+`docs-prune`, `areas`, or `analyze`) without its front matter, and accepts `gv-<skill>` too. An unknown name fails and
+lists the valid ones. When the repo has its own `.agents/skills/gv-<skill>/SKILL.md`, the guide names it and says it
+takes precedence, then prints the embedded text below.
 
 The overview is the same text init writes into `AGENTS.md`, pointed at `guide` instead of repo skills, so the two cannot
 drift. It needs no project setup and works outside a repo, where it skips the repo notes. `propose` and `design` print a
