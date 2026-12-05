@@ -26,7 +26,8 @@ func (c *command) docsCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "docs",
 		Short: "Work with living docs",
-		Example: `good-vibes docs list
+		Example: `good-vibes docs adopt --dry-run
+good-vibes docs list
 good-vibes docs get config#keys
 good-vibes docs lint --all
 good-vibes docs names
@@ -36,6 +37,7 @@ good-vibes docs dates --check
 good-vibes docs generate --check`,
 	}
 	cmd.AddCommand(
+		c.docsAdoptCmd(),
 		c.docsListCmd(),
 		c.docsGetCmd(),
 		c.docsAreaCmd(),
@@ -61,6 +63,60 @@ func (c *command) docsTree() (*docs.Tree, config.Loaded, string, error) {
 		return nil, config.Loaded{}, "", err
 	}
 	return docs.NewTree(dir, loaded.Config.Docs), loaded, dir, nil
+}
+
+func (c *command) docsAdoptCmd() *cobra.Command {
+	var dryRun bool
+	cmd := &cobra.Command{
+		Use:   "adopt [path...]",
+		Short: "Add front matter to docs that have none",
+		Long: "Writes front matter into every doc under the docs root that has none. A\n" +
+			"path limits the work to those files and folders. It never moves a file,\n" +
+			"never touches a doc that already has front matter, and skips high-level\n" +
+			"docs. The guesses are a review aid: the id comes from the file stem, the\n" +
+			"title from the first heading, the type from the folder, a keyword, or\n" +
+			"guide, and the summary from the first prose sentence. With --dry-run it\n" +
+			"prints the plan and writes nothing.",
+		Example: `good-vibes docs adopt --dry-run
+good-vibes docs adopt
+good-vibes docs adopt docs/runbooks`,
+		RunE: func(_ *cobra.Command, args []string) error {
+			tree, loaded, dir, err := c.docsTree()
+			if err != nil {
+				return err
+			}
+			scan, err := tree.Scan()
+			if err != nil {
+				return err
+			}
+			paths, err := resolveProjectPaths(dir, args)
+			if err != nil {
+				return err
+			}
+			adopted, err := scan.Adopt(loaded.Config.Docs, paths, !dryRun)
+			if err != nil {
+				return err
+			}
+			if len(adopted) == 0 {
+				writef(c.app.Stdout, "nothing to adopt\n")
+				return nil
+			}
+			verb := "adopted"
+			if dryRun {
+				verb = "would adopt"
+			}
+			for _, entry := range adopted {
+				writef(c.app.Stdout,
+					"%s %s: id %s, title %s, type: %s (%s), summary: %s\n",
+					verb, entry.Rel, entry.ID, entry.Title, entry.Type, entry.TypeReason, entry.Summary,
+				)
+			}
+			writef(c.app.Stdout, "Next: review types and summaries, then good-vibes docs index\n")
+			return nil
+		},
+	}
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "print the plan without writing")
+	return cmd
 }
 
 func (c *command) docsListCmd() *cobra.Command {

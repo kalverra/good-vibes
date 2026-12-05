@@ -841,6 +841,21 @@ var referenceLong = map[string]string{
 			"paths offline; pr may query the remote and omit links without a URL.",
 		),
 	),
+	"docs adopt": ref(
+		para(
+			"adopt writes only a header. It never moves a file, never touches a doc",
+			"that already has front matter, and skips high-level docs. A path limits",
+			"the work to those files and folders, and each must sit under the docs",
+			"root. The id comes from the file stem, with parent folders joined by a",
+			"hyphen on a clash, the title from the first heading, the type from the",
+			"doc's folder, then a stem or heading keyword (`runbook`, `reference`,",
+			"`concept`), then `guide`, and the summary from the first prose sentence",
+			"that passes the summary rule. Every line names the type and why it was",
+			"chosen, so a reviewer checks the guesses in `git diff`. `--dry-run`",
+			"prints the plan and writes nothing. Run `good-vibes docs index` after a",
+			"real run.",
+		),
+	),
 	"docs lint": ref(
 		para(
 			"lint checks the front matter, the doc's configured type and folder, and",

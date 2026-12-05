@@ -2101,6 +2101,42 @@ type: concept
 	assert.Contains(t, h.out.String(), "error")
 }
 
+func TestDocsAdopt(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	require.NoError(t, fsx.WriteFile(h.path("docs/setup.md"), []byte("# Setup\n\nInstall the service.\n")))
+
+	out := h.mustRun("docs", "adopt", "--dry-run")
+	assert.Contains(t, out, "would adopt docs/setup.md")
+	assert.Contains(t, out, "type: guide (default)")
+	assert.Contains(t, out, "Next: review types and summaries, then good-vibes docs index")
+
+	content, err := os.ReadFile(h.path("docs/setup.md"))
+	require.NoError(t, err)
+	assert.Equal(t, "# Setup\n\nInstall the service.\n", string(content), "a dry run writes nothing")
+
+	out = h.mustRun("docs", "adopt")
+	assert.Contains(t, out, "adopted docs/setup.md")
+	content, err = os.ReadFile(h.path("docs/setup.md"))
+	require.NoError(t, err)
+	assert.Contains(t, string(content), "id: setup")
+	assert.Contains(t, string(content), "type: guide")
+	assert.Contains(t, string(content), "summary: Install the service.")
+	assert.Contains(t, string(content), "# Setup\n\nInstall the service.\n")
+
+	out = h.mustRun("docs", "adopt")
+	assert.Contains(t, out, "nothing to adopt")
+}
+
+func TestInitReportsDocsWithoutFrontMatter(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	require.NoError(t, fsx.WriteFile(h.path("docs/setup.md"), []byte("# Setup\n\nInstall the service.\n")))
+
+	out := h.mustRun("init")
+	assert.Contains(t, out, "found 1 docs without front matter: good-vibes docs adopt")
+}
+
 func TestDocsLintRejectsRetiredKeys(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

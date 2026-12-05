@@ -295,7 +295,7 @@ tests)
       `highLevelError`), add a `Fix` field set by rules that have one, and route `check`, `docs lint`, `docs names`, and
       `docs fences` through one printer that groups five or more matching warnings into a count line with the fix, with
       a `--verbose` flag that lists every finding. Update `docs/reference/commands.md`.
-- [ ] Add `good-vibes docs adopt [path...] [--dry-run]` backed by `Scan.Adopt`, guessing id, title, type, and summary as
+- [x] Add `good-vibes docs adopt [path...] [--dry-run]` backed by `Scan.Adopt`, guessing id, title, type, and summary as
       the Approach table says and printing each choice with its reason; have `init` print the adopt hint when docs
       without front matter exist. Document the command in `docs/reference/commands.md` and
       `docs/reference/doc-front-matter.md`.

@@ -945,6 +945,7 @@ good-vibes watch --run 20261102-150405-rate-limit-api
 Work with living docs
 
 ```sh
+good-vibes docs adopt --dry-run
 good-vibes docs list
 good-vibes docs get config#keys
 good-vibes docs lint --all
@@ -953,6 +954,29 @@ good-vibes docs fences
 good-vibes docs coverage
 good-vibes docs dates --check
 good-vibes docs generate --check
+```
+
+### `good-vibes docs adopt`
+
+`good-vibes docs adopt [path...] [--dry-run]`
+
+Writes front matter into every doc under the docs root that has none. A path limits the work to those files and folders.
+It never moves a file, never touches a doc that already has front matter, and skips high-level docs. The guesses are a
+review aid: the id comes from the file stem, the title from the first heading, the type from the folder, a keyword, or
+guide, and the summary from the first prose sentence. With --dry-run it prints the plan and writes nothing.
+
+adopt writes only a header. It never moves a file, never touches a doc that already has front matter, and skips
+high-level docs. A path limits the work to those files and folders, and each must sit under the docs root. The id comes
+from the file stem, with parent folders joined by a hyphen on a clash, the title from the first heading, the type from
+the doc's folder, then a stem or heading keyword (`runbook`, `reference`, `concept`), then `guide`, and the summary from
+the first prose sentence that passes the summary rule. Every line names the type and why it was chosen, so a reviewer
+checks the guesses in `git diff`. `--dry-run` prints the plan and writes nothing. Run `good-vibes docs index` after a
+real run.
+
+```sh
+good-vibes docs adopt --dry-run
+good-vibes docs adopt
+good-vibes docs adopt docs/runbooks
 ```
 
 ### `good-vibes docs area`

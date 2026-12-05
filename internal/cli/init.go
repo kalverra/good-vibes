@@ -13,6 +13,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/kalverra/good-vibes/internal/config"
+	"github.com/kalverra/good-vibes/internal/docs"
 	"github.com/kalverra/good-vibes/internal/fsx"
 	"github.com/kalverra/good-vibes/internal/managed"
 	"github.com/kalverra/good-vibes/internal/templates"
@@ -196,9 +197,32 @@ func (c *command) runInit(harnesses []string, site string, force bool) error {
 			return err
 		}
 	}
+	if err := w.reportAdoptable(cfg.Docs); err != nil {
+		return err
+	}
 
 	writef(w.out, "\ngood-vibes is set up. Next: good-vibes propose <slug>\n")
 	writef(w.out, "Optional: good-vibes hooks print\n")
+	return nil
+}
+
+// reportAdoptable counts docs that still have no front matter, so init in an
+// existing repo points at the command that fixes them.
+func (w *initWriter) reportAdoptable(cfg config.DocsConfig) error {
+	tree := docs.NewTree(w.dir, cfg)
+	scan, err := tree.Scan()
+	if err != nil {
+		return err
+	}
+	missing := 0
+	for _, broken := range scan.Broken {
+		if errors.Is(broken.Err, docs.ErrNoFrontMatter) {
+			missing++
+		}
+	}
+	if missing > 0 {
+		writef(w.out, "found %d docs without front matter: good-vibes docs adopt\n", missing)
+	}
 	return nil
 }
 
