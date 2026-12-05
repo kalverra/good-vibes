@@ -302,7 +302,7 @@ dialogs need a manual pass)
       paragraph in `docs/concepts/orchestrated-runs.md`. Add **Hold** to `GLOSSARY.md`. Amend `ARCHITECTURE.md`: the
       orchestration paragraph now says a blocked turn is classified and held or stopped, and the Herdr integration
       diagram shows a hold reaching the panel as well as a stop.
-- [ ] Hold blocked reviewers and parallel lanes: `takeTurns` holds each blocked reviewer in index order after the batch
+- [x] Hold blocked reviewers and parallel lanes: `takeTurns` holds each blocked reviewer in index order after the batch
       finishes and folds its result back before settling markers and `resetNothing`. A holding group lane leaves
       siblings running, and a sibling's stop ends the hold as a halt. Update the parallel-group paragraph in
       `docs/concepts/orchestrated-runs.md`.

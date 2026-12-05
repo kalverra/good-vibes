@@ -259,6 +259,199 @@ func TestHoldBlockedContextStopsWithMarkers(t *testing.T) {
 	})
 }
 
+// TestTakeTurnsHoldsBlockedReviewer pins the batch hold: the other reviewers
+// finish, the blocked one waits in place, settles the same turn through
+// ResumePending, and clears every marker before the batch returns.
+func TestTakeTurnsHoldsBlockedReviewer(t *testing.T) {
+	t.Parallel()
+
+	l, _, _ := newTurnLane(t)
+	l.r.waitTimeout = time.Hour
+
+	verdictOne := l.runFile("reviewer-1.md")
+	verdictTwo := l.runFile("reviewer-2.md")
+	adapterOne := turnAdapterFunc(func(context.Context, harness.Request) (harness.Result, error) {
+		writeTurnVerdict(t, verdictOne)
+		return harness.Result{Session: "sess-1"}, nil
+	})
+	var requests []harness.Request
+	blocked := &holdAdapter{}
+	blocked.turnAdapterFunc = func(_ context.Context, req harness.Request) (harness.Result, error) {
+		blocked.mu.Lock()
+		blocked.runs++
+		run := blocked.runs
+		blocked.mu.Unlock()
+		requests = append(requests, req)
+		if run == 1 {
+			return harness.Result{Blocked: true, Prompted: true, Agent: "reviewer-pane", Session: "sess-2"}, nil
+		}
+		writeTurnVerdict(t, verdictTwo)
+		return harness.Result{Session: "sess-2b"}, nil
+	}
+	var held Hold
+	blocked.unblock = func(context.Context) error {
+		assert.Equal(t, "reviewer-2", l.cur().Pending)
+		require.NotNil(t, l.cur().Blocker)
+		assert.Equal(t, "reviewer-2", l.cur().Blocker.Role)
+		require.NotNil(t, l.cur().Hold)
+		held = *l.cur().Hold
+		return nil
+	}
+
+	results, err := l.takeTurns(context.Background(), []turnSpec{
+		turnReviewerSpec(adapterOne, "reviewer-1", "reviewer-1-p1-a1.log", verdictOne),
+		turnReviewerSpec(blocked, "reviewer-2", "reviewer-2-p1-a1.log", verdictTwo),
+	})
+	require.NoError(t, err)
+	require.Len(t, results, 2)
+	assert.False(t, results[1].Blocked, "the held reviewer settles before the batch returns")
+	assert.Equal(t, HoldBlocked, held.Kind)
+	require.Len(t, requests, 2)
+	assert.True(t, requests[1].ResumePending, "the held reviewer settles its in-flight prompt")
+	assert.Equal(t, "sess-2", requests[1].Session)
+	assert.Empty(t, l.cur().Pending)
+	assert.Nil(t, l.cur().Blocker)
+	assert.Nil(t, l.cur().Hold, "a successful batch hold leaves no marker")
+	assert.Equal(t, "sess-1", l.cur().Sessions["reviewer-1"])
+	assert.Equal(t, "sess-2b", l.cur().Sessions["reviewer-2"])
+	assert.FileExists(t, verdictOne)
+	assert.FileExists(t, verdictTwo)
+}
+
+// TestTakeTurnsHoldsReviewersInIndexOrder pins that a batch with several
+// blocked reviewers waits for them one at a time, in index order.
+func TestTakeTurnsHoldsReviewersInIndexOrder(t *testing.T) {
+	t.Parallel()
+
+	l, _, _ := newTurnLane(t)
+	l.r.waitTimeout = time.Hour
+
+	var order []string
+	reviewer := func(role string) *holdAdapter {
+		adapter := &holdAdapter{}
+		adapter.turnAdapterFunc = func(context.Context, harness.Request) (harness.Result, error) {
+			adapter.mu.Lock()
+			adapter.runs++
+			run := adapter.runs
+			adapter.mu.Unlock()
+			if run == 1 {
+				return harness.Result{Blocked: true, Prompted: true, Agent: role, Session: role + "-prompt"}, nil
+			}
+			return harness.Result{Session: role + "-settled"}, nil
+		}
+		adapter.unblock = func(context.Context) error {
+			order = append(order, role)
+			return nil
+		}
+		return adapter
+	}
+	one := reviewer("reviewer-1")
+	two := reviewer("reviewer-2")
+
+	_, err := l.takeTurns(context.Background(), []turnSpec{
+		turnReviewerSpec(one, "reviewer-1", "reviewer-1-p1-a1.log", l.runFile("reviewer-1.md")),
+		turnReviewerSpec(two, "reviewer-2", "reviewer-2-p1-a1.log", l.runFile("reviewer-2.md")),
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"reviewer-1", "reviewer-2"}, order)
+	assert.Equal(t, "reviewer-1-settled", l.cur().Sessions["reviewer-1"])
+	assert.Equal(t, "reviewer-2-settled", l.cur().Sessions["reviewer-2"])
+	assert.Empty(t, l.cur().Pending)
+	assert.Nil(t, l.cur().Blocker)
+	assert.Nil(t, l.cur().Hold)
+}
+
+// TestTakeTurnsHoldDeadlineStops pins that a reviewer hold past its deadline
+// stops the batch with the same pending and blocker a stop saves, while the
+// other reviewers keep their sessions.
+func TestTakeTurnsHoldDeadlineStops(t *testing.T) {
+	t.Parallel()
+
+	l, _, _ := newTurnLane(t)
+	l.r.opts.Now = time.Now
+	l.r.waitTimeout = 20 * time.Millisecond
+
+	adapterOne := turnAdapterFunc(func(context.Context, harness.Request) (harness.Result, error) {
+		return harness.Result{Session: "sess-1"}, nil
+	})
+	blocked := &holdAdapter{unblock: func(ctx context.Context) error {
+		<-ctx.Done()
+		return ctx.Err()
+	}}
+	blocked.turnAdapterFunc = func(context.Context, harness.Request) (harness.Result, error) {
+		blocked.mu.Lock()
+		blocked.runs++
+		blocked.mu.Unlock()
+		return harness.Result{Blocked: true, Prompted: true, Agent: "reviewer-pane", Session: "sess-2"}, nil
+	}
+
+	results, err := l.takeTurns(context.Background(), []turnSpec{
+		turnReviewerSpec(adapterOne, "reviewer-1", "reviewer-1-p1-a1.log", l.runFile("reviewer-1.md")),
+		turnReviewerSpec(blocked, "reviewer-2", "reviewer-2-p1-a1.log", l.runFile("reviewer-2.md")),
+	})
+	require.ErrorIs(t, err, ErrStopped)
+	require.Len(t, results, 2)
+	assert.True(t, results[1].Blocked, "the expired hold leaves the blocked result for the stop")
+	assert.Equal(t, "reviewer-2", l.cur().Pending)
+	require.NotNil(t, l.cur().Blocker)
+	assert.Equal(t, "reviewer-2", l.cur().Blocker.Role)
+	assert.Nil(t, l.cur().Hold, "a stop is not a live hold")
+	assert.Equal(t, "sess-1", l.cur().Sessions["reviewer-1"], "the other reviewer still settles")
+	assert.Contains(t, l.r.run.StopReason, "blocked")
+}
+
+// TestHoldEndsWhenRunHalts pins that a sibling lane's stop ends a hold as a
+// halt with the markers a stop saves, and that the hold leaves the sibling
+// lane free to do its own turn.
+func TestHoldEndsWhenRunHalts(t *testing.T) {
+	t.Parallel()
+
+	l, _, _ := newTurnLane(t)
+	l.r.opts.Now = time.Now
+	l.r.waitTimeout = time.Hour
+	waiting := make(chan struct{})
+	adapter := &holdAdapter{}
+	adapter.turnAdapterFunc = func(context.Context, harness.Request) (harness.Result, error) {
+		return harness.Result{Blocked: true, Prompted: true, Agent: "worker-pane", Session: "sess-1"}, nil
+	}
+	adapter.unblock = func(ctx context.Context) error {
+		close(waiting)
+		<-ctx.Done()
+		return ctx.Err()
+	}
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := l.takeTurn(context.Background(), turnSpecFor(adapter, "worker-p1-t1-a1.log"))
+		done <- err
+	}()
+	<-waiting
+
+	sibling := &lane{
+		r:        l.r,
+		store:    &groupProgress{r: l.r, index: 0, state: &LaneState{Phase: 2, Task: 1, Sessions: map[string]string{}}},
+		worktree: l.worktree,
+		changes:  l.changes,
+	}
+	l.r.run.Group = &GroupState{
+		Base:  l.r.run.Base,
+		Lanes: []LaneState{*sibling.store.(*groupProgress).state},
+	}
+	siblingAdapter := turnAdapterFunc(func(context.Context, harness.Request) (harness.Result, error) {
+		return harness.Result{Session: "sess-sibling"}, nil
+	})
+	_, err := sibling.takeTurn(context.Background(), turnSpecFor(siblingAdapter, "worker-p2-t1-a1.log"))
+	require.NoError(t, err, "a sibling lane runs while the other holds")
+	require.NotNil(t, l.cur().Hold, "the held lane is still waiting")
+
+	_ = l.r.runRecorder().Stop("sibling stopped")
+	require.ErrorIs(t, <-done, ErrStopped)
+	assert.Contains(t, l.r.run.StopReason, "sibling stopped")
+	assert.Equal(t, "worker", l.cur().Pending)
+	require.NotNil(t, l.cur().Blocker)
+	assert.Nil(t, l.cur().Hold, "a halted hold clears its live marker")
+}
+
 // TestResumeRunClearsStaleHold pins that a crashed run's saved hold is dropped
 // when the resume loads the record.
 func TestResumeRunClearsStaleHold(t *testing.T) {

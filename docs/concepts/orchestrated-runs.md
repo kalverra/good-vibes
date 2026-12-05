@@ -127,6 +127,10 @@ them in order. Above one, each phase gets a lane with its own worktree and branc
 group starts, so lanes never see each other's edits. Up to that many run at once, and when one finishes the next starts.
 The [change files reference](../reference/change-files.md#parallel-groups) owns the grammar.
 
+A hosted turn blocked in its pane holds inside its lane, so the group keeps its siblings running while one lane waits on
+a person. A blocked reviewer holds the same way after the rest of its batch finishes. A sibling that stops the run ends
+the hold as a halt, and the held lane saves the blocker and pending markers a stop would.
+
 ### Landing
 
 After every lane finishes, the run lands them in design order in the run worktree. Each landing resets the worktree to

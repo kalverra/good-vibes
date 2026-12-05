@@ -323,6 +323,11 @@ func (l *lane) takeTurns(ctx context.Context, specs []turnSpec) ([]turnResult, e
 	}
 	wg.Wait()
 
+	// Every reviewer has finished, so a blocked one can wait in place without
+	// delaying a sibling's turn. Holds run in index order and replace their
+	// slots before the batch settles its markers and resets the worktree.
+	holdStopReason := l.holdBlockedTurns(ctx, specs, results, errs)
+
 	var settleErr error
 	blocked := -1
 	for i, spec := range specs {
@@ -374,9 +379,55 @@ func (l *lane) takeTurns(ctx context.Context, specs []turnSpec) ([]turnResult, e
 	if blocked >= 0 && !firstFailure {
 		spec := specs[blocked]
 		result := results[blocked]
-		return results, l.stopBlocked(spec.role, result.Agent, result.Prompted, result.BlockRequest)
+		return results, l.stopBlockedReason(
+			spec.role,
+			result.Agent,
+			result.Prompted,
+			result.BlockRequest,
+			holdStopReason,
+		)
 	}
 	return results, nil
+}
+
+// holdBlockedTurns holds each blocked reviewer that can wait in place, in index
+// order, and folds the re-run result back into its slot. A hold that times out
+// leaves its blocked result in the slot for the caller to settle and stop on.
+// It returns the stop reason a canceled hold should use, or "" for the saved
+// blocker's wording.
+func (l *lane) holdBlockedTurns(
+	ctx context.Context,
+	specs []turnSpec,
+	results []turnResult,
+	errs []error,
+) string {
+	reason := ""
+	for i, spec := range specs {
+		if errs[i] != nil {
+			continue
+		}
+		result := results[i].Result
+		if !result.Blocked || !l.canHold(spec, result) {
+			continue
+		}
+		// The batch already saved its shared step, so a held re-run must not
+		// save it again.
+		spec.batch = true
+		held, holdErr := l.holdBlocked(ctx, spec, result)
+		results[i] = turnResult{Result: held}
+		if holdErr == nil {
+			continue
+		}
+		if expired, ok := errors.AsType[*holdExpired](holdErr); ok {
+			if reason == "" {
+				reason = expired.reason
+			}
+			errs[i] = nil
+			continue
+		}
+		errs[i] = holdErr
+	}
+	return reason
 }
 
 // observeTurnStart sends the event a turn opens with. Only the worker's turns
