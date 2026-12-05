@@ -478,3 +478,21 @@ func TestResolveUI(t *testing.T) {
 		})
 	}
 }
+
+func TestPrivateExcludeEntries(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	sub := filepath.Join(root, "service")
+	require.NoError(t, os.MkdirAll(sub, 0o750))
+
+	entries, err := privateExcludeEntries(root, root)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"/.good-vibes/", "/good-vibes.local.toml"}, entries)
+
+	entries, err = privateExcludeEntries(root, sub)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"/service/.good-vibes/", "/service/good-vibes.local.toml"}, entries)
+
+	_, err = privateExcludeEntries(sub, root)
+	require.Error(t, err, "a directory outside the repo root has no entry")
+}

@@ -122,8 +122,8 @@ flowchart LR
   ADR and the Breaking section without a second place to keep in step.
 - **Easier:** comparing ADR slug sets means a file move or a replace inside `replaced/` never makes an old ADR look new,
   and an old ADR with fields the current decoder rejects cannot break the command.
-- **Easier:** release commands now have a `release` parent, so scheduled or other release commands can be added without a
-  rename.
+- **Easier:** release commands now have a `release` parent, so scheduled or other release commands can be added without
+  a rename.
 - **Harder:** an author who needs a breaking note must remember to set it; an unset note silently means not breaking.
 - **Harder:** the tag workflow now depends on full history and tags in the checkout, and a notes error stops publishing
   before any artifact ships.
@@ -136,9 +136,9 @@ flowchart LR
 
 ## Alternatives considered
 
-- **GoReleaser's commit-subject changelog, with conventional-commit prefixes.** Rejected. It needs a new habit from every
-  author, still yields one line per commit rather than per change, and the existing prefix filters matched nothing in
-  this repo.
+- **GoReleaser's commit-subject changelog, with conventional-commit prefixes.** Rejected. It needs a new habit from
+  every author, still yields one line per commit rather than per change, and the existing prefix filters matched nothing
+  in this repo.
 - **Hand-written release notes.** Rejected. It works once, but it skips the releases nobody remembers to write.
 - **A `CHANGELOG.md` file.** Rejected. The GitHub release and the ADRs are the record; a checked-in file adds a second
   copy to keep in step.
@@ -174,8 +174,8 @@ flowchart LR
 ## Follow-ups
 
 - **Verify the first tagged release body.** After the next tag pushes, compare the GitHub release body with
-  `good-vibes release notes --to <tag>`; edit the release page if it is wrong, and confirm the `--release-notes` file was
-  read during publish. This is the one path a snapshot run cannot prove.
+  `good-vibes release notes --to <tag>`; edit the release page if it is wrong, and confirm the `--release-notes` file
+  was read during publish. This is the one path a snapshot run cannot prove.
 - **Fix the cask hook deprecation.** Move `homebrew_casks.hooks.post.install` from `system_command` to `install_steps`
   so `goreleaser check` passes again.
 - **Wire tag pushes from release-cadence.** A tag pushed with `GITHUB_TOKEN` does not trigger `release.yml`; ensure
@@ -188,7 +188,21 @@ flowchart LR
 ## Docs checked
 
 - docs/concepts/change-lifecycle.md — updated
-- docs/concepts/living-docs.md — still true: it explains the docs model, lint rules, maps, and generated regions, and sends the field list to the front matter reference, which this change updated. The diff adds `ParseDoc`, `PlanRelease`, and a decision-only `breaking` field with a lint rule. None of that changes a rule the doc states. The decision-only field rule follows the same shape as `closed`, `tickets`, and `builds_on`, which the doc leaves to the reference. Release notes read ADRs but do not alter how living docs, the ADR map, or `docs for` work. (docs:claude@claude-sonnet-5-5)
-- docs/concepts/orchestrated-runs.md — still true: it covers the run loop, gates, worktrees, handoffs, and close-out. The gitx additions (`PreviousTag`, `RevFiles.ReadFiles`) serve only `good-vibes release notes` and touch no worktree, checkpoint, or run behavior the doc describes. `done` still folds the close-out into the ADR as before, now with one more copied field, and the doc states no field list. (docs:claude@claude-sonnet-5-5)
-- docs/guides/agent-access.md — still true: it describes `guide`, the stubs, repo-skill precedence, and version stamps. The diff adds one rule to the embedded `propose` skill text. The guide never quotes skill content, since the stub holds no flow text and `guide propose` prints the live text. The skill list and names are unchanged. (docs:claude@claude-sonnet-5-5)
-- docs/guides/git-hooks.md — still true: it says the pre-commit and pre-push checks cover proposals, designs, the TODO grammar, and doc lint, without listing proposal rules. The new `breaking` finding is one more proposal check that rides that coverage. The fast and full split, the bypass advice, and the CI job are unchanged. (docs:claude@claude-sonnet-5-5)
+- docs/concepts/living-docs.md — still true: it explains the docs model, lint rules, maps, and generated regions, and
+  sends the field list to the front matter reference, which this change updated. The diff adds `ParseDoc`,
+  `PlanRelease`, and a decision-only `breaking` field with a lint rule. None of that changes a rule the doc states. The
+  decision-only field rule follows the same shape as `closed`, `tickets`, and `builds_on`, which the doc leaves to the
+  reference. Release notes read ADRs but do not alter how living docs, the ADR map, or `docs for` work.
+  (docs:claude@claude-sonnet-5-5)
+- docs/concepts/orchestrated-runs.md — still true: it covers the run loop, gates, worktrees, handoffs, and close-out.
+  The gitx additions (`PreviousTag`, `RevFiles.ReadFiles`) serve only `good-vibes release notes` and touch no worktree,
+  checkpoint, or run behavior the doc describes. `done` still folds the close-out into the ADR as before, now with one
+  more copied field, and the doc states no field list. (docs:claude@claude-sonnet-5-5)
+- docs/guides/agent-access.md — still true: it describes `guide`, the stubs, repo-skill precedence, and version stamps.
+  The diff adds one rule to the embedded `propose` skill text. The guide never quotes skill content, since the stub
+  holds no flow text and `guide propose` prints the live text. The skill list and names are unchanged.
+  (docs:claude@claude-sonnet-5-5)
+- docs/guides/git-hooks.md — still true: it says the pre-commit and pre-push checks cover proposals, designs, the TODO
+  grammar, and doc lint, without listing proposal rules. The new `breaking` finding is one more proposal check that
+  rides that coverage. The fast and full split, the bypass advice, and the CI job are unchanged.
+  (docs:claude@claude-sonnet-5-5)

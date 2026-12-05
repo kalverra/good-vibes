@@ -30,7 +30,8 @@ flowchart LR
 1. Embedded defaults
 2. `~/.config/good-vibes/config.toml` (user)
 3. `good-vibes.toml` (project, committed)
-4. `good-vibes.local.toml` (personal, gitignored)
+4. `good-vibes.local.toml` (personal, kept out of git by `.gitignore` after `init`, or by `info/exclude` when
+   `implement` starts)
 5. `GOOD_VIBES_*` environment variables
 6. Named profile (`implement.profile` or `--profile`)
 7. `--set key=value` flags

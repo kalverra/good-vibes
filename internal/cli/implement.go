@@ -16,6 +16,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/check"
 	"github.com/kalverra/good-vibes/internal/config"
+	"github.com/kalverra/good-vibes/internal/gitx"
 	"github.com/kalverra/good-vibes/internal/harness"
 	"github.com/kalverra/good-vibes/internal/herdr"
 	"github.com/kalverra/good-vibes/internal/implement"
@@ -640,6 +641,61 @@ func (c *command) writeDependencyWait(cfg config.Config, dir, slug string) error
 	return nil
 }
 
+// ensurePrivatePaths hides run state and the local config in the repository's
+// info/exclude, so a repo that never ran init keeps them out of git status.
+// A write failure is a warning: a visible file is worse than a hidden one, but
+// the session or run still starts.
+func (c *command) ensurePrivatePaths(dir string) {
+	repo := gitx.New(dir)
+	if !repo.IsRepo() {
+		return
+	}
+	root, err := repo.Root()
+	if err != nil {
+		c.warnPrivatePaths(err)
+		return
+	}
+	entries, err := privateExcludeEntries(root, dir)
+	if err != nil {
+		c.warnPrivatePaths(err)
+		return
+	}
+	if _, err := repo.EnsureExcluded(entries...); err != nil {
+		c.warnPrivatePaths(err)
+	}
+}
+
+// warnPrivatePaths reports a failed exclude write without stopping the run.
+func (c *command) warnPrivatePaths(err error) {
+	writef(c.app.Stderr, "warning: keep run state out of git: %v\n", err)
+}
+
+// privateExcludeEntries returns the repo-root-relative exclude entries for a
+// project at dir. A project in a subdirectory gets its own prefix, so the
+// rules hide only that project's run state and local file.
+func privateExcludeEntries(root, dir string) ([]string, error) {
+	resolvedRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return nil, err
+	}
+	resolvedDir, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return nil, err
+	}
+	project, err := filepath.Rel(resolvedRoot, resolvedDir)
+	if err != nil {
+		return nil, err
+	}
+	prefix := ""
+	if project != "." {
+		if project == ".." || strings.HasPrefix(project, ".."+string(filepath.Separator)) {
+			return nil, fmt.Errorf("%s is outside the repository at %s", dir, root)
+		}
+		prefix = "/" + filepath.ToSlash(project)
+	}
+	return []string{prefix + "/.good-vibes/", prefix + "/good-vibes.local.toml"}, nil
+}
+
 // runSingle starts one interactive harness session.
 func (c *command) runSingle(
 	ctx context.Context,
@@ -648,6 +704,7 @@ func (c *command) runSingle(
 	dir, slug string,
 	role orchestrate.Role,
 ) error {
+	c.ensurePrivatePaths(dir)
 	plan, err := implement.Prepare(store, cfg, slug, role.Harness)
 	if err != nil {
 		return err
@@ -698,6 +755,7 @@ func (c *command) runOrchestrated(
 	if selection == nil {
 		return errors.New("a run needs a selection")
 	}
+	c.ensurePrivatePaths(dir)
 	plan := selection.Plan
 	if flags.resume && plan == nil {
 		return errors.New("a resume needs a plan")
