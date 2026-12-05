@@ -134,8 +134,9 @@ type Result struct {
 	// Commands are the shell commands this turn ran, in order, for a hosted
 	// harness that records them. A harness without a command log leaves it nil.
 	Commands []CommandRun
-	// Blocked reports that the agent is waiting for a person. The run stops so
-	// someone can answer it; ResumePending continues the same turn.
+	// Blocked reports that the agent is waiting for a person. A hosted adapter
+	// holds the turn in place while someone answers; a headless turn stops the
+	// run. ResumePending continues the same turn.
 	Blocked bool
 	// Prompted reports that Blocked happened after the prompt was submitted.
 	// A turn that blocked before its prompt was sent has Prompted false, so a
@@ -194,6 +195,14 @@ type Command struct {
 // uses it instead of Run. A harness without Starter cannot be hosted that way.
 type Starter interface {
 	Start(req Request) (Command, error)
+}
+
+// Holder is an adapter whose agent lives in a pane a person can answer. The
+// orchestrator checks for it with a type assertion, the same way it uses
+// Starter, so a headless adapter never holds a turn.
+type Holder interface {
+	// Unblocked waits until the agent no longer reports blocked, or ctx ends.
+	Unblocked(ctx context.Context) error
 }
 
 // Discoverer lists the models a harness can run. Adapters that cannot list

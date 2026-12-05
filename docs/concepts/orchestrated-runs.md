@@ -189,9 +189,12 @@ refreshes the docs indexes, deletes the change folder, and writes a `close` chec
 ## Stopping and observing
 
 A run stops on a round limit, the gate's fail limit, three identical verify failures, two unchanged fix turns, a failed
-pre-check, a harness error, a turn timeout, or the run's time limit. `--resume` continues the newest run and
-`--run <id>` a named one. Every worker and reviewer turn leaves a transcript in `.good-vibes/runs/<id>/`, and every gate
-writes its own verify log. Only one process drives a change at a time; a claim beside the run records names the holder.
+pre-check, a harness error, a turn timeout, or the run's time limit. A hosted turn blocked in a Herdr pane holds
+instead: the run stays `running` with the blocker and a hold saved, and the lane continues when a person answers, the
+wait deadline passes, or the run halts. `implement.wait.timeout` sets that deadline; `"0s"` stops at once, as before.
+`--resume` continues the newest run and `--run <id>` a named one. Every worker and reviewer turn leaves a transcript in
+`.good-vibes/runs/<id>/`, and every gate writes its own verify log. Only one process drives a change at a time; a claim
+beside the run records names the holder.
 
 `good-vibes watch <slug>` draws a read-only dashboard from the same run view, and `status --json` prints the feed the
 Herdr panel reads. [Run inside Herdr](../guides/herdr.md) owns the panel, the wall, and the agents, and the

@@ -94,6 +94,7 @@ environment names, and profile rules.
 | `implement.ui` | `auto` | auto shows the live agent dashboard on a terminal and plain output elsewhere. dashboard forces the live view; plain streams lines and harness output. |
 | `implement.herdr_split` | `right` | Direction for new agent panes when runner = "herdr": right or down. |
 | `implement.call_timeout` | `30m` | One harness turn. A timeout stops the run and keeps it resumable. |
+| `implement.wait.timeout` | `30m` | How long a lane waits in place on a blocker before it stops. A hosted agent blocked on a dialog holds the run in "running" status while a person answers; "0s" stops at once, as before. |
 | `implement.max_run_duration` | `0s` | A whole run. "0s" means no limit. |
 | `implement.require_checks` | `true` | Refuse a new orchestrated run when neither implement.verify nor implement.final.verify has a check. A run with no checks would report a pass it never earned. A resume keeps the run it started; false allows a new run with no project checks. |
 | `implement.pre_checks.<name>.*` |  | Named readiness checks run before implement starts: `run`, `remedy`, optional `timeout`, `each_turn`, and `disabled` |
@@ -396,7 +397,8 @@ it still ticks the box and writes the task checkpoint.
 
 `permissions = "yolo"` skips the worker's and reviewers' harness permission checks and prints a warning; reviewers are
 still reset if they change the worktree. `call_timeout` bounds one turn and stops the run on expiry; `max_run_duration`
-bounds the whole run. Both stop resumably.
+bounds the whole run. Both stop resumably. `implement.wait.timeout` bounds one hold on a blocked hosted turn: the run
+stays running while a person answers, then stops with the saved blocker if the deadline passes. "0s" stops at once.
 
 ### Verify gate
 

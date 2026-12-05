@@ -1,6 +1,6 @@
 ---
 slug: hold-blocked-turns
-status: designed
+status: implementing
 created: "2026-12-02"
 summary: Sort run interruptions into wait, retry, and stop, so a block a person can clear in seconds holds the run instead of ending it.
 accepted_by:

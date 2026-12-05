@@ -155,6 +155,12 @@ require_checks = true
 # quick = "go test ./path/to/pkg/"
 # paths = ["**/*.go", "go.mod", "go.sum", "**/testdata/**"]
 
+[implement.wait]
+# How long a lane waits in place on a blocker before it stops. A hosted agent
+# blocked on a dialog holds the run in "running" status while a person answers;
+# "0s" stops at once, as before.
+timeout = "30m"
+
 [implement.verify]
 # Gate failures in a row before the run stops; a third identical failure stops
 # earlier. A run saves the budget at start, so a resume keeps it even when
@@ -788,7 +794,8 @@ own_map = true
 #
 # `permissions = "yolo"` skips the worker's and reviewers' harness permission checks and prints a warning; reviewers are
 # still reset if they change the worktree. `call_timeout` bounds one turn and stops the run on expiry; `max_run_duration`
-# bounds the whole run. Both stop resumably.
+# bounds the whole run. Both stop resumably. `implement.wait.timeout` bounds one hold on a blocked hosted turn: the run
+# stays running while a person answers, then stops with the saved blocker if the deadline passes. "0s" stops at once.
 #
 # ### Verify gate
 #

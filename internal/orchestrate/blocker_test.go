@@ -381,3 +381,72 @@ func TestRunBlockRequestMalformedStopsWithPath(t *testing.T) {
 	assert.Contains(t, stopped.StopReason, "parse block request")
 	assert.Contains(t, stopped.StopReason, "blockers")
 }
+
+// hostedHoldHarness is a fake harness whose agent lives in a pane a person can
+// answer, so the lane holds a blocked turn instead of stopping.
+type hostedHoldHarness struct {
+	*fakeHarness
+	mu       sync.Mutex
+	unblocks int
+}
+
+func (h *hostedHoldHarness) Unblocked(context.Context) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.unblocks++
+	return nil
+}
+
+func (h *hostedHoldHarness) unblockCount() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.unblocks
+}
+
+// TestRunHoldsHostedBlockAndContinues pins the run-level path: a hosted dialog
+// hold keeps the run running, settles the same turn once, and continues to the
+// gate and review instead of stopping.
+func TestRunHoldsHostedBlockAndContinues(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	cfg.Implement.Wait.Timeout = "1h"
+	blocks := 0
+	holder := &hostedHoldHarness{fakeHarness: &fakeHarness{
+		agent: "worker-pane",
+		block: func(req harness.Request) bool {
+			if req.Step.Kind != orchestrate.StepTask || blocks > 0 {
+				return false
+			}
+			blocks++
+			return true
+		},
+	}}
+	out := &syncBuffer{}
+	run, err := orchestrate.Start(context.Background(), orchestrate.Options{
+		ProjectDir: dir,
+		Config:     cfg,
+		Slug:       runSlug,
+		Mode:       "careful",
+		Harness: func(string, harness.Options) (harness.Adapter, error) {
+			return holder, nil
+		},
+		Now:    func() time.Time { return fixedNow },
+		Stdout: out,
+		Stderr: out,
+	})
+	require.NoError(t, err, out.String())
+	assert.Equal(t, orchestrate.Done, run.Status)
+	assert.Equal(t, 1, holder.unblockCount(), "the lane waited once for the dialog")
+	assert.Nil(t, run.Hold, "a cleared hold leaves no marker")
+	assert.Empty(t, run.Pending)
+	assert.Nil(t, run.Blocker)
+
+	fake := holder.fakeHarness
+	fake.mu.Lock()
+	requests := append([]harness.Request(nil), fake.workerRequests...)
+	fake.mu.Unlock()
+	require.GreaterOrEqual(t, len(requests), 2, "the blocked task turn ran once and settled once")
+	assert.False(t, requests[0].ResumePending)
+	assert.True(t, requests[1].ResumePending, "the held turn settles instead of prompting twice")
+	assert.Equal(t, requests[0].Step, requests[1].Step, "the same turn is settled, not the next one")
+}

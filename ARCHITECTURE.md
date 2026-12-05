@@ -88,9 +88,9 @@ flowchart TD
 compute. `runner` changes where a turn runs, never what runs; `herdr` is a display whose absence never changes a result.
 Auto-close calls `closing`, so it follows the same recipe as `good-vibes done`.
 
-Every prompt names an absolute request path, and `orchestrate` reads and consumes a valid request into a saved `Blocker`
-beside the separate `Pending` prompt-replay marker. The lane recorder is the only writer, and its `EventStopped` carries
-the stopping lane's blocker so a display never parses stop text.
+Every prompt names an absolute request path, and `orchestrate` reads a valid request into a saved `Blocker` beside
+`Pending`. A blocked hosted turn is classified: a Herdr dialog is held until a person answers or the wait deadline
+passes, while a headless request stops at once. The lane recorder alone writes, so a view never parses stop text.
 
 ### Storage and read models
 
@@ -225,6 +225,7 @@ integration round and a `sync` checkpoint when they conflict; the base branch it
 flowchart LR
   ORCH[orchestrate] -->|OSC 7501 progress| PANEL[good-vibes panel]
   ORCH -->|start, prompt, wait| AGENT[native agent panes in the run tab]
+  ORCH -->|saved hold in status feed| PANEL
   ORCH -->|saved blocker in status feed| PANEL
   AGENT -->|live thoughts, edits, commands| PERSON[person]
   PANEL -->|status --json feed| PERSON
@@ -232,8 +233,8 @@ flowchart LR
   PANEL -->|Resume: exact feed command| ORCH
 ```
 
-The panel only reads status and cannot mutate a run. A stop carries the saved blocker in the feed, and the banner reads
-it before any live-agent fallback: it matches the agent by name and lane-qualified role, then offers **Open** (a native
-pane with `terminal.show`, or `terminal.peek` for a sub-agent) and **Resume** (the exact feed command to an idle run
-shell or a new tab) as explicit person actions. A display or navigation failure never changes the run; see
-[Herdr](docs/guides/herdr.md) for the split and failures.
+The panel only reads status and cannot mutate a run. A hold or a stop carries the saved blocker in the feed, and the
+banner reads it before any live-agent fallback: it matches the agent by name and lane-qualified role, then offers
+**Open** (a native pane with `terminal.show`, or `terminal.peek` for a sub-agent) and, once the run has stopped,
+**Resume** (the exact feed command to an idle run shell or a new tab) as explicit person actions. A display or
+navigation failure never changes the run; see [Herdr](docs/guides/herdr.md) for the split and failures.

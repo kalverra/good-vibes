@@ -343,6 +343,31 @@ type Blocker struct {
 	Remedy string `json:"remedy,omitempty"`
 }
 
+// Hold kinds. Every kind is a lane waiting in place for a person or a pause to
+// clear it.
+const (
+	// HoldBlocked is a hosted agent blocked in its pane, usually on a dialog.
+	HoldBlocked = "blocked"
+	// HoldQuestion is a hosted agent that wrote a request file and waits for an
+	// answer typed into its pane.
+	HoldQuestion = "question"
+	// HoldPreCheck is a failed each_turn pre-check the lane re-runs before the
+	// worker turn.
+	HoldPreCheck = "pre-check"
+	// HoldRetry is a transient harness failure the lane retries after a pause.
+	HoldRetry = "retry"
+)
+
+// Hold is a lane waiting in place. Status stays running; a hold that times out
+// becomes a stop with the same Blocker and Pending.
+type Hold struct {
+	Kind  string    `json:"kind"`          // blocked, question, pre-check, retry
+	Since time.Time `json:"since"`         // when the hold began
+	Until time.Time `json:"until"`         // when the lane gives up and stops
+	Try   int       `json:"try,omitempty"` // retry: the try about to run
+	Of    int       `json:"of,omitempty"`  // retry: max tries
+}
+
 // Cursor is one lane's saved position and conversations. The run record
 // embeds the sequential lane's cursor, so its JSON fields stay flat, and each
 // group lane owns its own.
@@ -383,6 +408,9 @@ type Cursor struct {
 	// Blocker says who needs a person and what they must answer. It is saved
 	// for prompted and unprompted blocks, and cleared by an unblocked turn.
 	Blocker *Blocker `json:"blocker,omitempty"`
+	// Hold says the lane is waiting in place instead of stopping. It is nil
+	// outside a hold and cleared when the hold ends.
+	Hold *Hold `json:"hold,omitempty"`
 	// Checkpoints are the lane's hidden refs. For a group lane they are
 	// private and carry p<n> in each ref path.
 	Checkpoints []Checkpoint `json:"checkpoints,omitempty"`

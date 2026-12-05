@@ -319,8 +319,12 @@ func (a *roleAdapter) Run(ctx context.Context, req harness.Request) (harness.Res
 		// person answers.
 		return a.blocked(false), nil
 	case statusWorking:
-		if err := a.settleBeforePrompt(ctx); err != nil {
+		blocked, err := a.settleBeforePrompt(ctx)
+		if err != nil {
 			return harness.Result{}, err
+		}
+		if blocked {
+			return a.blocked(false), nil
 		}
 	}
 
@@ -333,20 +337,44 @@ func (a *roleAdapter) Run(ctx context.Context, req harness.Request) (harness.Res
 	return a.finish(ctx, req)
 }
 
-// settleBeforePrompt waits out an earlier turn so a new prompt can be sent.
-func (a *roleAdapter) settleBeforePrompt(ctx context.Context) error {
+// settleBeforePrompt waits out an earlier turn so a new prompt can be sent. It
+// reports that the agent is still blocked, which is an unprompted block the
+// lane can hold: a person answers the dialog and the prompt is sent once.
+func (a *roleAdapter) settleBeforePrompt(ctx context.Context) (bool, error) {
 	settled, err := a.settle(ctx)
 	if err != nil {
-		return err
+		return false, err
 	}
-	if settled.Status == statusBlocked {
-		return fmt.Errorf(
-			"%s is still blocked in %s; answer it, then resume",
-			a.role,
-			a.name,
-		)
+	return settled.Status == statusBlocked, nil
+}
+
+// Unblocked waits until the agent no longer reports blocked, or ctx ends. A
+// missing agent is an error: the turn cannot settle in a pane that is gone.
+func (a *roleAdapter) Unblocked(ctx context.Context) error {
+	for {
+		info, ok, err := a.runner.host.get(ctx, a.name)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return fmt.Errorf("agent %s disappeared while blocked", a.name)
+		}
+		if info.Status != statusBlocked {
+			return nil
+		}
+		if err := sleepCtx(ctx, a.runner.pollInterval()); err != nil {
+			return err
+		}
 	}
-	return nil
+}
+
+// pollInterval is how often a hold checks a blocked agent. Tests shorten it
+// through Settle.Poll.
+func (r *Runner) pollInterval() time.Duration {
+	if r.opts.Settle.Poll > 0 {
+		return r.opts.Settle.Poll
+	}
+	return defaultSettlePoll
 }
 
 // ensure finds the role's agent or starts one. It reports whether the agent

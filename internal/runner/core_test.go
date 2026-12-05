@@ -889,12 +889,12 @@ func TestCoreBlockedDuringSettle(t *testing.T) {
 	adapter, err := runner.Wrap(fakeAdapter{name: "claude"}, "worker")
 	require.NoError(t, err)
 
-	_, err = adapter.Run(context.Background(), harness.Request{
+	result, err := adapter.Run(context.Background(), harness.Request{
 		Dir: runner.worktree, Prompt: "go", Session: "worker-tok",
 	})
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "still blocked")
-	assert.Contains(t, err.Error(), "answer it, then resume")
+	require.NoError(t, err)
+	assert.True(t, result.Blocked, "a blocked earlier turn is an unprompted block")
+	assert.False(t, result.Prompted, "the prompt was never sent")
 	assert.Empty(t, fake.callsMatching("send"), "a blocked settle stops before the prompt")
 }
 

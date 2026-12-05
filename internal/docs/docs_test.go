@@ -196,7 +196,7 @@ func TestLoadReturnsMalformedFrontMatterSentinel(t *testing.T) {
 
 	_, err := docs.Load(path)
 	require.ErrorIs(t, err, docs.ErrMalformedFrontMatter)
-	assert.NotErrorIs(t, err, docs.ErrNoFrontMatter)
+	require.NotErrorIs(t, err, docs.ErrNoFrontMatter)
 	assert.NotContains(t, err.Error(), path)
 }
 

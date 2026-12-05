@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/fsx"
@@ -100,6 +101,14 @@ func (l *lane) takeTurn(ctx context.Context, spec turnSpec) (turnResult, error) 
 	l.observeTurnStart(spec)
 	l.observeSession(spec.agent, spec.spec, l.cur().Sessions[spec.sessionKey])
 	result, runErr := l.runTurn(ctx, spec)
+	stopReason := ""
+	if runErr == nil && result.Blocked && l.canHold(spec, result) {
+		result, runErr = l.holdBlocked(ctx, spec, result)
+		if expired, ok := errors.AsType[*holdExpired](runErr); ok {
+			runErr = nil
+			stopReason = expired.reason
+		}
+	}
 	out := turnResult{Result: result, before: guard.before}
 	if runErr != nil {
 		guardErr := l.enforceTurn(guard, true)
@@ -112,14 +121,20 @@ func (l *lane) takeTurn(ctx context.Context, spec turnSpec) (turnResult, error) 
 		return out, &turnFailure{err: runErr}
 	}
 	guardErr := l.enforceTurn(guard, false)
-	if result.Blocked {
+	if result.Blocked || stopReason != "" {
 		// Save the blocker even when the guard stopped. The turn still waits on
 		// a person, and a resume must not replay its prompt.
 		if result.Session != "" {
 			l.cur().Sessions[spec.sessionKey] = result.Session
 			l.observeSession(spec.agent, spec.spec, result.Session)
 		}
-		stopErr := l.stopBlocked(spec.role, result.Agent, result.Prompted, result.BlockRequest)
+		stopErr := l.stopBlockedReason(
+			spec.role,
+			result.Agent,
+			result.Prompted,
+			result.BlockRequest,
+			stopReason,
+		)
 		if guardErr != nil {
 			return out, fmt.Errorf("%w (and saving the blocker failed: %w)", guardErr, stopErr)
 		}
@@ -146,6 +161,118 @@ func (l *lane) takeTurn(ctx context.Context, spec turnSpec) (turnResult, error) 
 		})
 	}
 	return out, nil
+}
+
+// holdExpired reports that a hold ended without the agent clearing. An empty
+// reason means the hold's own deadline passed, so the stop reads like today's
+// blocked stop. A run deadline or cancellation names its own reason.
+type holdExpired struct {
+	reason string
+}
+
+func (h *holdExpired) Error() string { return "hold expired" }
+
+// canHold reports whether a blocked turn can wait in place. Only a hosted
+// adapter holds a dialog; a request file still stops until the question hold
+// lands, and a zero wait timeout keeps today's stop.
+func (l *lane) canHold(spec turnSpec, result harness.Result) bool {
+	if l.r.waitTimeout <= 0 {
+		return false
+	}
+	if result.BlockRequest != nil {
+		return false
+	}
+	_, ok := spec.adapter.(harness.Holder)
+	return ok
+}
+
+// holdBlocked saves the lane's hold and waits for the agent to leave its blocked
+// state, then runs the same turn again through ResumePending. A turn that blocks
+// again stays in the same hold under the first deadline. It returns a
+// *holdExpired when the deadline, the run deadline, or a group halt ends the
+// hold, and the turn's own error when the re-run fails.
+func (l *lane) holdBlocked(
+	ctx context.Context,
+	spec turnSpec,
+	result harness.Result,
+) (harness.Result, error) {
+	holder := spec.adapter.(harness.Holder)
+	hold := &Hold{Kind: HoldBlocked, Since: l.r.opts.Now()}
+	hold.Until = hold.Since.Add(l.r.waitTimeout)
+	if err := l.saveHold(spec, result, hold); err != nil {
+		return result, err
+	}
+	for {
+		if err := l.waitUnblocked(ctx, holder, hold.Until); err != nil {
+			switch {
+			case ctx.Err() != nil:
+				return result, &holdExpired{reason: stopReason(ctx)}
+			case l.r.isHalted():
+				return result, &holdExpired{}
+			case errors.Is(err, context.DeadlineExceeded), !l.r.opts.Now().Before(hold.Until):
+				return result, &holdExpired{}
+			default:
+				return result, err
+			}
+		}
+		next, runErr := l.runTurn(ctx, spec)
+		result = next
+		if runErr != nil {
+			return result, runErr
+		}
+		if !result.Blocked {
+			return result, nil
+		}
+		// Blocked again: keep the first deadline and refresh the agent.
+		if err := l.saveHold(spec, result, hold); err != nil {
+			return result, err
+		}
+	}
+}
+
+// waitUnblocked waits on the agent until it is free, the hold deadline passes,
+// the run deadline passes, or the run halts.
+func (l *lane) waitUnblocked(ctx context.Context, holder harness.Holder, until time.Time) error {
+	waitCtx, cancel := context.WithDeadline(ctx, until)
+	done := make(chan struct{})
+	go func() {
+		select {
+		case <-l.r.haltSignal():
+			cancel()
+		case <-waitCtx.Done():
+		}
+		close(done)
+	}()
+	err := holder.Unblocked(waitCtx)
+	cancel()
+	<-done
+	return err
+}
+
+// saveHold records the markers a blocked turn saves today plus the hold that
+// keeps the lane waiting in place.
+func (l *lane) saveHold(spec turnSpec, result harness.Result, hold *Hold) error {
+	if result.Session != "" {
+		l.cur().Sessions[spec.sessionKey] = result.Session
+		l.observeSession(spec.agent, spec.spec, result.Session)
+	}
+	saved := *hold
+	if err := l.recorder().SaveWith(func(cur *Cursor) {
+		if result.Prompted {
+			cur.Pending = spec.role
+		} else if cur.Pending == spec.role {
+			cur.Pending = ""
+		}
+		cur.Blocker = nextBlocker(cur.Blocker, spec.role, result.Agent, result.BlockRequest)
+		next := saved
+		cur.Hold = &next
+	}); err != nil {
+		return err
+	}
+	// SaveWith deliberately skips the state trigger. A hold can last minutes,
+	// so a live display must learn about it from this save alone.
+	l.observe(EventState, nil)
+	return nil
 }
 
 // takeTurns runs a batch of reviewer turns in parallel. It snapshots the
@@ -430,10 +557,10 @@ func (l *lane) changedOnlyPath(guard turnGuard, post string) (bool, error) {
 	return true, nil
 }
 
-// resumePending reports whether a role's last turn was still in flight when
-// the lane stopped.
+// resumePending reports whether a role's last turn was still in flight, either
+// from before a resume or from a hold in this process.
 func (l *lane) resumePending(role string) bool {
-	return l.r.opts.Plan != nil && l.cur().Pending == role
+	return l.cur().Pending == role
 }
 
 // abandonTurn drops a role's pending marker and its blocker after a turn that
@@ -452,6 +579,7 @@ func (l *lane) abandonTurn(role string) error {
 		}
 		if cur.Blocker != nil && cur.Blocker.Role == role {
 			cur.Blocker = nil
+			cur.Hold = nil
 		}
 	})
 }
@@ -462,15 +590,17 @@ func (l *lane) resetMarkers() {
 	cur := l.cur()
 	cur.Pending = ""
 	cur.Blocker = nil
+	cur.Hold = nil
 }
 
-// clearBlocked drops a completed turn's pending and blocker markers. A
+// clearBlocked drops a completed turn's pending, blocker, and hold markers. A
 // successful unblocked turn no longer waits on a person.
 func (l *lane) clearBlocked(role string) error {
 	cur := l.cur()
 	hasPending := cur.Pending == role
 	hasBlocker := cur.Blocker != nil && cur.Blocker.Role == role
-	if !hasPending && !hasBlocker {
+	clearHold := cur.Hold != nil && (hasPending || hasBlocker)
+	if !hasPending && !hasBlocker && !clearHold {
 		return nil
 	}
 	return l.recorder().SaveWith(func(cur *Cursor) {
@@ -480,12 +610,15 @@ func (l *lane) clearBlocked(role string) error {
 		if cur.Blocker != nil && cur.Blocker.Role == role {
 			cur.Blocker = nil
 		}
+		if clearHold {
+			cur.Hold = nil
+		}
 	})
 }
 
-// clearBlocker drops only the blocker marker. An unblocked turn that later
-// fails still no longer waits on that answer, but its pending marker stays so
-// a settle error never replays an in-flight prompt.
+// clearBlocker drops only the blocker and hold markers. An unblocked turn that
+// later fails still no longer waits on that answer, but its pending marker
+// stays so a settle error never replays an in-flight prompt.
 func (l *lane) clearBlocker(role string) error {
 	cur := l.cur()
 	if cur.Blocker == nil || cur.Blocker.Role != role {
@@ -494,6 +627,7 @@ func (l *lane) clearBlocker(role string) error {
 	return l.recorder().SaveWith(func(cur *Cursor) {
 		if cur.Blocker != nil && cur.Blocker.Role == role {
 			cur.Blocker = nil
+			cur.Hold = nil
 		}
 	})
 }
@@ -505,6 +639,17 @@ func (l *lane) stopBlocked(
 	prompted bool,
 	request *harness.BlockRequest,
 ) error {
+	return l.stopBlockedReason(role, agent, prompted, request, "")
+}
+
+// stopBlockedReason is stopBlocked with an explicit stop reason. An empty
+// reason uses the saved blocker's wording.
+func (l *lane) stopBlockedReason(
+	role, agent string,
+	prompted bool,
+	request *harness.BlockRequest,
+	reason string,
+) error {
 	var saved *Blocker
 	if err := l.recorder().SaveWith(func(cur *Cursor) {
 		if prompted {
@@ -514,10 +659,15 @@ func (l *lane) stopBlocked(
 		}
 		saved = nextBlocker(cur.Blocker, role, agent, request)
 		cur.Blocker = saved
+		// A hold that ends in a stop is a stop, not a live wait.
+		cur.Hold = nil
 	}); err != nil {
 		return err
 	}
-	return l.recorder().Stop(blockedReason(saved))
+	if reason == "" {
+		reason = blockedReason(saved)
+	}
+	return l.recorder().Stop(reason)
 }
 
 // revertAgentTicks un-ticks boxes the worker ticked.

@@ -254,6 +254,15 @@ func resumeRun(runs *Store, opts Options) (*Run, Roles, error) {
 	}
 	loaded.Roster = CloneLineups(plan.Roster)
 	loaded.Final = nil
+	// A hold belongs to the live process that waited in place. A crashed run
+	// keeps its saved deadline only until the resume loads it, so the next save
+	// never carries a stale hold.
+	loaded.Hold = nil
+	if loaded.Group != nil {
+		for i := range loaded.Group.Lanes {
+			loaded.Group.Lanes[i].Hold = nil
+		}
+	}
 	if plan.Final != nil {
 		final := plan.Final.Clone()
 		if err := validateFinalLineup(final); err != nil {
@@ -337,6 +346,9 @@ type runner struct {
 	// mu guards saving the run record and the first stop reason.
 	mu     sync.Mutex
 	halted bool
+	// haltCh closes when the run halts, so a hold waiting in place can end.
+	// It is created lazily because a test may build a runner literal.
+	haltCh chan struct{}
 	// wallTried records that this process already tried to open the run wall,
 	// so a phase boundary never opens a second one.
 	wallTried bool
@@ -350,6 +362,7 @@ type runner struct {
 	worktree *gitx.Worktree
 
 	callTimeout time.Duration
+	waitTimeout time.Duration
 	maxDuration time.Duration
 	display     herdr.Display
 	prompts     promptSet
@@ -504,6 +517,7 @@ func (r *runner) setup(ctx context.Context, repo *gitx.Repo, resume bool, initia
 	cfg := r.opts.Config
 	r.warnStaleBinary(repo)
 	r.callTimeout = parseDuration(cfg.Implement.CallTimeout)
+	r.waitTimeout = parseDuration(cfg.Implement.Wait.Timeout)
 	r.maxDuration = parseDuration(cfg.Implement.MaxRunDuration)
 	prompts, err := loadReviewPrompts(cfg, r.policy, r.opts.ProjectDir)
 	if err != nil {
@@ -1306,6 +1320,9 @@ func (r *runner) halt(reason string, from *recorder) error {
 		return fmt.Errorf("%w: %s", ErrStopped, first)
 	}
 	r.halted = true
+	if r.haltCh != nil {
+		close(r.haltCh)
+	}
 	r.run.Status = Stopped
 	r.run.StopReason = reason
 	r.refreshWindowsLocked()
@@ -1377,6 +1394,21 @@ func (r *runner) isHalted() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.halted
+}
+
+// haltSignal closes when the run halts, so a hold waiting on an agent ends with
+// the run. The channel is created lazily because a test may build a runner
+// literal; a halt before it exists returns an already-closed channel.
+func (r *runner) haltSignal() <-chan struct{} {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.haltCh == nil {
+		r.haltCh = make(chan struct{})
+		if r.halted {
+			close(r.haltCh)
+		}
+	}
+	return r.haltCh
 }
 
 // report writes a progress line to the plain stream, or to the live observer.

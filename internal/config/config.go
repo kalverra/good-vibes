@@ -174,6 +174,12 @@ type PublishConfig struct {
 	Base string `toml:"base"`
 }
 
+// WaitConfig bounds how long a lane holds in place on a blocker.
+type WaitConfig struct {
+	// Timeout is the longest one hold lasts. Zero stops at once, as before.
+	Timeout string `toml:"timeout"`
+}
+
 // ImplementConfig controls orchestrated runs.
 type ImplementConfig struct {
 	// Style selects how implement starts: "session" or "orchestrated".
@@ -209,6 +215,8 @@ type ImplementConfig struct {
 	HerdrSplit string `toml:"herdr_split"`
 	// CallTimeout bounds one harness turn.
 	CallTimeout string `toml:"call_timeout"`
+	// Wait bounds how long a lane holds on a blocker before it stops.
+	Wait WaitConfig `toml:"wait"`
 	// MaxRunDuration bounds a whole run. Zero or empty means no limit.
 	MaxRunDuration string `toml:"max_run_duration"`
 	// RequireChecks refuses a new orchestrated run when neither gate has a
@@ -1873,6 +1881,7 @@ func (c Config) Validate() error {
 		value string
 	}{
 		{key: "implement.call_timeout", value: c.Implement.CallTimeout},
+		{key: "implement.wait.timeout", value: c.Implement.Wait.Timeout},
 		{key: "implement.max_run_duration", value: c.Implement.MaxRunDuration},
 	} {
 		if err := validateDuration(duration.key, duration.value); err != nil {

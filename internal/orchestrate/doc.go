@@ -147,6 +147,19 @@ package orchestrate
 // left by a handoff turn an older binary stopped on, because the binary assembles the handoff itself now. A close-out turn
 // is the exception: its markers stay so a resume settles it instead of sending the prompt again.
 //
+// ## Holding in place
+//
+// A hosted turn blocked in its pane does not stop the run; the lane holds. The cursor saves `hold` beside `pending` and
+// `blocker`, so a view can tell a running wait from a stop. `kind` is `blocked`, `question`, `pre-check`, or `retry`;
+// `since` and `until` bound the wait; `try` and `of` name a retry's place in its budget.
+//
+// Run status stays `running` while a lane holds. The lane waits until the agent clears, the hold deadline passes, the run
+// deadline passes, or another lane stops the run. Then it runs the same turn again through `pending`, so a prompted turn
+// settles instead of sending its prompt twice. A turn that blocks again stays in the same hold under the first deadline. A
+// hold that ends in a stop leaves the `blocker` and `pending` a stop saves today and clears `hold`; a resume clears a
+// stale `hold` on load, because the process that waited is gone. `implement.wait.timeout = "0s"` turns every hold back
+// into that stop.
+//
 // ## The one read model
 //
 // `runview` resolves the blocker once for every reader:

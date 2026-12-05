@@ -181,8 +181,8 @@ docs. The starter-doc rule, the shared printer, and the single merge path keep t
 
 ## Alternatives considered
 
-- **A `` marker the filler deletes.** Rejected: a forgotten marker leaves the doc unguarded
-  forever. Comparing against the rendered starter needs no cooperation from the person filling it.
+- **A `` marker the filler deletes.** Rejected: a forgotten marker leaves the doc unguarded forever. Comparing against
+  the rendered starter needs no cooperation from the person filling it.
 - **An `--adopt` window flag that suspends the guard.** Rejected: someone must remember to turn it back on. The starter
   comparison ends by itself once a filled copy is committed.
 - **Folding adoption into `gv-configure`.** Rejected: it would mix check choices with drafting architecture and adopting
@@ -193,8 +193,8 @@ docs. The starter-doc rule, the shared printer, and the single merge path keep t
 - **A separate golden fixture for the `gv-adopt` skill.** Rejected: no skill has its own golden file. The template-wide
   skill loops plus a flow test cover the new skill without inventing a second pattern.
 - **Using the design's literal `Managed by good-vibes init` notice in `CLAUDE.md`.** Rejected: a fixed notice cannot be
-  compared across releases, so every `update --harness claude` would rewrite the block. The versioned managed stamp
-  lets the second run report `unchanged`.
+  compared across releases, so every `update --harness claude` would rewrite the block. The versioned managed stamp lets
+  the second run report `unchanged`.
 
 ## Implementation notes
 
@@ -205,9 +205,9 @@ docs. The starter-doc rule, the shared printer, and the single merge path keep t
   header, so it keeps its `front-matter` finding.
 - Adopt chooses a keyword type only when that type is configured; otherwise the guess falls through to a folder type or
   `guide`. The parent-folder id prefix appears only on a stem clash, so the first file keeps the bare id.
-- `init` resolves its folder through `initDir` and never walks up, while every other command uses the discovered root.
-  A script that relies on the working directory inside a project subfolder now acts on the parent project unless it
-  passes `--dir`.
+- `init` resolves its folder through `initDir` and never walks up, while every other command uses the discovered root. A
+  script that relies on the working directory inside a project subfolder now acts on the parent project unless it passes
+  `--dir`.
 - A starter rendered by an older binary no longer matches the current template and stays guarded. A partial first fill
   is treated as filled once committed; the skill's instruction to commit the whole fill is the mitigation.
 - The printer never groups errors, and totals stay exact in grouped and `--verbose` modes. The grouped line says "docs
@@ -221,14 +221,27 @@ docs. The starter-doc rule, the shared printer, and the single merge path keep t
   non-doc warning that repeats does not print "docs have".
 - **Tell a repo with an outdated starter why the guard fired.** Detect a template that changed since the repo's copy and
   add a hint to the "is guarded" error, or a `check` note, so the first-edit friction is explained.
-- **Add an adopt escape for malformed front matter.** Report a path whose `---` block never closes, and offer a flag or a
-  second pass that replaces the broken block instead of only skipping it.
+- **Add an adopt escape for malformed front matter.** Report a path whose `---` block never closes, and offer a flag or
+  a second pass that replaces the broken block instead of only skipping it.
 
 ## Docs checked
 
-- docs/concepts/change-lifecycle.md — still true: the diff adds a `Fix` field to check findings, relative paths on `high-level` findings, and grouped warning output. The doc says none of this. Its claims about `amends`, `area`, and the TODO and Reviews rules are unchanged. The starter-doc guard exemption is owned by `docs/reference/config.md`, which the change updated. (docs:claude@claude-sonnet-5-5)
-- docs/concepts/configuration.md — still true: the layers, env rules, and profile rules are untouched. `DocsConfig.RootDir` is an internal helper. The new `defaults.toml` text is a comment on high-level docs, covered by `docs/reference/config.md`. (docs:claude@claude-sonnet-5-5)
+- docs/concepts/change-lifecycle.md — still true: the diff adds a `Fix` field to check findings, relative paths on
+  `high-level` findings, and grouped warning output. The doc says none of this. Its claims about `amends`, `area`, and
+  the TODO and Reviews rules are unchanged. The starter-doc guard exemption is owned by `docs/reference/config.md`,
+  which the change updated. (docs:claude@claude-sonnet-5-5)
+- docs/concepts/configuration.md — still true: the layers, env rules, and profile rules are untouched.
+  `DocsConfig.RootDir` is an internal helper. The new `defaults.toml` text is a comment on high-level docs, covered by
+  `docs/reference/config.md`. (docs:claude@claude-sonnet-5-5)
 - docs/concepts/living-docs.md — updated
-- docs/guides/docs-site.md — still true: `init --site` behavior and the Hugo and MkDocs steps are unchanged. The new `init` work is the `CLAUDE.md` block with `--harness claude` and the "docs without front matter" hint. Both are documented in `commands.md`, `getting-started.md`, and `agent-access.md`. The `HighLevelStarter` swap is internal. (docs:claude@claude-sonnet-5-5)
-- docs/guides/git-hooks.md — still true: the pre-commit and pre-push split, the `--fast` skips, and the exit codes are unchanged. `managed-<state>` still yields one warning per drift state, so "one line per drift state" holds. `check` still does not inspect the `CLAUDE.md` block, so "AGENTS.md block" is right. Grouping and `--verbose` are documented in `commands.md`. (docs:claude@claude-sonnet-5-5)
-- docs/guides/reorganize-adr-areas.md — still true: `areas.go` only adds `Fix: good-vibes docs area sync` to the `adr-folder` finding. The area, set, rename, and sync steps and the lint rules it describes are unchanged. (docs:claude@claude-sonnet-5-5)
+- docs/guides/docs-site.md — still true: `init --site` behavior and the Hugo and MkDocs steps are unchanged. The new
+  `init` work is the `CLAUDE.md` block with `--harness claude` and the "docs without front matter" hint. Both are
+  documented in `commands.md`, `getting-started.md`, and `agent-access.md`. The `HighLevelStarter` swap is internal.
+  (docs:claude@claude-sonnet-5-5)
+- docs/guides/git-hooks.md — still true: the pre-commit and pre-push split, the `--fast` skips, and the exit codes are
+  unchanged. `managed-<state>` still yields one warning per drift state, so "one line per drift state" holds. `check`
+  still does not inspect the `CLAUDE.md` block, so "AGENTS.md block" is right. Grouping and `--verbose` are documented
+  in `commands.md`. (docs:claude@claude-sonnet-5-5)
+- docs/guides/reorganize-adr-areas.md — still true: `areas.go` only adds `Fix: good-vibes docs area sync` to the
+  `adr-folder` finding. The area, set, rename, and sync steps and the lint rules it describes are unchanged.
+  (docs:claude@claude-sonnet-5-5)

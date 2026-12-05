@@ -294,7 +294,7 @@ moving a stop into a wait loop across `orchestrate` and `runner`)
 Risk: high (a mistake doubles a live prompt or hangs a run holding its lock; fakes cover the loop, but real Herdr
 dialogs need a manual pass)
 
-- [ ] Hold a blocked hosted worker turn: add `Hold` to the cursor with all four kinds, `implement.wait.timeout` to
+- [x] Hold a blocked hosted worker turn: add `Hold` to the cursor with all four kinds, `implement.wait.timeout` to
       config, and `harness.Holder` with `Unblocked` on the runner's `roleAdapter`. Replace `takeTurn`'s blocked branch
       with `holdBlocked`, which saves the markers, waits until the agent clears, the deadline passes, the run deadline
       passes, or the run halts, and then re-runs the turn through `ResumePending`. Make `settleBeforePrompt` return a

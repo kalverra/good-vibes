@@ -309,6 +309,15 @@ What one turn may leave changed in its lane worktree. A worker may change anythi
 reviewer may change nothing; the close-out may write its own file and nothing else. The Turn guard enforces the policy
 on every outcome.
 
+## Hold
+
+A lane waiting in place for a person or a pause, saved on its cursor as a `kind`, `since`, and `until`. A hosted agent
+blocked on a dialog in its pane holds the run in `running` status instead of stopping it; the blocker and pending
+markers save as usual, and the lane re-runs the same turn through `pending` once the agent clears. The hold's deadline,
+the run's time limit, or another lane's stop ends it as today's stop, with the same blocker and pending markers. A
+resume clears a stale hold because the process that waited is gone. `implement.wait.timeout = "0s"` turns every hold
+back into a stop.
+
 ## Blocker
 
 The saved reason a turn waits for a person: the role, the Herdr agent when one exists, the question, and an optional

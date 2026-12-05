@@ -50,6 +50,7 @@ same fields plus the lane's branch, worktree, and status. The cursor holds:
 | `sessions` | Sessions holds the worker and reviewer session ids by role. |
 | `pending` | Pending is the role whose turn was blocked when the lane stopped. A resume settles that turn instead of sending its prompt again. |
 | `blocker` | Blocker says who needs a person and what they must answer. It is saved for prompted and unprompted blocks, and cleared by an unblocked turn. |
+| `hold` | Hold says the lane is waiting in place instead of stopping. It is nil outside a hold and cleared when the hold ends. |
 | `checkpoints` | Checkpoints are the lane's hidden refs. For a group lane they are private and carry p<n> in each ref path. |
 | `in_flight` | InFlight is the usage a task has gathered since it started. It is cleared when the work checkpoints, so state.json shows live turns before approval and role totals after. |
 | `nits` | Nits is kept so an older state file still loads its saved notes. New runs write nothing here; reviewer findings live in Issue lists or summaries. |
@@ -196,6 +197,19 @@ name. A successful unblocked turn clears both markers; an unblocked turn that la
 clears the blocker but leaves `pending` alone. A phase boundary drops a stale `worker` pending marker and its blocker
 left by a handoff turn an older binary stopped on, because the binary assembles the handoff itself now. A close-out turn
 is the exception: its markers stay so a resume settles it instead of sending the prompt again.
+
+## Holding in place
+
+A hosted turn blocked in its pane does not stop the run; the lane holds. The cursor saves `hold` beside `pending` and
+`blocker`, so a view can tell a running wait from a stop. `kind` is `blocked`, `question`, `pre-check`, or `retry`;
+`since` and `until` bound the wait; `try` and `of` name a retry's place in its budget.
+
+Run status stays `running` while a lane holds. The lane waits until the agent clears, the hold deadline passes, the run
+deadline passes, or another lane stops the run. Then it runs the same turn again through `pending`, so a prompted turn
+settles instead of sending its prompt twice. A turn that blocks again stays in the same hold under the first deadline. A
+hold that ends in a stop leaves the `blocker` and `pending` a stop saves today and clears `hold`; a resume clears a
+stale `hold` on load, because the process that waited is gone. `implement.wait.timeout = "0s"` turns every hold back
+into that stop.
 
 ## The one read model
 
