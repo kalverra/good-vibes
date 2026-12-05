@@ -382,6 +382,8 @@ func TestEachTurnPreCheckHoldsUntilItPasses(t *testing.T) {
 	assert.Nil(t, run.Blocker, "a passing check clears the blocker")
 	require.Len(t, holds, 2)
 	assert.Equal(t, orchestrate.HoldPreCheck, holds[0].Kind)
+	assert.Equal(t, "focus", holds[0].Check, "the hold names the first failing check")
+	assert.Equal(t, "focus", holds[1].Check)
 	assert.Equal(t, holds[0].Since, holds[1].Since, "a repeated failure keeps the hold start")
 	assert.Equal(t, holds[0].Until, holds[1].Until, "a repeated failure keeps the first deadline")
 	assert.Equal(t, "worker", blocker.Role)

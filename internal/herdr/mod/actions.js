@@ -65,27 +65,12 @@ function canRun(change, run) {
 
 // canResume reports whether the run stopped before finishing, or a saved hold
 // outlived its deadline. A live hold still owns its agents, and a done run has
-// nothing left to continue.
+// nothing left to continue. The feed resolves expiry from the raw cursor holds,
+// so a retry with no blocker still offers Resume after a crash.
 function canResume(run) {
   if (!run) return false;
   if (run.status === "stopped" || run.status === "failed") return true;
-  return run.status === "running" && savedHoldExpired(run);
-}
-
-// savedHoldExpired reports whether every saved blocker hold on the run has
-// passed its deadline. The process that waited is gone, so the run reads as
-// stopped. One live or open-ended hold means the run still waits.
-function savedHoldExpired(run) {
-  const holds = [run.blocker?.hold, ...(run.lanes ?? []).map((lane) => lane?.blocker?.hold)];
-  const now = Date.now();
-  let expired = false;
-  for (const hold of holds) {
-    if (!hold) continue;
-    const until = Date.parse(hold.until ?? "");
-    if (!Number.isFinite(until) || until > now) return false;
-    expired = true;
-  }
-  return expired;
+  return run.status === "running" && Boolean(run.hold_expired);
 }
 
 // resume sends the command into the run's own shell when it is idle there, so

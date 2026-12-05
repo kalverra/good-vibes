@@ -216,87 +216,94 @@ func (l *lane) canHold(spec turnSpec) bool {
 
 // holdTurn holds a blocked turn in place until its blocker clears. A hosted
 // agent blocked in its pane waits on a dialog; one that wrote a request file
-// waits for the person's answer as a new turn.
+// waits for the person's answer as a new turn. Each re-run is dispatched by the
+// block it leaves, so a cleared dialog that ends with a request file becomes a
+// question and an answer that raises a dialog becomes a blocked wait. Every
+// wait keeps the first hold's start and deadline.
 func (l *lane) holdTurn(
 	ctx context.Context,
 	spec turnSpec,
 	result harness.Result,
 ) (harness.Result, error) {
-	if result.BlockRequest != nil {
-		return l.holdQuestion(ctx, spec, result)
+	since := l.r.opts.Now()
+	until := since.Add(l.r.waitTimeout)
+	for {
+		hold := &Hold{Kind: HoldBlocked, Since: since, Until: until}
+		var err error
+		if result.BlockRequest != nil {
+			hold.Kind = HoldQuestion
+			result, err = l.holdQuestion(ctx, spec, result, hold)
+		} else {
+			result, err = l.holdBlocked(ctx, spec, result, hold)
+		}
+		if err != nil {
+			return result, err
+		}
+		if !result.Blocked {
+			return result, nil
+		}
 	}
-	return l.holdBlocked(ctx, spec, result)
 }
 
 // holdBlocked saves the lane's hold and waits for the agent to leave its blocked
-// state, then runs the same turn again through ResumePending. A turn that blocks
-// again stays in the same hold under the first deadline. It returns a
-// *holdExpired when the deadline, the run deadline, or a group halt ends the
-// hold, and the turn's own error when the re-run fails.
+// state, then runs the same turn again through ResumePending. The live hold is
+// dropped as soon as the agent works again, so only a turn that is still waiting
+// reads as a hold; Pending and Blocker stay for a crash. It returns the re-run's
+// result, or a *holdExpired when the deadline, the run deadline, or a group halt
+// ends the hold. holdTurn dispatches on the block the re-run leaves.
 func (l *lane) holdBlocked(
 	ctx context.Context,
 	spec turnSpec,
 	result harness.Result,
+	hold *Hold,
 ) (harness.Result, error) {
 	holder := spec.adapter.(harness.Holder)
-	hold := l.newHold(HoldBlocked)
 	if err := l.saveHold(spec, result, hold); err != nil {
 		return result, err
 	}
-	for {
-		if err := l.waitUnblocked(ctx, holder, hold.Until); err != nil {
-			if expired := l.holdExpiredFrom(ctx, err, hold.Until); expired != nil {
-				return result, expired
-			}
-			return result, err
+	if err := l.waitUnblocked(ctx, holder, hold.Until); err != nil {
+		if expired := l.holdExpiredFrom(ctx, err, hold.Until); expired != nil {
+			return result, expired
 		}
-		next, runErr := l.runTurn(ctx, spec)
-		result = next
-		if runErr != nil {
-			return result, runErr
-		}
-		if !result.Blocked {
-			return result, nil
-		}
-		// Blocked again: keep the first deadline and refresh the agent.
-		if err := l.saveHold(spec, result, hold); err != nil {
-			return result, err
-		}
+		return result, err
 	}
+	// The agent is working again. Drop the saved deadline while its turn
+	// settles; Pending and Blocker stay so a crash still resumes.
+	if err := l.clearHold(HoldBlocked); err != nil {
+		return result, err
+	}
+	return l.runTurn(ctx, spec)
 }
 
 // holdQuestion holds a hosted agent that wrote a request file until the person
 // answers in the pane. Each answer is a new turn: the person's reply starts it,
-// the runner settles it, and the lane reads the request path again. A new
-// request keeps the same hold; none ends it. It returns a *holdExpired when the
-// deadline, the run deadline, or a group halt ends the hold.
+// the runner settles it, and the lane reads the request path again. The live
+// hold is dropped once the answer turn starts, so the settle runs under the run
+// context, not the hold's deadline. It returns the answer turn's result, or a
+// *holdExpired when the deadline, the run deadline, or a group halt ends the
+// wait for an answer. holdTurn dispatches on the block the answer leaves.
 func (l *lane) holdQuestion(
 	ctx context.Context,
 	spec turnSpec,
 	result harness.Result,
+	hold *Hold,
 ) (harness.Result, error) {
-	hold := l.newHold(HoldQuestion)
+	holder := spec.adapter.(harness.Holder)
 	if err := l.saveHold(spec, result, hold); err != nil {
 		return result, err
 	}
-	for {
-		next, err := l.waitAnswered(ctx, spec, hold.Until)
-		if err != nil {
-			if expired := l.holdExpiredFrom(ctx, err, hold.Until); expired != nil {
-				return result, expired
-			}
-			return result, err
+	if err := l.waitAnswerStarted(ctx, holder, hold.Until); err != nil {
+		if expired := l.holdExpiredFrom(ctx, err, hold.Until); expired != nil {
+			return result, expired
 		}
-		result = next
-		if !result.Blocked {
-			return result, nil
-		}
-		// The answer turn asked another question. Keep the first deadline and
-		// wait for the next answer.
-		if err := l.saveHold(spec, result, hold); err != nil {
-			return result, err
-		}
+		return result, err
 	}
+	// The answer turn is working. Drop the saved deadline while it settles;
+	// Pending and Blocker stay so a crash still resumes.
+	if err := l.clearHold(HoldQuestion); err != nil {
+		return result, err
+	}
+	return l.answerTurn(ctx, spec)
 }
 
 // newHold starts a hold at the configured timeout.
@@ -330,12 +337,14 @@ func (l *lane) waitUnblocked(ctx context.Context, holder harness.Holder, until t
 	return holder.Unblocked(waitCtx)
 }
 
-// waitAnswered settles the new turn a person's answer started under the same
-// exits as a blocked hold: the hold deadline, the run deadline, or a halt.
-func (l *lane) waitAnswered(ctx context.Context, spec turnSpec, until time.Time) (harness.Result, error) {
+// waitAnswerStarted waits for a person's answer to start a new turn under the
+// same exits as a blocked hold: the hold deadline, the run deadline, or a halt.
+// The answer turn's settle runs later under the run context, so a live turn is
+// never cut off just because the hold's deadline passed while it worked.
+func (l *lane) waitAnswerStarted(ctx context.Context, holder harness.Holder, until time.Time) error {
 	waitCtx, done := l.holdContext(ctx, until)
 	defer done()
-	return l.answerTurn(waitCtx, spec)
+	return holder.AnswerStarted(waitCtx)
 }
 
 // holdContext bounds a wait by the hold deadline and cancels it when the run
@@ -514,14 +523,22 @@ func (l *lane) waitRetry(ctx context.Context, backoff time.Duration) error {
 	}
 }
 
-// Retry pattern matching reads only the error and the tail of the turn's own
-// transcript, so a broad pattern cannot match unrelated earlier output.
+// Retry pattern matching reads only the error and the tail of the current
+// try's own transcript, so a broad pattern cannot match unrelated earlier
+// output.
 const retryTranscriptLines = 40
 
-// matchesRetry reports whether a failure's text or the tail of its transcript
-// names a configured transient error. The transcript hint's path is cut from
-// the error text first, because a run id holds time digits that a short pattern
-// such as "429" would otherwise match.
+// retryMarker starts the transcript block of a retried try. openTurnLog writes
+// it before the try's output, so the text after the last marker is the failed
+// try's own.
+const retryMarker = "--- retry "
+
+// matchesRetry reports whether a failure's text or the tail of the failed try's
+// transcript names a configured transient error. A retry appends to the same
+// transcript after a marker, so only the lines after the last marker count; an
+// earlier try's transient error cannot keep a later real failure retrying.
+// The transcript hint's path is cut from the error text first, because a run id
+// holds time digits that a short pattern such as "429" would otherwise match.
 func (l *lane) matchesRetry(runErr error, logPath string) bool {
 	if l.matchesRetryPattern(retryErrorText(runErr)) {
 		return true
@@ -530,11 +547,25 @@ func (l *lane) matchesRetry(runErr error, logPath string) bool {
 	if err != nil {
 		return false
 	}
-	lines := strings.Split(strings.TrimRight(string(content), "\n"), "\n")
+	lines := strings.Split(strings.TrimRight(currentTryTranscript(string(content)), "\n"), "\n")
 	if len(lines) > retryTranscriptLines {
 		lines = lines[len(lines)-retryTranscriptLines:]
 	}
 	return l.matchesRetryPattern(strings.Join(lines, "\n"))
+}
+
+// currentTryTranscript returns the output after the last retry marker. A first
+// try writes no marker, so its whole transcript belongs to it.
+func currentTryTranscript(content string) string {
+	at := strings.LastIndex(content, retryMarker)
+	if at < 0 {
+		return content
+	}
+	end := strings.IndexByte(content[at:], '\n')
+	if end < 0 {
+		return ""
+	}
+	return content[at+end+1:]
 }
 
 // retryErrorText is a turn error without the transcript hint's path. The path
@@ -713,10 +744,10 @@ func (l *lane) retryTurns(
 }
 
 // holdBlockedTurns holds each blocked reviewer that can wait in place, in index
-// order, and folds the re-run result back into its slot. A hold that times out
-// leaves its blocked result in the slot for the caller to settle and stop on.
-// It returns the stop reason a canceled hold should use, or "" for the saved
-// blocker's wording.
+// order, until one hold expires. Every hold shares the batch's one timeout, so
+// the expired hold ends the pass and leaves the remaining blocked results in
+// their slots for the caller to settle and stop on. It returns the stop reason a
+// canceled hold should use, or "" for the saved blocker's wording.
 func (l *lane) holdBlockedTurns(
 	ctx context.Context,
 	specs []turnSpec,
@@ -745,7 +776,10 @@ func (l *lane) holdBlockedTurns(
 				reason = expired.reason
 			}
 			errs[i] = nil
-			continue
+			// The first hold used the batch's one timeout. Holding another
+			// reviewer would wait past that limit and overwrite the slots with
+			// a second role. Leave the rest blocked for the settle and stop.
+			break
 		}
 		errs[i] = holdErr
 	}
@@ -772,14 +806,16 @@ func (l *lane) runTurn(ctx context.Context, spec turnSpec) (harness.Result, erro
 }
 
 // answerTurn rebuilds the turn's request and settles the new turn a person's
-// answer started. It re-reads the request path after the call, so a second
-// question keeps the hold and none ends it.
+// answer started. The settle runs under the run context with the usual call
+// timeout, like any turn; only the wait for the answer to start is bounded by
+// the hold. It re-reads the request path after the call, so a second question
+// keeps the hold and none ends it.
 func (l *lane) answerTurn(ctx context.Context, spec turnSpec) (harness.Result, error) {
 	holder, ok := spec.adapter.(harness.Holder)
 	if !ok {
 		return harness.Result{}, errors.New("adapter cannot take an answer")
 	}
-	return l.harnessCall(ctx, spec, l.turnRequest(spec), holder.Answered, false)
+	return l.harnessCall(ctx, spec, l.turnRequest(spec), holder.Answered)
 }
 
 // turnRequest builds the harness request for one role turn.

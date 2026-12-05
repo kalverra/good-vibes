@@ -22,8 +22,10 @@ type holdAdapter struct {
 	mu       sync.Mutex
 	runs     int
 	unblocks int
+	starts   int
 	answers  int
 	unblock  func(context.Context) error
+	started  func(context.Context) error
 	answered func(context.Context, harness.Request) (harness.Result, error)
 }
 
@@ -32,6 +34,18 @@ func (a *holdAdapter) Unblocked(ctx context.Context) error {
 	a.unblocks++
 	a.mu.Unlock()
 	return a.unblock(ctx)
+}
+
+// AnswerStarted waits for the person's answer to start a new turn. A test that
+// supplies no started function returns at once, as a pane already working does.
+func (a *holdAdapter) AnswerStarted(ctx context.Context) error {
+	a.mu.Lock()
+	a.starts++
+	a.mu.Unlock()
+	if a.started != nil {
+		return a.started(ctx)
+	}
+	return nil
 }
 
 // Answered settles a new turn after a question. A test that supplies no
@@ -229,6 +243,65 @@ func TestHoldBlockedAgainKeepsFirstDeadline(t *testing.T) {
 	assert.Nil(t, l.cur().Blocker)
 }
 
+// TestHoldBlockedClearsThenAsksQuestion pins the seam between a dialog hold and
+// a question hold: the person clears the dialog and the resumed turn ends with a
+// request file. The lane must hold that request as a question under the first
+// deadline, not drop it, and only settle once the answer turn runs.
+func TestHoldBlockedClearsThenAsksQuestion(t *testing.T) {
+	t.Parallel()
+
+	l, _, _ := newTurnLane(t)
+	l.r.waitTimeout = time.Hour
+	logName := "worker-p1-t1-a1.log"
+	requestPath := l.blockRequestPath(logName)
+
+	var first Hold
+	adapter := &holdAdapter{}
+	adapter.turnAdapterFunc = func(context.Context, harness.Request) (harness.Result, error) {
+		adapter.mu.Lock()
+		adapter.runs++
+		run := adapter.runs
+		adapter.mu.Unlock()
+		if run == 1 {
+			return harness.Result{Blocked: true, Prompted: true, Agent: "worker-pane", Session: "sess-1"}, nil
+		}
+		// The cleared dialog's turn settles, then asks a question.
+		writeBlockRequest(t, requestPath)
+		return harness.Result{Session: "sess-2"}, nil
+	}
+	adapter.unblock = func(context.Context) error {
+		require.NotNil(t, l.cur().Hold)
+		assert.Equal(t, HoldBlocked, l.cur().Hold.Kind)
+		first = *l.cur().Hold
+		return nil
+	}
+	adapter.started = func(context.Context) error {
+		require.NotNil(t, l.cur().Hold, "the request keeps the lane waiting as a question")
+		assert.Equal(t, HoldQuestion, l.cur().Hold.Kind)
+		assert.Equal(t, first.Since, l.cur().Hold.Since, "the question keeps the first hold's start")
+		assert.Equal(t, first.Until, l.cur().Hold.Until, "the question keeps the first deadline")
+		require.NotNil(t, l.cur().Blocker)
+		assert.Equal(t, "Which way?", l.cur().Blocker.Question)
+		return nil
+	}
+	adapter.answered = func(context.Context, harness.Request) (harness.Result, error) {
+		assert.Nil(t, l.cur().Hold, "the answer turn works, so the hold is gone")
+		return harness.Result{Session: "sess-3"}, nil
+	}
+
+	_, err := l.takeTurn(context.Background(), turnSpecFor(adapter, logName))
+	require.NoError(t, err)
+
+	runs, unblocks := adapter.counts()
+	assert.Equal(t, 2, runs, "the dialog turn and its resumed run")
+	assert.Equal(t, 1, unblocks)
+	assert.Equal(t, 1, adapter.answerCount(), "the request is settled by one answer turn")
+	assert.Empty(t, l.cur().Pending)
+	assert.Nil(t, l.cur().Blocker)
+	assert.Nil(t, l.cur().Hold)
+	assert.Equal(t, "sess-3", l.cur().Sessions["worker"])
+}
+
 // TestHoldBlockedContextStopsWithMarkers pins each context exit: a canceled
 // context and a run deadline each end the hold as a stop with its markers.
 func TestHoldBlockedContextStopsWithMarkers(t *testing.T) {
@@ -421,6 +494,56 @@ func TestTakeTurnsHoldDeadlineStops(t *testing.T) {
 	assert.Contains(t, l.r.run.StopReason, "blocked")
 }
 
+// TestTakeTurnsStopsAfterFirstHoldExpires pins that a batch spends one hold
+// timeout, not one per blocked reviewer. The first expired hold leaves the later
+// blocked reviewers for the settle and stop, so no second wait can overwrite the
+// saved role or double the batch's wait.
+func TestTakeTurnsStopsAfterFirstHoldExpires(t *testing.T) {
+	t.Parallel()
+
+	l, _, _ := newTurnLane(t)
+	l.r.opts.Now = time.Now
+	// The timeout is long enough that the tree snapshot and reset around the
+	// batch stay well inside one hold's share of the timing bound.
+	l.r.waitTimeout = 500 * time.Millisecond
+
+	var secondUnblocks int
+	blocked := func(role string, second bool) *holdAdapter {
+		adapter := &holdAdapter{}
+		adapter.turnAdapterFunc = func(context.Context, harness.Request) (harness.Result, error) {
+			return harness.Result{Blocked: true, Prompted: true, Agent: role, Session: "sess-" + role}, nil
+		}
+		adapter.unblock = func(ctx context.Context) error {
+			if second {
+				secondUnblocks++
+			}
+			<-ctx.Done()
+			return ctx.Err()
+		}
+		return adapter
+	}
+	one := blocked("reviewer-1", false)
+	two := blocked("reviewer-2", true)
+
+	start := time.Now()
+	results, err := l.takeTurns(context.Background(), []turnSpec{
+		turnReviewerSpec(one, "reviewer-1", "reviewer-1-p1-a1.log", l.runFile("reviewer-1.md")),
+		turnReviewerSpec(two, "reviewer-2", "reviewer-2-p1-a1.log", l.runFile("reviewer-2.md")),
+	})
+	elapsed := time.Since(start)
+
+	require.ErrorIs(t, err, ErrStopped)
+	require.Len(t, results, 2)
+	assert.Zero(t, secondUnblocks, "the first expired hold stops the batch instead of holding reviewer 2")
+	assert.True(t, results[0].Blocked)
+	assert.True(t, results[1].Blocked, "the later reviewer stays blocked for the settle and stop")
+	assert.Less(t, elapsed, 2*l.r.waitTimeout, "the batch stops within one hold timeout")
+	assert.Equal(t, "reviewer-1", l.cur().Pending)
+	require.NotNil(t, l.cur().Blocker)
+	assert.Equal(t, "reviewer-1", l.cur().Blocker.Role)
+	assert.Nil(t, l.cur().Hold, "a stop is not a live hold")
+}
+
 // TestHoldQuestionAnswersInPane pins the question hold: a hosted request waits
 // for the person's answer in the pane, a second request keeps the same hold, and
 // no request ends it with every marker cleared.
@@ -437,10 +560,14 @@ func TestHoldQuestionAnswersInPane(t *testing.T) {
 		return harness.Result{Session: "sess-1"}, nil
 	}
 	answers := 0
+	adapter.started = func(context.Context) error {
+		require.NotNil(t, l.cur().Hold, "the lane waits on this answer")
+		assert.Equal(t, HoldQuestion, l.cur().Hold.Kind)
+		return nil
+	}
 	adapter.answered = func(context.Context, harness.Request) (harness.Result, error) {
 		answers++
-		require.NotNil(t, l.cur().Hold)
-		assert.Equal(t, HoldQuestion, l.cur().Hold.Kind)
+		assert.Nil(t, l.cur().Hold, "the answer turn works, so the hold is gone")
 		if answers == 1 {
 			// The agent asks another question after the first answer.
 			writeBlockRequest(t, requestPath)
@@ -457,6 +584,46 @@ func TestHoldQuestionAnswersInPane(t *testing.T) {
 	assert.Nil(t, l.cur().Blocker)
 	assert.Nil(t, l.cur().Hold, "the second answer ends the hold")
 	assert.Equal(t, "sess-3", l.cur().Sessions["worker"])
+}
+
+// TestHoldQuestionSettlesAfterTheHoldDeadline pins that only the wait for the
+// answer to start is bounded by the hold. An answer given before Until whose
+// turn settles after it still returns its result, so the run does not stop.
+func TestHoldQuestionSettlesAfterTheHoldDeadline(t *testing.T) {
+	t.Parallel()
+
+	l, _, _ := newTurnLane(t)
+	l.r.opts.Now = time.Now
+	l.r.waitTimeout = 20 * time.Millisecond
+	logName := "worker-p1-t1-a1.log"
+	requestPath := l.blockRequestPath(logName)
+	adapter := &holdAdapter{}
+	adapter.turnAdapterFunc = func(context.Context, harness.Request) (harness.Result, error) {
+		writeBlockRequest(t, requestPath)
+		return harness.Result{Session: "sess-1"}, nil
+	}
+	started := make(chan struct{})
+	adapter.started = func(context.Context) error {
+		close(started)
+		return nil
+	}
+	adapter.answered = func(ctx context.Context, _ harness.Request) (harness.Result, error) {
+		<-started
+		// The answer turn starts before the hold's deadline and settles after it.
+		time.Sleep(60 * time.Millisecond)
+		if err := ctx.Err(); err != nil {
+			return harness.Result{}, err
+		}
+		return harness.Result{Session: "sess-2"}, nil
+	}
+
+	_, err := l.takeTurn(context.Background(), turnSpecFor(adapter, logName))
+	require.NoError(t, err, "a settle past the hold deadline is not a hold timeout")
+	assert.Equal(t, 1, adapter.answerCount())
+	assert.Equal(t, "sess-2", l.cur().Sessions["worker"], "the answer turn's result is used")
+	assert.Empty(t, l.r.run.StopReason, "the run does not stop mid-turn")
+	assert.Nil(t, l.cur().Hold)
+	assert.Nil(t, l.cur().Blocker)
 }
 
 // TestHoldQuestionHeadlessStops pins that a request from a headless harness
@@ -502,9 +669,13 @@ func TestTakeTurnsHoldsQuestionReviewer(t *testing.T) {
 		writeBlockRequest(t, requestPath)
 		return harness.Result{Session: "sess-2"}, nil
 	}
-	asked.answered = func(context.Context, harness.Request) (harness.Result, error) {
-		require.NotNil(t, l.cur().Hold)
+	asked.started = func(context.Context) error {
+		require.NotNil(t, l.cur().Hold, "the reviewer waits on this answer")
 		assert.Equal(t, HoldQuestion, l.cur().Hold.Kind)
+		return nil
+	}
+	asked.answered = func(context.Context, harness.Request) (harness.Result, error) {
+		assert.Nil(t, l.cur().Hold, "the answer turn works, so the hold is gone")
 		writeTurnVerdict(t, verdictTwo)
 		return harness.Result{Session: "sess-2b"}, nil
 	}

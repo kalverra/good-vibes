@@ -338,6 +338,61 @@ if (scenario === "blocker") {
   const rows = [{ key: "/repo\u0000a-change", change: change(selected), project: "/repo" }];
   for (let poll = 0; poll < 2; poll++) panel.noteHolds(rows);
   click(root, "good-vibes-open-worker");
+} else if (scenario === "hold-retry") {
+  const selected = run({
+    status: "running",
+    stop_reason: "",
+    blocker: null,
+    hold: {
+      kind: "retry",
+      since: new Date(Date.now() - 60000).toISOString(),
+      until: new Date(Date.now() + 3600000).toISOString(),
+      try: 2,
+      of: 3,
+    },
+  });
+  root = panel.stopBanner(t, change(selected), selected, []);
+  const rows = [{ key: "/repo\u0000a-change", change: change(selected), project: "/repo" }];
+  for (let poll = 0; poll < 2; poll++) panel.noteHolds(rows);
+} else if (scenario === "hold-owner") {
+  const settling = blocker({
+    role: "worker-p2",
+    agent: "a-change-worker-p2",
+    question: "Lane one question?",
+    lane: 1,
+  });
+  const held = blocker({
+    role: "reviewer-1-p3",
+    agent: "a-change-reviewer-p3",
+    question: "Lane two question?",
+    lane: 2,
+    phase: 3,
+    task: 1,
+    hold: {
+      kind: "blocked",
+      since: new Date(Date.now() - 60000).toISOString(),
+      until: new Date(Date.now() + 3600000).toISOString(),
+    },
+  });
+  const selected = run({
+    status: "running",
+    stop_reason: "",
+    blocker: settling,
+    hold: {
+      kind: "blocked",
+      since: held.hold.since,
+      until: held.hold.until,
+      lane: 2,
+      role: "reviewer-1-p3",
+    },
+    lanes: [
+      { number: 1, team: "p2", phase: 2, task: 2, blocker: settling },
+      { number: 2, team: "p3", phase: 3, task: 1, blocker: held },
+    ],
+  });
+  root = panel.stopBanner(t, change(selected), selected, []);
+  const rows = [{ key: "/repo\u0000a-change", change: change(selected), project: "/repo" }];
+  for (let poll = 0; poll < 2; poll++) panel.noteHolds(rows);
 } else if (scenario === "hold-expired") {
   const saved = blocker({
     role: "worker",
@@ -347,8 +402,23 @@ if (scenario === "blocker") {
       until: "2026-11-02T10:30:00Z",
     },
   });
-  const selected = run({ status: "running", stop_reason: "", blocker: saved });
+  const selected = run({
+    status: "running",
+    stop_reason: "",
+    blocker: saved,
+    hold_expired: true,
+  });
   root = panel.stopBanner(t, change(selected), selected, []);
+  click(root, "good-vibes-resume-a-change");
+} else if (scenario === "hold-retry-expired") {
+  const selected = run({
+    status: "running",
+    stop_reason: "",
+    blocker: null,
+    hold: null,
+    hold_expired: true,
+  });
+  root = panel.changeCard(t, { change: change(selected) });
   click(root, "good-vibes-resume-a-change");
 } else if (scenario === "forecast") {
   const selected = run({
@@ -551,6 +621,30 @@ func TestModHoldBannerWaitsWithoutResume(t *testing.T) {
 	assert.Contains(t, report.Notes[0]["body"], "gives up at")
 }
 
+func TestModRetryHoldBannerWaitsWithoutResume(t *testing.T) {
+	t.Parallel()
+	report := runPanelScenario(t, "hold-retry")
+
+	view := report.joined()
+	assert.Contains(t, view, "transient failure · retry 2/3 at", "the banner words the retry hold")
+	assert.NotContains(t, view, "Resume", "a live retry continues by itself")
+
+	assert.Empty(t, report.Notes, "a retry is an automatic pause, not a block")
+}
+
+// TestModHoldUsesItsOwningLane pins that a run-level hold words and keys itself
+// from its own lane and role, not from another lane's blocker.
+func TestModHoldUsesItsOwningLane(t *testing.T) {
+	t.Parallel()
+	report := runPanelScenario(t, "hold-owner")
+
+	view := report.joined()
+	assert.Contains(t, view, "Reviewer 1 needs you · waiting", "the hold names its own role")
+	assert.NotContains(t, view, "Worker needs you")
+	require.Len(t, report.Notes, 1, "a repeated poll still notifies once")
+	assert.Contains(t, report.Notes[0]["body"], "Reviewer 1 needs you")
+}
+
 func TestModHoldBannerResumesAfterDeadline(t *testing.T) {
 	t.Parallel()
 	report := runPanelScenario(t, "hold-expired")
@@ -562,5 +656,17 @@ func TestModHoldBannerResumesAfterDeadline(t *testing.T) {
 
 	opened := report.commandArgs("tab.new")
 	require.NotNil(t, opened, "an expired hold reads as a stop and offers Resume")
+	assert.Equal(t, []any{"good-vibes", "implement", "a-change", "--run", "run-1"}, opened["argv"])
+}
+
+func TestModExpiredRetryHoldShowsBannerAndResume(t *testing.T) {
+	t.Parallel()
+	report := runPanelScenario(t, "hold-retry-expired")
+
+	view := report.joined()
+	assert.Contains(t, view, "Run stopped", "a crashed retry hold reads as stopped")
+
+	opened := report.commandArgs("tab.new")
+	require.NotNil(t, opened, "a crashed retry hold offers Resume")
 	assert.Equal(t, []any{"good-vibes", "implement", "a-change", "--run", "run-1"}, opened["argv"])
 }

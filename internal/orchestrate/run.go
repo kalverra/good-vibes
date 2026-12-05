@@ -532,17 +532,24 @@ func (r *runner) applyRetryConfig(cfg config.Config) {
 	r.retryPatterns = append([]string(nil), cfg.Implement.Retry.Patterns...)
 }
 
+// applyHoldConfig reads the blocked-turn wait settings. A run reads them at
+// start and resync. A poll of zero or less uses the default, so a pre-check hold
+// never spins.
+func (r *runner) applyHoldConfig(cfg config.Config) {
+	r.waitTimeout = parseDuration(cfg.Implement.Wait.Timeout)
+	r.waitPoll = parseDuration(cfg.Implement.Wait.Poll)
+	if r.waitPoll <= 0 {
+		r.waitPoll = defaultWaitPoll
+	}
+}
+
 // setup creates or reattaches the worktree, seeds the run lane's lineup, and
 // resolves the adapters.
 func (r *runner) setup(ctx context.Context, repo *gitx.Repo, resume bool, initial Roles) error {
 	cfg := r.opts.Config
 	r.warnStaleBinary(repo)
 	r.callTimeout = parseDuration(cfg.Implement.CallTimeout)
-	r.waitTimeout = parseDuration(cfg.Implement.Wait.Timeout)
-	r.waitPoll = parseDuration(cfg.Implement.Wait.Poll)
-	if r.waitPoll <= 0 {
-		r.waitPoll = defaultWaitPoll
-	}
+	r.applyHoldConfig(cfg)
 	r.applyRetryConfig(cfg)
 	r.maxDuration = parseDuration(cfg.Implement.MaxRunDuration)
 	prompts, err := loadReviewPrompts(cfg, r.policy, r.opts.ProjectDir)

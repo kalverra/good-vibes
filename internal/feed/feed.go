@@ -175,18 +175,25 @@ type Run struct {
 	Pending string `json:"pending"`
 	// Blocker is the resolved blocked turn, or null when the run saved none.
 	// It is additive; an older panel that does not know the field ignores it.
-	Blocker        *Blocker `json:"blocker,omitempty"`
-	Phase          int      `json:"phase"`
-	PhaseName      string   `json:"phase_name"`
-	Task           int      `json:"task"`
-	TaskText       string   `json:"task_text"`
-	Round          int      `json:"round"`
-	MaxRounds      int      `json:"max_rounds"`
-	Attempt        int      `json:"attempt"`
-	VerifyFails    int      `json:"verify_fails"`
-	MaxVerifyFails int      `json:"max_verify_fails"`
-	Verify         string   `json:"verify"`
-	Review         *Review  `json:"review"`
+	Blocker *Blocker `json:"blocker,omitempty"`
+	// Hold is the first live blocked, question, or pre-check hold in lane order,
+	// or the first live retry when no lane needs a person. A retry saves no
+	// blocker, so this field is the only wait the panel sees.
+	Hold *Hold `json:"hold,omitempty"`
+	// HoldExpired is true when a saved hold outlived its deadline, so the run
+	// reads as stopped even though its status still says running.
+	HoldExpired    bool    `json:"hold_expired,omitempty"`
+	Phase          int     `json:"phase"`
+	PhaseName      string  `json:"phase_name"`
+	Task           int     `json:"task"`
+	TaskText       string  `json:"task_text"`
+	Round          int     `json:"round"`
+	MaxRounds      int     `json:"max_rounds"`
+	Attempt        int     `json:"attempt"`
+	VerifyFails    int     `json:"verify_fails"`
+	MaxVerifyFails int     `json:"max_verify_fails"`
+	Verify         string  `json:"verify"`
+	Review         *Review `json:"review"`
 	// Checks are the sequential cursor's last verify rows.
 	Checks         []Check `json:"checks"`
 	Started        string  `json:"started"`
@@ -287,14 +294,19 @@ type Blocker struct {
 }
 
 // Hold is one lane waiting in place instead of stopping. Kind is blocked,
-// question, pre-check, or retry. Since and Until are RFC 3339 times, and Try
-// and Of name a retry's place in its budget.
+// question, pre-check, or retry. Since and Until are RFC 3339 times, Try and Of
+// name a retry's place in its budget, and Check names a pre-check's failing
+// check. On the run-level hold, Lane and Role name the cursor that owns it, so a
+// reader never pairs it with another lane's blocker.
 type Hold struct {
 	Kind  string `json:"kind"`
 	Since string `json:"since"`
 	Until string `json:"until"`
 	Try   int    `json:"try,omitempty"`
 	Of    int    `json:"of,omitempty"`
+	Check string `json:"check,omitempty"`
+	Lane  int    `json:"lane,omitempty"`
+	Role  string `json:"role,omitempty"`
 }
 
 // Lane is one phase's saved position in a parallel group. Worktree is empty
@@ -621,6 +633,8 @@ func buildRun(cfg config.Config, project, slug string, view *runview.View) *Run 
 		StopReason:     run.StopReason,
 		Pending:        view.Pending,
 		Blocker:        blockerFromView(view.Blocker),
+		Hold:           runHoldFromView(view.Hold, view.Blocker),
+		HoldExpired:    view.HoldExpired(view.Now),
 		Phase:          position.Phase,
 		PhaseName:      position.PhaseName,
 		Task:           position.Task,
@@ -779,7 +793,21 @@ func holdFromView(hold *runview.Hold) *Hold {
 		Until: hold.Until.Format(time.RFC3339),
 		Try:   hold.Try,
 		Of:    hold.Of,
+		Check: hold.Check,
 	}
+}
+
+// runHoldFromView converts the run-level hold and adds the lane and role of the
+// cursor that owns it. A retry saves no blocker, so its owner stays empty and a
+// reader words it from the hold alone.
+func runHoldFromView(hold *runview.Hold, blocker *runview.Blocker) *Hold {
+	wire := holdFromView(hold)
+	if wire == nil || blocker == nil {
+		return wire
+	}
+	wire.Lane = blocker.Lane
+	wire.Role = blocker.Role
+	return wire
 }
 
 // wireUsage converts an orchestrate.Usage to a feed wire block. It returns nil

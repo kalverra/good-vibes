@@ -42,7 +42,6 @@ func TestHoldsABlockedTurn(t *testing.T) {
 	})
 
 	require.True(t, view.Held(now))
-	assert.True(t, view.Holding)
 	require.NotNil(t, view.Hold)
 	assert.Equal(t, orchestrate.HoldBlocked, view.Hold.Kind)
 	require.NotNil(t, view.Blocker)
@@ -79,7 +78,12 @@ func TestHoldsAFailedPreCheck(t *testing.T) {
 			Question: "pre-checks failed:\n  lint: exit status 1\n    next: fix lint",
 			Remedy:   "fix lint",
 		}
-		run.Hold = &orchestrate.Hold{Kind: orchestrate.HoldPreCheck, Since: since, Until: until}
+		run.Hold = &orchestrate.Hold{
+			Kind:  orchestrate.HoldPreCheck,
+			Since: since,
+			Until: until,
+			Check: "lint",
+		}
 	})
 
 	assert.Equal(t,
@@ -114,7 +118,7 @@ func TestHoldsARetry(t *testing.T) {
 
 	assert.Nil(t, view.Blocker, "a retry hold saves no blocker")
 	require.NotNil(t, view.Hold)
-	assert.True(t, view.Holding)
+	assert.True(t, view.Held(now))
 	assert.Equal(t, "transient failure · retry 2/3 at 12:21", view.HoldHeading(now))
 	assert.Empty(t, view.HoldAction(now), "a retry needs no recovery action")
 }
@@ -134,8 +138,7 @@ func TestHoldPastItsDeadlineReadsAsAStop(t *testing.T) {
 	view, err := LoadAt(cfg, root, fixtureSlug, "", now)
 	require.NoError(t, err)
 
-	assert.False(t, view.Held(now))
-	assert.False(t, view.Holding, "an expired hold is not a live wait")
+	assert.False(t, view.Held(now), "an expired hold is not a live wait")
 	assert.Nil(t, view.Hold)
 	assert.Empty(t, view.HoldHeading(now), "an expired hold falls back to stopped wording")
 	assert.True(t, view.HoldExpired(now))
@@ -169,4 +172,90 @@ func TestHoldResolvesFromAHandGroupLane(t *testing.T) {
 	assert.Equal(t,
 		"worker-p2 in Herdr agent worker-p2 needs you · waiting 1m, gives up at 12:10",
 		view.HoldHeading(now))
+}
+
+// TestHoldPairsWithItsOwnLaneBlocker pins that a live hold and the view's
+// blocker come from the same cursor. A settling lane can keep its blocker while
+// another lane holds, so the first blocker in design order is not the owner.
+func TestHoldPairsWithItsOwnLaneBlocker(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 11, 4, 12, 0, 0, 0, time.UTC)
+	root, cfg := fixtureWithRun(t, func(run *orchestrate.Run) {
+		require.NotNil(t, run.Group)
+		require.GreaterOrEqual(t, len(run.Group.Lanes), 2)
+		run.Blocker = nil
+		run.Hold = nil
+		run.Group.Lanes[0].Blocker = &orchestrate.Blocker{
+			Role:     "worker",
+			Agent:    "worker-p2",
+			Question: "Lane one question",
+			Remedy:   "Lane one remedy",
+		}
+		run.Group.Lanes[0].Hold = nil
+		run.Group.Lanes[1].Blocker = &orchestrate.Blocker{
+			Role:     "reviewer-1",
+			Agent:    "reviewer-p3",
+			Question: "Lane two question",
+			Remedy:   "Lane two remedy",
+		}
+		run.Group.Lanes[1].Hold = &orchestrate.Hold{
+			Kind:  orchestrate.HoldBlocked,
+			Since: now.Add(-time.Minute),
+			Until: now.Add(10 * time.Minute),
+		}
+	})
+	view, err := LoadAt(cfg, root, fixtureSlug, "", now)
+	require.NoError(t, err)
+
+	require.NotNil(t, view.Hold, "the later lane is the live wait")
+	require.NotNil(t, view.Blocker)
+	assert.Equal(t, 2, view.Blocker.Lane, "the blocker comes from the holding lane")
+	assert.Equal(t, "reviewer-1-p3", view.Blocker.Role)
+	assert.Equal(t, "reviewer-p3", view.Blocker.Agent)
+	assert.Equal(t, "Lane two question", view.Blocker.Question)
+	assert.Contains(t, view.HoldHeading(now), "reviewer-1-p3")
+	assert.NotContains(t, view.HoldHeading(now), "worker-p2")
+}
+
+// TestHoldPrefersALaneNeedingAPerson pins that a retry in one lane cannot hide a
+// dialog in another. The view picks the first hold that needs a person and keeps
+// that lane's blocker, falling back to a retry only when no lane waits on one.
+func TestHoldPrefersALaneNeedingAPerson(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 11, 4, 12, 0, 0, 0, time.UTC)
+	root, cfg := fixtureWithRun(t, func(run *orchestrate.Run) {
+		require.NotNil(t, run.Group)
+		require.GreaterOrEqual(t, len(run.Group.Lanes), 2)
+		run.Blocker = nil
+		run.Hold = nil
+		run.Group.Lanes[0].Blocker = nil
+		run.Group.Lanes[0].Hold = &orchestrate.Hold{
+			Kind:  orchestrate.HoldRetry,
+			Since: now.Add(-30 * time.Second),
+			Until: now.Add(30 * time.Second),
+			Try:   2,
+			Of:    3,
+		}
+		run.Group.Lanes[1].Blocker = &orchestrate.Blocker{
+			Role:     "reviewer-1",
+			Agent:    "reviewer-p3",
+			Question: "Lane two question",
+			Remedy:   "Lane two remedy",
+		}
+		run.Group.Lanes[1].Hold = &orchestrate.Hold{
+			Kind:  orchestrate.HoldBlocked,
+			Since: now.Add(-time.Minute),
+			Until: now.Add(10 * time.Minute),
+		}
+	})
+	view, err := LoadAt(cfg, root, fixtureSlug, "", now)
+	require.NoError(t, err)
+
+	require.NotNil(t, view.Hold)
+	assert.Equal(t, orchestrate.HoldBlocked, view.Hold.Kind, "a person's block outranks a retry")
+	require.NotNil(t, view.Blocker, "the blocked lane keeps its blocker")
+	assert.Equal(t, "reviewer-1-p3", view.Blocker.Role)
+	assert.Equal(t, "Lane two question", view.Blocker.Question)
+	assert.Contains(t, view.HoldHeading(now), "reviewer-1-p3")
+	assert.NotContains(t, view.HoldHeading(now), "transient failure")
 }

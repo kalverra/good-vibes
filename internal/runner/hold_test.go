@@ -139,9 +139,10 @@ func (h *answerHost) getsCount() int {
 	return h.polls
 }
 
-// TestAnsweredWaitsForAnswerTurn pins the answer rule: the question turn's
-// counter never counts as the answer, and the new turn is settled and returned.
-func TestAnsweredWaitsForAnswerTurn(t *testing.T) {
+// TestAnswerStartedWaitsForAnswerTurn pins the answer rule: the question turn's
+// counter never counts as the answer, and once it moves the settle returns the
+// new turn.
+func TestAnswerStartedWaitsForAnswerTurn(t *testing.T) {
 	t.Parallel()
 
 	t.Run("turn counter moves", func(t *testing.T) {
@@ -158,9 +159,12 @@ func TestAnsweredWaitsForAnswerTurn(t *testing.T) {
 		runner := &Runner{host: host, opts: Options{Settle: SettleOptions{Poll: time.Millisecond}}}
 		adapter := &roleAdapter{runner: runner, role: "worker", name: "worker"}
 
-		_, err := adapter.Answered(context.Background(), harness.Request{})
-		require.NoError(t, err)
+		require.NoError(t, adapter.AnswerStarted(context.Background()))
 		assert.GreaterOrEqual(t, host.getsCount(), 3, "the question turn is polled past, not taken")
+
+		result, err := adapter.Answered(context.Background(), harness.Request{})
+		require.NoError(t, err)
+		assert.False(t, result.Blocked)
 	})
 
 	t.Run("working status without a counter", func(t *testing.T) {
@@ -176,9 +180,11 @@ func TestAnsweredWaitsForAnswerTurn(t *testing.T) {
 		runner := &Runner{host: host, opts: Options{Settle: SettleOptions{Poll: time.Millisecond}}}
 		adapter := &roleAdapter{runner: runner, role: "worker", name: "worker"}
 
+		require.NoError(t, adapter.AnswerStarted(context.Background()))
+		assert.GreaterOrEqual(t, host.getsCount(), 2)
+
 		_, err := adapter.Answered(context.Background(), harness.Request{})
 		require.NoError(t, err)
-		assert.GreaterOrEqual(t, host.getsCount(), 2)
 	})
 
 	t.Run("context ends", func(t *testing.T) {
@@ -189,8 +195,7 @@ func TestAnsweredWaitsForAnswerTurn(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
 		defer cancel()
 
-		_, err := adapter.Answered(ctx, harness.Request{})
-		require.ErrorIs(t, err, context.DeadlineExceeded)
+		require.ErrorIs(t, adapter.AnswerStarted(ctx), context.DeadlineExceeded)
 	})
 }
 

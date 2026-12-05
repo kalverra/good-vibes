@@ -361,11 +361,12 @@ const (
 // Hold is a lane waiting in place. Status stays running; a hold that times out
 // becomes a stop with the same Blocker and Pending.
 type Hold struct {
-	Kind  string    `json:"kind"`          // blocked, question, pre-check, retry
-	Since time.Time `json:"since"`         // when the hold began
-	Until time.Time `json:"until"`         // when the lane gives up and stops
-	Try   int       `json:"try,omitempty"` // retry: the try about to run
-	Of    int       `json:"of,omitempty"`  // retry: max tries
+	Kind  string    `json:"kind"`            // blocked, question, pre-check, retry
+	Since time.Time `json:"since"`           // when the hold began
+	Until time.Time `json:"until"`           // when the lane gives up and stops
+	Try   int       `json:"try,omitempty"`   // retry: the try about to run
+	Of    int       `json:"of,omitempty"`    // retry: max tries
+	Check string    `json:"check,omitempty"` // pre-check: the failing check's name
 }
 
 // Cursor is one lane's saved position and conversations. The run record

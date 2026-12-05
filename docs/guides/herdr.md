@@ -390,7 +390,8 @@ that file last. The runner clears an old copy before each prompt, so a stale fil
 After the file appears, the runner checks once more, one poll later. If the agent is still idle and Herdr's turn counter
 has not moved, the turn is finished and checks can run. If the agent woke again, the runner waits for that turn and
 checks again, so a done file followed by more work does not let verify race it. A turn that needs a person writes the
-block request instead; that file also ends the turn, and the run stops as blocked.
+block request instead; that file also ends the turn, and the lane holds as a question until the person answers in the
+pane, or stops once `implement.wait.timeout` passes.
 
 An agent that sits idle without either file for 3 minutes is nudged with a turn that names the done file and asks it to
 check anything it started. Each nudge warns once, naming the agent and its count. After five nudges the turn fails with
@@ -439,8 +440,9 @@ seconds to clear it first, because some programs, such as Antigravity, report `b
 
 If the dialog stays until `implement.wait.timeout` (default `30m`), the run stops the way it did before holds and the
 banner offers **Resume**. `implement.wait.timeout = "0s"` stops on the first block at once. A resume settles a turn that
-was already running instead of sending its prompt again; a dialog that appears while an earlier turn settles also stops
-the run. To avoid permission prompts, set `[implement] permissions = "yolo"`; the binary warns, so accept the risk.
+was already running instead of sending its prompt again. A dialog that appears while an earlier turn settles holds like
+any other: the person answers it, and the prompt is sent once after they do. To avoid permission prompts, set
+`[implement] permissions = "yolo"`; the binary warns, so accept the risk.
 
 ### Layout and logs
 

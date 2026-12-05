@@ -18,6 +18,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/fsx"
 	"github.com/kalverra/good-vibes/internal/harness"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
+	"github.com/kalverra/good-vibes/internal/runview"
 )
 
 // blockPathFromPrompt reads the absolute request path callHarness appends to a
@@ -397,6 +398,11 @@ func (h *hostedHoldHarness) Unblocked(context.Context) error {
 	return nil
 }
 
+// AnswerStarted reports that the pane is already taking the answer.
+func (h *hostedHoldHarness) AnswerStarted(context.Context) error {
+	return nil
+}
+
 // Answered runs the answer turn the way the same fake harness would.
 func (h *hostedHoldHarness) Answered(ctx context.Context, req harness.Request) (harness.Result, error) {
 	return h.Run(ctx, req)
@@ -454,4 +460,59 @@ func TestRunHoldsHostedBlockAndContinues(t *testing.T) {
 	assert.False(t, requests[0].ResumePending)
 	assert.True(t, requests[1].ResumePending, "the held turn settles instead of prompting twice")
 	assert.Equal(t, requests[0].Step, requests[1].Step, "the same turn is settled, not the next one")
+}
+
+// TestRunDropsTheHoldWhileTheClearedTurnSettles pins that a cleared hold leaves
+// the run record as soon as the agent works again. A settle that runs past the
+// hold's deadline must not read as a stopped run or offer Resume.
+func TestRunDropsTheHoldWhileTheClearedTurnSettles(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	cfg.Implement.Wait.Timeout = "1h"
+	settling := make(chan struct{})
+	release := make(chan struct{})
+	var once sync.Once
+	holder := &hostedHoldHarness{fakeHarness: &fakeHarness{
+		agent:           "worker-pane",
+		blockWorkerCall: 1,
+		onWorker: func(_ *fakeHarness, req harness.Request) error {
+			if req.Step.Kind != orchestrate.StepTask {
+				return nil
+			}
+			once.Do(func() { close(settling) })
+			<-release
+			return nil
+		},
+	}}
+	out := &syncBuffer{}
+	done := make(chan error, 1)
+	go func() {
+		_, err := orchestrate.Start(context.Background(), orchestrate.Options{
+			ProjectDir: dir,
+			Config:     cfg,
+			Slug:       runSlug,
+			Mode:       "careful",
+			Harness: func(string, harness.Options) (harness.Adapter, error) {
+				return holder, nil
+			},
+			Now:    func() time.Time { return fixedNow },
+			Stdout: out,
+			Stderr: out,
+		})
+		done <- err
+	}()
+	<-settling
+
+	// The cleared turn is still working. Its hold is gone, so a reading inside
+	// the old deadline sees a working lane, and a reading past it is not expired.
+	during := fixedNow.Add(30 * time.Minute)
+	view, err := runview.LoadAt(cfg, dir, runSlug, "", during)
+	require.NoError(t, err)
+	assert.Nil(t, view.Hold, "the run record carries no live hold while the turn works")
+	assert.False(t, view.Held(during), "a working agent is not waiting on a person")
+	assert.False(t, view.HoldExpired(fixedNow.Add(2*time.Hour)),
+		"the cleared turn's deadline cannot read as an expired hold")
+
+	close(release)
+	require.NoError(t, <-done, out.String())
 }

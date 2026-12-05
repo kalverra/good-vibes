@@ -113,6 +113,37 @@ func TestRetryIgnoresTranscriptPath(t *testing.T) {
 	assert.Equal(t, 1, runs, "the transcript hint's run id does not match")
 }
 
+// TestRetryMatchesOnlyCurrentTry pins that an earlier try's transient error
+// cannot keep a later real failure retrying. Each retry appends to the same
+// transcript after a marker, so only the text after the last marker counts.
+func TestRetryMatchesOnlyCurrentTry(t *testing.T) {
+	t.Parallel()
+
+	l, _, _ := newTurnLane(t)
+	configureRetry(l, 3, "429")
+
+	runs := 0
+	adapter := turnAdapterFunc(func(_ context.Context, req harness.Request) (harness.Result, error) {
+		runs++
+		if runs == 1 {
+			if _, err := fmt.Fprintln(req.Stdout, "429 Too Many Requests"); err != nil {
+				return harness.Result{}, err
+			}
+			return harness.Result{Session: "sess-1", ExitCode: 1}, nil
+		}
+		if _, err := fmt.Fprintln(req.Stdout, "a real failure"); err != nil {
+			return harness.Result{}, err
+		}
+		return harness.Result{Session: "sess-2", ExitCode: 1}, nil
+	})
+
+	_, err := l.takeTurn(context.Background(), turnSpecFor(adapter, "worker-p1-t1-a1.log"))
+	require.Error(t, err)
+	assert.NotContains(t, retryErrorText(err), "429", "the failure is the current try's")
+	assert.Equal(t, 2, runs, "the earlier try's 429 does not spend the rest of the budget")
+	assert.Nil(t, l.cur().Hold)
+}
+
 // TestRetryStopsOnNonMatchingFailure pins that a real failure still stops on
 // its first try.
 func TestRetryStopsOnNonMatchingFailure(t *testing.T) {

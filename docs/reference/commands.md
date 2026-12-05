@@ -667,7 +667,9 @@ Herdr run in the multiplexer keep the master-detail layout and the inspector.
 In the hosted dashboard only `u`, `q`, and `ctrl+c` do anything; the other keys neither change the view nor print an
 attach error, because Herdr owns native agent navigation. `u` still swaps Event Log and Usage and hides on a compact
 terminal. Completion still holds the frame until a key is pressed. A blocked run's footer shows the role, question,
-remedy, next step, and resume command; `a` still attaches, and the dashboard never moves focus or resumes on its own.
+remedy, next step, and resume command; `a` still attaches, and the dashboard never moves focus or resumes on its own. A
+live hold's footer shows its heading and next step instead of a resume command, and an expired hold falls back to the
+stopped wording. See [Run state](run-state.md#holding-in-place).
 
 Below 80 columns or 20 lines the dashboard drops the side-by-side splits and the card grid and stacks its sections in a
 single column so nothing clips. Outside hosted mode that column is the plan, one-line agent list, Event Log, and Live
@@ -679,9 +681,11 @@ usage pane either.
 desktop app the agents share the run terminal's own tab in placeholder slot panes, and the dashboard beside them is
 status-only. A wall that cannot open warns once and leaves the agents as sub-agents in Herdr; the dashboard stays
 status-only and the run continues. `implement.ui` and `--ui` choose between the dashboard, plain output, and the
-terminal-aware default. A blocked Herdr agent stops the run with its pane named; `--run` settles that turn and
-continues. Only one process drives a change at a time: a second start or resume fails and names the process that holds
-it. [Orchestrated runs](../concepts/orchestrated-runs.md) covers the run loop.
+terminal-aware default. A blocked Herdr agent holds the run in `running` until a person answers, or
+`implement.wait.timeout` passes and the run stops resumably with its saved blocker. `--run` settles that turn. See
+[when an agent blocks](../guides/herdr.md#when-an-agent-blocks). Only one process drives a change at a time: a second
+start or resume fails and names the process that holds it. [Orchestrated runs](../concepts/orchestrated-runs.md) covers
+the run loop.
 
 ```sh
 # One interactive session for the next phase
@@ -846,8 +850,9 @@ lists each lane's phase, task, and round.
 One change also shows its run id, profile, worker and reviewers, saved roster, stop reason, resume or landing command,
 worktree, `close:` status when present, `reviews: D/T passed` when `## Reviews` is present, and the design's next task.
 A blocked run adds `blocked:`, `question:`, `remedy:`, and `next:` lines, plus `open: herdr agent focus <agent>` only in
-the multiplexer; the desktop panel owns **Open**. Each saved roster line carries its phase's `[c:<badge> r:<badge>]` tag
-when rated and `from <profile>` when a profile prefilled that row.
+the multiplexer; the desktop panel owns **Open**. A live hold words those lines from its heading and offers no resume
+command; an expired hold reads as stopped. See [Run state](run-state.md#holding-in-place). Each saved roster line
+carries its phase's `[c:<badge> r:<badge>]` tag when rated and `from <profile>` when a profile prefilled that row.
 
 `status --json` prints the machine-readable feed the Herdr panel reads, and `status <slug> --json` prints one change.
 The document has a schema `version`, the absolute `project` path, and a `changes` list. Each change carries its title,
@@ -932,12 +937,14 @@ changes a run.
 
 `watch` draws a live dashboard from the same run view as status and the panel, plus the newest transcript: phase, task,
 round, verify, checkpoints, latest review, issues, and stop reason. A saved blocker adds the blocked role, its question
-and remedy, the next step, and the multiplexer's `herdr agent focus` command. It follows the shared copy rule and counts
-lane ticks, so its `done/total` matches status. With no slug it follows the only unfinished run, and it asks for a slug
-or `--run <id>` when several are active. A terminal redraws every `--interval` (default 1s) until the run is done or
-Ctrl-C; `--once` prints one plain frame. `--hold` keeps the last frame after the run is done and waits for Ctrl-C, and a
-failed load shows one error line and retries on the next tick instead of closing. Without `--width`, a terminal uses its
-own width. It never starts, stops, or resumes a run.
+and remedy, the next step, and the multiplexer's `herdr agent focus` command. A live hold words those lines from its
+heading and offers no resume command, and an expired hold reads as stopped. See
+[Run state](run-state.md#holding-in-place). It follows the shared copy rule and counts lane ticks, so its `done/total`
+matches status. With no slug it follows the only unfinished run, and it asks for a slug or `--run <id>` when several are
+active. A terminal redraws every `--interval` (default 1s) until the run is done or Ctrl-C; `--once` prints one plain
+frame. `--hold` keeps the last frame after the run is done and waits for Ctrl-C, and a failed load shows one error line
+and retries on the next tick instead of closing. Without `--width`, a terminal uses its own width. It never starts,
+stops, or resumes a run.
 
 ```sh
 good-vibes watch rate-limit-api

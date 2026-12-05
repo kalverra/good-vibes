@@ -1,0 +1,41 @@
+{
+  "id": "20261102-120000-retrying-change",
+  "slug": "retrying-change",
+  "profile": "fast",
+  "settings": {
+    "reviewer_session": "task",
+    "prompts": {}
+  },
+  "roles": {
+    "worker": {
+      "harness": "claude",
+      "model": "claude-sonnet-4-5"
+    },
+    "reviewers": [
+      {
+        "harness": "claude",
+        "model": "claude-opus-4-5"
+      }
+    ],
+    "max_rounds": 2
+  },
+  "status": "running",
+  "branch": "gv/retrying-change",
+  "worktree": "{{project}}/.good-vibes/worktrees/retrying-change",
+  "base": "cccc3333",
+  "started": "2026-11-02T12:00:00Z",
+  "updated": "2026-11-02T12:05:00Z",
+  "phase": 1,
+  "task": 1,
+  "task_text": "Retry the call",
+  "round": 1,
+  "attempt": 2,
+  "sessions": {},
+  "hold": {
+    "kind": "retry",
+    "since": "2026-11-02T12:04:00Z",
+    "until": "2099-11-02T12:34:00Z",
+    "try": 2,
+    "of": 3
+  }
+}

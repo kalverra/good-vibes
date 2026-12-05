@@ -353,3 +353,7 @@ need a manual look)
       the feed testdata.
 - [x] Show the panel banner during a hold with **Open** and the deadline and no **Resume**, and raise one `notify` per
   hold. Update `docs/guides/herdr.md`.
+
+## Reviews
+
+- [x] Final review: claude@claude-opus-5-5

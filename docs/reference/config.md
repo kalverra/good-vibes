@@ -237,9 +237,12 @@ still runs. `--print` never runs a check.
 A check defaults to a 10s timeout. Set `each_turn = true` on an orchestrated check to run it again before every worker
 turn. The per-turn pass runs from the run worktree, not the project root, and keeps the same output and remedy. It
 defaults to a 5s timeout, may not set a longer one, and may not repeat a command in `implement.verify` or
-`implement.final.verify`. Its failure stops the run before the turn, so the cursor stays at the work step and a plain
-resume reruns the same turn. A session has no round loop, so `each_turn` has no effect there. Any check slower than two
-seconds prints a warning naming the check and its time; the warning changes no pass or fail result.
+`implement.final.verify`. Its failure holds the worker turn and re-runs the checks every `implement.wait.poll` until
+they pass or `implement.wait.timeout` expires; the cursor stays at the work step, so a plain resume reruns the same
+turn. A `wait.timeout` of `"0s"` stops at once instead. See
+[readiness checks](../concepts/orchestrated-runs.md#readiness-checks). A session has no round loop, so `each_turn` has
+no effect there. Any check slower than two seconds prints a warning naming the check and its time; the warning changes
+no pass or fail result.
 
 The checks merge by name across config layers. A project entry with the same name overrides only the keys it sets, so a
 project can change one remedy or suppress an inherited user-wide check:
@@ -403,8 +406,8 @@ it still ticks the box and writes the task checkpoint.
 still reset if they change the worktree. `call_timeout` bounds one turn and stops the run on expiry; `max_run_duration`
 bounds the whole run. Both stop resumably. `implement.wait.timeout` bounds one hold: a blocked hosted turn waits for a
 person, and a failed per-turn pre-check waits for its checks to pass. The run stays running, then stops with the saved
-blocker if the deadline passes. `implement.wait.poll` sets how often a pre-check hold re-runs its checks; "0s" stops at
-once.
+blocker if the deadline passes. A `"0s"` timeout stops at once. `implement.wait.poll` sets how often a pre-check hold
+re-runs its checks; `"0s"` uses the 30s default.
 
 `implement.retry` retries a turn whose harness failure looks transient: a rate limit, an overload, or a dropped
 connection. A failure whose error text or transcript tail matches `patterns` is retried up to `max_tries` attempts,

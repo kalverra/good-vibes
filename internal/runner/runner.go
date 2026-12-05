@@ -368,32 +368,39 @@ func (a *roleAdapter) Unblocked(ctx context.Context) error {
 	}
 }
 
-// Answered waits for a person's answer to start and settle a new turn, and
-// returns that turn's transcript and usage. It records the agent's turn counter
-// first, so the question turn already on screen is never mistaken for the
-// answer. A host that reports no counter falls back to the working status.
-func (a *roleAdapter) Answered(ctx context.Context, req harness.Request) (harness.Result, error) {
+// AnswerStarted waits until a person's answer starts a new turn. It records the
+// agent's turn counter first, so the question turn already on screen is never
+// mistaken for the answer. A host that reports no counter falls back to the
+// working status.
+func (a *roleAdapter) AnswerStarted(ctx context.Context) error {
 	info, ok, err := a.runner.host.get(ctx, a.name)
 	if err != nil {
-		return harness.Result{}, err
+		return err
 	}
 	if !ok {
-		return harness.Result{}, fmt.Errorf("agent %s disappeared while waiting for an answer", a.name)
+		return fmt.Errorf("agent %s disappeared while waiting for an answer", a.name)
 	}
 	baseline := info.Turn
 	for !answeredTurn(info, baseline) {
 		if err := sleepCtx(ctx, a.runner.pollInterval()); err != nil {
-			return harness.Result{}, err
+			return err
 		}
 		info, ok, err = a.runner.host.get(ctx, a.name)
 		if err != nil {
-			return harness.Result{}, err
+			return err
 		}
 		if !ok {
-			return harness.Result{}, fmt.Errorf("agent %s disappeared while waiting for an answer", a.name)
+			return fmt.Errorf("agent %s disappeared while waiting for an answer", a.name)
 		}
 	}
-	info, err = a.settle(ctx)
+	return nil
+}
+
+// Answered settles the answer turn a person started and returns its transcript
+// and usage. The caller has already waited for the turn to start, so this runs
+// under the run's own context.
+func (a *roleAdapter) Answered(ctx context.Context, req harness.Request) (harness.Result, error) {
+	info, err := a.settle(ctx)
 	if err != nil {
 		return harness.Result{}, err
 	}

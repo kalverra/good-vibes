@@ -1,0 +1,41 @@
+{
+  "id": "20261102-130000-crashed-retry-change",
+  "slug": "crashed-retry-change",
+  "profile": "fast",
+  "settings": {
+    "reviewer_session": "task",
+    "prompts": {}
+  },
+  "roles": {
+    "worker": {
+      "harness": "claude",
+      "model": "claude-sonnet-4-5"
+    },
+    "reviewers": [
+      {
+        "harness": "claude",
+        "model": "claude-opus-4-5"
+      }
+    ],
+    "max_rounds": 2
+  },
+  "status": "running",
+  "branch": "gv/crashed-retry-change",
+  "worktree": "{{project}}/.good-vibes/worktrees/crashed-retry-change",
+  "base": "dddd4444",
+  "started": "2026-11-02T13:00:00Z",
+  "updated": "2026-11-02T13:05:00Z",
+  "phase": 1,
+  "task": 1,
+  "task_text": "Recover the retry",
+  "round": 1,
+  "attempt": 2,
+  "sessions": {},
+  "hold": {
+    "kind": "retry",
+    "since": "2026-11-02T13:04:00Z",
+    "until": "2026-11-02T13:34:00Z",
+    "try": 2,
+    "of": 3
+  }
+}

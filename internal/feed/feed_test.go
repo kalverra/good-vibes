@@ -598,6 +598,50 @@ func TestBuildBlockerHold(t *testing.T) {
 	require.Len(t, run.Lanes, 2)
 	require.NotNil(t, run.Lanes[0].Blocker)
 	require.NotNil(t, run.Lanes[0].Blocker.Hold, "each lane carries its own hold")
+	require.NotNil(t, run.Hold, "the run carries the first live lane hold")
+	assert.Equal(t, feed.Hold{
+		Kind:  orchestrate.HoldBlocked,
+		Since: "2026-11-02T10:29:00Z",
+		Until: "2099-11-02T10:59:00Z",
+		Lane:  1,
+		Role:  "worker-p2",
+	}, *run.Hold, "the run hold names the lane that owns it")
+}
+
+func TestBuildRetryHold(t *testing.T) {
+	t.Parallel()
+	root, cfg := fixture(t)
+
+	document, err := feed.Build(cfg, root, "retrying-change")
+	require.NoError(t, err)
+	require.Len(t, document.Changes, 1)
+	run := document.Changes[0].Run
+	require.NotNil(t, run)
+	assert.Nil(t, run.Blocker, "a retry saves no blocker")
+	require.NotNil(t, run.Hold, "the run-level hold carries a retry")
+	assert.False(t, run.HoldExpired, "a live retry is not expired")
+	assert.Equal(t, feed.Hold{
+		Kind:  orchestrate.HoldRetry,
+		Since: "2026-11-02T12:04:00Z",
+		Until: "2099-11-02T12:34:00Z",
+		Try:   2,
+		Of:    3,
+	}, *run.Hold)
+}
+
+func TestBuildExpiredRetryHold(t *testing.T) {
+	t.Parallel()
+	root, cfg := fixture(t)
+
+	document, err := feed.Build(cfg, root, "crashed-retry-change")
+	require.NoError(t, err)
+	require.Len(t, document.Changes, 1)
+	run := document.Changes[0].Run
+	require.NotNil(t, run)
+	assert.Equal(t, "running", run.Status)
+	assert.Nil(t, run.Blocker, "a retry saves no blocker")
+	assert.Nil(t, run.Hold, "an expired hold is filtered from the live hold field")
+	assert.True(t, run.HoldExpired, "a crashed retry hold reads as expired")
 }
 
 func TestBuildTelemetryRollups(t *testing.T) {

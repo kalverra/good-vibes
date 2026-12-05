@@ -877,7 +877,8 @@ export default class Panel extends View {
       if (!run || run.status !== "running") continue;
       for (const { blocker, hold } of runHolds(run)) {
         if (!holdLive(hold, now)) continue;
-        const key = [run.id, blocker.lane ?? 0, blocker.role ?? "", hold.since ?? ""].join(
+        if (hold.kind === "retry") continue;
+        const key = [run.id, blocker?.lane ?? 0, blocker?.role ?? "", hold.since ?? ""].join(
           "\u0000",
         );
         if (this.notifiedHolds.has(key)) continue;
@@ -1351,21 +1352,37 @@ function resolvedBlocker(run) {
   return null;
 }
 
-// runHolds returns every saved blocker hold in design order: the run blocker
-// first, then each lane. The run blocker is normally the first lane's copy, so
-// duplicate keys collapse.
+// runHolds returns every saved hold in design order: the run's own hold first,
+// then each blocker. A retry saves no blocker, so the run-level hold is how the
+// panel sees it. The run-level hold names its owning lane and role; the run
+// blocker is the fallback for an older feed.
 function runHolds(run) {
   if (!run) return [];
+  const entries = [];
+  if (run.hold) entries.push({ blocker: holdOwner(run), hold: run.hold });
+  for (const blocker of [run.blocker, ...(run.lanes ?? []).map((lane) => lane?.blocker)]) {
+    if (blocker?.hold) entries.push({ blocker, hold: blocker.hold });
+  }
   const held = [];
   const seen = new Set();
-  for (const blocker of [run.blocker, ...(run.lanes ?? []).map((lane) => lane?.blocker)]) {
-    if (!blocker?.hold) continue;
-    const key = `${blocker.lane ?? 0}\u0000${blocker.role ?? ""}\u0000${blocker.hold.since ?? ""}`;
+  for (const { blocker, hold } of entries) {
+    const key = `${blocker?.lane ?? 0}\u0000${blocker?.role ?? ""}\u0000${hold.since ?? ""}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    held.push({ blocker, hold: blocker.hold });
+    held.push({ blocker, hold });
   }
   return held;
+}
+
+// holdOwner returns the cursor a run-level hold belongs to. The feed carries its
+// lane and role; an older feed only has the run blocker.
+function holdOwner(run) {
+  const hold = run?.hold;
+  if (!hold) return null;
+  if (hold.role || Number(hold.lane) > 0) {
+    return { lane: Number(hold.lane) || 0, role: hold.role ?? "" };
+  }
+  return run.blocker ?? null;
 }
 
 // liveHold returns the first hold still waiting on a running run, in design
@@ -1392,9 +1409,8 @@ function holdHeading(hold, blocker) {
       return `transient failure · retry${tries} at ${until}`;
     }
     case "pre-check": {
-      const name = preCheckName(blocker?.question);
-      return name
-        ? `pre-check ${name} failed · rechecking, gives up at ${until}`
+      return hold.check
+        ? `pre-check ${hold.check} failed · rechecking, gives up at ${until}`
         : `pre-check failed · rechecking, gives up at ${until}`;
     }
     default: {
@@ -1422,19 +1438,6 @@ function holdWait(hold) {
   if (wait < 60000) return `${Math.floor(wait / 1000)}s`;
   if (wait < 3600000) return `${Math.floor(wait / 60000)}m`;
   return `${Math.floor(wait / 3600000)}h${Math.floor(wait / 60000) % 60}m`;
-}
-
-// preCheckName reads the first failing check's name from the blocker's
-// readiness report, whose first content line is "  <name>: <reason>".
-function preCheckName(question) {
-  for (const raw of String(question ?? "").split("\n")) {
-    const line = raw.trim();
-    if (!line || line.startsWith("pre-checks failed")) continue;
-    const colon = line.indexOf(":");
-    if (colon < 0) return "";
-    return line.slice(0, colon).trim();
-  }
-  return "";
 }
 
 // blockerRoleParts splits a lane-qualified role such as reviewer-2-p1 into its
@@ -1510,6 +1513,7 @@ function shouldStopBanner(run, blocked) {
   return (
     run.status === "stopped" ||
     run.status === "failed" ||
+    Boolean(run.hold_expired) ||
     blocked.length > 0 ||
     Boolean(resolvedBlocker(run)) ||
     Boolean(liveHold(run))

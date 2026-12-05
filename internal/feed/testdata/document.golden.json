@@ -22,6 +22,120 @@
       "error": "/project/changes/broken-design/design.md: design has no \"## TODO\" section"
     },
     {
+      "slug": "crashed-retry-change",
+      "title": "Recover a crashed retry",
+      "status": "implementing",
+      "accepted": true,
+      "tasks_done": 0,
+      "tasks_total": 1,
+      "phases": [
+        {
+          "number": 1,
+          "name": "Phase 1: Recover",
+          "tasks_done": 0,
+          "tasks_total": 1,
+          "state": "active",
+          "cadence": "change",
+          "review_label": "no review",
+          "tasks": [
+            {
+              "number": 1,
+              "text": "Recover the retry",
+              "state": "working",
+              "round": 1
+            }
+          ],
+          "activity": null,
+          "roles": [
+            {
+              "role": "worker",
+              "harness": "claude",
+              "model": "claude-sonnet-4-5",
+              "team": ""
+            },
+            {
+              "role": "reviewer-1",
+              "harness": "claude",
+              "model": "claude-opus-4-5",
+              "team": ""
+            }
+          ]
+        }
+      ],
+      "segments": [
+        {
+          "state": "active",
+          "first": 1,
+          "last": 1,
+          "tasks_done": 0,
+          "tasks_total": 1,
+          "unlanded": 0
+        }
+      ],
+      "files": {
+        "proposal": "/project/changes/crashed-retry-change/proposal.md",
+        "design": "/project/changes/crashed-retry-change/design.md",
+        "handoff": null
+      },
+      "run": {
+        "id": "20261102-130000-crashed-retry-change",
+        "project": "/project",
+        "status": "running",
+        "stop_reason": "",
+        "pending": "",
+        "hold_expired": true,
+        "phase": 1,
+        "phase_name": "Phase 1: Recover",
+        "task": 1,
+        "task_text": "Recover the retry",
+        "round": 1,
+        "max_rounds": 2,
+        "attempt": 2,
+        "verify_fails": 0,
+        "max_verify_fails": 5,
+        "verify": "",
+        "review": null,
+        "checks": [],
+        "started": "2026-11-02T13:00:00Z",
+        "updated": "2026-11-02T13:05:00Z",
+        "elapsed_seconds": 300,
+        "worktree": "/project/.good-vibes/worktrees/crashed-retry-change",
+        "branch": "gv/crashed-retry-change",
+        "usage": {
+          "duration_seconds": 0,
+          "cost_usd": 0,
+          "has_cost": false,
+          "input_tokens": 0,
+          "fresh_input_tokens": 0,
+          "output_tokens": 0,
+          "cache_read_tokens": 0,
+          "cache_write_tokens": 0,
+          "cache_hit_rate": null
+        },
+        "terminal": null,
+        "wall": null,
+        "resume": "good-vibes implement crashed-retry-change --run 20261102-130000-crashed-retry-change",
+        "roles": [
+          {
+            "role": "worker",
+            "harness": "claude",
+            "model": "claude-sonnet-4-5",
+            "team": ""
+          },
+          {
+            "role": "reviewer-1",
+            "harness": "claude",
+            "model": "claude-opus-4-5",
+            "team": ""
+          }
+        ],
+        "lanes": [],
+        "final": null
+      },
+      "depends_on": [],
+      "waiting": false
+    },
+    {
       "slug": "designed-change",
       "title": "Rate limit the API",
       "status": "designed",
@@ -377,6 +491,126 @@
       "waiting": false
     },
     {
+      "slug": "retrying-change",
+      "title": "Retry the call",
+      "status": "implementing",
+      "accepted": true,
+      "tasks_done": 0,
+      "tasks_total": 1,
+      "phases": [
+        {
+          "number": 1,
+          "name": "Phase 1: Retry",
+          "tasks_done": 0,
+          "tasks_total": 1,
+          "state": "active",
+          "cadence": "change",
+          "review_label": "no review",
+          "tasks": [
+            {
+              "number": 1,
+              "text": "Retry the call",
+              "state": "working",
+              "round": 1
+            }
+          ],
+          "activity": null,
+          "roles": [
+            {
+              "role": "worker",
+              "harness": "claude",
+              "model": "claude-sonnet-4-5",
+              "team": ""
+            },
+            {
+              "role": "reviewer-1",
+              "harness": "claude",
+              "model": "claude-opus-4-5",
+              "team": ""
+            }
+          ]
+        }
+      ],
+      "segments": [
+        {
+          "state": "active",
+          "first": 1,
+          "last": 1,
+          "tasks_done": 0,
+          "tasks_total": 1,
+          "unlanded": 0
+        }
+      ],
+      "files": {
+        "proposal": "/project/changes/retrying-change/proposal.md",
+        "design": "/project/changes/retrying-change/design.md",
+        "handoff": null
+      },
+      "run": {
+        "id": "20261102-120000-retrying-change",
+        "project": "/project",
+        "status": "running",
+        "stop_reason": "",
+        "pending": "",
+        "hold": {
+          "kind": "retry",
+          "since": "2026-11-02T12:04:00Z",
+          "until": "2099-11-02T12:34:00Z",
+          "try": 2,
+          "of": 3
+        },
+        "phase": 1,
+        "phase_name": "Phase 1: Retry",
+        "task": 1,
+        "task_text": "Retry the call",
+        "round": 1,
+        "max_rounds": 2,
+        "attempt": 2,
+        "verify_fails": 0,
+        "max_verify_fails": 5,
+        "verify": "",
+        "review": null,
+        "checks": [],
+        "started": "2026-11-02T12:00:00Z",
+        "updated": "2026-11-02T12:05:00Z",
+        "elapsed_seconds": 300,
+        "worktree": "/project/.good-vibes/worktrees/retrying-change",
+        "branch": "gv/retrying-change",
+        "usage": {
+          "duration_seconds": 0,
+          "cost_usd": 0,
+          "has_cost": false,
+          "input_tokens": 0,
+          "fresh_input_tokens": 0,
+          "output_tokens": 0,
+          "cache_read_tokens": 0,
+          "cache_write_tokens": 0,
+          "cache_hit_rate": null
+        },
+        "terminal": null,
+        "wall": null,
+        "resume": "good-vibes implement retrying-change --run 20261102-120000-retrying-change",
+        "roles": [
+          {
+            "role": "worker",
+            "harness": "claude",
+            "model": "claude-sonnet-4-5",
+            "team": ""
+          },
+          {
+            "role": "reviewer-1",
+            "harness": "claude",
+            "model": "claude-opus-4-5",
+            "team": ""
+          }
+        ],
+        "lanes": [],
+        "final": null
+      },
+      "depends_on": [],
+      "waiting": false
+    },
+    {
       "slug": "running-change",
       "title": "Add parallel storage",
       "status": "implementing",
@@ -708,6 +942,13 @@
             "since": "2026-11-02T10:29:00Z",
             "until": "2099-11-02T10:59:00Z"
           }
+        },
+        "hold": {
+          "kind": "blocked",
+          "since": "2026-11-02T10:29:00Z",
+          "until": "2099-11-02T10:59:00Z",
+          "lane": 1,
+          "role": "worker-p2"
         },
         "phase": 2,
         "phase_name": "Phase 2: Store",

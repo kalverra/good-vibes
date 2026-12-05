@@ -157,7 +157,7 @@ package orchestrate
 // A hosted turn blocked in its pane or a failed `each_turn` pre-check does not stop the run; the lane holds. The cursor
 // saves `hold` beside `pending` and `blocker`, so a view can tell a running wait from a stop. `kind` is `blocked`,
 // `question`, `pre-check`, or `retry`; `since` and `until` bound the wait; `try` and `of` name a retry's place in its
-// budget.
+// budget; `check` names the failing check a pre-check hold re-runs.
 //
 // Run status stays `running` while a lane holds. The lane waits until the agent clears or the pre-check passes, the hold
 // deadline passes, the run deadline passes, or another lane stops the run. A pre-check hold re-runs its checks every
@@ -187,14 +187,16 @@ package orchestrate
 // | `pre-check` | `pre-check <name> failed · rechecking, gives up at 16:40` | the blocker's remedy |
 // | `retry` | `transient failure · retry 2/3 at 16:21` | none |
 //
-// `runview` carries the hold on the blocker that shares its cursor and as the view's `Hold`, and sets `Holding` while a
-// lane waits. A retry saves no blocker, so its heading comes from the hold alone. A hold past its `until` reads as a stop:
+// `runview` carries the hold on the blocker that shares its cursor and as the view's `Hold`, which is set while a lane
+// waits. A retry saves no blocker, so its heading comes from the hold alone. A hold past its `until` reads as a stop:
 // every view falls back to the saved blocker's stopped wording and offers resume, because the process that waited is gone.
 //
 // ## The feed
 //
-// The status feed carries the same blocker on the run and on each lane. The field is optional, and the feed `version` does
-// not change because an older panel ignores an unknown field:
+// The status feed carries the same blocker on the run and on each lane, the first live blocked, question, or pre-check
+// hold in lane order, or the first live retry when no lane needs a person, and `hold_expired` when a saved hold outlived
+// its deadline. The fields are optional, and the feed `version` does not change because an older panel ignores an unknown
+// field:
 //
 // ```json
 // {
@@ -220,9 +222,11 @@ package orchestrate
 // {"hold": {"kind": "blocked", "since": "2026-11-02T15:10:00Z", "until": "2026-11-02T15:40:00Z"}}
 // ```
 //
-// `hold` names the kind, the wait's bounds, and a retry's try and budget. An older panel ignores the unknown field. A run
-// that saved no blocker omits the field, so a reader keeps the `pending` and `stop_reason` fallback. See the
-// [command reference](commands.md) for the rest of the run record.
+// `hold` names the kind, the wait's bounds, a retry's try and budget, and a pre-check's failing check. A run-level `hold`
+// also names the `lane` and `role` that own it when a blocker exists, so a reader never pairs it with another lane's
+// blocker. A retry saves no blocker, so a run-level retry carries only its wait and try budget. An older panel ignores the
+// unknown fields. A run that saved no blocker omits the field, so a reader keeps the `pending` and `stop_reason` fallback.
+// See the [command reference](commands.md) for the rest of the run record.
 //
 // ## Status feed
 //

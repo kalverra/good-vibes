@@ -1371,8 +1371,8 @@ func (l *lane) checkEnvironment(ctx context.Context) error {
 	}
 	// A failed pre-check before a worker turn holds like any other blocker. The
 	// worker has not started, so only the blocker and hold are saved.
-	hold := l.newHold(HoldPreCheck)
-	if saveErr := l.savePreCheckHold(preCheckBlocker(err), hold); saveErr != nil {
+	blocker, hold := l.newPreCheckHold(err)
+	if saveErr := l.savePreCheckHold(blocker, hold); saveErr != nil {
 		return saveErr
 	}
 	for {
@@ -1388,10 +1388,22 @@ func (l *lane) checkEnvironment(ctx context.Context) error {
 		}
 		// The check failed again. Keep the first deadline and refresh the
 		// message in case a different check now fails.
-		if saveErr := l.savePreCheckHold(preCheckBlocker(err), hold); saveErr != nil {
+		blocker, check := preCheckBlocker(err)
+		hold.Check = check
+		if saveErr := l.savePreCheckHold(blocker, hold); saveErr != nil {
 			return saveErr
 		}
 	}
+}
+
+// newPreCheckHold builds the blocker and hold a failed per-turn check saves.
+// The first failing check's name rides on the hold, so a view words the
+// heading without parsing the readiness report.
+func (l *lane) newPreCheckHold(err error) (*Blocker, *Hold) {
+	blocker, check := preCheckBlocker(err)
+	hold := l.newHold(HoldPreCheck)
+	hold.Check = check
+	return blocker, hold
 }
 
 // savePreCheckHold saves a failed per-turn check as a worker blocker and a
@@ -1410,14 +1422,20 @@ func (l *lane) savePreCheckHold(blocker *Blocker, hold *Hold) error {
 	return nil
 }
 
-// preCheckBlocker words a failed per-turn check for a person. The question is
-// the readiness report, so it carries the failing checks and their output; the
-// remedy is every configured next action that clears them.
-func preCheckBlocker(err error) *Blocker {
+// preCheckBlocker words a failed per-turn check for a person and names the
+// first failing check. The question is the readiness report, so it carries the
+// failing checks and their output; the remedy is every configured next action
+// that clears them. A view words its heading from the name instead of parsing
+// the report.
+func preCheckBlocker(err error) (*Blocker, string) {
 	blocker := &Blocker{Role: "worker", Question: err.Error()}
 	var checkErr *implement.PreCheckError
 	if !errors.As(err, &checkErr) {
-		return blocker
+		return blocker, ""
+	}
+	check := ""
+	if len(checkErr.Failures) > 0 {
+		check = checkErr.Failures[0].Name
 	}
 	remedies := make([]string, 0, len(checkErr.Failures))
 	for _, failure := range checkErr.Failures {
@@ -1426,7 +1444,7 @@ func preCheckBlocker(err error) *Blocker {
 		}
 	}
 	blocker.Remedy = strings.Join(remedies, " ")
-	return blocker
+	return blocker, check
 }
 
 // waitPreCheck waits one poll interval, or reports false when the hold's
@@ -1434,11 +1452,7 @@ func preCheckBlocker(err error) *Blocker {
 func (l *lane) waitPreCheck(ctx context.Context, until time.Time) bool {
 	waitCtx, done := l.holdContext(ctx, until)
 	defer done()
-	poll := l.r.waitPoll
-	if poll <= 0 {
-		poll = defaultWaitPoll
-	}
-	timer := time.NewTimer(poll)
+	timer := time.NewTimer(l.r.waitPoll)
 	defer timer.Stop()
 	select {
 	case <-timer.C:
@@ -2315,18 +2329,16 @@ func (l *lane) openTurnLog(spec turnSpec) (*os.File, error) {
 
 // callHarness runs one adapter turn with a timeout and a transcript.
 func (l *lane) callHarness(ctx context.Context, spec turnSpec, req harness.Request) (harness.Result, error) {
-	return l.harnessCall(ctx, spec, req, spec.adapter.Run, true)
+	return l.harnessCall(ctx, spec, req, spec.adapter.Run)
 }
 
 // harnessCall runs one harness call with a transcript, usage, and the turn's
-// request file. bounded adds the per-turn call timeout; an answered turn waits
-// on a person, so the hold deadline bounds it instead.
+// request file. Every call runs under the per-turn call timeout.
 func (l *lane) harnessCall(
 	ctx context.Context,
 	spec turnSpec,
 	req harness.Request,
 	call func(context.Context, harness.Request) (harness.Result, error),
-	bounded bool,
 ) (harness.Result, error) {
 	logFile, err := l.openTurnLog(spec)
 	if err != nil {
@@ -2387,7 +2399,7 @@ func (l *lane) harnessCall(
 	}
 
 	callCtx := ctx
-	if bounded && l.r.callTimeout > 0 {
+	if l.r.callTimeout > 0 {
 		var cancel context.CancelFunc
 		callCtx, cancel = context.WithTimeout(ctx, l.r.callTimeout)
 		defer cancel()

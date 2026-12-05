@@ -2,7 +2,6 @@ package runview
 
 import (
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/kalverra/good-vibes/internal/orchestrate"
@@ -10,14 +9,15 @@ import (
 
 // Hold is one lane waiting in place. Kind is one of the orchestrate hold
 // kinds: blocked, question, pre-check, or retry. Since and Until bound the
-// wait, and Try and Of name a retry's place in its budget. A hold whose Until
-// has passed reads as a stop.
+// wait, Try and Of name a retry's place in its budget, and Check names a
+// pre-check's failing check. A hold whose Until has passed reads as a stop.
 type Hold struct {
 	Kind  string
 	Since time.Time
 	Until time.Time
 	Try   int
 	Of    int
+	Check string
 }
 
 // Active reports whether the hold is still waiting at now. A hold with no
@@ -40,7 +40,7 @@ func (v *View) HoldHeading(now time.Time) string {
 	case orchestrate.HoldRetry:
 		return hold.retryHeading()
 	case orchestrate.HoldPreCheck:
-		return hold.preCheckHeading(v.Blocker)
+		return hold.preCheckHeading()
 	default:
 		return hold.blockedHeading(v.Blocker, now)
 	}
@@ -108,17 +108,13 @@ func (h *Hold) blockedHeading(blocker *Blocker, now time.Time) string {
 	return fmt.Sprintf("%s needs you · waiting %s, gives up at %s", role, wait, clock(h.Until))
 }
 
-// preCheckHeading names the failing check when the blocker's readiness report
-// still carries it, and words the recheck otherwise.
-func (h *Hold) preCheckHeading(blocker *Blocker) string {
-	name := ""
-	if blocker != nil {
-		name = preCheckName(blocker.Question)
-	}
-	if name == "" {
+// preCheckHeading names the failing check the hold saved, and words the
+// recheck generically when an older hold saved no name.
+func (h *Hold) preCheckHeading() string {
+	if h.Check == "" {
 		return "pre-check failed · rechecking, gives up at " + clock(h.Until)
 	}
-	return fmt.Sprintf("pre-check %s failed · rechecking, gives up at %s", name, clock(h.Until))
+	return fmt.Sprintf("pre-check %s failed · rechecking, gives up at %s", h.Check, clock(h.Until))
 }
 
 // retryHeading words a transient failure retry. The saved hold does not name
@@ -128,23 +124,6 @@ func (h *Hold) retryHeading() string {
 		return fmt.Sprintf("transient failure · retry %d/%d at %s", h.Try, h.Of, clock(h.Until))
 	}
 	return "transient failure · retry at " + clock(h.Until)
-}
-
-// preCheckName reads the first failing check's name from a readiness report.
-// The report's first content line is "  <name>: <reason>".
-func preCheckName(question string) string {
-	for line := range strings.SplitSeq(question, "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" || strings.HasPrefix(line, "pre-checks failed") {
-			continue
-		}
-		name, _, ok := strings.Cut(line, ":")
-		if !ok {
-			return ""
-		}
-		return strings.TrimSpace(name)
-	}
-	return ""
 }
 
 // shortWait renders a wait the way a heading reads: seconds under a minute,
@@ -180,19 +159,57 @@ func holdFromSaved(saved *orchestrate.Hold) *Hold {
 		Until: saved.Until,
 		Try:   saved.Try,
 		Of:    saved.Of,
+		Check: saved.Check,
 	}
 }
 
-// resolveHold returns the first live hold on the run cursor or a group lane, in
-// design order, or nil when no lane holds.
-func resolveHold(run *orchestrate.Run, now time.Time) *Hold {
-	for _, saved := range runHolds(run) {
-		hold := holdFromSaved(saved)
-		if hold.Active(now) {
-			return hold
+// resolveHold returns the live hold that needs a person and the blocker saved on
+// the same cursor, in design order. A retry is only returned when no lane waits
+// on a person, because a retry saves no blocker and must not hide a lane that
+// needs an answer. A live hold owns the view's blocker: the two must describe the
+// same lane, or a settling lane's blocker can word another lane's wait.
+func resolveHold(run *orchestrate.Run, now time.Time) (*Hold, *Blocker) {
+	if hold, blocker := personHold(run, now); hold != nil {
+		return hold, blocker
+	}
+	return retryHold(run, now)
+}
+
+// personHold returns the first live blocked, question, or pre-check hold and its
+// blocker, in design order.
+func personHold(run *orchestrate.Run, now time.Time) (*Hold, *Blocker) {
+	return firstHold(run, now, true)
+}
+
+// retryHold returns the first live retry hold and its blocker, in design order.
+func retryHold(run *orchestrate.Run, now time.Time) (*Hold, *Blocker) {
+	return firstHold(run, now, false)
+}
+
+// firstHold walks the run cursor and then each group lane, returning the first
+// live hold whose kind matches needsPerson.
+func firstHold(run *orchestrate.Run, now time.Time, needsPerson bool) (*Hold, *Blocker) {
+	if run == nil {
+		return nil, nil
+	}
+	if hold := holdFromSaved(run.Hold); hold.Active(now) && holdNeedsPerson(hold.Kind) == needsPerson {
+		return hold, blockerOf(run.Cursor, 0)
+	}
+	if run.Group == nil {
+		return nil, nil
+	}
+	for i, lane := range run.Group.Lanes {
+		if hold := holdFromSaved(lane.Hold); hold.Active(now) && holdNeedsPerson(hold.Kind) == needsPerson {
+			return hold, blockerOf(lane.Cursor, i+1)
 		}
 	}
-	return nil
+	return nil, nil
+}
+
+// holdNeedsPerson reports whether a hold waits on a person. A retry is an
+// automatic pause, so it can wait behind a lane that needs an answer.
+func holdNeedsPerson(kind string) bool {
+	return kind != orchestrate.HoldRetry
 }
 
 // runHolds lists every saved hold in design order: the run cursor first, then

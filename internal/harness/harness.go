@@ -203,9 +203,13 @@ type Starter interface {
 type Holder interface {
 	// Unblocked waits until the agent no longer reports blocked, or ctx ends.
 	Unblocked(ctx context.Context) error
-	// Answered waits for the agent to take and settle a new turn after it asked
-	// a question, and returns that turn's result. The question turn itself is
-	// never the answer, so a caller can hold until the person types a reply.
+	// AnswerStarted waits until the person's answer starts a new turn. It
+	// records the question turn's counter first, so the question itself is
+	// never mistaken for the answer.
+	AnswerStarted(ctx context.Context) error
+	// Answered settles the answer turn a person started and returns its
+	// result. A caller settles it under the run's own context, not the hold
+	// deadline, so a live answer turn is never cut off.
 	Answered(ctx context.Context, req Request) (Result, error)
 }
 
