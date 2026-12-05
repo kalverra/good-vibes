@@ -2,6 +2,7 @@ package cli
 
 import (
 	"io"
+	"time"
 
 	"github.com/kalverra/good-vibes/internal/herdr"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
@@ -18,12 +19,36 @@ func blockerOpenHint(environ []string, blocker *runview.Blocker) string {
 	return "herdr agent focus " + blocker.Agent
 }
 
-// writeBlocker prints the blocked turn under a status heading. A run with only
-// a pending role keeps the old fallback; a run with neither prints nothing.
-func writeBlocker(out io.Writer, blocker *runview.Blocker, pending string, environ []string) {
+// writeBlocker prints the blocked turn under a status heading. A live hold
+// words its own heading and recovery; a run with only a pending role keeps the
+// old fallback; a run with neither prints nothing.
+func writeBlocker(out io.Writer, view *runview.View, environ []string) {
+	if view == nil {
+		return
+	}
+	if heading := view.HoldHeading(view.Now); heading != "" {
+		writef(out, "blocked: %s\n", heading)
+		blocker := view.Blocker
+		if blocker != nil {
+			if question := runview.OneLine(blocker.Question); question != "" {
+				writef(out, "question: %s\n", question)
+			}
+			if remedy := runview.OneLine(blocker.Remedy); remedy != "" {
+				writef(out, "remedy: %s\n", remedy)
+			}
+		}
+		if action := view.HoldAction(view.Now); action != "" {
+			writef(out, "next: %s\n", action)
+		}
+		if open := blockerOpenHint(environ, blocker); open != "" {
+			writef(out, "open: %s\n", open)
+		}
+		return
+	}
+	blocker := view.Blocker
 	if blocker == nil {
-		if pending != "" {
-			writef(out, "blocked: %s needs you\n", pending)
+		if view.Pending != "" {
+			writef(out, "blocked: %s needs you\n", view.Pending)
 		}
 		return
 	}
@@ -40,18 +65,50 @@ func writeBlocker(out io.Writer, blocker *runview.Blocker, pending string, envir
 	}
 }
 
-// reportRecovery maps a resolved blocker onto the end-of-run report. A stopped
-// run with only a pending role keeps that role as the recovery hint.
+// showsResume reports whether a view offers the resume command: a stopped run
+// or a hold past its deadline.
+func showsResume(run *orchestrate.Run, view *runview.View) bool {
+	if run == nil {
+		return false
+	}
+	return run.Status == orchestrate.Stopped || view.HoldExpired(view.Now)
+}
+
+// reportRecovery maps a resolved blocker onto the end-of-run report. A live
+// hold words its own heading and next step. A stopped run with only a pending
+// role keeps that role as the recovery hint.
 func reportRecovery(
-	blocker *runview.Blocker,
-	pending string,
+	view *runview.View,
 	environ []string,
 ) *orchestrate.ReportRecovery {
+	if view == nil {
+		return nil
+	}
+	now := view.Now
+	if now.IsZero() {
+		now = time.Now()
+	}
+	if heading := view.HoldHeading(now); heading != "" {
+		recovery := &orchestrate.ReportRecovery{
+			Heading: heading,
+			Next:    view.HoldAction(now),
+			Holding: true,
+		}
+		if blocker := view.Blocker; blocker != nil {
+			recovery.Role = blocker.Role
+			recovery.Agent = blocker.Agent
+			recovery.Question = blocker.Question
+			recovery.Remedy = blocker.Remedy
+			recovery.Open = blockerOpenHint(environ, blocker)
+		}
+		return recovery
+	}
+	blocker := view.Blocker
 	if blocker == nil {
-		if pending == "" {
+		if view.Pending == "" {
 			return nil
 		}
-		return &orchestrate.ReportRecovery{Role: pending, Next: runview.NextStep(pending)}
+		return &orchestrate.ReportRecovery{Role: view.Pending, Next: runview.NextStep(view.Pending)}
 	}
 	return &orchestrate.ReportRecovery{
 		Role:     blocker.Role,

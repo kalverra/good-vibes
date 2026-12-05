@@ -80,6 +80,11 @@ type View struct {
 	// must answer. It is nil for an older run that saved only Pending and a
 	// stop reason.
 	Blocker *Blocker
+	// Hold is the first live lane hold in design order, or nil when no lane
+	// waits in place. A hold whose deadline passed reads as a stop and is nil.
+	Hold *Hold
+	// Holding is true while a lane holds. Run status stays running.
+	Holding bool
 	// Review is the newest phase or task verdict in the run folder.
 	Review *Review
 	// Final is the final gate when the run saved a final lineup.
@@ -224,7 +229,8 @@ type Lane struct {
 
 // Blocker is one resolved blocked turn. Role is qualified with -p<n> for a
 // lane, Lane is that lane's number or 0 for the sequential lane, and Phase,
-// Task, and Step come from the cursor that saved it.
+// Task, and Step come from the cursor that saved it. Hold is the saved hold on
+// the same cursor, nil outside a hold.
 type Blocker struct {
 	Role     string
 	Agent    string
@@ -234,6 +240,7 @@ type Blocker struct {
 	Phase    int
 	Task     int
 	Step     string
+	Hold     *Hold
 }
 
 // Forecast is a saved conflict forecast: the files the newest checkpoint would
@@ -410,6 +417,11 @@ func LoadAt(cfg config.Config, project, slug, runID string, now time.Time) (*Vie
 		}
 		view.Pending = pendingRole(run)
 		view.Blocker = resolveBlocker(run)
+		view.Hold = resolveHold(run, now)
+		if view.Blocker != nil && view.Blocker.Hold != nil && view.Blocker.Hold.Active(now) {
+			view.Hold = view.Blocker.Hold
+		}
+		view.Holding = view.Hold != nil
 		view.Review = reviews.review()
 		view.Forecast = forecastOf(run)
 		view.Checks = checkRows(run.Checks, run.Status, runDir, now)
@@ -1041,6 +1053,7 @@ func blockerOf(cursor orchestrate.Cursor, lane int) *Blocker {
 		Phase:    cursor.Phase,
 		Task:     cursor.Task,
 		Step:     cursor.Step,
+		Hold:     holdFromSaved(cursor.Hold),
 	}
 }
 

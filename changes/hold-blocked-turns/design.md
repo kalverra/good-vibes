@@ -348,7 +348,7 @@ stay worded alike)
 Risk: medium (wording and panel behavior are covered by golden files and mod tests, but the real banner and notification
 need a manual look)
 
-- [ ] Resolve the hold in `runview` beside the blocker, carry it into `status`, `watch`, `report`, the dashboard, and
+- [x] Resolve the hold in `runview` beside the blocker, carry it into `status`, `watch`, `report`, the dashboard, and
       the feed's `hold` field, and word each kind as the design's table does. Update `docs/reference/run-state.md` and
       the feed testdata.
 - [ ] Show the panel banner during a hold with **Open** and the deadline and no **Resume**, and raise one `notify` per

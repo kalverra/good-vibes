@@ -189,6 +189,67 @@ func TestRenderBlockerOmitsUnsupportedOpen(t *testing.T) {
 	assert.NotContains(t, frame, "open      ")
 }
 
+func TestRenderHoldWaitsWithoutResume(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 10, 28, 12, 0, 0, 0, time.UTC)
+	view := testView()
+	view.Now = now
+	view.Blocker = &runview.Blocker{
+		Role:     "worker",
+		Agent:    "worker-p1",
+		Question: "Should this deploy to staging?",
+		Remedy:   "Answer in the pane.",
+	}
+	view.Hold = &runview.Hold{
+		Kind:  orchestrate.HoldBlocked,
+		Since: now.Add(-2 * time.Minute),
+		Until: now.Add(30 * time.Minute),
+	}
+
+	frame := Render(view, testTail(), 120, false, "herdr agent focus worker-p1")
+	assert.Contains(t, frame, "blocked   worker in Herdr agent worker-p1 needs you · waiting 2m, gives up at 12:30")
+	assert.Contains(t, frame, "next      Open the agent; the run continues by itself.")
+	assert.Contains(t, frame, "open      herdr agent focus worker-p1")
+	assert.NotContains(t, frame, "resume", "a live hold continues by itself")
+}
+
+func TestRenderRetryHoldHasNoRecovery(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 10, 28, 12, 0, 0, 0, time.UTC)
+	view := testView()
+	view.Now = now
+	view.Blocker = nil
+	view.Hold = &runview.Hold{
+		Kind:  orchestrate.HoldRetry,
+		Since: now.Add(-time.Minute),
+		Until: now.Add(20 * time.Minute),
+		Try:   2,
+		Of:    3,
+	}
+
+	frame := Render(view, testTail(), 120, false, "")
+	assert.Contains(t, frame, "blocked   transient failure · retry 2/3 at 12:20")
+	assert.NotContains(t, frame, "next")
+	assert.NotContains(t, frame, "resume")
+}
+
+func TestRenderExpiredHoldOffersResume(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 10, 28, 12, 0, 0, 0, time.UTC)
+	view := testView()
+	view.Now = now
+	view.Blocker = &runview.Blocker{Role: "worker", Question: "Still waiting?"}
+	view.Hold = &runview.Hold{
+		Kind:  orchestrate.HoldBlocked,
+		Since: now.Add(-40 * time.Minute),
+		Until: now.Add(-10 * time.Minute),
+	}
+
+	frame := Render(view, testTail(), 120, false, "")
+	assert.Contains(t, frame, "blocked   worker needs you")
+	assert.Contains(t, frame, "resume    good-vibes implement rate-limit-api --run 20261028-120000-rate-limit-api")
+}
+
 func TestRenderDone(t *testing.T) {
 	t.Parallel()
 	view := testView()

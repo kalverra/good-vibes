@@ -126,6 +126,29 @@ func TestRenderRunReportShowsBlockerRecovery(t *testing.T) {
 	assert.Contains(t, text, "open     herdr agent focus reviewer-2-p1")
 }
 
+func TestRenderRunReportShowsHoldRecovery(t *testing.T) {
+	t.Parallel()
+	report := doneReport()
+	report.Outcome = "stopped"
+	report.Recovery = &orchestrate.ReportRecovery{
+		Role:     "worker",
+		Agent:    "worker-p1",
+		Question: "Should this deploy to staging?",
+		Heading:  "worker in Herdr agent worker-p1 needs you · waiting 2m, gives up at 12:30",
+		Next:     "Open the agent; the run continues by itself.",
+		Holding:  true,
+	}
+	var out bytes.Buffer
+
+	RenderRunReport(&out, report, "")
+
+	text := out.String()
+	assert.Contains(t, text, "holding  worker in Herdr agent worker-p1 needs you · waiting 2m, gives up at 12:30")
+	assert.Contains(t, text, "question Should this deploy to staging?")
+	assert.Contains(t, text, "next     Open the agent; the run continues by itself.")
+	assert.NotContains(t, text, "blocked  ", "a live hold words its own heading")
+}
+
 func TestRenderRunReportCapsIssuesAndModels(t *testing.T) {
 	t.Parallel()
 	report := doneReport()

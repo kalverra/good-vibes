@@ -118,6 +118,17 @@
         "branch": "gv/running-change-p2",
         "worktree": "{{project}}/.good-vibes/worktrees/running-change-p2",
         "sessions": {},
+        "blocker": {
+          "role": "worker",
+          "agent": "running-change-worker-p2",
+          "question": "Which index should this migration add?",
+          "remedy": "Answer the worker in its pane."
+        },
+        "hold": {
+          "kind": "blocked",
+          "since": "2026-11-02T10:29:00Z",
+          "until": "2099-11-02T10:59:00Z"
+        },
         "checkpoints": [
           {
             "name": "task-3",

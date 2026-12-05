@@ -179,6 +179,18 @@ package orchestrate
 // adds `open: herdr agent focus <agent>`; the desktop app leaves opening to the panel's **Open** action. A view never
 // parses the stop reason to recover a role.
 //
+// A live lane hold is resolved beside the blocker, and the view words its heading and recovery by kind:
+//
+// | Kind | Heading | Recovery |
+// |---|---|---|
+// | `blocked` or `question` | `<role> needs you · waiting 2m, gives up at 16:40` | Open the agent; the run continues by itself. |
+// | `pre-check` | `pre-check <name> failed · rechecking, gives up at 16:40` | the blocker's remedy |
+// | `retry` | `transient failure · retry 2/3 at 16:21` | none |
+//
+// `runview` carries the hold on the blocker that shares its cursor and as the view's `Hold`, and sets `Holding` while a
+// lane waits. A retry saves no blocker, so its heading comes from the hold alone. A hold past its `until` reads as a stop:
+// every view falls back to the saved blocker's stopped wording and offers resume, because the process that waited is gone.
+//
 // ## The feed
 //
 // The status feed carries the same blocker on the run and on each lane. The field is optional, and the feed `version` does
@@ -201,8 +213,15 @@ package orchestrate
 // }
 // ```
 //
-// `lane` is omitted for the sequential lane. `phase`, `task`, and `step` come from the blocking cursor. A run that saved
-// no blocker omits the field, so a reader keeps the `pending` and `stop_reason` fallback. See the
+// `lane` is omitted for the sequential lane. `phase`, `task`, and `step` come from the blocking cursor. A live blocker
+// carries `hold` while the lane waits in place:
+//
+// ```json
+// {"hold": {"kind": "blocked", "since": "2026-11-02T15:10:00Z", "until": "2026-11-02T15:40:00Z"}}
+// ```
+//
+// `hold` names the kind, the wait's bounds, and a retry's try and budget. An older panel ignores the unknown field. A run
+// that saved no blocker omits the field, so a reader keeps the `pending` and `stop_reason` fallback. See the
 // [command reference](commands.md) for the rest of the run record.
 //
 // ## Status feed
@@ -377,8 +396,8 @@ package orchestrate
 // can tell two lanes apart. `resume` is the exact command that continues the run. Older runs without `roles` or in-flight
 // windows still report checkpoint totals; a missing role split is simply absent.
 //
-// A run and each lane also carry an optional `blocker` when the turn waits for a person. See
-// [Run state](#pending-and-blocker) for its fields and the old-run fallback.
+// A run and each lane also carry an optional `blocker` when the turn waits for a person, and that blocker carries a `hold`
+// while the lane waits in place. See [Run state](#pending-and-blocker) for its fields and the old-run fallback.
 //
 // `checks` holds one row per configured verify check on the run cursor, each lane, and the final gate. A row carries its
 // `name`, `state` (`queued`, `running`, `passed`, `failed`, `skipped`, or `canceled`), `duration_seconds`, the last lines

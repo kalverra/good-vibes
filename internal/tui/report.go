@@ -104,7 +104,14 @@ func reportRecovery(recovery *orchestrate.ReportRecovery) []string {
 	}
 	lines := make([]string, 0, 5)
 	blocked := runview.RoleSummary(recovery.Role, recovery.Agent)
-	lines = append(lines, row("blocked", warnStyle.Render(blocked)))
+	if recovery.Heading != "" {
+		blocked = recovery.Heading
+	}
+	label := "blocked"
+	if recovery.Holding {
+		label = "holding"
+	}
+	lines = append(lines, row(label, warnStyle.Render(blocked)))
 	if question := runview.OneLine(recovery.Question); question != "" {
 		lines = append(lines, row("question", question))
 	}

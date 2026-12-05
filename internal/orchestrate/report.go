@@ -72,6 +72,8 @@ type Report struct {
 
 // ReportRecovery is the question and next action for a blocked run. Role is
 // qualified with the lane's phase when the blocker came from a group lane.
+// Heading is set for a live hold, which words its own heading; Holding marks
+// that the run waits in place instead of stopping.
 type ReportRecovery struct {
 	Role     string
 	Agent    string
@@ -79,6 +81,8 @@ type ReportRecovery struct {
 	Remedy   string
 	Next     string
 	Open     string
+	Heading  string
+	Holding  bool
 }
 
 // ReportTokens are the token totals a report shows.

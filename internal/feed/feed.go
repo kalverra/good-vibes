@@ -272,7 +272,8 @@ type Check struct {
 
 // Blocker is one resolved blocked turn: who needs a person, where their agent
 // is, and what to answer. Lane is 1-based in a parallel group and 0 for the
-// sequential lane. Role is qualified with the lane's phase.
+// sequential lane. Role is qualified with the lane's phase. Hold is the lane's
+// saved hold, or nil when the turn stopped instead of waiting.
 type Blocker struct {
 	Role     string `json:"role"`
 	Agent    string `json:"agent,omitempty"`
@@ -282,6 +283,18 @@ type Blocker struct {
 	Phase    int    `json:"phase"`
 	Task     int    `json:"task"`
 	Step     string `json:"step,omitempty"`
+	Hold     *Hold  `json:"hold,omitempty"`
+}
+
+// Hold is one lane waiting in place instead of stopping. Kind is blocked,
+// question, pre-check, or retry. Since and Until are RFC 3339 times, and Try
+// and Of name a retry's place in its budget.
+type Hold struct {
+	Kind  string `json:"kind"`
+	Since string `json:"since"`
+	Until string `json:"until"`
+	Try   int    `json:"try,omitempty"`
+	Of    int    `json:"of,omitempty"`
 }
 
 // Lane is one phase's saved position in a parallel group. Worktree is empty
@@ -750,6 +763,22 @@ func blockerFromView(blocker *runview.Blocker) *Blocker {
 		Phase:    blocker.Phase,
 		Task:     blocker.Task,
 		Step:     blocker.Step,
+		Hold:     holdFromView(blocker.Hold),
+	}
+}
+
+// holdFromView converts a view hold to the wire, keeping its times as RFC 3339
+// strings. It returns nil when the run saved no hold.
+func holdFromView(hold *runview.Hold) *Hold {
+	if hold == nil {
+		return nil
+	}
+	return &Hold{
+		Kind:  hold.Kind,
+		Since: hold.Since.Format(time.RFC3339),
+		Until: hold.Until.Format(time.RFC3339),
+		Try:   hold.Try,
+		Of:    hold.Of,
 	}
 }
 

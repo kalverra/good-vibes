@@ -109,8 +109,33 @@ func Render(view *runview.View, tail Tail, width int, color bool, open string) s
 }
 
 // renderBlocker draws the blocked role, question, remedy, and the supported
-// focus command. An older run with only a pending role keeps that fallback.
+// focus command. A live hold words its own heading and recovery and offers no
+// resume, because the run continues by itself. An older run with only a
+// pending role keeps that fallback.
 func renderBlocker(b *strings.Builder, view *runview.View, open string, width int, color bool) {
+	now := view.Now
+	if now.IsZero() {
+		now = time.Now()
+	}
+	if heading := view.HoldHeading(now); heading != "" {
+		b.WriteByte('\n')
+		linePaint(b, width, "blocked", heading, styleYellow, color)
+		if blocker := view.Blocker; blocker != nil {
+			if question := runview.OneLine(blocker.Question); question != "" {
+				linePaint(b, width, "question", question, styleYellow, color)
+			}
+			if remedy := runview.OneLine(blocker.Remedy); remedy != "" {
+				linePaint(b, width, "remedy", remedy, styleYellow, color)
+			}
+		}
+		if action := view.HoldAction(now); action != "" {
+			linePaint(b, width, "next", action, styleYellow, color)
+		}
+		if open != "" && view.Blocker != nil {
+			linePaint(b, width, "open", open, styleYellow, color)
+		}
+		return
+	}
 	blocker := view.Blocker
 	if blocker == nil {
 		if view.Pending != "" {

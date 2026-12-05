@@ -2583,13 +2583,30 @@ func dashHint(key, action string) string {
 	return keyPillStyle.Render(key) + hintStyle.Render(" "+action)
 }
 
-// renderFooter draws the keys and the stop reason.
+// renderFooter draws the keys, a live hold, and the stop reason.
 func (m *dashModel) renderFooter(width int) string {
 	var b strings.Builder
 	switch {
 	case m.stopped:
 		b.WriteString(failStyle.Render("stopped  "))
 		b.WriteString(warnStyle.Render(fit(m.stopReason, width-12)))
+		b.WriteByte('\n')
+		for _, line := range m.recoveryLines(width) {
+			b.WriteString(line)
+			b.WriteByte('\n')
+		}
+	case m.runView != nil && m.runView.Held(m.now()):
+		heading := m.runView.HoldHeading(m.now())
+		b.WriteString(warnStyle.Render("holding  "))
+		b.WriteString(warnStyle.Render(fit(heading, width-11)))
+		b.WriteByte('\n')
+		for _, line := range m.holdLines(width) {
+			b.WriteString(line)
+			b.WriteByte('\n')
+		}
+	case m.runView != nil && m.runView.HoldExpired(m.now()):
+		b.WriteString(failStyle.Render("stopped  "))
+		b.WriteString(warnStyle.Render(fit("hold deadline passed", width-12)))
 		b.WriteByte('\n')
 		for _, line := range m.recoveryLines(width) {
 			b.WriteString(line)
@@ -2670,6 +2687,14 @@ func (m *dashModel) recoveryLines(width int) []string {
 		blocker = m.runView.Blocker
 	}
 	if blocker == nil {
+		if m.runView != nil && m.runView.HoldExpired(m.now()) {
+			lines := appendRecoveryField(nil, "blocked", "hold deadline passed", width, failStyle)
+			if m.change != "" && m.runID != "" {
+				resume := fmt.Sprintf("good-vibes implement %s --run %s", m.change, m.runID)
+				lines = appendRecoveryField(lines, "resume", resume, width, subtleStyle)
+			}
+			return lines
+		}
 		return nil
 	}
 	description := blocker.Summary() + " needs you"
@@ -2687,6 +2712,23 @@ func (m *dashModel) recoveryLines(width int) []string {
 		resume := fmt.Sprintf("good-vibes implement %s --run %s", m.change, m.runID)
 		lines = appendRecoveryField(lines, "resume", resume, width, subtleStyle)
 	}
+	return lines
+}
+
+// holdLines draws the question, remedy, and next step for a live hold. The
+// heading is drawn by the footer, and a hold offers no resume because the run
+// continues by itself.
+func (m *dashModel) holdLines(width int) []string {
+	if m.runView == nil {
+		return nil
+	}
+	now := m.now()
+	var lines []string
+	if blocker := m.runView.Blocker; blocker != nil {
+		lines = appendRecoveryField(lines, "question", blocker.Question, width, warnStyle)
+		lines = appendRecoveryField(lines, "remedy", blocker.Remedy, width, warnStyle)
+	}
+	lines = appendRecoveryField(lines, "next", m.runView.HoldAction(now), width, warnStyle)
 	return lines
 }
 

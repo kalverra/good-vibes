@@ -695,6 +695,20 @@
         "status": "running",
         "stop_reason": "",
         "pending": "",
+        "blocker": {
+          "role": "worker-p2",
+          "agent": "running-change-worker-p2",
+          "question": "Which index should this migration add?",
+          "remedy": "Answer the worker in its pane.",
+          "lane": 1,
+          "phase": 2,
+          "task": 1,
+          "hold": {
+            "kind": "blocked",
+            "since": "2026-11-02T10:29:00Z",
+            "until": "2099-11-02T10:59:00Z"
+          }
+        },
         "phase": 2,
         "phase_name": "Phase 2: Store",
         "task": 1,
@@ -879,6 +893,20 @@
             "status": "running",
             "verify": "failed: test",
             "pending": "",
+            "blocker": {
+              "role": "worker-p2",
+              "agent": "running-change-worker-p2",
+              "question": "Which index should this migration add?",
+              "remedy": "Answer the worker in its pane.",
+              "lane": 1,
+              "phase": 2,
+              "task": 1,
+              "hold": {
+                "kind": "blocked",
+                "since": "2026-11-02T10:29:00Z",
+                "until": "2099-11-02T10:59:00Z"
+              }
+            },
             "worktree": "/project/.good-vibes/worktrees/running-change-p2",
             "landed": false,
             "checks": [

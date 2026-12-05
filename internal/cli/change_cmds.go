@@ -734,11 +734,11 @@ func (c *command) printStatus(cfg config.Config, ch *change.Change, dir string) 
 		if run.StopReason != "" {
 			writef(out, "stopped: %s\n", run.StopReason)
 		}
-		writeBlocker(out, view.Blocker, view.Pending, c.app.Environ)
+		writeBlocker(out, view, c.app.Environ)
 		if run.Status == orchestrate.Done {
 			writef(out, "land: good-vibes commit %s --merge\n", ch.Slug)
 		}
-		if run.Status == orchestrate.Stopped {
+		if showsResume(run, view) {
 			writef(out, "resume: good-vibes implement %s --run %s\n", ch.Slug, run.ID)
 		}
 		writef(out, "worktree: %s\n", relative(dir, run.Worktree))

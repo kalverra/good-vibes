@@ -3409,6 +3409,74 @@ func TestDashboardBlockerFallsBackToTheRunView(t *testing.T) {
 	assert.Contains(t, footer, "Which environment?")
 }
 
+func TestDashboardFooterShowsLiveHold(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	model := newDashModel(DashboardOptions{
+		Catalog:   testCatalog(),
+		Change:    "rate-limit-api",
+		Profile:   "careful",
+		Roles:     testRoles(),
+		MaxRounds: 3,
+		Now:       func() time.Time { return now },
+	})
+	model.runView = &runview.View{
+		Now: now,
+		Blocker: &runview.Blocker{
+			Role:     "worker",
+			Agent:    "rate-limit-api-worker-phase1",
+			Question: "Should this deploy to staging?",
+			Remedy:   "Answer in the pane.",
+		},
+		Hold: &runview.Hold{
+			Kind:  orchestrate.HoldBlocked,
+			Since: now.Add(-2 * time.Minute),
+			Until: now.Add(30 * time.Minute),
+		},
+	}
+
+	footer := plain(model.renderFooter(120))
+	assert.Contains(t, footer, "holding")
+	assert.Contains(t, footer, "worker in Herdr agent rate-limit-api-worker-phase1 needs you · waiting 2m")
+	assert.Contains(t, footer, "Should this deploy to staging?")
+	assert.Contains(t, footer, "Open the agent; the run continues by itself.")
+	assert.NotContains(t, footer, "resume", "a live hold continues by itself")
+}
+
+func TestDashboardFooterShowsExpiredHoldAsStopped(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	model := newDashModel(DashboardOptions{
+		Catalog:   testCatalog(),
+		Change:    "rate-limit-api",
+		Profile:   "careful",
+		Roles:     testRoles(),
+		MaxRounds: 3,
+		Now:       func() time.Time { return now },
+	})
+	model.runID = "20261101-120000-rate-limit-api"
+	view := &runview.View{
+		Now: now,
+		Run: &orchestrate.Run{ID: model.runID, Status: orchestrate.Running},
+		Blocker: &runview.Blocker{
+			Role:     "worker",
+			Question: "Still there?",
+		},
+	}
+	view.Run.Hold = &orchestrate.Hold{
+		Kind:  orchestrate.HoldBlocked,
+		Since: now.Add(-40 * time.Minute),
+		Until: now.Add(-10 * time.Minute),
+	}
+	model.runView = view
+
+	footer := plain(model.renderFooter(120))
+	assert.Contains(t, footer, "stopped")
+	assert.Contains(t, footer, "hold deadline passed")
+	assert.Contains(t, footer, "worker needs you")
+	assert.Contains(t, footer, "good-vibes implement rate-limit-api --run 20261101-120000-rate-limit-api")
+}
+
 func TestDashboardActivityShowsKindsAndCollapsesRepeats(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)

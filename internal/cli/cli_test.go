@@ -1270,6 +1270,62 @@ func TestStatusBlockerFallsBackToPending(t *testing.T) {
 	assert.NotContains(t, out, "open:")
 }
 
+func TestStatusPrintsLiveHoldWithoutResume(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+	h.env = []string{"HERDR_ENV=1", "HERDR_PANE_ID=p1"}
+
+	store := orchestrate.NewStore(h.dir)
+	run, err := store.New("rate-limit-api", "careful", fixedNow)
+	require.NoError(t, err)
+	run.Status = orchestrate.Running
+	run.Blocker = &orchestrate.Blocker{
+		Role:     "worker",
+		Agent:    "rate-limit-api-worker-phase1",
+		Question: "Should this deploy to staging?",
+		Remedy:   "Answer in the pane.",
+	}
+	run.Hold = &orchestrate.Hold{
+		Kind:  orchestrate.HoldBlocked,
+		Since: time.Now().Add(-2 * time.Minute),
+		Until: time.Now().Add(30 * time.Minute),
+	}
+	require.NoError(t, store.Save(run))
+
+	out := h.mustRun("status", "rate-limit-api")
+	assert.Contains(t, out, "blocked: worker in Herdr agent rate-limit-api-worker-phase1 needs you · waiting 2m")
+	assert.Contains(t, out, "next: Open the agent; the run continues by itself.")
+	assert.Contains(t, out, "open: herdr agent focus rate-limit-api-worker-phase1")
+	assert.NotContains(t, out, "resume:", "a live hold runs by itself")
+	assert.NotContains(t, out, "stopped:")
+}
+
+func TestStatusExpiredHoldOffersResume(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+
+	store := orchestrate.NewStore(h.dir)
+	run, err := store.New("rate-limit-api", "careful", fixedNow)
+	require.NoError(t, err)
+	run.Status = orchestrate.Running
+	run.Blocker = &orchestrate.Blocker{Role: "worker", Question: "Still there?"}
+	run.Hold = &orchestrate.Hold{
+		Kind:  orchestrate.HoldBlocked,
+		Since: time.Now().Add(-40 * time.Minute),
+		Until: time.Now().Add(-10 * time.Minute),
+	}
+	require.NoError(t, store.Save(run))
+
+	out := h.mustRun("status", "rate-limit-api")
+	assert.Contains(t, out, "blocked: worker")
+	assert.Contains(t, out, "resume: good-vibes implement rate-limit-api --run "+run.ID,
+		"an expired hold reads as a stop")
+}
+
 func TestStatusShowsTheCloseoutState(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

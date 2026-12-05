@@ -341,7 +341,7 @@ func TestBuildOneChangeAndBadSlug(t *testing.T) {
 	require.Len(t, lane.Roles, 2)
 	assert.Equal(t, "worker", lane.Roles[0].Role)
 	assert.Equal(t, "p2", lane.Roles[0].Team)
-	lane.Usage, lane.Review, lane.Roles, lane.Checks = nil, nil, nil, nil
+	lane.Usage, lane.Review, lane.Roles, lane.Checks, lane.Blocker = nil, nil, nil, nil, nil
 	assert.Equal(t, feed.Lane{
 		Number:         1,
 		Team:           "p2",
@@ -577,6 +577,27 @@ func TestBuildBlockers(t *testing.T) {
 		assert.Equal(t, "reviewer-1-p3", wire.Lanes[1].Blocker.Role)
 		assert.Equal(t, "Later lane question?", wire.Lanes[1].Blocker.Question)
 	})
+}
+
+func TestBuildBlockerHold(t *testing.T) {
+	t.Parallel()
+	root, cfg := fixture(t)
+
+	document, err := feed.Build(cfg, root, "running-change")
+	require.NoError(t, err)
+	require.Len(t, document.Changes, 1)
+	run := document.Changes[0].Run
+	require.NotNil(t, run)
+	require.NotNil(t, run.Blocker)
+	require.NotNil(t, run.Blocker.Hold)
+	assert.Equal(t, feed.Hold{
+		Kind:  orchestrate.HoldBlocked,
+		Since: "2026-11-02T10:29:00Z",
+		Until: "2099-11-02T10:59:00Z",
+	}, *run.Blocker.Hold)
+	require.Len(t, run.Lanes, 2)
+	require.NotNil(t, run.Lanes[0].Blocker)
+	require.NotNil(t, run.Lanes[0].Blocker.Hold, "each lane carries its own hold")
 }
 
 func TestBuildTelemetryRollups(t *testing.T) {
