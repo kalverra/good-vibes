@@ -182,7 +182,7 @@ saved field without counting a round twice across resume)
 Risk: low (a mistake changes a reported number, never a run's result, and fake-harness gate tests can restart a run and
 compare totals exactly)
 
-- [ ] Save the final gate's spend on `GateState.Spent`: the `work` and `review` closures in `finalGate` add their window
+- [x] Save the final gate's spend on `GateState.Spent`: the `work` and `review` closures in `finalGate` add their window
       there instead of a local total. `approveFinalGate` reads it, gives it to the `final` checkpoint after a fix round,
       or folds it into the last checkpoint before the summary when the gate approves on its first review. It clears
       `Spent` in the save that marks the gate approved. `Run.Usage(scopeRun)` adds `Gate.Spent`. Cover a gate that stops

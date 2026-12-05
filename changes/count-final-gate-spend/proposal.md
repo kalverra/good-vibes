@@ -1,6 +1,6 @@
 ---
 slug: count-final-gate-spend
-status: designed
+status: implementing
 created: "2026-12-05"
 summary: Keep the final gate's spend in the saved gate state and price cache writes by their real lifetime, so a run's reported cost matches what its harnesses billed.
 accepted_by:

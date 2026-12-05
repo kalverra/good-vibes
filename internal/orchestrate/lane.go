@@ -265,6 +265,18 @@ func (l *lane) foldPhaseUsage(phase change.Phase, spent Usage) {
 	last.Usage = last.Usage.Add(spent)
 }
 
+// foldFinalUsage adds the final gate's spend to the last checkpoint, which the
+// summary re-snapshot keeps. The gate has no phase of its own, so the last
+// checkpoint is where its spend belongs.
+func (l *lane) foldFinalUsage(spent Usage) {
+	checkpoints := l.cur().Checkpoints
+	if len(checkpoints) == 0 {
+		return
+	}
+	last := &checkpoints[len(checkpoints)-1]
+	last.Usage = last.Usage.Add(spent)
+}
+
 // clearRoleSessions drops the conversations a changed lineup cannot reuse.
 func (l *lane) clearRoleSessions() {
 	for key := range l.cur().Sessions {

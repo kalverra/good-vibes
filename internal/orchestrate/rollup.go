@@ -22,8 +22,9 @@ type Scope struct {
 }
 
 // RunScope sums the spend for the entire run: saved checkpoints plus every
-// unlanded lane, the run cursor's open window, and the draft close-out turn,
-// which belongs to the run alone.
+// unlanded lane, the run cursor's open window, the draft close-out turn, and the
+// final gate's spend not yet in a checkpoint, all of which belong to the run
+// alone.
 func RunScope() Scope {
 	return Scope{kind: scopeRun}
 }
@@ -103,6 +104,11 @@ func (run *Run) Usage(scope Scope) Usage {
 		// task. It is the one place that spend is counted.
 		if run.Closeout != nil {
 			total = total.Add(run.Closeout.Usage)
+		}
+		// The final gate's spend that no checkpoint holds yet also belongs to
+		// the run alone. Approval moves it into a checkpoint.
+		if run.Gate != nil {
+			total = total.Add(run.Gate.Spent)
 		}
 		return total
 

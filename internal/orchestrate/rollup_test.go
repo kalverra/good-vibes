@@ -481,3 +481,36 @@ func TestRunUsageSequential(t *testing.T) {
 		assert.True(t, got.Empty())
 	})
 }
+
+// TestRunUsageCountsFinalGateSpend pins that a run reports gate spend no
+// checkpoint holds yet, while phase scope waits for the checkpoint it folds
+// into.
+func TestRunUsageCountsFinalGateSpend(t *testing.T) {
+	t.Parallel()
+
+	run := &orchestrate.Run{
+		Phase: 1,
+		Checkpoints: []orchestrate.Checkpoint{{
+			Name:  "phase-1",
+			Phase: 1,
+			Usage: orchestrate.Usage{CostUSD: 1.00, HasCost: true, InputTokens: 100},
+		}},
+		Gate: &orchestrate.GateState{
+			Stage: orchestrate.GateStageReview,
+			Spent: orchestrate.Usage{CostUSD: 0.50, HasCost: true, InputTokens: 50},
+		},
+	}
+
+	got := run.Usage(orchestrate.RunScope())
+	assert.InDelta(t, 1.50, got.CostUSD, 1e-9)
+	assert.Equal(t, 150, got.InputTokens)
+
+	phase := run.Usage(orchestrate.PhaseScope(1))
+	assert.InDelta(t, 1.00, phase.CostUSD, 1e-9)
+	assert.Equal(t, 100, phase.InputTokens, "phase scope leaves out the gate's uncheckpointed spend")
+
+	run.Gate.Stage = orchestrate.GateStageApproved
+	run.Gate.Spent = orchestrate.Usage{}
+	assert.InDelta(t, 1.00, run.Usage(orchestrate.RunScope()).CostUSD, 1e-9,
+		"an approved gate holds no spend outside a checkpoint")
+}

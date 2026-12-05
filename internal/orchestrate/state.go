@@ -711,6 +711,11 @@ type GateState struct {
 	Impact []string `json:"impact,omitempty"`
 	// Checked is the outcome per impact doc, set when the gate approves.
 	Checked []DocCheck `json:"checked,omitempty"`
+	// Spent is the gate's spend that no checkpoint holds yet: the final worker
+	// turns and review rounds since the gate last wrote one. It is saved with
+	// the run, so a resume keeps it. Approval moves it into the final checkpoint
+	// or the checkpoint the summary re-snapshots and then clears it.
+	Spent Usage `json:"spent,omitempty"`
 }
 
 // DocCheck is one impact doc's outcome at approval. Updated is a fact the

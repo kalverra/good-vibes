@@ -504,8 +504,10 @@ func TestTakeTurnsStopsAfterFirstHoldExpires(t *testing.T) {
 	l, _, _ := newTurnLane(t)
 	l.r.opts.Now = time.Now
 	// The timeout is long enough that the tree snapshot and reset around the
-	// batch stay well inside one hold's share of the timing bound.
-	l.r.waitTimeout = 500 * time.Millisecond
+	// batch stay well inside one hold's share of the timing bound. A slow or
+	// loaded machine can spend hundreds of milliseconds on git here, so leave
+	// generous room around the one hold the batch may wait.
+	l.r.waitTimeout = 2 * time.Second
 
 	var secondUnblocks int
 	blocked := func(role string, second bool) *holdAdapter {

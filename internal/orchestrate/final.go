@@ -57,7 +57,6 @@ func (r *runner) finalGate(ctx context.Context) error {
 		return err
 	}
 
-	var totals Usage
 	verifySkipped := commands.Empty()
 	var verifyFn func(ctx context.Context) gate.Result
 	if !verifySkipped {
@@ -103,7 +102,7 @@ func (r *runner) finalGate(ctx context.Context) error {
 			l.beginTask()
 			intent, good := finalReviewContext(state.Verdicts)
 			workerErr := l.finalWorkerTurn(ctx, todo, state.Verify, intent, good, state.Issues, state.Attempt)
-			totals = totals.Add(l.closeWindow())
+			state.Spent = state.Spent.Add(l.closeWindow())
 			return workerErr
 		},
 		verify: verifyFn,
@@ -145,7 +144,7 @@ func (r *runner) finalGate(ctx context.Context) error {
 				return reviewErr
 			})
 			// Reviewer spend counts toward the final checkpoint, like the worker's.
-			totals = totals.Add(spent)
+			state.Spent = state.Spent.Add(spent)
 			if err != nil {
 				return reviewOutcome{}, err
 			}
@@ -158,7 +157,7 @@ func (r *runner) finalGate(ctx context.Context) error {
 			return reviewOutcome{verdicts: verdicts, issues: found}, nil
 		},
 		approve: func(_ context.Context, _ gate.Result) error {
-			return r.approveFinalGate(todo, totals)
+			return r.approveFinalGate(todo)
 		},
 		nextRound: state.nextReviewRound,
 		syncStage: r.syncBase,
@@ -344,28 +343,38 @@ func (r *runner) approvedDocChecks(impact []string, verdicts []GateVerdict) ([]D
 }
 
 // approveFinalGate writes the final checkpoint when a fix round ran, or folds
-// the ticked design into the last checkpoint, then marks the gate approved.
-func (r *runner) approveFinalGate(todo *change.Todo, totals Usage) error {
+// the ticked design into the last checkpoint, then marks the gate approved. The
+// gate's saved spend moves into a checkpoint and is cleared in the same save, so
+// a resume or a rollup never counts it twice.
+func (r *runner) approveFinalGate(todo *change.Todo) error {
 	gate := r.run.Gate
 	checked, err := r.approvedDocChecks(gate.Impact, gate.Verdicts)
 	if err != nil {
 		return err
 	}
 	gate.Checked = checked
+	spent := gate.Spent
 	if (gate.Verify != "" || gate.Attempt > 1) &&
 		!checkpointNamed(r.run.Checkpoints, "final") {
 		checkpoint, err := r.lane().checkpoint(checkpointWrite{
 			Kind:  kindFinal,
 			Todo:  todo,
-			Usage: totals,
+			Usage: spent,
 		})
 		if err != nil {
 			return err
 		}
 		r.report("final gate approved (%s)", checkpoint.Name)
-	} else if err := r.foldSummary(); err != nil {
-		return err
+	} else {
+		// No fix round ran, so no final checkpoint is written. Fold the spend
+		// into the last checkpoint the summary re-snapshots, the way a phase
+		// folds its review spend.
+		r.lane().foldFinalUsage(spent)
+		if err := r.foldSummary(); err != nil {
+			return err
+		}
 	}
+	gate.Spent = Usage{}
 	gate.Stage = GateStageApproved
 	return r.save()
 }
