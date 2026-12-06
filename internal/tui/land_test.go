@@ -2,9 +2,11 @@ package tui
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -514,7 +516,7 @@ func TestLandScreenOpenPR(t *testing.T) {
 
 	view := plain(model.View().Content)
 	assert.Contains(t, view, "Open draft PR against main")
-	assert.Contains(t, view, "(o)")
+	assert.Contains(t, view, "[ o ]")
 
 	_, cmd := model.Update(press('o', "o"))
 	require.NotNil(t, cmd, "o routes OpenPR through tea.Exec")
@@ -688,4 +690,151 @@ func TestLandScreenListsSignBeforeMerge(t *testing.T) {
 		actions,
 		"the menu follows the flow: sign, merge, open the PR",
 	)
+}
+
+// landLine returns the first plain line that starts with prefix.
+func landLine(view, prefix string) string {
+	for line := range strings.SplitSeq(view, "\n") {
+		if strings.HasPrefix(line, prefix) {
+			return line
+		}
+	}
+	return ""
+}
+
+func TestLandScreenHeaderAndMetadataAlign(t *testing.T) {
+	t.Parallel()
+	model := newLandModel(landOptions(nil))
+
+	view := plain(model.View().Content)
+	lines := strings.Split(view, "\n")
+	require.GreaterOrEqual(t, len(lines), 4)
+
+	assert.True(
+		t,
+		strings.HasSuffix(strings.TrimRight(lines[0], " "), "run run-1"),
+		"the run ID sits at the right edge of the header",
+	)
+	assert.Equal(
+		t,
+		strings.Repeat("─", contentMaxWidth),
+		lines[1],
+		"the header rule spans the reading width",
+	)
+
+	branch := landLine(view, "Branch")
+	target := landLine(view, "Target")
+	status := landLine(view, "Status")
+	require.NotEmpty(t, branch)
+	require.NotEmpty(t, target)
+	require.NotEmpty(t, status)
+	assert.Equal(t, "gv/rate-limit-api", strings.TrimSpace(branch[landMetaLabelWidth+2:]))
+	assert.Equal(t, "main", strings.TrimSpace(target[landMetaLabelWidth+2:]))
+	assert.Equal(
+		t,
+		"3 commit(s)  ·  per task  ·  unsigned",
+		strings.TrimSpace(status[landMetaLabelWidth+2:]),
+	)
+}
+
+func TestLandScreenActionsCarryTheirKeys(t *testing.T) {
+	t.Parallel()
+	model := newLandModel(landOptions(nil))
+
+	view := plain(model.View().Content)
+	for _, key := range []string{"[ m ]", "[ c ]", "[ b/esc ]"} {
+		assert.Contains(t, view, key)
+	}
+	assert.NotContains(t, view, "(m)", "keys live on the action rows now")
+
+	lines := strings.Split(strings.TrimRight(view, "\n"), "\n")
+	assert.Equal(
+		t,
+		"↑/↓ move  enter choose",
+		lines[len(lines)-1],
+		"the footer stays plain and does not repeat action keys",
+	)
+}
+
+func TestLandScreenGroupingHintWhenCycling(t *testing.T) {
+	t.Parallel()
+	opts := landOptions(nil)
+	opts.Cycle = func(string) (int, error) { return 3, nil }
+	model := newLandModel(opts)
+
+	lines := strings.Split(strings.TrimRight(plain(model.View().Content), "\n"), "\n")
+	assert.Equal(
+		t,
+		"↑/↓ move  enter choose  p grouping",
+		lines[len(lines)-1],
+		"the footer adds grouping only while the branch can replay",
+	)
+}
+
+func TestLandScreenHonorsTerminalWidth(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name  string
+		width int
+		want  int
+	}{
+		{name: "wide caps at reading width", width: 180, want: contentMaxWidth},
+		{name: "narrow keeps its width", width: 60, want: 60},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			model := newLandModel(landOptions(nil))
+			model.Update(tea.WindowSizeMsg{Width: test.width})
+
+			for line := range strings.SplitSeq(plain(model.View().Content), "\n") {
+				assert.LessOrEqual(t, lipgloss.Width(line), test.want)
+			}
+		})
+	}
+}
+
+func TestLandScreenSigningUsesSharedLayout(t *testing.T) {
+	t.Parallel()
+	opts := landOptions(nil)
+	opts.Sign = func(string) (int, error) { return 3, nil }
+	model := newLandModel(opts)
+
+	model.Update(press('s', "s"))
+	view := plain(model.View().Content)
+
+	assert.True(t, strings.HasPrefix(view, "Sign rate-limit-api"))
+	assert.Contains(t, view, "run run-1")
+	assert.Equal(
+		t,
+		"gv/rate-limit-api",
+		strings.TrimSpace(landLine(view, "Branch")[landMetaLabelWidth+2:]),
+	)
+	assert.Contains(t, view, "[ enter/s ]")
+	assert.Contains(t, view, "[ b/esc ]")
+
+	lines := strings.Split(strings.TrimRight(view, "\n"), "\n")
+	assert.Equal(t, "↑/↓ move  enter choose", lines[len(lines)-1])
+}
+
+func TestLandScreenLandedUsesSharedLayout(t *testing.T) {
+	t.Parallel()
+	opts := landOptions(new([]ship.Action))
+	opts.BranchPRLabel = "Open PR for feature/x against main"
+	opts.OpenBranchPR = func() (ship.PRResult, error) { return ship.PRResult{}, nil }
+	model := newLandModel(opts)
+
+	model.Update(press('m', "m"))
+	view := plain(model.View().Content)
+
+	assert.True(t, strings.HasPrefix(view, "Landed rate-limit-api"))
+	assert.Contains(t, view, "run run-1")
+	assert.Equal(
+		t,
+		"merged",
+		strings.TrimSpace(landLine(view, "Status")[landMetaLabelWidth+2:]),
+	)
+	assert.Contains(t, view, "✓ Merged gv/rate-limit-api into main")
+	assert.Contains(t, view, "[ o ]")
+	assert.Contains(t, view, "[ d/esc ]")
 }

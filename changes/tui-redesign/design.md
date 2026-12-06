@@ -220,7 +220,7 @@ shared helpers, with no state machine or orchestration changes.)
 Risk: low (Landing actions and report formatting have focused unit test suites in `internal/tui/land_test.go` and
 `internal/tui/report_test.go`, and all existing keybindings stay unchanged.)
 
-- [ ] Restyle `readyView`, `signingView`, and `landedView` in `internal/tui/land.go` with the shared header bar, aligned
+- [x] Restyle `readyView`, `signingView`, and `landedView` in `internal/tui/land.go` with the shared header bar, aligned
       metadata rows, and right-aligned `[ key ]` action rows without duplicating inline shortcut hints, updating
       `internal/tui/land_test.go`.
 - [ ] Restyle `RenderRunReport` and `RenderNextSteps` in `internal/tui/report.go` to use the calm palette, subtle header

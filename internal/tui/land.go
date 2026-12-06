@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/kalverra/good-vibes/internal/ship"
 )
@@ -30,6 +31,7 @@ type landModel struct {
 	grouping  string
 	commits   int
 	cursor    int
+	width     int
 	note      string
 	signed    bool
 	signing   bool
@@ -145,6 +147,7 @@ func newLandModel(opts ship.ScreenOptions) *landModel {
 		grouping:  grouping,
 		commits:   opts.Commits,
 		signed:    opts.Signed,
+		width:     contentMaxWidth,
 	}
 	model.selectPreset()
 	return model
@@ -166,6 +169,10 @@ func (m *landModel) selectPreset() {
 func (m *landModel) Init() tea.Cmd { return nil }
 
 func (m *landModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if size, ok := msg.(tea.WindowSizeMsg); ok {
+		m.width = size.Width
+		return m, nil
+	}
 	if done, ok := msg.(signDoneMsg); ok {
 		m.finishSign(done)
 		return m, nil
@@ -194,42 +201,116 @@ func (m *landModel) View() tea.View {
 	return view
 }
 
-// readyView renders the landing and recovery choices.
-func (m *landModel) readyView() string {
-	var b strings.Builder
-	b.WriteString(titleStyle.Render("Land " + m.opts.Change))
+// landMaxWidth keeps the landing screen at a calm reading width on wide
+// terminals. Narrow terminals keep their full width.
+const landMaxWidth = contentMaxWidth
+
+// landMetaLabelWidth aligns the metadata labels so their values share a column.
+const landMetaLabelWidth = 8
+
+// landMeta is one aligned key-value row.
+type landMeta struct {
+	label string
+	value string
+}
+
+// viewWidth is the capped content width for the current terminal.
+func (m *landModel) viewWidth() int {
+	width := m.width
+	if width <= 0 {
+		width = contentMaxWidth
+	}
+	return contentWidth(width, landMaxWidth)
+}
+
+// renderHeader draws the screen's title bar with the run ID on the right.
+func (m *landModel) renderHeader(title string) string {
+	meta := ""
 	if m.opts.RunID != "" {
-		b.WriteString(subtleStyle.Render("  run " + m.opts.RunID))
+		meta = "run " + m.opts.RunID
 	}
-	b.WriteString("\n")
-	current := m.preflight.CurrentBranch
-	if current == "" {
-		current = m.opts.Current
+	return renderHeaderBar(title, meta, m.viewWidth())
+}
+
+// renderMeta aligns the screen's key-value metadata rows.
+func (m *landModel) renderMeta(rows ...landMeta) string {
+	width := m.viewWidth()
+	lines := make([]string, 0, len(rows))
+	for _, row := range rows {
+		label := labelStyle.Render(padRight(row.label, landMetaLabelWidth))
+		line := label + "  " + valueStyle.Render(row.value)
+		lines = append(lines, fit(line, width))
 	}
-	b.WriteString(labelStyle.Render("Branch  ") + valueStyle.Render(m.opts.Branch))
-	b.WriteString(subtleStyle.Render(fmt.Sprintf(
-		"  ·  %d commit(s)  ·  %s  ·  %s",
-		m.commits,
-		groupingLabel(m.grouping),
-		m.signatureStatus(),
-	)))
-	b.WriteString("\n")
-	b.WriteString(labelStyle.Render("Current ") + valueStyle.Render(current))
-	b.WriteString("\n\n")
-	b.WriteString(m.statusView())
-	b.WriteString("\n")
-	for i, option := range m.options() {
+	return strings.Join(lines, "\n")
+}
+
+// renderActions draws the choices with their keys right-aligned, so the footer
+// never has to repeat an action key.
+func (m *landModel) renderActions(options []landOption) string {
+	width := m.viewWidth()
+	lines := make([]string, 0, len(options))
+	for i, option := range options {
 		marker := "  "
 		style := valueStyle
 		if i == m.cursor {
-			marker = "› "
+			marker = selectedStyle.Render("▸ ")
 			style = selectedStyle
 		}
-		b.WriteString(marker + style.Render(option.label))
-		b.WriteString(hintStyle.Render("  (" + option.keys + ")"))
-		b.WriteString("\n")
+		key := hintKeyStyle.Render("[ " + option.keys + " ]")
+		room := max(width-2-lipgloss.Width(key)-1, 4)
+		label := fit(option.label, room)
+		gap := max(width-2-lipgloss.Width(label)-lipgloss.Width(key), 1)
+		lines = append(lines, marker+style.Render(label)+strings.Repeat(" ", gap)+key)
 	}
-	b.WriteString("\n")
+	return strings.Join(lines, "\n")
+}
+
+// fitBlock clips each line of a block to the screen width.
+func (m *landModel) fitBlock(block string) string {
+	width := m.viewWidth()
+	lines := strings.Split(strings.TrimRight(block, "\n"), "\n")
+	for i, line := range lines {
+		lines[i] = fit(line, width)
+	}
+	return strings.Join(lines, "\n")
+}
+
+// commitStatus summarizes the branch's commits for the metadata rows.
+func (m *landModel) commitStatus() string {
+	return fmt.Sprintf(
+		"%d commit(s)  ·  %s  ·  %s",
+		m.commits,
+		groupingLabel(m.grouping),
+		m.signatureStatus(),
+	)
+}
+
+// navHints renders the movement keys shared by every landing mode. Action keys
+// live on the action rows so they are never printed twice.
+func (m *landModel) navHints() string {
+	return renderFooterHints([]KeyHelp{
+		{Key: "↑/↓", Action: "move"},
+		{Key: "enter", Action: "choose"},
+	}, m.viewWidth())
+}
+
+// readyView renders the landing and recovery choices.
+func (m *landModel) readyView() string {
+	var b strings.Builder
+	b.WriteString(m.renderHeader("Land " + m.opts.Change))
+	b.WriteString("\n\n")
+	b.WriteString(m.renderMeta(
+		landMeta{label: "Branch", value: m.opts.Branch},
+		landMeta{label: "Target", value: m.currentBranch()},
+		landMeta{label: "Status", value: m.commitStatus()},
+	))
+	b.WriteString("\n\n")
+	if status := m.statusView(); status != "" {
+		b.WriteString(status)
+		b.WriteString("\n\n")
+	}
+	b.WriteString(m.renderActions(m.options()))
+	b.WriteString("\n\n")
 	b.WriteString(m.hintsView())
 	return b.String()
 }
@@ -237,34 +318,30 @@ func (m *landModel) readyView() string {
 // landedView renders the step after a merge: open the pull request, or finish.
 func (m *landModel) landedView() string {
 	var b strings.Builder
-	b.WriteString(titleStyle.Render("Landed " + m.opts.Change))
-	if m.opts.RunID != "" {
-		b.WriteString(subtleStyle.Render("  run " + m.opts.RunID))
-	}
-	b.WriteString("\n")
-	b.WriteString(okStyle.Render("✓ Merged " + m.opts.Branch + " into " + m.currentBranch()))
+	b.WriteString(m.renderHeader("Landed " + m.opts.Change))
+	b.WriteString("\n\n")
+	b.WriteString(m.renderMeta(
+		landMeta{label: "Branch", value: m.opts.Branch},
+		landMeta{label: "Target", value: m.currentBranch()},
+		landMeta{label: "Status", value: "merged"},
+	))
+	b.WriteString("\n\n")
+	b.WriteString(okStyle.Render(fit(
+		"✓ Merged "+m.opts.Branch+" into "+m.currentBranch(),
+		m.viewWidth(),
+	)))
 	b.WriteString("\n\n")
 	if m.note != "" {
-		b.WriteString(warnStyle.Render("⚠ " + m.note))
+		b.WriteString(warnStyle.Render(fit("⚠ "+m.note, m.viewWidth())))
 		b.WriteString("\n\n")
 	}
-	for i, option := range m.landedOptions() {
-		marker := "  "
-		style := valueStyle
-		if i == m.cursor {
-			marker = "› "
-			style = selectedStyle
-		}
-		b.WriteString(marker + style.Render(option.label))
-		b.WriteString(hintStyle.Render("  (" + option.keys + ")"))
-		b.WriteString("\n")
-	}
-	b.WriteString("\n")
-	hints := "↑/↓ move · enter choose"
+	b.WriteString(m.renderActions(m.landedOptions()))
+	b.WriteString("\n\n")
 	if m.busy {
-		hints = "opening the pull request…"
+		b.WriteString(hintStyle.Render("opening the pull request…"))
+	} else {
+		b.WriteString(m.navHints())
 	}
-	b.WriteString(hintStyle.Render(hints))
 	return b.String()
 }
 
@@ -322,41 +399,31 @@ func (m *landModel) finishLanded() tea.Cmd {
 // signingView renders the request to sign every commit on the branch.
 func (m *landModel) signingView() string {
 	var b strings.Builder
-	b.WriteString(titleStyle.Render("Sign " + m.opts.Change))
-	if m.opts.RunID != "" {
-		b.WriteString(subtleStyle.Render("  run " + m.opts.RunID))
-	}
-	b.WriteString("\n")
-	b.WriteString(labelStyle.Render("Branch  ") + valueStyle.Render(m.opts.Branch))
+	b.WriteString(m.renderHeader("Sign " + m.opts.Change))
 	b.WriteString("\n\n")
-	b.WriteString(subtleStyle.Render(fmt.Sprintf(
+	b.WriteString(m.renderMeta(
+		landMeta{label: "Branch", value: m.opts.Branch},
+		landMeta{label: "Target", value: m.currentBranch()},
+		landMeta{label: "Status", value: m.commitStatus()},
+	))
+	b.WriteString("\n\n")
+	b.WriteString(subtleStyle.Render(fit(fmt.Sprintf(
 		"Rewrite %d commit(s) %s with your git signing key.",
 		m.commits,
 		groupingLabel(m.grouping),
-	)))
+	), m.viewWidth())))
 	b.WriteString("\n\n")
 	if m.note != "" {
-		b.WriteString(warnStyle.Render("⚠ " + m.note))
+		b.WriteString(warnStyle.Render(fit("⚠ "+m.note, m.viewWidth())))
 		b.WriteString("\n\n")
 	}
-	options := m.signOptions()
-	for i, option := range options {
-		marker := "  "
-		style := valueStyle
-		if i == m.cursor {
-			marker = "› "
-			style = selectedStyle
-		}
-		b.WriteString(marker + style.Render(option.label))
-		b.WriteString(hintStyle.Render("  (" + option.keys + ")"))
-		b.WriteString("\n")
-	}
-	b.WriteString("\n")
-	hints := "↑/↓ move · enter choose · b/esc back"
+	b.WriteString(m.renderActions(m.signOptions()))
+	b.WriteString("\n\n")
 	if m.busy {
-		hints = "signing…"
+		b.WriteString(hintStyle.Render("signing…"))
+	} else {
+		b.WriteString(m.navHints())
 	}
-	b.WriteString(hintStyle.Render(hints))
 	return b.String()
 }
 
@@ -442,22 +509,20 @@ func (m *landModel) statusView() string {
 		b.WriteString(subtleStyle.Render(m.note))
 		b.WriteString("\n")
 	}
-	return b.String()
+	return m.fitBlock(b.String())
 }
 
-// hintsView renders the key hints for the current view.
+// hintsView renders the key hints for the ready view. Action keys belong to the
+// action rows, so only movement and grouping appear here.
 func (m *landModel) hintsView() string {
-	hints := "↑/↓ move · enter choose"
+	pairs := []KeyHelp{
+		{Key: "↑/↓", Action: "move"},
+		{Key: "enter", Action: "choose"},
+	}
 	if m.opts.Cycle != nil && m.problem == nil {
-		hints += " · p commit grouping"
+		pairs = append(pairs, KeyHelp{Key: "p", Action: "grouping"})
 	}
-	if m.offers(ship.Sign) {
-		hints += " · s sign commits"
-	}
-	if m.problem != nil {
-		hints += " · b keep"
-	}
-	return hintStyle.Render(hints)
+	return renderFooterHints(pairs, m.viewWidth())
 }
 
 // options lists the choices for the current view.
