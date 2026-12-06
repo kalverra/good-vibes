@@ -132,9 +132,19 @@ func (m *dashModel) renderMasterPane(width, height int) string {
 		minBottom = min(minBottom, height)
 	}
 
-	availForAgents := max(height-minBottom-min(planLines, 5)-min(lanesLines, 2), 0)
+	// Reserve the strip's fixed rows (header, verify row, failure tails, gate
+	// row) before the plan and lanes take space. A tight budget must never hide
+	// a failing check behind the plan.
+	maxAgents := max(height-minBottom, 0)
+	stripFloor := min(m.agentStripMinRows(), maxAgents)
+	availForAgents := max(height-minBottom-min(planLines, 5)-min(lanesLines, 2), stripFloor)
+	availForAgents = min(availForAgents, maxAgents)
 	if agentsLines > availForAgents && len(m.agents) > 0 {
-		agents = m.renderCompactAgents(width, max(availForAgents, 1))
+		limit := availForAgents
+		if limit < 1 && maxAgents > 0 {
+			limit = 1
+		}
+		agents = m.renderCompactAgents(width, limit)
 		agentsLines = lineCount(agents)
 	}
 
@@ -267,8 +277,15 @@ func (m *dashModel) renderCompact(width int) string {
 		remaining = max(m.height-lineCount(header)-lineCount(footer), 1)
 	}
 
+	// Hold back the roster's fixed rows before the plan and lanes spend the
+	// column, so a failing verify tail stays visible on a short terminal.
+	stripFloor := 0
+	if remaining >= 0 {
+		stripFloor = min(m.agentStripMinRows(), max(remaining-2, 0))
+	}
+
 	blocks := []string{header}
-	if remaining < 0 || remaining > 2 {
+	if remaining < 0 || (remaining > 2 && remaining-2-1 >= stripFloor) {
 		if plan := m.renderCompactPlan(width); plan != "" {
 			blocks = append(blocks, plan)
 			if remaining > 0 {
@@ -277,15 +294,18 @@ func (m *dashModel) renderCompact(width int) string {
 		}
 	}
 	if lanes := m.renderLanes(width); lanes != "" {
-		blocks = append(blocks, lanes)
-		if remaining > 0 {
-			remaining -= lineCount(lanes)
+		lanesLines := lineCount(lanes)
+		if remaining < 0 || remaining-2-lanesLines >= stripFloor {
+			blocks = append(blocks, lanes)
+			if remaining > 0 {
+				remaining -= lanesLines
+			}
 		}
 	}
 
 	agentLimit := -1
 	if remaining >= 0 {
-		agentLimit = max(remaining-2, 0)
+		agentLimit = max(remaining-2, stripFloor)
 	}
 	if agents := m.renderCompactAgents(width, agentLimit); agents != "" {
 		blocks = append(blocks, agents)
@@ -389,15 +409,19 @@ func (m *dashModel) compactDrawerRows(width int) int {
 		return budget
 	}
 	remaining := max(m.height-lineCount(m.renderHeader(width))-lineCount(m.renderFooter(width)), 1)
-	if remaining > 2 {
+	stripFloor := min(m.agentStripMinRows(), max(remaining-2, 0))
+	if remaining > 2 && remaining-2-1 >= stripFloor {
 		if plan := m.renderCompactPlan(width); plan != "" {
 			remaining--
 		}
 	}
 	if lanes := m.renderLanes(width); lanes != "" {
-		remaining -= lineCount(lanes)
+		lanesLines := lineCount(lanes)
+		if remaining-2-lanesLines >= stripFloor {
+			remaining -= lanesLines
+		}
 	}
-	if agentLimit := max(remaining-2, 0); agentLimit != 0 {
+	if agentLimit := max(remaining-2, stripFloor); agentLimit != 0 {
 		if agents := m.renderCompactAgents(width, agentLimit); agents != "" {
 			remaining -= lineCount(agents)
 		}
@@ -1560,8 +1584,9 @@ func (m *dashModel) renderCompactAgents(width, limit int) string {
 	return m.renderAgentStrip(width, limit)
 }
 
-// renderAgentStrip assembles the roster rows and the two gate rows. The gate
-// rows stay at the bottom of the strip when a tight budget trims agent rows.
+// renderAgentStrip assembles the roster rows and the gate rows. A tight limit
+// keeps the verify and gate rows and drops agent rows and failure tails first,
+// so a short terminal still reports a failing gate.
 func (m *dashModel) renderAgentStrip(width, limit int) string {
 	if len(m.agents) == 0 {
 		return ""
@@ -1573,29 +1598,89 @@ func (m *dashModel) renderAgentStrip(width, limit int) string {
 		agentRows = append(agentRows, m.renderAgentRow(agent, i == focused, roleWidth, modelWidth, width))
 	}
 	verifyRow, tail := m.renderVerifyStrip(width, roleWidth)
-	fixed := append([]string{verifyRow}, tail...)
-	fixed = append(fixed, m.renderGateStrip(width, roleWidth))
+	gateRow := m.renderGateStrip(width, roleWidth)
 	header := activityDivider("AGENTS", "", width)
 
-	if limit > 0 {
-		room := limit - 1 - len(fixed)
-		switch {
-		case room <= 0:
+	if limit <= 0 {
+		lines := make([]string, 0, 3+len(agentRows)+len(tail))
+		lines = append(lines, header)
+		lines = append(lines, agentRows...)
+		lines = append(lines, verifyRow)
+		lines = append(lines, tail...)
+		lines = append(lines, gateRow)
+		return strings.Join(lines, "\n")
+	}
+
+	fixed := 3 + len(tail) // header, verify, failure tail, gate
+	if limit < fixed {
+		return strings.Join(trimAgentStripFixed(header, verifyRow, tail, gateRow, limit), "\n")
+	}
+
+	room := limit - fixed
+	if room < len(agentRows) {
+		if room <= 0 {
 			agentRows = nil
-		case room < len(agentRows):
+		} else {
 			hidden := len(agentRows) - room + 1
 			agentRows = append(agentRows[:room-1], subtleStyle.Render(fmt.Sprintf("  +%d more", hidden)))
 		}
 	}
 
-	lines := make([]string, 0, 1+len(agentRows)+len(fixed))
+	lines := make([]string, 0, fixed+len(agentRows))
 	lines = append(lines, header)
 	lines = append(lines, agentRows...)
-	lines = append(lines, fixed...)
-	if limit > 0 && len(lines) > limit {
-		lines = lines[:limit]
-	}
+	lines = append(lines, verifyRow)
+	lines = append(lines, tail...)
+	lines = append(lines, gateRow)
 	return strings.Join(lines, "\n")
+}
+
+// trimAgentStripFixed keeps the verify and gate rows first, then failure tail
+// lines, then the AGENTS header, and returns them in display order.
+func trimAgentStripFixed(header, verifyRow string, tail []string, gateRow string, limit int) []string {
+	type stripItem struct {
+		text     string
+		order    int
+		priority int
+	}
+	items := make([]stripItem, 0, 3+len(tail))
+	items = append(items, stripItem{text: verifyRow, order: 1, priority: 0})
+	for i, line := range tail {
+		items = append(items, stripItem{text: line, order: 2 + i, priority: 1})
+	}
+	items = append(items, stripItem{text: header, order: 0, priority: 2})
+	items = append(items, stripItem{text: gateRow, order: 2 + len(tail), priority: 0})
+	sort.SliceStable(items, func(i, j int) bool {
+		if items[i].priority != items[j].priority {
+			return items[i].priority < items[j].priority
+		}
+		return items[i].order < items[j].order
+	})
+	if limit < len(items) {
+		items = items[:limit]
+	}
+	sort.Slice(items, func(i, j int) bool { return items[i].order < items[j].order })
+	lines := make([]string, len(items))
+	for i, item := range items {
+		lines[i] = item.text
+	}
+	return lines
+}
+
+// agentStripMinRows is the roster's fixed row count: the AGENTS header, the
+// verify row, any failure tail lines, and the consensus gate row. The panes
+// reserve these rows before trimming the plan and lanes.
+func (m *dashModel) agentStripMinRows() int {
+	if len(m.agents) == 0 {
+		return 0
+	}
+	rows := 3 // header, verify, gate
+	for _, check := range m.activeChecks() {
+		if check.State == orchestrate.CheckFailed {
+			rows += countVerifyTailLines(check.Tail)
+		}
+	}
+	return rows
 }
 
 // agentColumnWidths measures the role and model columns so every roster row
@@ -1603,7 +1688,7 @@ func (m *dashModel) renderAgentStrip(width, limit int) string {
 func (m *dashModel) agentColumnWidths() (int, int) {
 	roleWidth, modelWidth := 0, 0
 	for _, agent := range m.agents {
-		roleWidth = max(roleWidth, lipgloss.Width(agentRosterRole(agent)))
+		roleWidth = max(roleWidth, lipgloss.Width(agentLabel(agent)))
 		modelWidth = max(modelWidth, lipgloss.Width(m.agentRosterModel(agent)))
 	}
 	return roleWidth, modelWidth
@@ -1619,7 +1704,7 @@ func (m *dashModel) renderAgentRow(
 	if focused && !m.opts.HostedAgents {
 		marker = labelStyle.Render("▸ ")
 	}
-	left := marker + agentIndexColumn(agent, m.opts.HostedAgents) + padRight(agentRosterRole(agent), roleWidth)
+	left := marker + agentIndexColumn(agent, m.opts.HostedAgents) + padRight(agentLabel(agent), roleWidth)
 	if model := m.agentRosterModel(agent); model != "" {
 		left += "  " + padRight(model, modelWidth)
 	}
@@ -1643,11 +1728,6 @@ func agentIndexColumn(agent agentCard, hosted bool) string {
 		return "   "
 	}
 	return fmt.Sprintf("%d  ", agent.index+1)
-}
-
-// agentRosterRole names an agent's slot without its harness.
-func agentRosterRole(agent agentCard) string {
-	return agentLabel(agent)
 }
 
 // agentRosterModel resolves an agent's model name for the roster row.
@@ -1732,6 +1812,9 @@ func (m *dashModel) renderVerifyStrip(width, roleWidth int) (string, []string) {
 		if line := orchestrate.CheckLine(checks, m.now()); line != "" {
 			detail += " · " + line
 		}
+		if log := verifyLogName(checks); log != "" {
+			detail += " · " + log
+		}
 	}
 	if m.verifyFails > 0 {
 		budget := fmt.Sprintf("fails %d", m.verifyFails)
@@ -1750,6 +1833,17 @@ func (m *dashModel) renderVerifyStrip(width, roleWidth int) (string, []string) {
 		}
 	}
 	return row, tail
+}
+
+// verifyLogName is the newest check log path, shown once per verify row so the
+// compact strip keeps the log pointer the old Verification Gate block carried.
+func verifyLogName(checks []orchestrate.CheckState) string {
+	for _, check := range checks {
+		if log := strings.TrimSpace(check.Log); log != "" {
+			return filepath.Base(log)
+		}
+	}
+	return ""
 }
 
 // renderGateStrip draws reviewer convergence as the roster's last row.
@@ -1986,7 +2080,7 @@ func (m *dashModel) agentSpeed(agent agentCard) float64 {
 	return float64(agent.usage.OutputTokens) / seconds
 }
 
-// formatTokens shortens a token count for a card.
+// formatTokens shortens a token count for a roster row.
 func formatTokens(tokens int) string {
 	switch {
 	case tokens >= 1_000_000:
@@ -2188,6 +2282,21 @@ func renderVerifyCheckRow(check orchestrate.CheckState, now time.Time, width int
 		name += "  " + subtleStyle.Render(strings.Join(meta, "  "))
 	}
 	return fit("  "+style.Render(glyph)+" "+name, width)
+}
+
+// countVerifyTailLines is the number of rows renderVerifyTail emits for a tail.
+func countVerifyTailLines(tail string) int {
+	tail = strings.TrimSpace(tail)
+	if tail == "" {
+		return 0
+	}
+	count := 0
+	for line := range strings.SplitSeq(tail, "\n") {
+		if strings.TrimRight(line, "\r") != "" {
+			count++
+		}
+	}
+	return min(count, verifyTailMaxLines)
 }
 
 func renderVerifyTail(tail string, width int) []string {
