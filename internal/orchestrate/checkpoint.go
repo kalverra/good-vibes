@@ -12,15 +12,16 @@ import (
 type checkpointKind string
 
 const (
-	kindTask        checkpointKind = "task"
-	kindPhaseFix    checkpointKind = "phase-fix"
-	kindHandoff     checkpointKind = "handoff"
-	kindLanding     checkpointKind = "landing"
-	kindIntegration checkpointKind = "integration"
-	kindSync        checkpointKind = "sync"
-	kindFinal       checkpointKind = "final"
-	kindClose       checkpointKind = "close"
-	kindSummary     checkpointKind = "summary"
+	kindTask         checkpointKind = "task"
+	kindPhaseFix     checkpointKind = "phase-fix"
+	kindHandoff      checkpointKind = "handoff"
+	kindLanding      checkpointKind = "landing"
+	kindIntegration  checkpointKind = "integration"
+	kindSync         checkpointKind = "sync"
+	kindFinal        checkpointKind = "final"
+	kindClose        checkpointKind = "close"
+	kindSummary      checkpointKind = "summary"
+	kindResyncVerify checkpointKind = "resync-verify"
 )
 
 // usageSource says where a checkpoint's usage comes from. A lane task owns an
@@ -131,6 +132,14 @@ var kindRules = map[checkpointKind]kindRule{
 		usage:    usageNone,
 		forecast: true,
 		commit:   true,
+	},
+	// A resync verify fold re-snapshots the last checkpoint when a verify fixer
+	// writes files during a ship-time resync, so Materialize sees a checkpointed
+	// worktree. It keeps the record's name, message, and usage.
+	kindResyncVerify: {
+		replace: true,
+		usage:   usageNone,
+		commit:  true,
 	},
 }
 
@@ -256,6 +265,10 @@ func (l *lane) checkpointName(w checkpointWrite) string {
 		// A summary replaces the last checkpoint, so this name only labels a
 		// failed snapshot.
 		return "summary"
+	case kindResyncVerify:
+		// Resync verify replaces the last checkpoint, so this name only labels a
+		// failed snapshot.
+		return "resync-verify"
 	default:
 		return ""
 	}

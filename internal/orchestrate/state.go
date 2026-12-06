@@ -881,9 +881,9 @@ type LaneState struct {
 // lanes, keyed by global task number, with the checkpoint that approved each.
 // Landed lanes are left out because they already ticked the run design. It is
 // empty outside a group.
-func (run *Run) LaneApproved() map[int]Checkpoint {
+func (r *Run) LaneApproved() map[int]Checkpoint {
 	approved := map[int]Checkpoint{}
-	for _, lane := range run.unlandedLanes() {
+	for _, lane := range r.unlandedLanes() {
 		for _, checkpoint := range lane.Checkpoints {
 			if checkpoint.Task > 0 {
 				approved[checkpoint.Task] = checkpoint

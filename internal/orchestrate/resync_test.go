@@ -326,3 +326,31 @@ func TestResyncConflictKeepsEarlierSyncRef(t *testing.T) {
 		assert.True(t, ok, "sync ref %s is kept", ref)
 	}
 }
+
+func TestResyncVerifyCheckpointsFixerEdits(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProjectWithDesign(t, runOnePhaseDesign)
+	cfg.Implement.Commit = config.CommitCheckpoint
+	cfg.Implement.Final.Verify = gateConfig("true")
+	run, out, err := startRun(t, dir, cfg, &fakeHarness{}, false)
+	require.NoError(t, err, out)
+
+	// A resync verify fixer that writes files must be folded into the last
+	// checkpoint so Materialize can remove the worktree and replay cleanly.
+	run = setSavedFinalVerify(t, dir, run, gateConfig("printf 'fixed\\n' > fixer.txt"))
+	tip := commitFile(t, dir, "base-only.txt", "base\n", "advance base")
+
+	next, synced, err := orchestrate.Resync(context.Background(), orchestrate.ResyncOptions{
+		ProjectDir: dir,
+		Config:     cfg,
+		Run:        run,
+		Harness:    resyncHarness(&fakeHarness{}),
+		Now:        func() time.Time { return fixedNow },
+	})
+	require.NoError(t, err)
+	require.True(t, synced)
+	require.Equal(t, orchestrate.Done, next.Status)
+	assert.Equal(t, tip, next.Base)
+	assert.NoDirExists(t, next.Worktree)
+	assert.Equal(t, "fixed", gitOutput(t, dir, "show", next.Branch+":fixer.txt"))
+}

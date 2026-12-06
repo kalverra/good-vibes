@@ -311,11 +311,31 @@ func (r *runner) resyncVerify(ctx context.Context) error {
 		event.Verify = l.cur().Verify
 	})
 	if verification.Passed() {
-		return nil
+		return r.foldResyncVerify(l)
 	}
 	return r.runRecorder().Stop(
 		"resync verify failed: " + strings.Join(verification.FailedNames(), ", "),
 	)
+}
+
+// foldResyncVerify folds any edits written by verify fixers into the last
+// checkpoint so finishResync's Materialize sees a clean worktree.
+func (r *runner) foldResyncVerify(l *lane) error {
+	checkpoints := l.cur().Checkpoints
+	if len(checkpoints) == 0 {
+		return nil
+	}
+	tree, err := l.worktree.Tree()
+	if err != nil {
+		return fmt.Errorf("read worktree after resync verify: %w", err)
+	}
+	if tree == checkpoints[len(checkpoints)-1].Tree {
+		return nil
+	}
+	if _, err := l.checkpoint(checkpointWrite{Kind: kindResyncVerify}); err != nil {
+		return err
+	}
+	return r.save()
 }
 
 // finishResync replays the synced checkpoints, removes the worktree, and marks
