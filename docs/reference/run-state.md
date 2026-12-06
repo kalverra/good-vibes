@@ -286,10 +286,10 @@ The document has a schema `version`, the absolute `project` path, and a `changes
 status, `accepted`, task progress overall and per phase, absolute paths for the proposal, design, and latest handoff,
 `depends_on` (`slug`, `state`, `met` from the main tree), `waiting`, and its newest run including parallel lanes. A
 change also carries `complexity` and `risk` (max across phases, else proposal), omitting unrated axes; phases and
-uniform segments carry `complexity`, `complexity_reason`, `risk`, and `risk_reason` (levels `low`, `medium`, `high`).
-A stopped run in a spent final review also carries `accept_findings`, the exact command that accepts its open findings
-as follow-ups. Unreadable changes carry an `error` string without failing the command. `version` bumps on breaking
-changes and a reader must refuse an unknown version.
+uniform segments carry `complexity`, `complexity_reason`, `risk`, and `risk_reason` (levels `low`, `medium`, `high`). A
+stopped run in a spent final review also carries `accept_findings`, the exact command that accepts its open findings as
+follow-ups. Unreadable changes carry an `error` string without failing the command. `version` bumps on breaking changes
+and a reader must refuse an unknown version.
 
 ```json
 {

@@ -716,19 +716,19 @@ func TestRoleFormFocusedPaneHasAccentBorder(t *testing.T) {
 		start:   planStart(1),
 		brief:   rosterBrief(),
 	})
-	cyan := "\x1b[38;2;0;215;255m"
-	muted := "\x1b[38;2;58;58;58m"
+	accent := "\x1b[38;2;95;175;255m"
+	line := "\x1b[38;2;52;58;67m"
 
 	leftTop, _, _ := strings.Cut(form.renderLeftPane(40), "\n")
-	assert.Contains(t, leftTop, muted, "the roster pane is unfocused on open")
+	assert.Contains(t, leftTop, line, "the roster pane is unfocused on open")
 	rightTop, _, _ := strings.Cut(form.renderRightPane(60), "\n")
-	assert.Contains(t, rightTop, cyan, "the agents pane has the cyan border on open")
+	assert.Contains(t, rightTop, accent, "the agents pane has the accent border on open")
 
 	form.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
 	leftTop, _, _ = strings.Cut(form.renderLeftPane(40), "\n")
-	assert.Contains(t, leftTop, cyan, "the accent follows the focused pane")
+	assert.Contains(t, leftTop, accent, "the accent follows the focused pane")
 	rightTop, _, _ = strings.Cut(form.renderRightPane(60), "\n")
-	assert.Contains(t, rightTop, muted)
+	assert.Contains(t, rightTop, line)
 }
 
 func TestRoleFormScopesInputToFocusedPane(t *testing.T) {
