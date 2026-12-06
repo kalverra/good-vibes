@@ -291,3 +291,7 @@ Risk: low (read-only output plus one guarded file write, covered by CLI tests)
       with its origin, line count, and the path it matched, and write the built-in standards out on `--write`. Point to
       it from the "Reviewer standards and prompts" prose in `internal/config/defaults.toml` and from "Reviewer prompts"
       in `docs/concepts/orchestrated-runs.md`.
+
+## Reviews
+
+- [ ] Phase 1 review: claude@claude-sonnet-5-5

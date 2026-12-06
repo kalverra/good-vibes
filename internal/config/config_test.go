@@ -763,43 +763,96 @@ review_context = ["@inherit", "docs/extra.md"]
 	}, got.ListOrigins["implement.review_context"])
 }
 
-func TestLoadRejectsUnknownReviewContextEntry(t *testing.T) {
+func TestLoadRejectsBadReviewContextEntries(t *testing.T) {
 	t.Parallel()
-	dir := t.TempDir()
-	write(t, filepath.Join(dir, config.ProjectFile), "[implement]\nreview_context = [\"@unknown\"]\n")
-
-	_, err := config.Load(config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
-
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "project: good-vibes.toml")
-	assert.Contains(t, err.Error(), `unknown reserved entry "@unknown"`)
-}
-
-func TestLoadRejectsRepeatedReviewContextEntry(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-	write(
-		t,
-		filepath.Join(dir, config.ProjectFile),
-		"[implement]\nreview_context = [\"@default\", \"@default\"]\n",
+	const (
+		projectLayer = "project: good-vibes.toml"
+		profileLayer = "profile: careful"
 	)
+	cases := []struct {
+		name    string
+		profile string
+		user    string
+		project string
+		layer   string
+		entry   string
+	}{
+		{
+			name:    "plain unknown reserved entry",
+			project: "[implement]\nreview_context = [\"@unknown\"]\n",
+			layer:   projectLayer,
+			entry:   `unknown reserved entry "@unknown"`,
+		},
+		{
+			name:    "plain repeated entry",
+			project: "[implement]\nreview_context = [\"@default\", \"@default\"]\n",
+			layer:   projectLayer,
+			entry:   `lists "@default" twice`,
+		},
+		{
+			name:    "plain repeated inherit",
+			project: "[implement]\nreview_context = [\"@inherit\", \"@inherit\"]\n",
+			layer:   projectLayer,
+			entry:   `lists "@inherit" twice`,
+		},
+		{
+			name:    "plain blank entry",
+			project: "[implement]\nreview_context = [\"\"]\n",
+			layer:   projectLayer,
+			entry:   "must not contain an empty entry",
+		},
+		{
+			name:    "profile unknown reserved entry",
+			profile: "careful",
+			user:    "[implement.profiles.careful]\nreview_context = [\"@unknown\"]\n",
+			layer:   profileLayer,
+			entry:   `unknown reserved entry "@unknown"`,
+		},
+		{
+			name:    "profile repeated entry",
+			profile: "careful",
+			user:    "[implement.profiles.careful]\nreview_context = [\"@default\", \"@default\"]\n",
+			layer:   profileLayer,
+			entry:   `lists "@default" twice`,
+		},
+		{
+			name:    "profile inherit repeats the plain list entry",
+			profile: "careful",
+			user: `
+[implement]
+review_context = ["@default", "x.md"]
 
-	_, err := config.Load(config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
+[implement.profiles.careful]
+review_context = ["@inherit", "x.md"]
+`,
+			layer: profileLayer,
+			entry: `lists "x.md" twice`,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			userPath := filepath.Join(dir, "absent.toml")
+			if tc.user != "" {
+				userPath = filepath.Join(dir, "home", "config.toml")
+				write(t, userPath, tc.user)
+			}
+			if tc.project != "" {
+				write(t, filepath.Join(dir, config.ProjectFile), tc.project)
+			}
 
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "project: good-vibes.toml")
-	assert.Contains(t, err.Error(), `lists "@default" twice`)
-}
+			_, err := config.Load(config.Options{
+				Dir:            dir,
+				UserConfigPath: userPath,
+				Profile:        tc.profile,
+			})
 
-func TestLoadRejectsBlankReviewContext(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-	write(t, filepath.Join(dir, config.ProjectFile), "[implement]\nreview_context = [\"\"]\n")
-
-	_, err := config.Load(config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
-
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "implement.review_context must not contain an empty entry")
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tc.layer)
+			assert.Contains(t, err.Error(), tc.entry)
+		})
+	}
 }
 
 func TestLoadRejectsUnknownIgnoredHarness(t *testing.T) {

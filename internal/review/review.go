@@ -12,9 +12,12 @@ import (
 	"github.com/kalverra/good-vibes/internal/templates"
 )
 
-// Default is the reserved review_context entry that names the built-in
-// standards.
-const Default = "@default"
+// Reserved review_context entries. Default names the built-in standards, and
+// Inherit splices in the list the layer below resolved.
+const (
+	Default = "@default"
+	Inherit = "@inherit"
+)
 
 // Source is one layer of the review standards stack and where it came from.
 type Source struct {

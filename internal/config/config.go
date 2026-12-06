@@ -30,6 +30,7 @@ import (
 
 	"github.com/kalverra/good-vibes/internal/docshape"
 	"github.com/kalverra/good-vibes/internal/harness"
+	"github.com/kalverra/good-vibes/internal/review"
 )
 
 // Config is the merged, typed configuration.
@@ -277,13 +278,6 @@ type ImplementConfig struct {
 	// Suggest tunes the suggested review cadence a new run starts with.
 	Suggest SuggestConfig `toml:"suggest"`
 }
-
-// Reserved review_context entries. Default names the built-in standards, and
-// Inherit splices in the list the layer below resolved.
-const (
-	ReviewContextDefault = "@default"
-	ReviewContextInherit = "@inherit"
-)
 
 // SuggestConfig is the rule a new run uses to suggest a review cadence per
 // phase. A person's edit, a risk entry, and an explicit review_cadence all win
@@ -1347,19 +1341,19 @@ func Load(opts Options) (Loaded, error) {
 		sources = append(sources, flagSource(opts.Flags))
 	}
 
-	merged, err := merge(sources, patterns)
+	result, err := merge(sources, patterns)
 	if err != nil {
 		return Loaded{}, err
 	}
-	cfg, err := finalize(merged.values)
+	cfg, err := finalize(result.values)
 	if err != nil {
 		return Loaded{}, err
 	}
 	return Loaded{
 		Config:      cfg,
-		Origins:     merged.origins,
-		ListOrigins: merged.listOrigins,
-		Values:      merged.values,
+		Origins:     result.origins,
+		ListOrigins: result.listOrigins,
+		Values:      result.values,
 	}, nil
 }
 
@@ -1679,32 +1673,23 @@ func merge(sources []source, patterns []string) (merged, error) {
 				return merged{}, fmt.Errorf("%s: unknown setting %q", s.originFor(key), key)
 			}
 			value := s.values[key]
-			switch {
-			case key == "implement.review_context":
-				inherited, hasInherited := result.values[key]
-				if _, ok := stringList(inherited); !ok {
-					hasInherited = false
-				}
-				resolved, entryOrigins, err := resolveReviewContext(
-					key,
-					value,
-					s,
-					inherited,
-					hasInherited,
-					result.listOrigins[key],
-					result.origins[key],
-				)
-				if err != nil {
-					return merged{}, err
-				}
-				if entryOrigins != nil {
-					value = resolved
-					result.listOrigins[key] = entryOrigins
-				}
-			case isProfileReviewContext(key):
-				entries, ok := stringList(value)
-				if ok {
-					origin := s.originFor(key)
+			if inheritable(key) {
+				if key == "implement.review_context" {
+					resolved, entryOrigins, err := resolveReviewContext(
+						key,
+						value,
+						s,
+						inheritedReviewContext(result),
+					)
+					if err != nil {
+						return merged{}, err
+					}
+					if entryOrigins != nil {
+						value = resolved
+						result.listOrigins[key] = entryOrigins
+					}
+				} else if entries, ok := stringList(value); ok {
+					origin := reviewContextOrigin(s, key)
 					if err := validateReviewContextEntries(origin, key, entries, true); err != nil {
 						return merged{}, err
 					}
@@ -1718,12 +1703,61 @@ func merge(sources []source, patterns []string) (merged, error) {
 	return result, nil
 }
 
+// inheritable reports whether key is a list that may name @inherit: the plain
+// review_context or one profile's review_context.
+func inheritable(key string) bool {
+	return key == "implement.review_context" || isProfileReviewContext(key)
+}
+
 // isProfileReviewContext reports whether key is a profile's review_context.
 func isProfileReviewContext(key string) bool {
-	if !strings.HasPrefix(key, "implement.profiles.") || !strings.HasSuffix(key, ".review_context") {
-		return false
+	_, ok := profileReviewContextName(key)
+	return ok
+}
+
+// profileReviewContextName returns the profile name in a profile
+// review_context key.
+func profileReviewContextName(key string) (string, bool) {
+	rest, ok := strings.CutPrefix(key, "implement.profiles.")
+	if !ok {
+		return "", false
 	}
-	return strings.Count(key, ".") == 3
+	name, ok := strings.CutSuffix(rest, ".review_context")
+	if !ok || name == "" || strings.Contains(name, ".") {
+		return "", false
+	}
+	return name, true
+}
+
+// reviewContextOrigin names the layer a review_context list belongs to. A
+// profile's list reports the profile even when a file defined it, so an error
+// points at the profile a person selects.
+func reviewContextOrigin(s source, key string) Origin {
+	if name, ok := profileReviewContextName(key); ok {
+		return Origin{Layer: LayerProfile, File: name}
+	}
+	return s.originFor(key)
+}
+
+// inheritedList is a resolved review_context list and one origin per entry,
+// ready to splice into a layer that names @inherit.
+type inheritedList struct {
+	entries []string
+	origins []Origin
+	set     bool
+}
+
+// inheritedReviewContext returns the review_context list resolved so far.
+func inheritedReviewContext(result merged) inheritedList {
+	entries, ok := stringList(result.values["implement.review_context"])
+	if !ok {
+		return inheritedList{}
+	}
+	origins := result.listOrigins["implement.review_context"]
+	if len(origins) != len(entries) {
+		origins = repeatOrigin(result.origins["implement.review_context"], len(entries))
+	}
+	return inheritedList{entries: entries, origins: origins, set: true}
 }
 
 // resolveReviewContext expands @inherit in one layer's review_context list. It
@@ -1733,54 +1767,39 @@ func resolveReviewContext(
 	key string,
 	value any,
 	s source,
-	inherited any,
-	hasInherited bool,
-	inheritedOrigins []Origin,
-	inheritedOrigin Origin,
+	inherited inheritedList,
 ) ([]string, []Origin, error) {
 	entries, ok := stringList(value)
 	if !ok {
 		return nil, nil, nil
 	}
-	inheritedList, _ := stringList(inherited)
-	if len(inheritedOrigins) != len(inheritedList) {
-		inheritedOrigins = repeatOrigin(inheritedOrigin, len(inheritedList))
-	}
 	origin := s.originFor(key)
+	if err := validateReviewContextEntries(origin, key, entries, true); err != nil {
+		return nil, nil, err
+	}
 	entryOrigins := listEntryOrigins(s, key, entries)
 	resolved := make([]string, 0, len(entries))
 	origins := make([]Origin, 0, len(entries))
 	seen := make(map[string]bool, len(entries))
 	for i, raw := range entries {
 		entry := strings.TrimSpace(raw)
-		if entry == ReviewContextInherit {
-			if !hasInherited {
+		if entry == review.Inherit {
+			if !inherited.set {
 				return nil, nil, fmt.Errorf(
 					"%s: %s lists @inherit but no lower layer sets a list to inherit",
 					origin,
 					key,
 				)
 			}
-			for j, inheritedEntry := range inheritedList {
+			for j, inheritedEntry := range inherited.entries {
 				if seen[inheritedEntry] {
 					return nil, nil, fmt.Errorf("%s: %s lists %q twice", origin, key, inheritedEntry)
 				}
 				seen[inheritedEntry] = true
 				resolved = append(resolved, inheritedEntry)
-				origins = append(origins, inheritedOrigins[j])
+				origins = append(origins, inherited.origins[j])
 			}
 			continue
-		}
-		if entry == "" {
-			return nil, nil, fmt.Errorf("%s: %s must not contain an empty entry", origin, key)
-		}
-		if strings.HasPrefix(entry, "@") && entry != ReviewContextDefault {
-			return nil, nil, fmt.Errorf(
-				"%s: %s has unknown reserved entry %q; use @default, @inherit, or a file path",
-				origin,
-				key,
-				entry,
-			)
 		}
 		if seen[entry] {
 			return nil, nil, fmt.Errorf("%s: %s lists %q twice", origin, key, entry)
@@ -1801,8 +1820,8 @@ func validateReviewContextEntries(origin Origin, key string, entries []string, a
 		switch {
 		case entry == "":
 			return fmt.Errorf("%s: %s must not contain an empty entry", origin, key)
-		case strings.HasPrefix(entry, "@") && entry != ReviewContextDefault &&
-			(!allowInherit || entry != ReviewContextInherit):
+		case strings.HasPrefix(entry, "@") && entry != review.Default &&
+			(!allowInherit || entry != review.Inherit):
 			return fmt.Errorf(
 				"%s: %s has unknown reserved entry %q; use @default, @inherit, or a file path",
 				origin,
@@ -2960,7 +2979,7 @@ func validateResolvedReviewContext(key string, values []string) error {
 		return err
 	}
 	for _, entry := range values {
-		if strings.HasPrefix(entry, "@") && entry != ReviewContextDefault {
+		if strings.HasPrefix(entry, "@") && entry != review.Default {
 			return fmt.Errorf(
 				"%s has unresolved reserved entry %q; @inherit needs a lower layer list",
 				key,

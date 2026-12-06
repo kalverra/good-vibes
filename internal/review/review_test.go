@@ -90,7 +90,6 @@ func TestLoadNamesAMissingFile(t *testing.T) {
 	_, err := review.Load(t.TempDir(), []string{"docs/missing.md"})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), `"docs/missing.md"`)
-	assert.Contains(t, err.Error(), "docs/missing.md")
 }
 
 func TestLoadRejectsUnknownReservedEntry(t *testing.T) {

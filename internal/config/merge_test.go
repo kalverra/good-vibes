@@ -5,13 +5,15 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/kalverra/good-vibes/internal/review"
 )
 
 func TestMergeRejectsInheritWithNothingBelow(t *testing.T) {
 	t.Parallel()
 	_, err := merge([]source{{
 		def:    Origin{Layer: LayerDefault},
-		values: map[string]any{"implement.review_context": []any{ReviewContextInherit}},
+		values: map[string]any{"implement.review_context": []any{review.Inherit}},
 	}}, []string{"implement.review_context"})
 
 	require.Error(t, err)
@@ -24,18 +26,18 @@ func TestMergeExtendsReviewContextFromLayerBelow(t *testing.T) {
 	result, err := merge([]source{
 		{
 			def:    Origin{Layer: LayerDefault},
-			values: map[string]any{"implement.review_context": []any{ReviewContextDefault}},
+			values: map[string]any{"implement.review_context": []any{review.Default}},
 		},
 		{
 			def: Origin{Layer: LayerUser, File: "config.toml"},
 			values: map[string]any{
-				"implement.review_context": []any{ReviewContextInherit, "~/mine.md"},
+				"implement.review_context": []any{review.Inherit, "~/mine.md"},
 			},
 		},
 	}, []string{"implement.review_context"})
 
 	require.NoError(t, err)
-	assert.Equal(t, []string{ReviewContextDefault, "~/mine.md"}, result.values["implement.review_context"])
+	assert.Equal(t, []string{review.Default, "~/mine.md"}, result.values["implement.review_context"])
 	assert.Equal(t, []Origin{
 		{Layer: LayerDefault},
 		{Layer: LayerUser, File: "config.toml"},
