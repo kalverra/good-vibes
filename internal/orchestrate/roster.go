@@ -308,3 +308,12 @@ func cadenceNote(lineup PhaseLineup) []string {
 	}
 	return []string{"suggested · " + lineup.CadenceReason}
 }
+
+// FinalWorkerNote words a suggested final worker for the start screen, print,
+// and status. Every other source keeps the plain worker.
+func FinalWorkerNote(final *FinalLineup) string {
+	if final == nil || final.WorkerSource != FinalWorkerSourceSuggested || final.WorkerReason == "" {
+		return ""
+	}
+	return "suggested · " + final.WorkerReason
+}

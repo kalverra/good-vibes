@@ -100,7 +100,30 @@ func (c StartChoice) PlanFinal(roster []PhaseLineup) (*FinalLineup, error) {
 	if final != nil && c.Pair != nil && final.ReviewersFrom == FinalReviewersFromRun {
 		final.ReviewersFrom = FinalReviewersFromPair
 	}
+	applyFinalWorkerSuggestion(final, c.cfg, c.PairRating, roster, c.Roles)
 	return final, nil
+}
+
+// applyFinalWorkerSuggestion writes a high-rated change's suggested final
+// worker onto a planned lineup. A configured worker wins, so the suggestion
+// only fills a lineup that would otherwise inherit the last phase's worker.
+func applyFinalWorkerSuggestion(
+	final *FinalLineup,
+	cfg config.Config,
+	rating string,
+	roster []PhaseLineup,
+	roles Roles,
+) {
+	if final == nil {
+		return
+	}
+	suggestion, ok := SuggestFinalWorker(cfg, rating, roster, roles)
+	if !ok {
+		return
+	}
+	final.Worker = suggestion.Worker
+	final.WorkerSource = FinalWorkerSourceSuggested
+	final.WorkerReason = suggestion.Reason
 }
 
 // FillRoster returns one lineup per phase for this choice, keeping any

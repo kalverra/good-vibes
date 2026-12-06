@@ -203,6 +203,9 @@ later round gets those findings and verdict files plus a `final-r<k>-fix` packet
 tree. It confirms each finding is fixed, reviews the fix in full, and raises a new issue in code the fix does not touch
 only when that issue is a Correctness bug; the full-change packet stays beside it for reference. The final reviewers ask
 the harness for `implement.final.effort` (default `high`), which Claude maps to `--effort`. Other harnesses ignore it.
+When the change has a `high` pair rating and `implement.final.worker` is unset, the gate's worker is suggested from the
+first phase's first reviewer, and the start screen marks it `suggested · high-rated change`; a risk `final.worker`
+overlay or a person's edit wins.
 
 After the code reviewers, one **docs pass** judges every doc on the impact list or touched by the diff. It runs on its
 own agent, with reviewer 1's harness and model, so alternating with the code reviewer never stops either conversation. A

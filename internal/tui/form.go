@@ -1837,6 +1837,7 @@ func (f *roleForm) renderRoster(b *strings.Builder, width int) {
 	case orchestrate.FinalReviewersFromPair:
 		note = "reviewers from pair"
 	}
+	note = withMeta(note, orchestrate.FinalWorkerNote(f.final))
 	f.renderRowBlock(b, width, rowBlock{
 		title:    "Final gate",
 		pills:    f.finalPills(),

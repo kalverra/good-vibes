@@ -939,6 +939,48 @@ func TestDesignScaffoldAndConfirm(t *testing.T) {
 	assert.Contains(t, out, "already designed")
 }
 
+func TestDesignPrintsSuggestedReviewPlan(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.mustRun("propose", "rate-limit-api")
+	fillProposal(t, h, "rate-limit-api")
+	h.mustRun("design", "rate-limit-api")
+	require.NoError(t, fsx.WriteFile(h.path("changes/rate-limit-api/design.md"), []byte(`# Design: Rate limit the API
+
+## Context
+
+C.
+
+## Approach
+
+A.
+
+## Verification
+
+V.
+
+## Risks
+
+R.
+
+## TODO
+
+### Phase 1: Storage
+
+Complexity: high (subtle state)
+
+Risk: high (auth migration)
+
+- [ ] Add the store
+`)))
+
+	out := h.mustRun("design", "rate-limit-api")
+	assert.Contains(t, out, "suggested review plan:")
+	assert.Contains(t, out,
+		"Storage · review per task · suggested · risk high, complexity high")
+}
+
 func TestDesignConfirmRefusesUnfilledDesign(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

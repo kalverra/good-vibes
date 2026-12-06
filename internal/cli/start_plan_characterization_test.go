@@ -253,7 +253,7 @@ Risk: high (data loss risk)
 				"reviewer 1 claude@careful-reviewer\n" +
 				"roster 1\n" +
 				"Phase 1: Storage · [c:high r:high] · worker claude@careful-worker; reviewers claude@careful-reviewer; review per phase\n" +
-				"final gate · worker claude@careful-worker; reviewers none\n" +
+				"final gate · worker claude@careful-reviewer; reviewers none; suggested · high-rated change\n" +
 				"final verify go test ./...\n" +
 				"checks from project: good-vibes.toml\n" +
 				"ship ask\n" +
@@ -303,7 +303,7 @@ review_cadence = "phase"
 				"Phase 1: Storage · [c:low r:low] · worker claude@careful-worker; final review\n" +
 				"Phase 2: API · [c:high r:high] · worker claude@careful-worker; reviewers claude@careful-reviewer; review per phase\n" +
 				"Phase 3: Docs · worker claude@careful-worker; final review\n" +
-				"final gate · worker claude@careful-worker; reviewers claude@careful-reviewer (from pair)\n" +
+				"final gate · worker claude@careful-reviewer; reviewers claude@careful-reviewer (from pair); suggested · high-rated change\n" +
 				"final verify none\n" +
 				"checks none\n" +
 				blocked +
@@ -347,7 +347,7 @@ Risk: high (data loss risk)
 				"reviewer 1 claude:top\n" +
 				"roster 1\n" +
 				"Phase 1: Storage · [c:high r:high] · worker claude:mid; reviewers claude:top; review per task; suggested · risk high, complexity high\n" +
-				"final gate · worker claude:mid; reviewers claude:top (from run)\n" +
+				"final gate · worker claude:top; reviewers claude:top (from run); suggested · high-rated change\n" +
 				"final verify none\n" +
 				"checks none\n" +
 				blocked +

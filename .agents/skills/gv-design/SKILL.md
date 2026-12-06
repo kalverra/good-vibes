@@ -67,7 +67,8 @@ past ADRs, then distill what a worker needs into the design. Workers work from t
        coverage (`Risk`).
 6. Run `good-vibes design <slug>` again. It validates the TODO grammar and moves the status to `designed`. It refuses
    and names each one when a proposal or design core section still holds only its comment, a design lens section is
-   empty, or `## TODO` still holds the starter phase.
+   empty, or `## TODO` still holds the starter phase. Once the TODO validates, it prints the suggested review cadence
+   per phase; read that plan before settling the ratings and phase split.
 7. Run `good-vibes fix` before `good-vibes check <slug>`. Leave `docs/llms.txt` to `fix`.
 
 ## Rules

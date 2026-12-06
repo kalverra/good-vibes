@@ -823,6 +823,29 @@ func TestRoleFormPhaseBlocksFormatMetadataOnTheirOwnLine(t *testing.T) {
 		"the final row names its worker and its reviewers")
 }
 
+func TestRoleFormShowsSuggestedFinalWorker(t *testing.T) {
+	t.Parallel()
+	final := &orchestrate.FinalLineup{
+		Worker:       orchestrate.Role{Harness: "claude", Tier: "top"},
+		Reviewers:    []orchestrate.Role{{Harness: "opencode", Tier: "mid"}},
+		WorkerSource: orchestrate.FinalWorkerSourceSuggested,
+		WorkerReason: "high-rated change",
+	}
+	start := planStart(1)
+	start.Choices[1].Final = final
+	form := newRoleForm(formOptions{
+		catalog: testCatalog(),
+		change:  "rate-limit-api",
+		mode:    "careful",
+		start:   start,
+		brief:   rosterBrief(),
+	})
+
+	view := plain(form.View(120))
+	assert.Contains(t, view, "Final gate")
+	assert.Contains(t, view, "suggested · high-rated change")
+}
+
 func TestRoleFormCadenceControlsFinalGate(t *testing.T) {
 	t.Parallel()
 	form := newRoleForm(formOptions{

@@ -540,7 +540,9 @@ task a fresh failure count.
 from `implement.verify`, which runs after every worker turn and has to stay fast. `final.reviewers` then reviews the
 whole change. The gate is on when `final.verify` or `final.reviewers` is non-empty; `final.worker` alone does nothing.
 When the boundary picker is on, it asks for the final worker and reviewers before the gate runs but not its round budget
-or verify commands; see [orchestrated runs](../concepts/orchestrated-runs.md#final-gate) for the picker.
+or verify commands; see [orchestrated runs](../concepts/orchestrated-runs.md#final-gate) for the picker. A start screen
+suggests a final worker for a `high`-rated change when `final.worker` is unset, using the first phase's first reviewer;
+a configured worker, a risk overlay, or a person's edit wins.
 
 ```toml
 [implement.final]

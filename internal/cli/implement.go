@@ -1247,6 +1247,9 @@ func writeFinalPlan(w io.Writer, final *orchestrate.FinalLineup, verify config.V
 	case orchestrate.FinalReviewersFromPair:
 		summary += " (from pair)"
 	}
+	if note := orchestrate.FinalWorkerNote(final); note != "" {
+		summary += "; " + note
+	}
 	writef(w, "final gate · %s\n", summary)
 	if verify.Empty() {
 		writef(w, "final verify none\n")

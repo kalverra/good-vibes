@@ -298,6 +298,11 @@ var referenceLong = map[string]string{
 			"design section is empty, a lens section has no prose, or `## TODO` holds",
 			"the starter phase; the status stays put.",
 		),
+		para(
+			"Once the TODO validates, design prints the suggested review cadence for",
+			"each phase, so the planner can read the review plan before settling the",
+			"ratings and phase split.",
+		),
 	),
 	"accept": ref(
 		para(

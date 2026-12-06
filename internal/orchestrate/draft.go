@@ -227,6 +227,8 @@ func (d *Draft) SetFinal(worker Role, reviewers []Role, reviewersEdited bool) {
 	if worker != d.final.Worker {
 		d.finalWorkerEdited = true
 		d.finalWorkerFromRun = false
+		d.final.WorkerSource = ""
+		d.final.WorkerReason = ""
 	}
 	d.final.Worker = worker
 	d.final.Reviewers = append([]Role(nil), reviewers...)
@@ -481,6 +483,8 @@ func (d *Draft) recomputeFinalAfterEdit(runEdit bool) {
 		if d.finalWorkerEdited {
 			final.Worker = d.final.Worker
 			final.MaxRounds = d.final.MaxRounds
+			final.WorkerSource = ""
+			final.WorkerReason = ""
 		}
 	}
 	d.final = &final

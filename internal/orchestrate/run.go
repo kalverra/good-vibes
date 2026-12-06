@@ -782,6 +782,11 @@ func (r *runner) resolveFinalLineup(todo *change.Todo, resume bool) error {
 	if err != nil {
 		return err
 	}
+	rating := ""
+	if r.run.Pair != nil {
+		rating = r.run.Pair.Rating
+	}
+	applyFinalWorkerSuggestion(final, r.opts.Config, rating, r.run.Roster, r.lane().lineup())
 	r.run.Final = final
 	return nil
 }

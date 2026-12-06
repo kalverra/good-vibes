@@ -429,6 +429,8 @@ func (c *command) writeOrConfirmDesign(
 		return errors.New(message.String())
 	}
 
+	c.writeSuggestedReviewPlan(cfg, proposal, todo)
+
 	if err := change.UnfilledError(
 		relative(dir, ch.ProposalPath()),
 		proposal.UnfilledSections(),
@@ -462,6 +464,40 @@ func (c *command) writeOrConfirmDesign(
 		writef(c.app.Stdout, "Next: after review, good-vibes guide implement\n")
 	}
 	return nil
+}
+
+// writeSuggestedReviewPlan prints the cadence the suggestion rule picks for
+// each phase once the TODO validates, so a planner sees the review shape
+// before settling the ratings and phase split.
+func (c *command) writeSuggestedReviewPlan(
+	cfg config.Config,
+	proposal *change.Proposal,
+	todo *change.Todo,
+) {
+	suggestions := orchestrate.SuggestCadence(
+		cfg.Implement.Suggest,
+		change.EffectiveRatings(todo, proposal.Meta),
+		todo.Phases,
+	)
+	if len(suggestions) == 0 {
+		return
+	}
+	names := make(map[int]string, len(todo.Phases))
+	for _, phase := range todo.Phases {
+		names[phase.Number] = phase.Name
+	}
+	writef(c.app.Stdout, "suggested review plan:\n")
+	for _, suggestion := range suggestions {
+		name := names[suggestion.Phase]
+		if name == "" {
+			name = fmt.Sprintf("Phase %d", suggestion.Phase)
+		}
+		parts := []string{name, orchestrate.CadenceLabel(suggestion.Cadence), "suggested"}
+		if suggestion.Reason != "" {
+			parts = append(parts, suggestion.Reason)
+		}
+		writef(c.app.Stdout, "  %s\n", strings.Join(parts, " · "))
+	}
 }
 
 // lensTitles names the lens sections a refusal should list, so an empty or

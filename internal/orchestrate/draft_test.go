@@ -360,19 +360,22 @@ func TestDraftRecomputeFinalAfterEdit(t *testing.T) {
 		assert.Equal(t, FinalReviewersFromPair, d.Final().ReviewersFrom)
 		assert.Equal(t, 4, d.Final().MaxRounds)
 
-		// Editing the last phase updates the unedited final worker while keeping
-		// the pair's reviewers and the overlaid round budget.
+		// A high-rated change keeps its suggested final worker when a phase's
+		// worker changes, while the pair's reviewers and overlaid round budget
+		// stay.
 		editedWorker := Role{Harness: "claude", Model: "edited-p2"}
 		p2 := d.Lineup(2).ForPhase(2, "Phase 2: API")
 		p2.Worker = editedWorker
 		d.SetPhase(p2)
 
 		require.NotNil(t, d.Final())
-		assert.Equal(t, editedWorker, d.Final().Worker)
+		assert.Equal(t, Role{Harness: "claude", Tier: "top"}, d.Final().Worker)
+		assert.Equal(t, FinalWorkerSourceSuggested, d.Final().WorkerSource)
 		assert.Equal(t, []Role{{Harness: "claude", Tier: "top"}}, d.Final().Reviewers)
 		assert.Equal(t, 4, d.Final().MaxRounds)
 
-		// A run-wide reviewer edit moves the pair's final gate too.
+		// A run-wide reviewer edit moves the pair's final gate too, and the
+		// suggested worker follows the new first phase reviewer.
 		d.SetAll(Roles{
 			Worker:    Role{Harness: "claude", Model: "run-wide-w"},
 			Reviewers: []Role{{Harness: "codex", Model: "run-wide-r"}},
@@ -380,6 +383,7 @@ func TestDraftRecomputeFinalAfterEdit(t *testing.T) {
 		require.NotNil(t, d.Final())
 		assert.Equal(t, []Role{{Harness: "codex", Model: "run-wide-r"}}, d.Final().Reviewers)
 		assert.Equal(t, FinalReviewersFromPair, d.Final().ReviewersFrom)
+		assert.Equal(t, Role{Harness: "codex", Model: "run-wide-r"}, d.Final().Worker)
 	})
 }
 

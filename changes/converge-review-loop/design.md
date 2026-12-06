@@ -362,7 +362,7 @@ TUI tests cover only in part)
       `--print`, `status`, and the feed. Cover the rule cases, precedence, a resume that keeps the saved source, and the
       `hold-blocked-turns` ratings yielding `task, task, phase, phase`. Add **Suggested cadence** to `GLOSSARY.md` and
       update "Review cadence" in `docs/concepts/orchestrated-runs.md`.
-- [ ] Suggest the final worker from the change's pair rating when `implement.final.worker` is unset, shown on the final
+- [x] Suggest the final worker from the change's pair rating when `implement.final.worker` is unset, shown on the final
       gate row with its reason. Have `good-vibes design <slug>` print the suggested review plan after the TODO
       validates, and add one line to the `gv-design` skill template asking the planner to read it before settling
       phases.

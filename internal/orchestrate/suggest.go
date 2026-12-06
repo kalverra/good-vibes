@@ -57,6 +57,58 @@ type CadenceSuggestion struct {
 	Reason  string // "risk high, complexity high"
 }
 
+// FinalWorkerSourceSuggested means a high-rated change suggested the final
+// gate's worker.
+const FinalWorkerSourceSuggested = "suggested"
+
+// FinalWorkerSuggestion is the final gate worker a new run suggests.
+type FinalWorkerSuggestion struct {
+	Worker Role
+	Reason string // "high-rated change"
+}
+
+// SuggestFinalWorker proposes the final gate's worker when config leaves
+// implement.final.worker unset and the change's pair rating is high. It picks
+// the first phase's first reviewer, because a gate that verifies a high-rated
+// change should build with a reviewer-grade model. It is pure and never reads
+// config or disk.
+func SuggestFinalWorker(
+	cfg config.Config,
+	rating string,
+	roster []PhaseLineup,
+	roles Roles,
+) (FinalWorkerSuggestion, bool) {
+	if strings.TrimSpace(cfg.Implement.Final.Worker) != "" {
+		return FinalWorkerSuggestion{}, false
+	}
+	if rating != string(change.LevelHigh) {
+		return FinalWorkerSuggestion{}, false
+	}
+	worker, ok := firstReviewer(roster, roles)
+	if !ok {
+		return FinalWorkerSuggestion{}, false
+	}
+	return FinalWorkerSuggestion{Worker: worker, Reason: "high-rated change"}, true
+}
+
+// firstReviewer returns the run's first phase reviewer, falling back to the
+// run-wide first reviewer when no roster names a phase.
+func firstReviewer(roster []PhaseLineup, roles Roles) (Role, bool) {
+	if len(roster) > 0 {
+		for _, reviewer := range firstRosterLineup(roster).Reviewers {
+			if !reviewer.IsZero() {
+				return reviewer, true
+			}
+		}
+	}
+	for _, reviewer := range roles.Reviewers {
+		if !reviewer.IsZero() {
+			return reviewer, true
+		}
+	}
+	return Role{}, false
+}
+
 // SuggestCadence proposes a review cadence per phase. A phase starts from its
 // risk's configured entry, high complexity raises it one step, and the defer
 // limit moves the highest-rated change-cadence phases to phase. It is pure and

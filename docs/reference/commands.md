@@ -463,6 +463,9 @@ refuses an unfilled proposal or design and names the sections to fill.
 design refuses to move the status to `designed` while a proposal or design section is empty, a lens section has no
 prose, or `## TODO` holds the starter phase; the status stays put.
 
+Once the TODO validates, design prints the suggested review cadence for each phase, so the planner can read the review
+plan before settling the ratings and phase split.
+
 ```sh
 # Write design.md
 good-vibes design rate-limit-api

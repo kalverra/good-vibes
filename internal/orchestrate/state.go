@@ -586,6 +586,12 @@ type FinalLineup struct {
 	// they fell back to the run's pair, or FinalReviewersFromRun when they
 	// fell back to the run's reviewers.
 	ReviewersFrom string `json:"reviewers_from,omitempty"`
+	// WorkerSource says where Worker came from: FinalWorkerSourceSuggested
+	// when a high-rated change picked it. Empty means config or inheritance
+	// set it.
+	WorkerSource string `json:"worker_source,omitempty"`
+	// WorkerReason explains a suggested worker, such as "high-rated change".
+	WorkerReason string `json:"worker_reason,omitempty"`
 }
 
 // Roles converts the final lineup to a Roles for the lane.
@@ -604,6 +610,8 @@ func (f FinalLineup) Clone() FinalLineup {
 		Reviewers:     append([]Role(nil), f.Reviewers...),
 		MaxRounds:     f.MaxRounds,
 		ReviewersFrom: f.ReviewersFrom,
+		WorkerSource:  f.WorkerSource,
+		WorkerReason:  f.WorkerReason,
 	}
 }
 
