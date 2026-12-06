@@ -9,6 +9,7 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/config"
@@ -112,6 +113,9 @@ type roleForm struct {
 	resultPair  *orchestrate.PairRecord
 
 	width, height int
+	// customizer reports that the start screen is showing the Phase
+	// Customizer table instead of the Launchpad.
+	customizer bool
 	// footerLines is the wrapped height of startHints for the current view.
 	footerLines   int
 	finished      bool
@@ -978,6 +982,8 @@ func (f *roleForm) handleLaunchpadKey(key tea.KeyPressMsg) {
 		if !f.single() && !f.reviewersHidden() {
 			f.removeLastReviewer()
 		}
+	case "p":
+		f.openCustomizer()
 	case "enter", "s", "ctrl+s":
 		f.submit()
 	case "esc", "q", "ctrl+c":
@@ -988,6 +994,10 @@ func (f *roleForm) handleLaunchpadKey(key tea.KeyPressMsg) {
 // handleKey moves the cursor, edits a role, or finishes the form.
 func (f *roleForm) handleKey(key tea.KeyPressMsg) tea.Cmd {
 	if f.launchpad() {
+		if f.customizer {
+			f.handleCustomizerKey(key)
+			return nil
+		}
 		f.handleLaunchpadKey(key)
 		return nil
 	}
@@ -1156,6 +1166,7 @@ func (f *roleForm) editRole(index int) {
 		role = roles.Reviewers[index-1]
 	}
 	f.editor = newRoleEditor(f.opts.catalog, role, index, f.width)
+	f.editor.targetLabel = f.modelPickerTitle(index)
 	if f.scope == scopeRun && (f.runWorkerMixed || f.runReviewersMixed) {
 		f.editor.warning = "This run uses different agents by phase. " +
 			"Confirming applies this worker and reviewer list to every phase."
@@ -1221,6 +1232,9 @@ func (f *roleForm) View(width int) string {
 		return f.editor.View(width)
 	}
 	if len(f.startChoices()) > 0 {
+		if f.customizer {
+			return f.viewCustomizer(width)
+		}
 		return f.viewLaunchpad(width)
 	}
 
@@ -1335,6 +1349,613 @@ func (f *roleForm) viewLaunchpad(width int) string {
 	b.WriteString(f.startHints(content))
 	b.WriteByte('\n')
 	return b.String()
+}
+
+// customizerMaxWidth keeps the phase table compact on wide terminals.
+const customizerMaxWidth = 96
+
+// customizerColumnWidths are the aligned widths of the phase table's cells.
+type customizerColumnWidths struct {
+	num    int
+	phase  int
+	risk   int
+	build  int
+	review int
+}
+
+// total is the full table width, including the cursor marker and cell gaps.
+func (w customizerColumnWidths) total() int {
+	const (
+		markerWidth = 2
+		columnGaps  = 4 * 2
+	)
+	return markerWidth + w.num + w.phase + w.risk + w.build + w.review + columnGaps
+}
+
+// customizerWidths splits the content width across the table columns. The
+// phase and review cells share the room the fixed cells leave, and every cell
+// keeps a readable minimum on narrow terminals.
+func customizerWidths(total int) customizerColumnWidths {
+	const (
+		markerWidth = 2
+		columnGaps  = 4 * 2
+	)
+	available := max(total-markerWidth-columnGaps, 30)
+	num := 2
+	risk := 4
+	build := min(max(available/4, 8), 22)
+	remaining := max(available-num-risk-build, 12)
+	phase := max(remaining/2, 6)
+	review := remaining - phase
+	if review < 6 {
+		review = 6
+		phase = max(remaining-review, 4)
+	}
+	return customizerColumnWidths{num: num, phase: phase, risk: risk, build: build, review: review}
+}
+
+// canCustomize reports whether the start screen has phase rows to show in the
+// Phase Customizer. A single session has neither phase rows nor a gate.
+func (f *roleForm) canCustomize() bool {
+	return len(f.startChoices()) > 0 && !f.single() && f.customizerRowCount() > 0
+}
+
+// openCustomizer switches the start screen to the phase table. It opens on the
+// row the Launchpad was already showing.
+func (f *roleForm) openCustomizer() {
+	if !f.canCustomize() {
+		return
+	}
+	index := f.customizerIndex()
+	f.customizer = true
+	f.errMsg = ""
+	f.selectCustomizerRow(index)
+}
+
+// handleCustomizerKey maps the phase table's keys. The table edits one row at a
+// time; select and return to the Launchpad for run-wide controls.
+func (f *roleForm) handleCustomizerKey(key tea.KeyPressMsg) {
+	switch key.String() {
+	case "up", "k", "shift+tab":
+		f.moveCustomizer(-1)
+	case "down", "j", "tab":
+		f.moveCustomizer(1)
+	case "w":
+		f.openCustomizerEditor(0)
+	case "r":
+		f.openCustomizerEditor(1)
+	case "c":
+		if f.scope == scopePhase {
+			f.cycleCadence()
+		}
+	case "x":
+		f.resetCustomizerRow()
+	case "enter", "s", "ctrl+s":
+		f.submit()
+	case "esc":
+		f.customizer = false
+		f.errMsg = ""
+	case "q", "ctrl+c":
+		f.cancel()
+	}
+}
+
+// customizerPhases is the phase list the table shows. A one-phase start still
+// gets its phase row even when the draft does not plan a lineup per phase.
+func (f *roleForm) customizerPhases() []change.Phase {
+	if f.planning {
+		return f.phases
+	}
+	if f.opts.brief == nil {
+		return nil
+	}
+	phase := f.opts.brief.Phase
+	if phase.Number == 0 && phase.Name == "" {
+		return nil
+	}
+	return []change.Phase{phase}
+}
+
+// customizerRowCount is the phase rows plus the final gate row.
+func (f *roleForm) customizerRowCount() int {
+	count := len(f.customizerPhases())
+	if f.final != nil {
+		count++
+	}
+	return count
+}
+
+// customizerIndex is the selected table row: phases first, then the gate.
+func (f *roleForm) customizerIndex() int {
+	phases := len(f.customizerPhases())
+	if f.final != nil && f.scope == scopeFinal {
+		return phases
+	}
+	if f.planning && f.phase >= 0 && f.phase < phases {
+		return f.phase
+	}
+	return 0
+}
+
+// selectCustomizerRow loads the selected row's lineup into the editor state.
+func (f *roleForm) selectCustomizerRow(index int) {
+	phases := f.customizerPhases()
+	if f.final != nil && index == len(phases) {
+		f.scope = scopeFinal
+		f.syncFinalRoles()
+		return
+	}
+	if index < 0 || index >= len(phases) {
+		return
+	}
+	f.scope = scopePhase
+	if f.planning {
+		f.phase = index
+		f.loadPhase()
+	} else {
+		f.phase = 0
+	}
+}
+
+// moveCustomizer moves the selected row without leaving the table.
+func (f *roleForm) moveCustomizer(delta int) {
+	count := f.customizerRowCount()
+	if count == 0 {
+		return
+	}
+	f.saveCurrent()
+	f.selectCustomizerRow((f.customizerIndex() + delta + count) % count)
+	f.cursor = 0
+	f.errMsg = ""
+}
+
+// openCustomizerEditor opens the model picker for the selected row. It mirrors
+// the Launchpad's provisional first reviewer without falling back to run scope.
+func (f *roleForm) openCustomizerEditor(index int) {
+	roles := f.editingRoles()
+	if index > 0 && len(roles.Reviewers) == 0 {
+		role := f.opts.catalog.DefaultReviewer(roles.Worker)
+		f.editor = newRoleEditor(f.opts.catalog, role, 1, f.width)
+		f.editor.targetLabel = f.modelPickerTitle(index)
+		return
+	}
+	f.editRole(index)
+}
+
+// customizerBaseline is the run-wide lineup a phase inherits. Worker and
+// reviewer values come from the run row; cadence is the value most phases
+// share, so one edited phase does not turn the whole table into overrides.
+func (f *roleForm) customizerBaseline() orchestrate.PhaseLineup {
+	if !f.planning {
+		return f.profileBaseline()
+	}
+	roles := f.roles
+	if f.hasRunRow() {
+		roles = f.runRoles
+	}
+	return orchestrate.PhaseLineup{
+		Worker:    roles.Worker,
+		Reviewers: append([]orchestrate.Role(nil), roles.Reviewers...),
+		Cadence:   f.baselineCadence(),
+	}
+}
+
+// profileBaseline is the selected preset's lineup for a run that does not plan
+// a roster per phase. A resume keeps its saved lineup instead.
+func (f *roleForm) profileBaseline() orchestrate.PhaseLineup {
+	phase := f.currentPhase()
+	if style, ok := f.selectedStyle(); ok && f.opts.resume == nil {
+		if lineup, found := orchestrate.FindLineup(style.Roster, phase.Number); found {
+			return lineup
+		}
+		if !style.Roles.Worker.IsZero() {
+			lineup := style.Roles.ForPhase(phase.Number, phase.Name)
+			if lineup.Cadence == "" {
+				lineup.Cadence = f.defaultCadence()
+			}
+			return lineup
+		}
+	}
+	roles := f.roles
+	return orchestrate.PhaseLineup{
+		Worker:    roles.Worker,
+		Reviewers: append([]orchestrate.Role(nil), roles.Reviewers...),
+		Cadence:   f.effectiveCadence(roles.Cadence),
+	}
+}
+
+// baselineCadence is the cadence most phases share. Ties keep the first phase's
+// value, so the baseline stays stable while a person edits one row.
+func (f *roleForm) baselineCadence() string {
+	if !f.planning {
+		return f.effectiveCadence(f.roles.Cadence)
+	}
+	counts := make(map[string]int, len(f.phases))
+	order := make([]string, 0, len(f.phases))
+	for _, phase := range f.phases {
+		cadence := f.defaultCadence()
+		if lineup, ok := orchestrate.FindLineup(f.roster, phase.Number); ok {
+			cadence = f.effectiveCadence(lineup.Cadence)
+		}
+		if _, seen := counts[cadence]; !seen {
+			order = append(order, cadence)
+		}
+		counts[cadence]++
+	}
+	best := ""
+	for _, cadence := range order {
+		if best == "" || counts[cadence] > counts[best] {
+			best = cadence
+		}
+	}
+	if best == "" {
+		return f.defaultCadence()
+	}
+	return best
+}
+
+// customizerFinalBaseline is the gate's planned lineup before a person's
+// edits. The fresh draft replans it from the current phase roster, so a phase
+// override can also move the gate's fallback agents.
+func (f *roleForm) customizerFinalBaseline() *orchestrate.FinalLineup {
+	if f.final == nil {
+		return nil
+	}
+	if f.opts.resume != nil && f.opts.plan != nil && f.opts.plan.Final != nil {
+		final := f.opts.plan.Final.Clone()
+		return &final
+	}
+	choice, ok := f.selectedStyle()
+	if !ok || f.draft == nil {
+		return nil
+	}
+	d := orchestrate.NewDraft(choice, f.phases)
+	if f.planning {
+		for _, lineup := range f.draft.Roster() {
+			d.SetPhase(lineup)
+		}
+	} else if phase := f.currentPhase(); phase.Number > 0 {
+		d.SetPhase(f.roles.ForPhase(phase.Number, phase.Name))
+	}
+	d.SetTeams(f.draft.Teams())
+	return d.Final()
+}
+
+// effectiveCadence is a phase's cadence with its default filled in.
+func (f *roleForm) effectiveCadence(cadence string) string {
+	if cadence == "" {
+		return f.defaultCadence()
+	}
+	return cadence
+}
+
+// resetCustomizerRow restores the selected row to the run-wide baseline.
+func (f *roleForm) resetCustomizerRow() {
+	if f.draft == nil {
+		return
+	}
+	base := f.customizerBaseline()
+	if f.scope == scopeFinal {
+		if f.final == nil {
+			return
+		}
+		if planned := f.customizerFinalBaseline(); planned != nil {
+			base = orchestrate.PhaseLineup{
+				Worker:    planned.Worker,
+				Reviewers: planned.Reviewers,
+			}
+		}
+		f.draft.SetFinal(base.Worker, base.Reviewers, false)
+		f.syncFromDraft()
+		f.syncFinalRoles()
+		f.errMsg = ""
+		return
+	}
+	phase := f.currentPhase()
+	lineup := base
+	lineup.Phase = phase.Number
+	lineup.PhaseName = phase.Name
+	lineup.Profile = ""
+	f.draft.SetPhase(lineup)
+	f.syncFromDraft()
+	if f.planning {
+		f.loadPhase()
+	} else {
+		f.roles = orchestrate.Roles{
+			Worker:    base.Worker,
+			Reviewers: append([]orchestrate.Role(nil), base.Reviewers...),
+			Cadence:   base.Cadence,
+			MaxRounds: f.currentMaxRounds(),
+		}
+	}
+	f.errMsg = ""
+}
+
+// viewCustomizer renders the Phase Customizer: a header, the aligned phase
+// table, a two-line context note, and the table's keys.
+func (f *roleForm) viewCustomizer(width int) string {
+	content := contentWidth(width, customizerMaxWidth)
+	widths := customizerWidths(content)
+	f.footerLines = 1
+
+	var b strings.Builder
+	b.WriteString(f.renderHeader(content))
+	b.WriteString("\n\n")
+	b.WriteString(f.renderCustomizerTable(widths))
+	b.WriteByte('\n')
+	if context := f.renderCustomizerContext(widths); context != "" {
+		b.WriteString(context)
+		b.WriteByte('\n')
+	}
+	if f.errMsg != "" {
+		b.WriteString("\n")
+		b.WriteString(failStyle.Render("  " + f.errMsg))
+		b.WriteByte('\n')
+	}
+	if f.discoveryNote != "" {
+		b.WriteString("\n")
+		b.WriteString(subtleStyle.Render("  " + f.discoveryNote))
+		b.WriteByte('\n')
+	}
+	b.WriteByte('\n')
+	b.WriteString(f.customizerHints(content))
+	b.WriteByte('\n')
+	return b.String()
+}
+
+// renderCustomizerTable draws the column header, one line per phase, a divider,
+// and the final gate row when the gate is on.
+func (f *roleForm) renderCustomizerTable(widths customizerColumnWidths) string {
+	phases := f.customizerPhases()
+	selected := f.customizerIndex()
+	lines := make([]string, 0, len(phases)+3)
+	lines = append(lines, customizerHeader(widths))
+	for i, phase := range phases {
+		lines = append(lines, f.customizerPhaseRow(phase, i == selected, widths))
+	}
+	if f.final != nil {
+		lines = append(lines, subtleStyle.Render(strings.Repeat("─", widths.total())))
+		lines = append(lines, f.customizerFinalRow(selected == len(phases), widths))
+	}
+	return strings.Join(lines, "\n")
+}
+
+// customizerHeader is the table's column labels.
+func customizerHeader(widths customizerColumnWidths) string {
+	return "  " + strings.Join([]string{
+		padCell(labelStyle.Render("#"), widths.num),
+		padCell(labelStyle.Render("PHASE"), widths.phase),
+		padCell(labelStyle.Render("RISK"), widths.risk),
+		padCell(labelStyle.Render("BUILD"), widths.build),
+		padCell(labelStyle.Render("REVIEW"), widths.review),
+	}, "  ")
+}
+
+// customizerPhaseRow draws one phase with muted default cells and accented
+// per-phase overrides.
+func (f *roleForm) customizerPhaseRow(
+	phase change.Phase,
+	selected bool,
+	widths customizerColumnWidths,
+) string {
+	marker := "  "
+	if selected {
+		marker = selectedStyle.Render("▸ ")
+	}
+	nameStyle := valueStyle
+	if selected {
+		nameStyle = selectedStyle
+	}
+	lineup, _ := f.savedLineup(phase)
+	base := f.customizerBaseline()
+	return marker + strings.Join([]string{
+		padCell(subtleStyle.Render(strconv.Itoa(phase.Number)), widths.num),
+		padCell(nameStyle.Render(fit(phase.Name, widths.phase)), widths.phase),
+		padCell(customizerRiskCell(phase.Ratings().Risk, widths.risk), widths.risk),
+		padCell(f.customizerBuildCell(lineup.Worker, base.Worker, widths.build), widths.build),
+		padCell(f.customizerReviewCell(lineup, base, widths.review), widths.review),
+	}, "  ")
+}
+
+// customizerFinalRow draws the gate after a divider. Its default is the
+// planned gate, not the gate as edited.
+func (f *roleForm) customizerFinalRow(selected bool, widths customizerColumnWidths) string {
+	marker := "  "
+	if selected {
+		marker = selectedStyle.Render("▸ ")
+	}
+	nameStyle := valueStyle
+	if selected {
+		nameStyle = selectedStyle
+	}
+	return marker + strings.Join([]string{
+		padCell(subtleStyle.Render("─"), widths.num),
+		padCell(nameStyle.Render(fit("Final gate", widths.phase)), widths.phase),
+		padCell("", widths.risk),
+		padCell(f.customizerFinalBuildCell(widths.build), widths.build),
+		padCell(f.customizerFinalReviewCell(widths.review), widths.review),
+	}, "  ")
+}
+
+// savedLineup is the lineup a row currently carries.
+func (f *roleForm) savedLineup(phase change.Phase) (orchestrate.PhaseLineup, bool) {
+	if f.planning {
+		return orchestrate.FindLineup(f.roster, phase.Number)
+	}
+	return orchestrate.PhaseLineup{
+		Phase:     phase.Number,
+		PhaseName: phase.Name,
+		Worker:    f.roles.Worker,
+		Reviewers: append([]orchestrate.Role(nil), f.roles.Reviewers...),
+		Cadence:   f.effectiveCadence(f.roles.Cadence),
+	}, true
+}
+
+// customizerRiskCell colors the phase's risk level, leaving low risk quiet.
+func customizerRiskCell(level change.Level, width int) string {
+	if level == "" {
+		return ""
+	}
+	return riskStyle(level).Render(fit(level.Badge(), width))
+}
+
+// customizerBuildCell says "default" when the worker matches the run baseline
+// and shows the concrete worker with an override marker otherwise.
+func (f *roleForm) customizerBuildCell(worker, base orchestrate.Role, width int) string {
+	if worker == base {
+		return subtleStyle.Render(fit("default", width))
+	}
+	identity := f.roleIdentity(worker)
+	if identity == "" {
+		identity = "none"
+	}
+	marker := ""
+	if width > 2 {
+		identity = fit(identity, width-2)
+		marker = " *"
+	}
+	return accentStyle.Render(identity + marker)
+}
+
+// customizerReviewCell says "default" when the reviewer list and cadence match
+// the run baseline. No reviewers warns because nothing reviews the phase.
+func (f *roleForm) customizerReviewCell(
+	lineup, base orchestrate.PhaseLineup,
+	width int,
+) string {
+	if len(lineup.Reviewers) == 0 {
+		return warnStyle.Render(fit("no review", width))
+	}
+	cadence := f.effectiveCadence(lineup.Cadence)
+	baseCadence := f.effectiveCadence(base.Cadence)
+	if cadence == baseCadence && slices.Equal(lineup.Reviewers, base.Reviewers) {
+		return subtleStyle.Render(fit("default", width))
+	}
+	text := ansi.Strip(f.rolePills(lineup.Reviewers))
+	if cadence != baseCadence {
+		text += " · " + cadenceDisplay(cadence)
+	}
+	marker := ""
+	if width > 2 {
+		text = fit(text, width-2)
+		marker = " *"
+	}
+	return accentStyle.Render(text + marker)
+}
+
+// customizerFinalBuildCell compares the gate's worker with its planned worker.
+func (f *roleForm) customizerFinalBuildCell(width int) string {
+	if f.final == nil {
+		return ""
+	}
+	base := f.customizerFinalBaseline()
+	if base != nil && f.final.Worker == base.Worker {
+		return subtleStyle.Render(fit("default", width))
+	}
+	identity := f.roleIdentity(f.final.Worker)
+	if identity == "" {
+		identity = "none"
+	}
+	marker := ""
+	if width > 2 {
+		identity = fit(identity, width-2)
+		marker = " *"
+	}
+	return accentStyle.Render(identity + marker)
+}
+
+// customizerFinalReviewCell compares the gate's reviewers with its planned
+// reviewers. An empty gate warns instead of claiming a review.
+func (f *roleForm) customizerFinalReviewCell(width int) string {
+	if f.final == nil {
+		return ""
+	}
+	if len(f.final.Reviewers) == 0 {
+		return warnStyle.Render(fit("no review", width))
+	}
+	base := f.customizerFinalBaseline()
+	if base != nil && slices.Equal(f.final.Reviewers, base.Reviewers) {
+		return subtleStyle.Render(fit("default", width))
+	}
+	text := ansi.Strip(f.rolePills(f.final.Reviewers))
+	marker := ""
+	if width > 2 {
+		text = fit(text, width-2)
+		marker = " *"
+	}
+	return accentStyle.Render(text + marker)
+}
+
+// renderCustomizerContext draws the two-line note for the selected row.
+func (f *roleForm) renderCustomizerContext(widths customizerColumnWidths) string {
+	phases := f.customizerPhases()
+	index := f.customizerIndex()
+	if f.final != nil && index == len(phases) {
+		return f.renderCustomizerFinalContext(widths.total())
+	}
+	if index < 0 || index >= len(phases) {
+		return ""
+	}
+	phase := phases[index]
+	done, total := phaseCounts(phase)
+	line := fmt.Sprintf("%d/%d tasks", done, total)
+	if badges := ratingBadges(phase.Ratings()); badges != "" {
+		line += " · " + badges
+	}
+	reason := trimRatingReason(phase.RiskReason)
+	if reason == "" {
+		reason = trimRatingReason(phase.ComplexityReason)
+	}
+	if reason != "" {
+		line += " · " + reason
+	}
+	lines := []string{fit(subtleStyle.Render("  "+line), widths.total())}
+	next := taskText(phase.Tasks, f.nextTaskLine(phase))
+	switch {
+	case next != "":
+		lines = append(lines, "  "+selectedStyle.Render("[ ] "+fit(next, widths.total()-6)))
+	case total > 0:
+		lines = append(lines, "  "+okStyle.Render("all tasks done"))
+	default:
+		lines = append(lines, subtleStyle.Render("  no tasks"))
+	}
+	return strings.Join(lines, "\n")
+}
+
+// renderCustomizerFinalContext describes the selected final gate.
+func (f *roleForm) renderCustomizerFinalContext(width int) string {
+	if f.final == nil {
+		return ""
+	}
+	source := "reviewers set for the gate"
+	switch f.final.ReviewersFrom {
+	case orchestrate.FinalReviewersFromRun:
+		source = "reviewers from run"
+	case orchestrate.FinalReviewersFromPair:
+		source = "reviewers from pair"
+	}
+	line := "Final gate · " + source
+	if note := orchestrate.FinalWorkerNote(f.final); note != "" {
+		line += " · " + note
+	}
+	second := "verify runs after the last phase"
+	if !f.hasFinalReviewers() {
+		second = "no reviewers · verify still runs"
+	}
+	return fit(subtleStyle.Render("  "+line), width) + "\n" + fit(subtleStyle.Render("  "+second), width)
+}
+
+// customizerHints is the phase table's plain key footer.
+func (f *roleForm) customizerHints(width int) string {
+	return renderFooterHints([]KeyHelp{
+		{Key: "↑/↓", Action: "row"},
+		{Key: "w", Action: "worker"},
+		{Key: "r", Action: "reviewer"},
+		{Key: "c", Action: "cadence"},
+		{Key: "x", Action: "reset"},
+		{Key: "s", Action: "start"},
+		{Key: "esc", Action: "done"},
+	}, width)
 }
 
 // launchpadRoles is the lineup the Launchpad's worker and reviewer rows show.
@@ -1761,9 +2382,32 @@ func (f *roleForm) openLaunchpadEditor(index int) {
 	if index > 0 && len(roles.Reviewers) == 0 {
 		role := f.opts.catalog.DefaultReviewer(roles.Worker)
 		f.editor = newRoleEditor(f.opts.catalog, role, 1, f.width)
+		f.editor.targetLabel = f.modelPickerTitle(index)
 		return
 	}
 	f.editRole(index)
+}
+
+// modelPickerTitle names the slot the model picker edits, including the phase
+// or gate it belongs to.
+func (f *roleForm) modelPickerTitle(index int) string {
+	role := "Worker"
+	if index > 0 {
+		role = "Reviewer"
+	}
+	switch {
+	case f.single():
+		return "Harness"
+	case f.scope == scopeFinal:
+		return role + " (Final gate)"
+	case f.scope == scopeRun:
+		return role + " (all phases)"
+	case f.planning && f.scope == scopePhase:
+		phase := f.currentPhase()
+		return role + " (" + PhaseLabel(phase.Number, phase.Name) + ")"
+	default:
+		return role
+	}
 }
 
 // renderAgentConfig draws the worker/harness and reviewer cards.
@@ -1918,6 +2562,9 @@ func (f *roleForm) startHints(width int) string {
 	}
 	if f.showTeams() {
 		pairs = append(pairs, KeyHelp{Key: "t", Action: "teams"})
+	}
+	if f.canCustomize() {
+		pairs = append(pairs, KeyHelp{Key: "p", Action: "phases"})
 	}
 	pairs = append(pairs, KeyHelp{Key: "esc", Action: "cancel"})
 	room := width - lipgloss.Width(primary) - 2
@@ -2338,12 +2985,20 @@ func renderPhaseRatingLine(b *strings.Builder, label string, level change.Level,
 	}
 	levelStyled := ratingStyle(level).Render(string(level))
 	line := subtleStyle.Render("  "+label+": ") + levelStyled
-	trimmed := strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(reason), "("), ")"))
-	if trimmed != "" {
+	if trimmed := trimRatingReason(reason); trimmed != "" {
 		line += subtleStyle.Render(" — " + trimmed)
 	}
 	b.WriteString(fit(line, width))
 	b.WriteByte('\n')
+}
+
+// trimRatingReason strips the parentheses a ratings line keeps around its
+// reason, and any surrounding whitespace.
+func trimRatingReason(reason string) string {
+	reason = strings.TrimSpace(reason)
+	reason = strings.TrimPrefix(reason, "(")
+	reason = strings.TrimSuffix(reason, ")")
+	return strings.TrimSpace(reason)
 }
 
 // phasePills names who builds a phase and when it is reviewed:
@@ -2693,20 +3348,22 @@ func hint(key, action string) string {
 
 // roleEditor edits one role's harness and exact model.
 type roleEditor struct {
-	catalog   Catalog
-	target    int
-	role      orchestrate.Role
-	harnesses []HarnessChoice
-	harness   int
-	models    []ModelChoice
-	model     int
-	focus     int // 0 harness, 1 model
-	custom    bool
-	input     textinput.Model
-	width     int
-	height    int
-	done      bool
-	canceled  bool
+	catalog Catalog
+	target  int
+	// targetLabel names the phase, gate, or run-wide slot this picker edits.
+	targetLabel string
+	role        orchestrate.Role
+	harnesses   []HarnessChoice
+	harness     int
+	models      []ModelChoice
+	model       int
+	focus       int // 0 harness, 1 model
+	custom      bool
+	input       textinput.Model
+	width       int
+	height      int
+	done        bool
+	canceled    bool
 	// warning explains a mixed run lineup before a person confirms an edit.
 	warning string
 }
@@ -2776,8 +3433,9 @@ func (e *roleEditor) rebuildModels() {
 	}
 }
 
-// modelChoiceLabel renders one menu row with the concrete model name. The
-// catalog names the model when the attached price or quality source did not.
+// modelChoiceLabel renders one menu row's model name. The catalog names the
+// model when the attached price or quality source did not. The provider lives in
+// its own column, so the name carries no provider tag.
 func (e *roleEditor) modelChoiceLabel(choice ModelChoice) string {
 	if choice.Model == "" || choice.Model == "custom" {
 		return choice.Label
@@ -2786,7 +3444,130 @@ func (e *roleEditor) modelChoiceLabel(choice ModelChoice) string {
 	if name == "" {
 		name = e.catalog.NameFor(e.harnesses[e.harness].Name, choice.Model)
 	}
+	label := styledModelName(choice.Model, name)
+	if parseModelID(choice.Model).Kind == "routers" {
+		label += " " + kindTag("router")
+	}
+	return label
+}
+
+// modelChoiceCompactLabel is the narrow fallback: provider and model together
+// in the single name column.
+func (e *roleEditor) modelChoiceCompactLabel(choice ModelChoice) string {
+	if choice.Model == "" || choice.Model == "custom" {
+		return choice.Label
+	}
+	name := choice.Name
+	if name == "" {
+		name = e.catalog.NameFor(e.harnesses[e.harness].Name, choice.Model)
+	}
 	return styledModelNamed(choice.Model, name)
+}
+
+// modelTableWidths are the aligned model picker columns. ok is false when the
+// model name would be too narrow to read, so the picker uses its compact row.
+type modelTableWidths struct {
+	model    int
+	provider int
+	cost     int
+	iq       int
+	speed    int
+	ok       bool
+}
+
+// modelPickerWidths splits the editor width across the model table. The four
+// stat columns keep fixed widths so every row lines up.
+func modelPickerWidths(total int) modelTableWidths {
+	const (
+		markerWidth  = 2
+		columnGap    = 2
+		providerCol  = 14
+		costCol      = 16
+		iqCol        = 8
+		speedCol     = 9
+		fixedColumns = providerCol + costCol + iqCol + speedCol + 4*columnGap
+	)
+	modelWidth := total - markerWidth - fixedColumns
+	return modelTableWidths{
+		model:    modelWidth,
+		provider: providerCol,
+		cost:     costCol,
+		iq:       iqCol,
+		speed:    speedCol,
+		ok:       modelWidth >= 12,
+	}
+}
+
+// pickerCells is one model's table cells: name, provider, cost, IQ, and speed.
+func (e *roleEditor) pickerCells(choice ModelChoice) (label, provider, cost, iq, speed string) {
+	label = e.modelChoiceLabel(choice)
+	modelID := choice.Model
+	price := choice.Price
+	score := choice.Quality
+	if choice.Model == "custom" && e.role.Model != "" && !e.hasModel(e.role.Model) {
+		modelID = e.role.Model
+		label = "custom model…  " + styledModelName(
+			modelID,
+			e.catalog.NameFor(e.harnesses[e.harness].Name, modelID),
+		)
+		if priced, ok := e.catalog.PriceFor(e.role); ok {
+			price = &priced
+		}
+		if scored, ok := e.catalog.QualityFor(e.role); ok {
+			score = &scored
+		}
+	}
+	provider = modelProvider(modelID)
+	switch {
+	case price != nil:
+		cost = price.Compact()
+	case score != nil && score.Price != nil:
+		cost = score.Price.Compact()
+	}
+	if score != nil {
+		iq = score.IntelligenceLabel()
+		speed = score.SpeedLabel()
+	}
+	return label, provider, cost, iq, speed
+}
+
+// modelTableHeader labels the aligned model picker columns.
+func (e *roleEditor) modelTableHeader(widths modelTableWidths) string {
+	modelLabel := e.columnLabel("MODEL", e.focus == 1)
+	return "  " + strings.Join([]string{
+		padCell(modelLabel, widths.model),
+		padCell(labelStyle.Render("PROVIDER"), widths.provider),
+		padCell(labelStyle.Render("COST (in/out)"), widths.cost),
+		padCell(labelStyle.Render("IQ"), widths.iq),
+		padCell(labelStyle.Render("SPEED"), widths.speed),
+	}, "  ")
+}
+
+// modelTableRow renders one model across the aligned columns.
+func (e *roleEditor) modelTableRow(
+	choice ModelChoice,
+	selected bool,
+	widths modelTableWidths,
+) string {
+	label, provider, cost, iq, speed := e.pickerCells(choice)
+	marker := "  "
+	if selected {
+		marker = "▸ "
+	}
+	nameStyle := subtleStyle
+	switch {
+	case selected:
+		nameStyle = selectedStyle
+	case e.focus == 1:
+		nameStyle = valueStyle
+	}
+	return marker + strings.Join([]string{
+		padCell(nameStyle.Render(fit(label, widths.model)), widths.model),
+		padCell(subtleStyle.Render(fit(provider, widths.provider)), widths.provider),
+		padCell(subtleStyle.Render(fit(cost, widths.cost)), widths.cost),
+		padCell(subtleStyle.Render(fit(iq, widths.iq)), widths.iq),
+		padCell(subtleStyle.Render(fit(speed, widths.speed)), widths.speed),
+	}, "  ")
 }
 
 // hasModel reports whether a model id is in the configured list.
@@ -3029,17 +3810,13 @@ func (e *roleEditor) selectHarness(index int) {
 	e.rebuildModels()
 }
 
-// View renders the harness and model lists.
+// View renders the harness and model lists as one aligned model picker.
 func (e *roleEditor) View(width int) string {
 	if width < 40 {
 		width = 40
 	}
 	var b strings.Builder
-	title := "Worker"
-	if e.target > 0 {
-		title = fmt.Sprintf("Reviewer %d", e.target)
-	}
-	b.WriteString(titleStyle.Render("Edit " + title))
+	b.WriteString(titleStyle.Render("Select " + e.heading()))
 	b.WriteByte('\n')
 	b.WriteString(subtleStyle.Render("Tab switches columns · enter chooses · esc back"))
 	b.WriteString("\n\n")
@@ -3065,7 +3842,7 @@ func (e *roleEditor) View(width int) string {
 			subtleStyle.Render(fmt.Sprintf("  ↓ %d more", len(e.harnesses)-end)),
 		)
 	}
-	b.WriteString(e.columnLabel("Harness", e.focus == 0))
+	b.WriteString(e.columnLabel("HARNESS", e.focus == 0))
 	b.WriteByte('\n')
 	b.WriteString(strings.Join(harnessLines, "\n"))
 	b.WriteByte('\n')
@@ -3073,6 +3850,7 @@ func (e *roleEditor) View(width int) string {
 
 	modelLines := make([]string, 0, len(e.models))
 	start, end = windowRange(len(e.models), e.model, e.listRows())
+	widths := modelPickerWidths(width)
 	showQuality := e.catalog.HasQuality()
 	showPrice := e.catalog.HasPrices()
 	if start > 0 {
@@ -3080,18 +3858,18 @@ func (e *roleEditor) View(width int) string {
 	}
 	for i := start; i < end; i++ {
 		choice := e.models[i]
-		label := e.modelChoiceLabel(choice)
-		if choice.Model == "custom" && e.role.Model != "" && !e.hasModel(e.role.Model) {
-			label = "custom model…  " + styledModelNamed(
-				e.role.Model,
-				e.catalog.NameFor(e.harnesses[e.harness].Name, e.role.Model),
-			)
+		if widths.ok {
+			modelLines = append(modelLines, e.modelTableRow(choice, i == e.model, widths))
+			continue
 		}
 		modelLines = append(
 			modelLines,
 			e.row(
 				i == e.model,
-				modelRowLabel(label, choice.Price, choice.Quality, width-4, showQuality, showPrice),
+				modelRowLabel(
+					e.modelChoiceCompactLabel(choice),
+					choice.Price, choice.Quality, width-4, showQuality, showPrice,
+				),
 				e.focus == 1,
 			),
 		)
@@ -3102,7 +3880,11 @@ func (e *roleEditor) View(width int) string {
 			subtleStyle.Render(fmt.Sprintf("  ↓ %d more", len(e.models)-end)),
 		)
 	}
-	b.WriteString(e.columnLabel("Model", e.focus == 1))
+	if widths.ok {
+		b.WriteString(e.modelTableHeader(widths))
+	} else {
+		b.WriteString(e.columnLabel("MODEL", e.focus == 1))
+	}
 	b.WriteByte('\n')
 	b.WriteString(strings.Join(modelLines, "\n"))
 	b.WriteByte('\n')
@@ -3147,19 +3929,27 @@ func (e *roleEditor) View(width int) string {
 	}
 
 	b.WriteByte('\n')
-	b.WriteString(hint("↑/↓", "move"))
-	b.WriteString(hintStyle.Render("  ·  "))
-	b.WriteString(hint("pgup/pgdn", "page"))
-	b.WriteString(hintStyle.Render("  ·  "))
-	b.WriteString(hint("tab", "switch column"))
-	b.WriteString(hintStyle.Render("  ·  "))
-	b.WriteString(hint("enter", "choose"))
-	b.WriteString(hintStyle.Render("  ·  "))
-	b.WriteString(hint("c", "custom model"))
-	b.WriteString(hintStyle.Render("  ·  "))
-	b.WriteString(hint("esc", "back"))
+	b.WriteString(renderFooterHints([]KeyHelp{
+		{Key: "↑/↓", Action: "move"},
+		{Key: "pgup/pgdn", Action: "page"},
+		{Key: "tab", Action: "switch column"},
+		{Key: "enter", Action: "choose"},
+		{Key: "c", Action: "custom model"},
+		{Key: "esc", Action: "back"},
+	}, width))
 	b.WriteByte('\n')
 	return b.String()
+}
+
+// heading names the slot the picker edits.
+func (e *roleEditor) heading() string {
+	if e.targetLabel != "" {
+		return e.targetLabel
+	}
+	if e.target > 0 {
+		return fmt.Sprintf("Reviewer %d", e.target)
+	}
+	return "Worker"
 }
 
 // renderQuality draws the selected model's Artificial Analysis data. It says

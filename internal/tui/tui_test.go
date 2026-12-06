@@ -1452,6 +1452,209 @@ func TestRoleFormLaunchpadFooter(t *testing.T) {
 	assert.NotContains(t, footer, "teams")
 }
 
+func TestRoleFormPhaseCustomizerTable(t *testing.T) {
+	t.Parallel()
+	form := newRoleForm(formOptions{
+		catalog: testCatalog(),
+		change:  "rate-limit-api",
+		mode:    "careful",
+		start:   testFinalStartPlan(t, testRoles(), nil),
+		brief:   rosterBrief(),
+	})
+	require.True(t, form.canCustomize())
+	require.Contains(t, plain(form.View(100)), "p phases")
+
+	form.Update(press('p', "p"))
+	require.True(t, form.customizer)
+
+	view := plain(form.View(100))
+	assert.Contains(t, view, "PHASE")
+	assert.Contains(t, view, "RISK")
+	assert.Contains(t, view, "BUILD")
+	assert.Contains(t, view, "REVIEW")
+	assert.Contains(t, view, "Phase 1: Storage")
+	assert.Contains(t, view, "Phase 2: API")
+	assert.Contains(t, view, "Final gate")
+	assert.Contains(t, view, "default", "untouched rows stay quiet")
+	assert.Contains(t, view, "0/2 tasks", "the context footer names the selected phase")
+	assert.Contains(t, view, "[ ] Store the row")
+	for _, width := range []int{80, 100, 180} {
+		for line := range strings.SplitSeq(plain(form.View(width)), "\n") {
+			assert.LessOrEqual(t, ansi.StringWidth(line), width, "no line may overflow %d: %q", width, line)
+		}
+	}
+
+	// Esc returns to the Launchpad rather than ending the picker.
+	form.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+	assert.False(t, form.customizer)
+	assert.False(t, form.finished)
+	assert.Contains(t, plain(form.View(100)), "Next up")
+}
+
+func TestRoleFormPhaseCustomizerOverridesAndResets(t *testing.T) {
+	t.Parallel()
+	form := newRoleForm(formOptions{
+		catalog: testCatalog(),
+		change:  "rate-limit-api",
+		start:   planStart(1),
+		brief:   rosterBrief(),
+	})
+	form.Update(press('p', "p"))
+	form.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+	require.Equal(t, scopePhase, form.scope)
+	require.Equal(t, 1, form.phase)
+
+	form.setRole(0, orchestrate.Role{Harness: "opencode", Model: "edited"})
+	view := plain(form.View(96))
+	assert.Contains(t, view, "opencode · edited *", "a phase override is marked")
+	lineup, _ := orchestrate.FindLineup(form.roster, 2)
+	assert.Equal(t, "edited", lineup.Worker.Model)
+
+	form.Update(press('x', "x"))
+	view = plain(form.View(96))
+	assert.NotContains(t, view, "edited", "reset restores the run-wide worker")
+	lineup, _ = orchestrate.FindLineup(form.roster, 2)
+	assert.Equal(t, testRoles().Worker, lineup.Worker)
+
+	// The cadence key edits the selected phase and shows the new value.
+	form.Update(press('c', "c"))
+	assert.Equal(t, config.CadencePhase, form.roles.Cadence)
+	view = plain(form.View(96))
+	assert.Contains(t, view, "every phase *")
+	form.Update(press('x', "x"))
+	lineup, _ = orchestrate.FindLineup(form.roster, 2)
+	assert.Equal(t, config.CadenceChange, lineup.Cadence, "reset restores the common cadence")
+}
+
+func TestRoleFormPhaseCustomizerGateRow(t *testing.T) {
+	t.Parallel()
+	form := newRoleForm(formOptions{
+		catalog: testCatalog(),
+		change:  "rate-limit-api",
+		start:   testFinalStartPlan(t, testRoles(), nil),
+		brief:   rosterBrief(),
+	})
+	form.Update(press('p', "p"))
+	form.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+	form.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+	require.Equal(t, scopeFinal, form.scope)
+	require.NotNil(t, form.final)
+
+	form.setRole(1, orchestrate.Role{Harness: "opencode", Tier: "mid"})
+	view := plain(form.View(96))
+	assert.Contains(t, view, "opencode · gpt-5 *", "an edited gate reviewer is marked")
+	assert.Contains(t, view, "Final gate ·", "the context footer explains the gate")
+
+	form.Update(press('x', "x"))
+	view = plain(form.View(96))
+	assert.NotContains(t, view, "opencode · gpt-5", "reset returns the gate to its planned reviewers")
+	require.Len(t, form.final.Reviewers, 1)
+	assert.Equal(t, testRoles().Reviewers[0], form.final.Reviewers[0])
+}
+
+func TestRoleFormPhaseCustomizerOnePhase(t *testing.T) {
+	t.Parallel()
+	phases := rosterPhases()[:1]
+	brief := &implement.Brief{
+		Phase:  phases[0],
+		Next:   phases[0].Tasks[0],
+		Phases: phases,
+		Total:  2,
+	}
+	form := newRoleForm(formOptions{
+		catalog: testCatalog(),
+		change:  "rate-limit-api",
+		start:   planStart(1),
+		brief:   brief,
+	})
+	require.False(t, form.planning)
+	require.True(t, form.canCustomize())
+
+	form.Update(press('p', "p"))
+	view := plain(form.View(100))
+	assert.Contains(t, view, "Phase 1: Storage")
+	assert.NotContains(t, view, "Phase 2: API")
+
+	form.setRole(0, orchestrate.Role{Harness: "opencode", Model: "edited"})
+	view = plain(form.View(100))
+	assert.Contains(t, view, "opencode · edited *")
+
+	form.Update(press('x', "x"))
+	view = plain(form.View(100))
+	assert.NotContains(t, view, "edited")
+	assert.Equal(t, testRoles().Worker, form.roles.Worker, "reset restores the preset's worker")
+}
+
+func TestRoleFormPhaseCustomizerOpensPickerForSelectedRow(t *testing.T) {
+	t.Parallel()
+	form := newRoleForm(formOptions{
+		catalog: testCatalog(),
+		change:  "rate-limit-api",
+		start:   testFinalStartPlan(t, testRoles(), nil),
+		brief:   rosterBrief(),
+	})
+	form.Update(press('p', "p"))
+	form.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+	form.Update(press('w', "w"))
+	require.NotNil(t, form.editor)
+	assert.Contains(t, form.editor.heading(), "Phase 2: API")
+
+	form.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+	require.Nil(t, form.editor)
+
+	form.Update(press('r', "r"))
+	require.NotNil(t, form.editor)
+	assert.Contains(t, form.editor.heading(), "Reviewer (Phase 2: API)")
+	form.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+
+	// s starts the run from the table.
+	form.Update(press('s', "s"))
+	require.True(t, form.finished)
+	require.NotNil(t, form.result)
+}
+
+func TestRoleEditorAlignedModelTable(t *testing.T) {
+	t.Parallel()
+	catalog := Catalog{Harnesses: []HarnessChoice{{
+		Name: "opencode",
+		Models: []ModelChoice{
+			{Label: "glm", Model: "fireworks-ai/accounts/fireworks/models/glm-5p3"},
+		},
+	}}}
+	catalog = catalog.WithPrices(pricing.New(map[string]map[string]pricing.Price{
+		"fireworks-ai": {
+			"accounts/fireworks/models/glm-5p3": {Input: 1.4, Output: 4.4},
+		},
+	}))
+	catalog = catalog.WithQuality(quality.New([]quality.Score{{
+		Name:                  "GLM-5.3 (Max)",
+		Slug:                  "glm-5-3",
+		Creator:               "z-ai",
+		Evaluations:           map[string]float64{"artificial_analysis_intelligence_index": 31.7},
+		OutputTokensPerSecond: new(80.0),
+	}}))
+	editor := newRoleEditor(catalog, orchestrate.Role{
+		Harness: "opencode", Model: "fireworks-ai/accounts/fireworks/models/glm-5p3",
+	}, 1, 100)
+	editor.targetLabel = "Reviewer (Phase 2: API)"
+
+	view := plain(editor.View(100))
+	assert.Contains(t, view, "Select Reviewer (Phase 2: API)")
+	for _, header := range []string{"MODEL", "PROVIDER", "COST (in/out)", "IQ", "SPEED"} {
+		assert.Contains(t, view, header)
+	}
+	assert.Contains(t, view, "fireworks-ai")
+	assert.Contains(t, view, "GLM-5.3 (Max)")
+	assert.Contains(t, view, "$1.40/$4.40")
+	assert.Contains(t, view, "IQ 31.7")
+	assert.Contains(t, view, "80 t/s")
+	for _, width := range []int{80, 100} {
+		for line := range strings.SplitSeq(plain(editor.View(width)), "\n") {
+			assert.LessOrEqual(t, ansi.StringWidth(line), width, "no line may overflow %d: %q", width, line)
+		}
+	}
+}
+
 // rosterPhases is a two-phase TODO for roster tests.
 func rosterPhases() []change.Phase {
 	return []change.Phase{
@@ -6194,7 +6397,8 @@ func TestRoleEditorTagsModelSourceAndKind(t *testing.T) {
 	editor.Update(tea.KeyPressMsg{Code: tea.KeyDown})
 
 	view := plain(editor.View(100))
-	assert.Contains(t, view, "[fireworks-ai] glm-5p3")
+	assert.Contains(t, view, "glm-5p3")
+	assert.Contains(t, view, "fireworks-ai", "the provider gets its own column")
 	assert.Contains(t, view, "[router]")
 	assert.Contains(t, view, "sonnet")
 	assert.Contains(t, view, "id fireworks-ai/accounts/fireworks/models/glm-5p3")

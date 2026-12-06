@@ -127,7 +127,8 @@ func TestModelMenuShowsConcreteNamesWithoutTierBadge(t *testing.T) {
 
 	editor.Update(tea.KeyPressMsg{Code: tea.KeyDown})
 	view = plain(editor.View(100))
-	assert.Contains(t, view, "[openai] unknown", "an unknown name falls back to a readable id")
+	assert.Contains(t, view, "unknown", "an unknown name falls back to a readable id")
+	assert.Contains(t, view, "openai", "the provider gets its own column")
 	assert.Contains(t, view, "id openai/unknown")
 }
 

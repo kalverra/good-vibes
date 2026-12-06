@@ -189,7 +189,7 @@ Risk: medium (Interactive keybindings and layout behavior across multiple start 
       switcher, run-wide worker/reviewer/cadence rows, optional team count, next-task preview, and single-key actions)
       while keeping single-session, resume-preview, and `PickForPhase` boundary flows working, with updated tests in
       `internal/tui/tui_test.go`.
-- [ ] Add the on-demand Phase Customizer table (`p`) in `internal/tui/form.go` (one aligned line per phase plus the
+- [x] Add the on-demand Phase Customizer table (`p`) in `internal/tui/form.go` (one aligned line per phase plus the
       final gate row, muted `default` cells, highlighted custom overrides, per-row worker/reviewer/cadence/reset keys,
       and a 2-line selected-phase context footer) and restyle `roleEditor` into an aligned tabular Model Picker showing
       provider, cost, IQ, and speed, with tests in `internal/tui/tui_test.go`.
