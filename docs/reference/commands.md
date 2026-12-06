@@ -574,11 +574,11 @@ good-vibes guide configure
 
 `good-vibes implement <slug> [--accept-findings] [--harness <name>] [--max-rounds <n>] [--no-pick] [--no-reviewers] [--pair <name>] [--pick-phases] [--print] [--profile <name>] [--resume] [--reviewer <name>] [--run <name>] [--style <name>] [--teams <n>] [--ui <name>] [--worker <name>]`
 
-On a terminal, opens a start screen first: the plan, then the run style. Choose one interactive session or an
-orchestrated run. The orchestrated entry uses the current [implement] settings; each profile adds its own entry.
-Choosing a run lists every phase, and you can edit each phase's worker and reviewers before it starts. Confirming saves
-the roster; phase boundaries follow it. Use --pick-phases to ask at each boundary instead. --print writes the prompt or
-run plan and changes nothing.
+On a terminal, opens the single-column Launchpad first: the run preset, the run-wide worker and reviewers, the cadence,
+any team count, and the next phase and task. Choose one interactive session or an orchestrated run; each profile and
+resolved pair adds its own entry. Press p for the Phase Customizer table to inspect every phase and override one row, or
+w and r for the Model Picker. Confirming saves the roster; phase boundaries follow it. Use --pick-phases to ask at each
+boundary instead. --print writes the prompt or run plan and changes nothing.
 
 Set implement.style or pass --style to choose without the screen. --profile, --pair, --worker, --reviewer,
 --no-reviewers, --max-rounds, and --teams imply an orchestrated run.
@@ -590,12 +590,13 @@ checkout and refuses the change while any dependency is unfinished, naming each.
 resume picker, session, or run, before any agent starts. A dependency closed by `good-vibes done` is met. `--print` does
 not stop; it adds a `waits on: <slug> (<status>)` line to the plan and changes nothing.
 
-On a terminal implement opens a start screen first: the phase, its tasks, the latest handoff, and the run style. You can
-run an interactive session, use the current orchestrated config, or choose a profile, then edit the worker, reviewers,
-harnesses, and models. A multi-phase orchestrated run opens on `All phases`, so the first edit applies to the whole run.
-Confirming starts the session or run, which marks the change `implementing` once pre-checks pass; canceling changes
-nothing. `--print` writes the prompt and leaves the status alone. `--no-pick` skips the screen. No terminal also skips
-it. See [implement sessions](../concepts/implement-sessions.md).
+On a terminal implement opens the Launchpad first: one column with the run preset, the run-wide worker and reviewers,
+the cadence, any team count, and the next phase and task. You can run an interactive session, use the current
+orchestrated config, or choose a profile or resolved pair, then edit the worker, reviewers, harnesses, and models. `p`
+opens the Phase Customizer to inspect every phase and override one row, and the Model Picker shows each choice's
+provider, price, IQ, and speed. Confirming starts the session or run, which marks the change `implementing` once
+pre-checks pass; canceling changes nothing. `--print` writes the prompt and leaves the status alone. `--no-pick` skips
+the screen. No terminal also skips it. See [implement sessions](../concepts/implement-sessions.md).
 
 A confirmed start and a resume run every enabled `[implement.pre_checks.<name>]` command in name order from the project
 root. A failure stops before a harness turn, a run record, or a worktree exists, so the change stays `designed`, and a
@@ -607,17 +608,16 @@ Starting a session or run, including a resume, writes `/.good-vibes/` and `/good
 checks stay out of `git status`. A project in a subdirectory gets paths prefixed with its folder. `--print` writes
 nothing, and a failed exclude write only warns before the session or run starts.
 
-With `--style orchestrated`, or with a profile, the start screen opens an orchestrated run: a worktree, a worker,
-verify, and reviewers under the configured review cadence. The header's `Review:` line says where review happens. A new
-run whose gates both lack a check shows its remedy as a `⛔` line under `Review:`, matching the `--print` blocked line.
-The phase list shows each phase as a three-line block: the phase with its `c:<badge> r:<badge>` rating tags, the task
-count, and labeled pills such as `build claude · Claude Sonnet 4.5 · final review`. `tab` moves from the agent controls
-to the phase list, where `↑/↓` select the `All phases` row, a phase, or the final gate and `enter` edits the selected
-row. Run scope sets the worker and reviewers for every phase; selecting a phase edits it alone, `c` cycles that phase's
-review cadence, and `A` copies its worker, reviewers, and cadence to every phase. A one-phase run focuses the same
-controls without the `All phases` row. An edited or resumed roster reads `mixed across phases`; a confirmed run-wide
-edit replaces the saved agents. [Final gate](../concepts/orchestrated-runs.md#final-gate) covers the picker, resume, and
-dismissal behavior.
+With `--style orchestrated`, or with a profile, the Launchpad opens an orchestrated run: a worktree, a worker, verify,
+and reviewers under the configured review cadence. The worker, reviewer, and cadence rows say who builds, who reviews,
+and when. A new run whose gates both lack a check shows its remedy as a `⛔` line under the header, matching the
+`--print` blocked line. The Phase Customizer (`p`) lists every phase in an aligned `#`, `PHASE`, `RISK`, `BUILD`,
+`REVIEW` table and adds a `Final gate` row after a divider when the run has one. A cell that matches the run baseline
+reads `default`; a per-phase override is accented and marked `*`. In the table `↑/↓` select a row, `w` and `r` edit its
+worker and reviewer, `c` cycles its review cadence, `x` resets it, `s` starts, and `esc` returns to the Launchpad. A
+one-phase run shows the same controls without the table. An edited or resumed roster reads `mixed across phases`; a
+confirmed run-wide edit replaces the saved agents. [Final gate](../concepts/orchestrated-runs.md#final-gate) covers the
+picker, resume, and dismissal behavior.
 
 `--profile` selects a saved set of run settings, and `--max-rounds` overrides the round limit for one run (also on
 `--resume` / `--run`). `--teams` sets how many phases of a parallel group run at once for one run. `--worker` and
@@ -661,18 +661,17 @@ findings to the close-out's follow-ups and approves the gate without another rev
 optional `--run <id>`. The stop reason names the same command, and the Herdr panel offers **Accept findings** beside
 **Resume**.
 
-The live dashboard opens in Overview Mode with a two-column Master-Detail layout: the left pane holds the execution
-plan, the `AGENTS` strip (one line per worker and reviewer, then a verify row with failure tails and a gate row), and
-the Event Log; the right pane gives the Live Inspector the full body height. Tool labels stay muted so failures and
-passes stand out. Focus Mode collapses the plan into a Pipeline Minimap and widens the Live Inspector to 70% with full
-verdict breakdowns. The inspector follows the working agent until you pin one. The footer lists keys as plain muted
-hints.
+The live dashboard opens in Overview Mode with a two-column layout: the left pane holds the execution plan, the `AGENTS`
+strip (one line per worker and reviewer, then a verify row with failure tails and a gate row), and the Event Log; the
+right pane gives the Live Inspector the full body height. Tool labels stay muted so failures and passes stand out. Focus
+Mode collapses the plan into a Pipeline Minimap and widens the Live Inspector to 70% with full verdict breakdowns. The
+inspector follows the working agent until you pin one. The footer lists keys as plain muted hints.
 
 Inside the Herdr desktop app with `implement.runner = "herdr"`, the live dashboard is status-only instead. Native agent
 panes carry the live output, so the dashboard gives its whole width to run status: the plan, active lanes, the `AGENTS`
 strip (agent rows, a verify row with failure tails while a check runs or fails, and a gate row), and the Event Log or
 Usage. It never draws a Live Inspector, Focus Mode minimap, pin star, or numeric hotkey. A headless run, including one
-inside the desktop app, and a Herdr run in the multiplexer keep the master-detail layout and the inspector.
+inside the desktop app, and a Herdr run in the multiplexer keep the two-column layout and the inspector.
 
 In the hosted dashboard only `u`, `q`, and `ctrl+c` do anything; the other keys neither change the view nor print an
 attach error, because Herdr owns native agent navigation. `u` still swaps Event Log and Usage and hides on a compact

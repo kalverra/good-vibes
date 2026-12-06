@@ -34,42 +34,47 @@ flowchart LR
 
 ## Before it starts
 
-On a terminal, `implement` opens a start screen first. A bordered header names the change and holds the run settings:
-the run style (`Mode: ◂ Orchestrated ▸`), the round limit, the total task progress, and the parallel team count. A rated
-change also shows its complexity and risk badges (`c:<badge> r:<badge>`) and the run profile when one applies. A resume
-also shows the run id, position, round, and stop reason in the same header.
+On a terminal, `implement` opens the Launchpad first: one column capped at 88 columns. Its header bar names the change
+(`Implement  <slug>` or `Resume  <slug>`) and puts the phase count, task progress, the change's `c:<badge> r:<badge>`
+ratings, and the round limit on the right. A resume adds the run id, position, round, and stop reason; a pair adds its
+name, source, worker, reviewers, and reason. When the gates have no checks, a `⛔` line shows the remedy, and a
+`checks from` line names where the gate checks came from. See the
+[`checks from` line](../reference/commands.md#good-vibes-implement) for what the source names.
 
-For an orchestrated run the header also names where the gate checks came from, like `--print`, and shows the `⛔`
-warning when the gates have no checks. See the [`checks from` line](../reference/commands.md#good-vibes-implement) for
-what the source names.
+Below the header, the Launchpad shows the run-wide controls once. `Preset` cycles the start styles, profiles, and
+resolved pairs with `←/→` and notes where a profile came from. `Worker` and `Reviewers` name the run-wide lineup and
+open the Model Picker with `w` and `r`; when the saved phases differ, the row adds an override count. `Cadence` cycles
+`final gate only`, `every phase`, and `every task` with `c`, and names `custom` when the saved phases disagree. `Teams`
+appears only when a phase in a parallel group is still ahead and changes with `t` or `+/-`. `Next up` shows the current
+phase and its first open task. A change-cadence run defers review to the final gate, so its reviewer row names the gate
+instead of reviewers that never run.
 
-Below the header, a two-column workspace keeps context beside the controls it belongs to. The left pane lists an
-**All phases** row for a multi-phase run, every phase in order, and the final gate when the change enables one. Each
-phase takes two lines: its name, then a task badge and a compact agent summary such as
-`claude · Claude Sonnet 4.5 + opencode · GLM 5.3`. A divider separates the phases from the final gate. Run scope opens
-on the All phases row, so the right pane is **Run Assignment**: its worker and reviewers apply to every phase. Selecting
-a phase or the final gate shows that row's lineup instead. The pane lists the worker (or `Harness` for a single session)
-and reviewers as an identity line plus a muted telemetry line with provider, price, and quality score. Under another
-divider, `Phase Tasks` shows the selected phase's checklist with the next unfinished task marked `next`, followed by the
-first lines of the latest handoff.
+The Phase Customizer (`p`) replaces the Launchpad with a single aligned table: #, PHASE, RISK, BUILD, and REVIEW. A cell
+that matches the run baseline reads `default`; a per-phase override is accented and marked `*`. A two-line note below
+the table shows the selected row's task count, ratings, risk reason, and next task, or the final gate's reviewer source.
+`↑/↓` select a row, `w` and `r` edit that row's worker and reviewer, `c` cycles its cadence, `x` resets it to the
+baseline, `s` starts, and `esc` returns to the Launchpad. The `Final gate` row appears after a divider when the change
+enables one.
 
-Focus decides what the keys act on. The agents pane opens focused with the worker under the cursor. Press `tab` or
-`shift+tab` to move between the agents, phases, and header panes; the focused pane gets a cyan border. In the phases
-pane, `↑/↓` select the All phases row, a phase, or the final gate and `enter` moves to its lineup. In the agents pane,
-`↑/↓` select a role, `enter` edits its harness or model, and `a` and `d` add and remove reviewers. `esc` returns to the
-phase list, or cancels when there is no pane to return to. Only the focused pane shows the pink `▸` cursor; the selected
-phase keeps a dimmed `│` bar while the agents pane is active. The header owns the run controls: `←/→` change the style
-and `+/-` change the team count. The footer lists only the keys the focused pane understands. `s` confirms and starts;
-canceling changes nothing.
+The Model Picker edits one slot at a time. Its header names the target (a phase, the final gate, or the whole run), and
+its lists align models in MODEL, PROVIDER, COST (in/out), IQ, and SPEED columns. A custom model field accepts an exact
+id. Pricing, provider, IQ, and speed live only here. `tab` switches columns, `enter` chooses, `c` opens the custom
+field, and `esc` goes back without writing.
+
+`a` and `d` add and remove reviewers on the Launchpad. `enter` or `s` confirms and starts, and `esc` cancels; canceling
+changes nothing. A boundary picker (`--pick-phases` before a phase or the final gate) uses the same `Worker` and
+`Reviewers` rows without the preset or phase table. On a phase, `c` cycles its cadence; the final gate has none. `enter`
+confirms the lineup and `esc` keeps the current one.
 
 A run-wide edit replaces the worker and reviewers on every phase, keeps each phase's cadence, and replans an inherited
 final gate. Selecting a phase or the final gate narrows the edit to that row. An edited or resumed roster whose phases
-differ shows `mixed across phases`; run scope leaves it alone until a person confirms an edit. A one-phase run focuses
-the same worker and reviewer controls without an All phases row.
-[Orchestrated runs](orchestrated-runs.md#picking-agents) covers the full flow.
+differ shows `mixed across phases`; run scope leaves it alone until a person confirms an edit. A one-phase run shows the
+same worker and reviewer controls without a phase table. [Orchestrated runs](orchestrated-runs.md#picking-agents) covers
+the full flow.
 
-Terminals narrower than 80 columns stack the two panes into one column. The role editor still shows Artificial Analysis
-attribution where models and scores are chosen, so the start screen does not repeat it.
+The Launchpad, Phase Customizer, and Model Picker are always one column. Narrow terminals use their full width; wide
+terminals keep the reading cap. The Model Picker still shows Artificial Analysis attribution where models and scores are
+chosen, so the Launchpad does not repeat it.
 
 `--no-pick` skips the screen and uses the flags and config. `--print` writes the prompt or run plan and exits. A start
 without a terminal also skips the screen, so scripts behave as before.
@@ -207,15 +212,16 @@ configured tier stays a pinned favorite, but its alias is not printed: the menu 
 The catalog is the machine the start plan and pair warnings read, reporting which harnesses were probed, each role's
 exact model, and the ranked candidates.
 
-OpenCode ids carry their provider first, such as `fireworks-ai/accounts/fireworks/models/glm-5p3`. The picker shows a
-colored source tag, a human model name from the provider's pricing entry (falling back to the quality source), and a
-`[router]` tag for router endpoints; the exact id stays visible under the list. Role cards, phase and final rows, and
-the header's review summary use the same concrete model name without the provider tag; a name the sources do not know
-falls back to a readable id. No picker identity prints a tier alias or a generic `model` badge. A harness default reads
-`Harness · default`, and a saved tier that no longer resolves reads `Harness · model unavailable`. Harnesses and model
-families keep their brand colors, such as Anthropic's terracotta for Claude and Google blue for Gemini and Antigravity,
-and providers without a brand color get a stable palette color. Long lists scroll with the arrow keys, page keys move a
-page, and a `N more` note marks hidden rows.
+OpenCode ids carry their provider first, such as `fireworks-ai/accounts/fireworks/models/glm-5p3`. The Model Picker puts
+the provider in its `PROVIDER` column (a colored source tag in the narrow fallback), a human model name from the
+provider's pricing entry (falling back to the quality source) in `MODEL`, and a `[router]` tag for router endpoints; the
+exact id stays visible under the list. The Launchpad and Phase Customizer rows use the same concrete model name without
+the provider tag; a name the sources do not know falls back to a readable id. No row prints a tier alias or a generic
+`model` badge. A harness default reads `Harness · default`, and a saved tier that no longer resolves reads
+`Harness · model unavailable`. Harnesses and model families keep their brand colors in the model names, such as
+Anthropic's terracotta for Claude and Google blue for Gemini and Antigravity, and providers without a brand color get a
+stable palette color. Long lists scroll with the arrow keys, page keys move a page, and a `N more` note marks hidden
+rows.
 
 Prices come from models.dev, the catalog OpenCode uses. The picker matches the provider that serves the model and shows
 the input and output price per million tokens, including that provider's `priority`, `fast`, or `flex` tier when the id
@@ -236,11 +242,11 @@ coding-specific benchmark is not in the free API.
 
 `good-vibes implement <slug> --style orchestrated` replaces the single session with a worker and reviewer loop in a
 worktree. `--profile <name>` starts with a saved set of run settings instead of the plain defaults. The binary then owns
-verification, checkbox ticking, checkpoints, and resume. On a terminal, the start screen shows the plan and lets you
-choose a single session, the current config, a profile, or a resolved pair, which applies the pair's worker and
-reviewers to every phase and keeps each phase's review cadence from its risk rating; choosing a run lists every phase
-and opens on the run-wide worker and reviewers, which apply to every phase until you edit one. The roster is saved with
-the run, so phase boundaries follow it without a prompt. `--pick-phases` asks at each boundary instead. See
+verification, checkbox ticking, checkpoints, and resume. On a terminal, the Launchpad chooses a single session, the
+current config, a profile, or a resolved pair, which applies the pair's worker and reviewers to every phase and keeps
+each phase's review cadence from its risk rating; choosing a run lists every phase in the Phase Customizer and starts
+with the run-wide worker and reviewers, which apply to every phase until you override one. The roster is saved with the
+run, so phase boundaries follow it without a prompt. `--pick-phases` asks at each boundary instead. See
 [orchestrated runs](orchestrated-runs.md).
 
 ## What the binary owns

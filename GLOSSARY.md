@@ -480,16 +480,16 @@ reviews after every task.
 ## Review plan
 
 Where a run reviews, from the roster and the final gate: which phases review per phase or per task, and whether the
-final gate reviews. The start screen's `Review:` line says it in the same words as `status` and the feed:
-`final review`, `review per phase`, `review per task`, or `no review`.
+final gate reviews. The Phase Customizer's `REVIEW` cell and the `Cadence` row say when review happens, and `status` and
+the feed use `final review`, `review per phase`, `review per task`, or `no review`.
 
 ## Suggested cadence
 
 The review cadence a new run proposes from a phase's ratings. A phase starts from its risk's entry in
 `implement.suggest.cadence`, high complexity raises it one step, and `implement.suggest.defer_limit` moves the
-highest-rated phases off `change` until only that many defer to the final gate. The start screen, `--print`, and
-`status` mark it `suggested · <reason>`. A person's edit, a risk entry, and an explicit `implement.review_cadence` all
-win over it.
+highest-rated phases off `change` until only that many defer to the final gate. The Launchpad, `--print`, and `status`
+mark it `suggested · <reason>`. A person's edit, a risk entry, and an explicit `implement.review_cadence` all win over
+it.
 
 ## Reviews checklist
 
@@ -504,7 +504,7 @@ A saved set of run settings that `--profile` starts from. It changes values, not
 
 A named worker-and-reviewer lineup from `[implement.pairs.<name>]`, applied to a whole run. `implement.rating_pairs`
 maps a change's rating to a pair, and a profile may name one. The pair replaces per-level workers and reviewers, so
-every phase uses its worker and reviewers. The start screen also offers the lineups that past runs used, labeled `used`,
+every phase uses its worker and reviewers. The Launchpad also offers the lineups that past runs used, labeled `used`,
 most used first.
 
 _Avoid:_ team, combo
@@ -561,7 +561,8 @@ the TUI dashboard all render it.
 ## Hosted dashboard
 
 The status-only dashboard a desktop Herdr run draws when the Herdr runner puts each agent in its own native pane. It
-shows the plan, lanes, roster, inline verification detail, and Event Log or Usage, with no Live Inspector.
+shows the plan, lanes, the `AGENTS` strip (agent, verify, and gate rows), and Event Log or Usage, with no Live
+Inspector.
 
 ## Phase state
 

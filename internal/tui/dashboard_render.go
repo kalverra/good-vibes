@@ -62,7 +62,7 @@ func (m *dashModel) render() string {
 // draws a Live Inspector or a Focus Mode minimap. The column is capped so a
 // wide hosted pane keeps a readable line length.
 func (m *dashModel) renderHosted(width int) string {
-	width = contentWidth(width, 96)
+	width = contentWidth(width, wideContentMaxWidth)
 	if m.compactViewport() {
 		return m.renderCompact(width)
 	}
@@ -903,11 +903,11 @@ func (m *dashModel) renderFinalGate(width int) string {
 	}
 	costDur := subtleStyle.Render(planCostDur(costText, true, durText, true))
 	status := spinnerFrame(m.frame) + " " + gate.Stage
-	statusStyle := labelStyle
+	gateStatusStyle := labelStyle
 	if gate.Stage == orchestrate.GateStageVerify || gate.Stage == orchestrate.GateStageFix {
-		statusStyle = warnStyle
+		gateStatusStyle = warnStyle
 	}
-	statusCell := taskStatusCell(statusStyle.Render(status))
+	statusCell := taskStatusCell(gateStatusStyle.Render(status))
 	right := planTrailingCluster(costDur, statusCell)
 	head := planLine(labelStyle.Render("▸ ")+activeTextStyle.Render("Final gate"+suffix), right, width)
 	detail := m.renderFinalGateDetail(gate, width)
@@ -1230,8 +1230,8 @@ func (m *dashModel) renderTaskLine(
 	if done {
 		statusCell = taskStatusCell(okStyle.Render("✓") + doneTextStyle.Render(" complete"))
 	} else {
-		status, statusStyle := m.taskStatus(done, current)
-		statusCell = taskStatusCell(statusStyle.Render(status))
+		status, taskStyle := m.taskStatus(done, current)
+		statusCell = taskStatusCell(taskStyle.Render(status))
 	}
 
 	right := ""

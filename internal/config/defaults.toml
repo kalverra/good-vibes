@@ -768,32 +768,26 @@ own_map = true
 # its default model; any other bare value is abstract as a tier on the worker's harness. `harness@model` bypasses the tier
 # map and uses an exact model id.
 #
-# On a terminal, `implement` opens a start screen before an orchestrated run. Its header carries the run metadata and a
-# `Review:` line that says where review happens: `Review: once, at the final gate · claude · Claude Opus 4.5`,
-# `Review: after every phase · opencode · GLM 5.3`, `Review: phases 2–3 per phase · final gate reviews all` for a mixed
-# roster, or `Review: none · verify only` in the warning tone. Every phase the run will cover follows as a three-line
-# block: the phase with its `c:<badge> r:<badge>` rating tags, the task count, and labeled pills such as
-# `build claude · Claude Sonnet 4.5 · final review`,
-# `build opencode · GLM 5.3 · review claude · Claude Opus 4.5 per phase`, or
-# `build claude · Claude Sonnet 4.5 · no review`. A change-cadence phase hides its saved reviewers, because the final gate
-# reviews it; the detail pane names the gate and `c` brings them back. When the final gate is on, a `Final gate` row
-# follows the phases with `fix claude · Claude Opus 4.5 · review opencode · GLM 5.3` and `reviewers from run` when its
-# reviewers come from the run. A harness default reads `harness · default`, and a saved tier that no longer resolves reads
-# `harness · model unavailable`. A multi-phase run opens on the `All phases` row with the agent controls focused. A
+# On a terminal, `implement` opens a single-column Launchpad before an orchestrated run. Its header bar names the change
+# and carries the phase count, task progress, change ratings, and round limit; resume and pair details follow it. The
+# Launchpad shows the run-wide preset, worker, reviewer, and cadence rows once, plus a `Next up` preview and a team count
+# when a parallel group is ahead. `w` and `r` open the Model Picker, `c` cycles the shared cadence, and `p` opens the
+# Phase Customizer. In that table, `#`, `PHASE`, `RISK`, `BUILD`, and `REVIEW` line up every phase; a `default` cell
+# matches the run and a `*` marks an override. Select a row with `↑/↓`, edit it with `w`/`r`, cycle its cadence with `c`,
+# reset it with `x`, start with `s`, and return with `esc`. A change-cadence phase hides its saved reviewers because the
+# final gate reviews it. When the final gate is on, a `Final gate` row follows a divider with its worker and reviewers. A
 # run-wide edit sets the worker and reviewers for every phase, keeps each phase's cadence, clears any profile-prefill
-# marker, and replans an inherited final gate; an explicitly configured final lineup stays independent. `tab` moves from
-# the agent controls to the phase list, where `↑/↓` select the All phases row, a phase, or the final gate. Selecting a
-# phase edits it alone, `c` cycles its cadence, and `A` copies its lineup to every phase; `A` never copies into the final
-# gate. A one-phase run focuses the same controls without an All phases row. An edited or resumed roster reads
-# `mixed across phases` and is not unified until a person confirms an edit. The screen also lists the start styles and
-# profiles, and each lineup lists the configured favorites by concrete model name and a custom model field. `--worker`,
-# `--reviewer`, and `--no-reviewers` prefill every phase and rule out a single session; `--no-pick` skips the start screen
-# and the boundary pickers. The roster and final gate lineup are saved in the run state, so boundaries follow them without
-# a prompt. `--pick-phases` asks at each boundary instead, including once before the final gate; see
-# [Final gate](#final-gate) for the picker. A boundary picker has no phase pane, so `c` works from its agents pane. A
-# resume opens the screen with the saved roster and final lineup; changing either starts fresh conversations for the
-# changed roles. A resume without a saved roster keeps the old boundary picker. `--print` shows the roster, final gate
-# lineup, final verify commands, and ship recipe.
+# marker, and replans an inherited final gate; an explicitly configured final lineup stays independent. A harness default
+# reads `harness · default`, and a saved tier that no longer resolves reads `harness · model unavailable`. The Model
+# Picker shows pricing, provider, IQ, and speed. The screen also lists the start styles and profiles, and each lineup
+# lists the configured favorites by concrete model name and a custom model field. `--worker`, `--reviewer`, and
+# `--no-reviewers` prefill every phase and rule out a single session; `--no-pick` skips the Launchpad and the boundary
+# pickers. The roster and final gate lineup are saved in the run state, so boundaries follow them without a prompt.
+# `--pick-phases` asks at each boundary instead, including once before the final gate; see [Final gate](#final-gate). A
+# boundary picker shows the same Worker and Reviewers rows, `c` cycles the phase's cadence (not offered at the final
+# gate), `enter` confirms, and `esc` keeps the current lineup. A resume opens the Launchpad with the saved roster and
+# final lineup; changing either starts fresh conversations for the changed roles. A resume without a saved roster keeps
+# the boundary picker. `--print` shows the roster, final gate lineup, final verify commands, and ship recipe.
 #
 # When `implement.rating_pairs` maps the change's pair rating and `--profile` is not set, the screen starts on that pair.
 # It lists every pair it can resolve in order: flag or profile, `rating_pairs`, up to three used lineups from the newest

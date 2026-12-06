@@ -6,6 +6,8 @@ summary: Unify the terminal UI around a calm monochrome-plus-accent palette, rep
 accepted_by:
     - Adam Hamrick
 accepted_at: "2026-12-06T02:35:06Z"
+amends:
+    - glossary
 area: tui
 replaces:
     - tui-implement-view

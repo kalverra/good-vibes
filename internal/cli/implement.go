@@ -55,10 +55,11 @@ func (c *command) implementCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "implement <slug>",
 		Short: "Start a session or an orchestrated run",
-		Long: "On a terminal, opens a start screen first: the plan, then the run style. Choose one interactive\n" +
-			"session or an orchestrated run. The orchestrated entry uses the current [implement] settings;\n" +
-			"each profile adds its own entry. Choosing a run lists every phase, and you can edit each phase's\n" +
-			"worker and reviewers before it starts. Confirming saves the roster; phase boundaries follow it.\n" +
+		Long: "On a terminal, opens the single-column Launchpad first: the run preset, the run-wide worker\n" +
+			"and reviewers, the cadence, any team count, and the next phase and task. Choose one\n" +
+			"interactive session or an orchestrated run; each profile and resolved pair adds its own\n" +
+			"entry. Press p for the Phase Customizer table to inspect every phase and override one row,\n" +
+			"or w and r for the Model Picker. Confirming saves the roster; phase boundaries follow it.\n" +
 			"Use --pick-phases to ask at each boundary instead. --print writes the prompt or run plan and\n" +
 			"changes nothing.\n\n" +
 			"Set implement.style or pass --style to choose without the screen. --profile, --pair, --worker,\n" +

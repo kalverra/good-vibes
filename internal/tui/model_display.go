@@ -243,7 +243,7 @@ func providerTag(provider string) string {
 
 // kindTag marks a non-default model kind such as a router.
 func kindTag(kind string) string {
-	return tag(kind, colorYellow)
+	return tag(kind, colorWarn)
 }
 
 // tag renders a bracketed label. The brackets keep it readable when the
@@ -308,10 +308,10 @@ var brandColors = map[string]color.Color{
 // tagPalette is the fallback set of provider tag colors. Bright colors stay
 // readable on both dark and light terminals.
 var tagPalette = []color.Color{
-	colorCyan,
-	colorPink,
-	colorGreen,
-	colorYellow,
+	lipgloss.Color("#F7768E"),
+	lipgloss.Color("#9ECE6A"),
+	lipgloss.Color("#E0AF68"),
+	lipgloss.Color("#BB9AF7"),
 	lipgloss.Color("#B388FF"),
 	lipgloss.Color("#FF9E64"),
 	lipgloss.Color("#7AA2F7"),

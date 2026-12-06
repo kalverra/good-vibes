@@ -25,15 +25,6 @@ var (
 	colorCodeFg = lipgloss.Color("252")
 )
 
-// Older names stay as aliases while every surface moves onto the shared
-// palette. They name roles, not colors, so callers can keep compiling.
-var (
-	colorPink   = colorAccent
-	colorCyan   = colorAccent
-	colorGreen  = colorOk
-	colorYellow = colorWarn
-)
-
 var (
 	titleStyle = lipgloss.NewStyle().
 			Bold(true).
@@ -99,6 +90,10 @@ var (
 // contentMaxWidth is the comfortable reading width for a single column. Wider
 // terminals keep margins rather than stretching rows across the screen.
 const contentMaxWidth = 88
+
+// wideContentMaxWidth is the reading width for dense tables that need a little
+// more room than a single prose column.
+const wideContentMaxWidth = 96
 
 // contentWidth caps a single-column layout at maxWidth and falls back to the
 // terminal width when the terminal is narrower than the cap. A zero or negative
@@ -206,37 +201,24 @@ func riskStyle(level change.Level) lipgloss.Style {
 	}
 }
 
-// riskBadge renders a compact "r:<level>" badge, or "" when the level is
-// unrated.
-func riskBadge(level change.Level) string {
-	if level == "" {
+// ratingBadge renders one complexity or risk badge ("c:med", "r:high"), colored
+// by its risk tone.
+func ratingBadge(prefix string, level change.Level) string {
+	badge := level.Badge()
+	if badge == "" {
 		return ""
 	}
-	return riskStyle(level).Render("r:" + level.Badge())
+	return riskStyle(level).Render(prefix + ":" + badge)
 }
 
-// statusStyle maps a status word onto the shared palette. Unknown statuses stay
-// quiet instead of guessing at a semantic color.
-func statusStyle(status string) lipgloss.Style {
-	switch strings.ToLower(strings.TrimSpace(status)) {
-	case "ok", "pass", "passed", "done", "complete", "completed", "approved":
-		return okStyle
-	case "running", "working", "active":
-		return accentStyle
-	case "warn", "warning", "hold", "held", "changes requested":
-		return warnStyle
-	case "fail", "failed", "error", "stopped", "cancelled", "canceled":
-		return failStyle
-	default:
-		return subtleStyle
+// ratingBadges renders compact complexity and risk badges (e.g. "c:med r:high").
+func ratingBadges(r change.Ratings) string {
+	var parts []string
+	if b := ratingBadge("c", r.Complexity); b != "" {
+		parts = append(parts, b)
 	}
-}
-
-// statusBadge renders a status label in its semantic color.
-func statusBadge(status string) string {
-	status = strings.TrimSpace(status)
-	if status == "" {
-		return ""
+	if b := ratingBadge("r", r.Risk); b != "" {
+		parts = append(parts, b)
 	}
-	return statusStyle(status).Render(status)
+	return strings.Join(parts, " ")
 }

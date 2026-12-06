@@ -55,17 +55,9 @@ type catalogMsg struct {
 	err     error
 }
 
-// formFocus is the pane that owns the keyboard.
-type formFocus int
-
-const (
-	focusPhases formFocus = iota
-	focusAgents
-)
-
-// assignmentScope is which part of the run the agents pane edits: every phase,
-// one selected phase, or the final gate. It is one state so the form cannot
-// show a mix such as final editing plus a selected phase.
+// assignmentScope is which part of the run the lineup editor changes: every
+// phase, one selected phase, or the final gate. It is one state so the form
+// cannot show a mix such as final editing plus a selected phase.
 type assignmentScope int
 
 const (
@@ -86,7 +78,6 @@ type roleForm struct {
 	editor *roleEditor
 	style  int
 	teams  int
-	focus  formFocus
 
 	// planning is true when the form edits a lineup per phase.
 	planning     bool
@@ -156,7 +147,6 @@ func newRoleForm(opts formOptions) *roleForm {
 		}
 		form.roles = d.Lineup(form.currentPhase().Number)
 		form.initScope()
-		form.normalizeFocus()
 		return form
 	}
 
@@ -179,7 +169,6 @@ func newRoleForm(opts formOptions) *roleForm {
 		form.roles = d.Lineup(form.currentPhase().Number)
 		form.syncNormalizedRoles()
 		form.initScope()
-		form.normalizeFocus()
 		return form
 	}
 
@@ -199,7 +188,6 @@ func newRoleForm(opts formOptions) *roleForm {
 	}
 	form := &roleForm{opts: opts, roles: roles, style: style}
 	form.initScope()
-	form.normalizeFocus()
 	return form
 }
 
@@ -224,76 +212,31 @@ func (f *roleForm) syncFromDraft() {
 	f.syncFinalRoles()
 }
 
-// focusOrder lists the panes this form can show, in Tab order. The agent
-// controls come first so Tab from the run assignment reaches the phase list.
-func (f *roleForm) focusOrder() []formFocus {
-	order := []formFocus{focusAgents}
-	if f.hasMasterPane() {
-		order = append(order, focusPhases)
-	}
-	return order
-}
-
-// normalizeFocus moves focus to the first available pane when the current one
-// disappears, such as when a style switch drops the phase plan.
-func (f *roleForm) normalizeFocus() {
-	order := f.focusOrder()
-	if slices.Contains(order, f.focus) {
-		return
-	}
-	if len(order) > 0 {
-		f.focus = order[0]
-	}
-}
-
-// cycleFocus moves the pane focus in Tab order.
-func (f *roleForm) cycleFocus(delta int) {
-	order := f.focusOrder()
-	if len(order) < 2 {
-		return
-	}
-	index := 0
-	for i, focus := range order {
-		if focus == f.focus {
-			index = i
-			break
-		}
-	}
-	f.focus = order[(index+delta+len(order))%len(order)]
-	f.errMsg = ""
-}
-
 // initScope picks the assignment the screen opens on. A multi-phase plan opens
-// on the run with the agent controls focused, so the common case needs no
-// navigation. A one-phase orchestrated run focuses the same controls without a
-// redundant All phases row.
+// on the run, so the common case needs no navigation. A one-phase orchestrated
+// run shows the same controls without a phase table.
 func (f *roleForm) initScope() {
 	if f.opts.resume != nil && f.opts.resume.Stage == StageFinalGate && f.final != nil {
 		f.scope = scopeFinal
-		f.focus = focusAgents
 		return
 	}
-	if f.hasRunRow() {
+	if f.hasRunScope() {
 		f.scope = scopeRun
 		f.loadRun()
-		f.focus = focusAgents
 		return
 	}
 	f.scope = scopePhase
-	if len(f.startChoices()) > 0 && !f.single() {
-		f.focus = focusAgents
-	}
 }
 
 // normalizeScope keeps the active assignment valid after a style or roster
 // change. A vanished run plan falls back to one phase, and a removed final gate
 // returns to the run or phase.
 func (f *roleForm) normalizeScope() {
-	if f.scope == scopeRun && !f.hasRunRow() {
+	if f.scope == scopeRun && !f.hasRunScope() {
 		f.scope = scopePhase
 	}
 	if f.scope == scopeFinal && f.final == nil {
-		if f.hasRunRow() {
+		if f.hasRunScope() {
 			f.scope = scopeRun
 		} else {
 			f.scope = scopePhase
@@ -406,18 +349,9 @@ func (f *roleForm) hasFinalReviewers() bool {
 	return f.final != nil && len(f.final.Reviewers) > 0
 }
 
-// activeRoster is the roster the review line sees: the edited phase lineups,
-// or the current lineup when the form has no phase plan.
-func (f *roleForm) activeRoster() []orchestrate.PhaseLineup {
-	if f.planning {
-		return f.roster
-	}
-	return []orchestrate.PhaseLineup{f.roles.ForPhase(1, "")}
-}
-
 // cycleCadence moves the selected phase through change, phase, and task. The
 // final gate has no cadence, so its form ignores the key. A boundary picker has
-// no phase pane to press it in, so its agents pane owns the key instead.
+// no phase table, so its single lineup owns the key instead.
 func (f *roleForm) cycleCadence() {
 	if f.scope != scopePhase || f.opts.gate {
 		return
@@ -442,22 +376,21 @@ func (f *roleForm) cycleCadence() {
 }
 
 // boundary reports whether the form edits one lineup at a phase boundary. It
-// has no run plan and no styles, so it also has no master pane.
+// has no run plan and no styles.
 func (f *roleForm) boundary() bool {
 	return len(f.startChoices()) == 0
 }
 
-// hasRunRow reports whether the All phases row adds information. A one-phase
-// plan is its own run, so it keeps the phase row and skips the redundant scope
-// row.
-func (f *roleForm) hasRunRow() bool {
+// hasRunScope reports whether the run-wide scope adds information. A one-phase
+// plan is its own run, so it edits that phase directly.
+func (f *roleForm) hasRunScope() bool {
 	return f.planning && len(f.phases) > 1
 }
 
 // reviewersHidden reports whether the edited phase's reviewers never run where
 // the phase does. A change-cadence phase defers its review to the final gate,
-// so the detail pane and the agent keys skip its saved reviewers. The final
-// gate's own form always shows them.
+// so its reviewer controls and customizer cell hide the saved reviewers. The
+// final gate's own form always shows them.
 func (f *roleForm) reviewersHidden() bool {
 	if f.opts.gate || f.scope != scopePhase || f.single() {
 		return false
@@ -701,101 +634,6 @@ func (f *roleForm) markFinalReviewersEdited() {
 	}
 }
 
-// rowOffset is the number of rows before the first phase: the All phases row
-// when it is shown.
-func (f *roleForm) rowOffset() int {
-	if f.hasRunRow() {
-		return 1
-	}
-	return 0
-}
-
-// rowCount is the All phases row, the phase rows, and the final gate row.
-// Without a phase plan, the current lineup is still one implicit row that tab
-// can leave.
-func (f *roleForm) rowCount() int {
-	count := 0
-	if f.planning {
-		count = len(f.phases) + f.rowOffset()
-	}
-	if f.final != nil {
-		if !f.planning {
-			count++
-		}
-		count++
-	}
-	return max(count, 1)
-}
-
-// rowIndex is the focused roster row.
-func (f *roleForm) rowIndex() int {
-	switch f.scope {
-	case scopeFinal:
-		return f.rowCount() - 1
-	case scopeRun:
-		if f.hasRunRow() {
-			return 0
-		}
-	}
-	if f.planning {
-		return f.phase + f.rowOffset()
-	}
-	return 0
-}
-
-// selectRow moves the roster selection to one row and loads its scope.
-func (f *roleForm) selectRow(target int) {
-	count := f.rowCount()
-	if target < 0 || target >= count {
-		return
-	}
-	if f.hasRunRow() && target == 0 {
-		f.scope = scopeRun
-		f.loadRun()
-		return
-	}
-	if f.final != nil && target == count-1 {
-		f.scope = scopeFinal
-		f.syncFinalRoles()
-		return
-	}
-	index := target - f.rowOffset()
-	if index < 0 || index >= len(f.phases) {
-		f.scope = scopePhase
-		return
-	}
-	f.scope = scopePhase
-	f.phase = index
-	f.loadPhase()
-}
-
-// changePhase moves the roster cursor to the next phase or the final gate.
-func (f *roleForm) changePhase(delta int) {
-	count := f.rowCount()
-	if count < 2 {
-		return
-	}
-	f.saveCurrent()
-	target := (f.rowIndex() + delta + count) % count
-	f.selectRow(target)
-	f.cursor = 0
-	f.errMsg = ""
-}
-
-// applyToAll copies the selected phase's lineup to every phase. It is a phase
-// shortcut: run scope already applies edits everywhere, and it never copies
-// into the final gate row.
-func (f *roleForm) applyToAll() {
-	if f.draft == nil || !f.planning || f.scope != scopePhase {
-		return
-	}
-	for _, phase := range f.phases {
-		f.draft.SetPhase(f.roles.ForPhase(phase.Number, phase.Name))
-	}
-	f.syncFromDraft()
-	f.errMsg = ""
-}
-
 // changeStyle moves the run-style cursor and reloads that style's lineup.
 func (f *roleForm) changeStyle(delta int) {
 	choices := f.startChoices()
@@ -816,25 +654,6 @@ func (f *roleForm) changeStyle(delta int) {
 	f.normalizeScope()
 	f.cursor = 0
 	f.errMsg = ""
-	f.normalizeFocus()
-}
-
-// itemCount is the worker, its reviewers, and the add row. A change-cadence
-// phase hides its reviewers, so only the worker is reachable.
-func (f *roleForm) itemCount() int {
-	if f.single() || f.reviewersHidden() {
-		return 1
-	}
-	return len(f.editingRoles().Reviewers) + 2
-}
-
-// addIndex is the position of the add-reviewer row, or -1 when the form has no
-// reviewer list to add to.
-func (f *roleForm) addIndex() int {
-	if f.single() || f.reviewersHidden() {
-		return -1
-	}
-	return len(f.editingRoles().Reviewers) + 1
 }
 
 // Update handles one message. It returns a command for the text input when the
@@ -911,30 +730,6 @@ func (f *roleForm) syncNormalizedRoles() {
 	f.syncFromDraft()
 }
 
-// roleLines renders a role as a primary identity line and a muted telemetry
-// line. The identity resolves a tier to its model; the telemetry carries the
-// provider, price, and quality score.
-func (f *roleForm) roleLines(role orchestrate.Role) (identity, detail string) {
-	model := f.opts.catalog.ModelFor(role)
-	identity = styledRoleLabel(role, f.opts.catalog)
-	if choice, ok := f.opts.catalog.Harness(role.Harness); ok && choice.Missing() {
-		identity += " (not installed)"
-	}
-	var parts []string
-	if provider := modelProvider(model); provider != "" {
-		parts = append(parts, providerTag(provider))
-	}
-	if price, ok := f.opts.catalog.PriceFor(role); ok {
-		parts = append(parts, subtleStyle.Render(price.Compact()))
-	}
-	if score, ok := f.opts.catalog.QualityFor(role); ok {
-		if compact := score.Compact(); compact != "" {
-			parts = append(parts, subtleStyle.Render(compact))
-		}
-	}
-	return identity, strings.Join(parts, subtleStyle.Render(" · "))
-}
-
 // modelProvider is the provider prefix in a model id, such as "openai" in
 // "openai/gpt-5". It is empty when the id has no provider path.
 func modelProvider(model string) string {
@@ -986,7 +781,7 @@ func (f *roleForm) handleLaunchpadKey(key tea.KeyPressMsg) {
 	}
 }
 
-// handleKey moves the cursor, edits a role, or finishes the form.
+// handleKey routes a key to the start screen or the single-lineup picker.
 func (f *roleForm) handleKey(key tea.KeyPressMsg) tea.Cmd {
 	if f.launchpad() {
 		if f.customizer {
@@ -996,102 +791,38 @@ func (f *roleForm) handleKey(key tea.KeyPressMsg) tea.Cmd {
 		f.handleLaunchpadKey(key)
 		return nil
 	}
-	switch key.String() {
-	case "tab":
-		f.cycleFocus(1)
-	case "shift+tab":
-		f.cycleFocus(-1)
-	case "up", "k":
-		f.moveCursor(-1)
-	case "down", "j":
-		f.moveCursor(1)
-	case "enter":
-		f.enter()
-	case "a":
-		if f.canEditReviewers() {
-			f.addReviewer()
-		}
-	case "A":
-		if f.focus == focusPhases {
-			f.applyToAll()
-		}
-	case "c":
-		if f.canCycleCadence() {
-			f.cycleCadence()
-		}
-	case "d":
-		if f.canEditReviewers() {
-			f.removeReviewer(f.cursor)
-		}
-	case "s", "ctrl+s":
-		f.submit()
-	case "q", "ctrl+c":
-		f.cancel()
-	case "esc":
-		f.escape()
-	}
+	f.handleBoundaryKey(key)
 	return nil
 }
 
-// canEditReviewers reports whether the focused agents pane can add, remove, or
-// select reviewers. A change-cadence phase hides them.
-func (f *roleForm) canEditReviewers() bool {
-	return f.focus == focusAgents && !f.single() && !f.reviewersHidden()
-}
-
-// canCycleCadence reports whether the cadence key applies to the focused pane.
-// Cadence belongs to one phase, so run and final scope do not offer it. A
-// boundary picker has no phase pane and uses its agents pane instead.
-func (f *roleForm) canCycleCadence() bool {
-	if f.scope != scopePhase {
-		return false
-	}
-	if f.focus == focusPhases {
-		return true
-	}
-	return f.focus == focusAgents && f.boundary() && !f.opts.gate
-}
-
-// moveCursor moves the selection inside the focused pane.
-func (f *roleForm) moveCursor(delta int) {
-	switch f.focus {
-	case focusPhases:
-		f.changePhase(delta)
-	case focusAgents:
-		f.cursor = (f.cursor + delta + f.itemCount()) % f.itemCount()
-		f.errMsg = ""
-	}
-}
-
-// enter acts on the focused pane's selection.
-func (f *roleForm) enter() {
-	switch f.focus {
-	case focusPhases:
-		f.focus = focusAgents
-		f.errMsg = ""
-	case focusAgents:
-		index := f.cursor
-		if f.reviewersHidden() || index > len(f.editingRoles().Reviewers) {
-			// A hidden reviewer is not on the cursor's path.
-			index = 0
+// handleBoundaryKey maps the single-lineup picker's keys onto the Launchpad
+// grammar: edit the worker or reviewers, cycle the phase cadence, and confirm
+// or keep. Selection keys are inert because the picker has one lineup, not rows.
+func (f *roleForm) handleBoundaryKey(key tea.KeyPressMsg) {
+	switch key.String() {
+	case "w":
+		f.openEditor(0)
+	case "r":
+		if !f.single() {
+			f.openEditor(1)
 		}
-		if index == f.addIndex() {
+	case "a":
+		if !f.single() && !f.reviewersHidden() {
 			f.addReviewer()
-			return
 		}
-		f.editRole(index)
+	case "d":
+		if !f.single() && !f.reviewersHidden() {
+			f.removeLastReviewer()
+		}
+	case "c":
+		if !f.opts.gate {
+			f.cycleCadence()
+		}
+	case "enter", "s", "ctrl+s":
+		f.submit()
+	case "esc", "q", "ctrl+c":
+		f.cancel()
 	}
-}
-
-// escape backs out of the agents pane, or cancels the form when there is no
-// pane to return to.
-func (f *roleForm) escape() {
-	if f.focus == focusAgents && f.hasMasterPane() {
-		f.focus = focusPhases
-		f.errMsg = ""
-		return
-	}
-	f.cancel()
 }
 
 // cancel dismisses the form without a selection.
@@ -1206,80 +937,8 @@ func (f *roleForm) View(width int) string {
 		}
 		return f.viewLaunchpad(width)
 	}
-
-	f.footerLines = 1
-	var b strings.Builder
-	if f.opts.resume != nil {
-		f.renderResume(&b, width)
-		b.WriteByte('\n')
-	}
-	b.WriteString(titleStyle.Render(f.paneTitle()))
-	if f.opts.phaseLabel != "" {
-		b.WriteString(subtleStyle.Render("  " + f.opts.phaseLabel))
-	}
-	b.WriteByte('\n')
-	if f.opts.gate {
-		b.WriteString(subtleStyle.Render("Reviews the whole change after the last phase."))
-		b.WriteByte('\n')
-	}
-	b.WriteString(subtleStyle.Render(fmt.Sprintf(
-		"%s · mode %s · max %d rounds",
-		f.opts.change,
-		f.opts.mode,
-		f.opts.maxRounds,
-	)))
-	b.WriteString("\n\n")
-	if f.opts.brief != nil {
-		f.renderPlan(&b, width)
-		b.WriteByte('\n')
-	}
-	if f.planning || f.final != nil {
-		f.renderRoster(&b, width)
-		b.WriteByte('\n')
-	}
-	f.renderAgentConfig(&b, width)
-
-	if f.errMsg != "" {
-		b.WriteString("\n")
-		b.WriteString(failStyle.Render("  " + f.errMsg))
-		b.WriteByte('\n')
-	}
-	if f.discoveryNote != "" {
-		b.WriteString("\n")
-		b.WriteString(subtleStyle.Render("  " + f.discoveryNote))
-		b.WriteByte('\n')
-	}
-	b.WriteString("\n")
-	b.WriteString(hint("↑/↓", "move"))
-	b.WriteString(hintStyle.Render("  ·  "))
-	b.WriteString(hint("enter", "edit"))
-	if !f.single() && !f.reviewersHidden() {
-		b.WriteString(hintStyle.Render("  ·  "))
-		b.WriteString(hint("a", "add"))
-		b.WriteString(hintStyle.Render("  ·  "))
-		b.WriteString(hint("d", "remove"))
-	}
-	if f.boundary() && !f.opts.gate {
-		b.WriteString(hintStyle.Render("  ·  "))
-		b.WriteString(hint("c", "cadence"))
-	}
-	b.WriteString(hintStyle.Render("  ·  "))
-	if f.opts.allowKeep {
-		b.WriteString(hint("s", "keep these"))
-		b.WriteString(hintStyle.Render("  ·  "))
-		b.WriteString(hint("esc", "keep current"))
-	} else {
-		b.WriteString(hint("s", "start run"))
-		b.WriteString(hintStyle.Render("  ·  "))
-		b.WriteString(hint("esc", "cancel"))
-	}
-	b.WriteByte('\n')
-	return b.String()
+	return f.viewBoundary(width)
 }
-
-// launchpadMaxWidth keeps the start screen at a comfortable reading width on
-// wide terminals. The phase table and model picker use their own caps.
-const launchpadMaxWidth = 88
 
 // launchpadLabelWidth is the aligned first column of the Launchpad controls.
 const launchpadLabelWidth = 10
@@ -1292,7 +951,7 @@ func (f *roleForm) launchpad() bool {
 // viewLaunchpad renders the single-column start screen: a header, the run-wide
 // controls, the next task, and the keys that act on them.
 func (f *roleForm) viewLaunchpad(width int) string {
-	content := contentWidth(width, launchpadMaxWidth)
+	content := contentWidth(width, contentMaxWidth)
 	f.footerLines = 1
 
 	var b strings.Builder
@@ -1320,8 +979,132 @@ func (f *roleForm) viewLaunchpad(width int) string {
 	return b.String()
 }
 
-// customizerMaxWidth keeps the phase table compact on wide terminals.
-const customizerMaxWidth = 96
+// viewBoundary renders the single-lineup picker for a phase boundary or the
+// final gate. It uses the Launchpad's row grammar so the same keys edit the
+// same slots wherever a person picks agents.
+func (f *roleForm) viewBoundary(width int) string {
+	content := contentWidth(width, contentMaxWidth)
+	f.footerLines = 1
+
+	var b strings.Builder
+	b.WriteString(f.renderBoundaryHeader(content))
+	b.WriteString("\n\n")
+	b.WriteString(f.renderBoundaryControls(content))
+	if f.errMsg != "" {
+		b.WriteString("\n\n")
+		b.WriteString(failStyle.Render("  " + f.errMsg))
+	}
+	if f.discoveryNote != "" {
+		b.WriteString("\n\n")
+		b.WriteString(subtleStyle.Render("  " + f.discoveryNote))
+	}
+	b.WriteString("\n\n")
+	b.WriteString(f.boundaryHints(content))
+	b.WriteByte('\n')
+	return b.String()
+}
+
+// renderBoundaryHeader names the picker and the lineup it edits.
+func (f *roleForm) renderBoundaryHeader(width int) string {
+	title := f.paneTitle()
+	if f.opts.change != "" {
+		title += "  " + f.opts.change
+	}
+	var meta []string
+	if f.opts.phaseLabel != "" {
+		meta = append(meta, f.opts.phaseLabel)
+	}
+	if f.opts.mode != "" {
+		meta = append(meta, "mode "+f.opts.mode)
+	}
+	if rounds := f.currentMaxRounds(); rounds > 0 {
+		meta = append(meta, fmt.Sprintf("max %d rounds", rounds))
+	}
+	lines := []string{renderHeaderBar(title, strings.Join(meta, " · "), width)}
+	if f.opts.gate {
+		lines = append(lines, subtleStyle.Render(fit(
+			"Reviews the whole change after the last phase.",
+			width,
+		)))
+	}
+	return strings.Join(lines, "\n")
+}
+
+// renderBoundaryControls draws the worker and reviewer rows, plus the note that
+// explains where a change-cadence phase's review happens.
+func (f *roleForm) renderBoundaryControls(width int) string {
+	roles := f.launchpadRoles()
+	workerLabel := "Worker"
+	if f.single() {
+		workerLabel = "Harness"
+	}
+	workerMeta := "current phase"
+	if f.opts.gate {
+		workerMeta = "final gate"
+	}
+	lines := []string{
+		renderOptionRow(workerLabel, f.launchpadWorkerValue(roles), workerMeta, "w", width),
+	}
+	reviewerLabel := "Reviewers"
+	reviewerMeta := cadenceDisplay(f.cadence())
+	if f.opts.gate {
+		reviewerMeta = "final gate"
+	}
+	lines = append(lines, renderOptionRow(
+		reviewerLabel,
+		f.boundaryReviewerValue(roles),
+		reviewerMeta,
+		"r",
+		width,
+	))
+	if f.reviewersHidden() {
+		lines = append(lines, subtleStyle.Render(fit("  "+f.hiddenReviewerLine(), width)))
+	}
+	return strings.Join(lines, "\n")
+}
+
+// boundaryReviewerValue names the reviewers that will run for this lineup, or
+// says why nothing reviews. A change-cadence phase defers its review to the
+// final gate, so the row names that gate instead of reviewers that never run.
+func (f *roleForm) boundaryReviewerValue(roles orchestrate.Roles) string {
+	if f.reviewersHidden() {
+		return subtleStyle.Render("final gate")
+	}
+	if len(roles.Reviewers) == 0 {
+		if f.opts.gate && !f.opts.finalVerify {
+			return warnStyle.Render("none · the gate has nothing to run")
+		}
+		return warnStyle.Render("none · verify still runs")
+	}
+	return f.rolePills(roles.Reviewers)
+}
+
+// boundaryHints is the picker's primary action and plain key footer.
+func (f *roleForm) boundaryHints(width int) string {
+	label := "Start"
+	if f.opts.allowKeep {
+		label = "Keep"
+	}
+	primary := selectedStyle.Render("[ enter  " + label + " ]")
+	pairs := []KeyHelp{{Key: "w", Action: "worker"}}
+	if !f.single() {
+		pairs = append(pairs, KeyHelp{Key: "r", Action: "reviewer"})
+		if !f.opts.gate {
+			pairs = append(pairs, KeyHelp{Key: "c", Action: "cadence"})
+		}
+	}
+	if f.opts.allowKeep {
+		pairs = append(pairs, KeyHelp{Key: "esc", Action: "keep current"})
+	} else {
+		pairs = append(pairs, KeyHelp{Key: "esc", Action: "cancel"})
+	}
+	room := width - lipgloss.Width(primary) - 2
+	hints := renderFooterHints(pairs, room)
+	if hints == "" {
+		return fit(primary, width)
+	}
+	return fit(primary+"  "+hints, width)
+}
 
 // customizerColumnWidths are the aligned widths of the phase table's cells.
 type customizerColumnWidths struct {
@@ -1510,7 +1293,7 @@ func (f *roleForm) customizerBaseline() orchestrate.PhaseLineup {
 		return f.profileBaseline()
 	}
 	roles := f.roles
-	if f.hasRunRow() {
+	if f.hasRunScope() {
 		roles = f.runRoles
 	}
 	return orchestrate.PhaseLineup{
@@ -1654,7 +1437,7 @@ func (f *roleForm) resetCustomizerRow() {
 // viewCustomizer renders the Phase Customizer: a header, the aligned phase
 // table, a two-line context note, and the table's keys.
 func (f *roleForm) viewCustomizer(width int) string {
-	content := contentWidth(width, customizerMaxWidth)
+	content := contentWidth(width, wideContentMaxWidth)
 	widths := customizerWidths(content)
 	f.footerLines = 1
 
@@ -1943,7 +1726,7 @@ func (f *roleForm) launchpadRoles() orchestrate.Roles {
 	switch {
 	case f.scope == scopeFinal:
 		return f.finalRoles
-	case f.hasRunRow():
+	case f.hasRunScope():
 		return f.runRoles
 	default:
 		return f.roles
@@ -1972,7 +1755,7 @@ func (f *roleForm) launchpadWorkerMeta() string {
 	switch {
 	case f.scope == scopeFinal:
 		return "final gate"
-	case f.hasRunRow():
+	case f.hasRunScope():
 		return fmt.Sprintf("all %d phases", len(f.phases))
 	case f.single():
 		return "single session"
@@ -2349,7 +2132,7 @@ func (f *roleForm) removeLastReviewer() {
 func (f *roleForm) openLaunchpadEditor(index int) {
 	if f.scope != scopeFinal {
 		switch {
-		case f.hasRunRow():
+		case f.hasRunScope():
 			f.scope = scopeRun
 			f.loadRun()
 		case f.planning:
@@ -2382,76 +2165,6 @@ func (f *roleForm) modelPickerTitle(index int) string {
 	}
 }
 
-// renderAgentConfig draws the worker/harness and reviewer cards.
-func (f *roleForm) renderAgentConfig(b *strings.Builder, width int) {
-	if f.scope == scopeRun {
-		b.WriteString(subtleStyle.Render(fit(
-			"Worker and reviewers apply to every phase. Select a phase to edit one alone.",
-			width,
-		)))
-		b.WriteString("\n\n")
-		if f.runWorkerMixed || f.runReviewersMixed {
-			b.WriteString(warnStyle.Render(fit(
-				"Mixed across phases · confirming an edit applies this run lineup to every phase.",
-				width,
-			)))
-			b.WriteString("\n\n")
-		}
-	}
-	roles := f.editingRoles()
-	workerLabel := "Worker"
-	if f.single() {
-		workerLabel = "Harness"
-	}
-	b.WriteString(labelStyle.Render(workerLabel))
-	b.WriteByte('\n')
-	f.renderAgentCard(b, width, 0, roles.Worker, f.scope == scopeRun && f.runWorkerMixed)
-
-	if !f.single() {
-		b.WriteString("\n")
-		if f.reviewersHidden() {
-			b.WriteString(labelStyle.Render("Reviewers"))
-			b.WriteByte('\n')
-			f.renderHiddenReviewers(b, width)
-			return
-		}
-		label := "Reviewers"
-		if f.opts.gate {
-			label = "Final reviewers"
-		}
-		reviewerLabel := fmt.Sprintf("%s (%d)", label, len(roles.Reviewers))
-		if f.scope == scopeRun && f.runReviewersMixed {
-			reviewerLabel += warnStyle.Render(" · mixed across phases")
-		}
-		b.WriteString(labelStyle.Render(reviewerLabel))
-		b.WriteByte('\n')
-		if len(roles.Reviewers) == 0 {
-			none, style := "  none · verify still runs", subtleStyle
-			if f.opts.gate && !f.opts.finalVerify {
-				none, style = "  none · the gate has nothing to run", warnStyle
-			}
-			b.WriteString(style.Render(none))
-			b.WriteByte('\n')
-		}
-		for i, reviewer := range roles.Reviewers {
-			f.renderAgentCard(
-				b, width, i+1, reviewer,
-				f.scope == scopeRun && f.runReviewersMixed,
-			)
-		}
-		f.renderAgentRow(b, width, f.addIndex(), "+ Add reviewer")
-	}
-}
-
-// renderHiddenReviewers draws the one line that explains where a change-cadence
-// phase's review happens, and the key that gives the phase its own reviewers
-// again. The saved reviewers stay in the lineup.
-func (f *roleForm) renderHiddenReviewers(b *strings.Builder, width int) {
-	line := f.hiddenReviewerLine()
-	b.WriteString(subtleStyle.Render(fit("  "+line, width)))
-	b.WriteByte('\n')
-}
-
 // hiddenReviewerLine names the final gate when the form can see it. A boundary
 // picker edits one phase and carries no run plan, so it cannot name the gate's
 // agents, only point at the gate.
@@ -2467,47 +2180,6 @@ func (f *roleForm) hiddenReviewerLine() string {
 	default:
 		return "none · verify still runs"
 	}
-}
-
-// renderAgentCard draws one role as a primary identity line and a muted
-// telemetry line. A mixed run card names the state instead of presenting one
-// phase's value as the saved lineup.
-func (f *roleForm) renderAgentCard(
-	b *strings.Builder,
-	width, index int,
-	role orchestrate.Role,
-	mixed bool,
-) {
-	identity, detail := f.roleLines(role)
-	if mixed {
-		identity = warnStyle.Render("mixed across phases") +
-			subtleStyle.Render(" · ") + identity
-	}
-	f.renderAgentRow(b, width, index, identity)
-	if detail != "" {
-		b.WriteString(subtleStyle.Render(fit("    "+detail, width)))
-		b.WriteByte('\n')
-	}
-}
-
-// renderAgentRow draws one selectable agent line. Only the focused agents pane
-// shows a cursor, so a phase row and an agent row never compete for attention.
-func (f *roleForm) renderAgentRow(b *strings.Builder, width, index int, label string) {
-	selected := f.cursor == index
-	focused := f.focus == focusAgents
-	marker := "  "
-	if selected && focused {
-		marker = "▸ "
-	}
-	b.WriteString(selectionStyle(selected, focused).Render(marker + fit(label, max(width-2, 8))))
-	b.WriteByte('\n')
-}
-
-// hasMasterPane reports whether the form has more than the current lineup to
-// show. The Launchpad always shows the run-wide controls; the boundary picker
-// uses this to decide whether it has a roster to draw.
-func (f *roleForm) hasMasterPane() bool {
-	return f.planning || f.final != nil
 }
 
 // paneTitle is the heading for a single-lineup picker.
@@ -2629,89 +2301,6 @@ func resumeSummary(resume *ResumeInfo) string {
 	)
 }
 
-// renderResume draws the run being continued and why it stopped.
-func (f *roleForm) renderResume(b *strings.Builder, width int) {
-	resume := f.opts.resume
-	b.WriteString(labelStyle.Render("Resume"))
-	b.WriteString(subtleStyle.Render("  " + fit(resumeSummary(resume), width-10)))
-	b.WriteByte('\n')
-	if resume.StopReason != "" {
-		b.WriteString(labelStyle.Render("Stopped"))
-		b.WriteString(subtleStyle.Render("  " + fit(resume.StopReason, width-10)))
-		b.WriteByte('\n')
-	}
-}
-
-// renderPlan draws the selected phase's tasks and the latest handoff.
-func (f *roleForm) renderPlan(b *strings.Builder, width int) {
-	brief := f.opts.brief
-	phase := f.currentPhase()
-	done, total := phaseCounts(phase)
-	b.WriteString(labelStyle.Render("Phase Tasks"))
-	b.WriteString(subtleStyle.Render(fmt.Sprintf(
-		"  (%d/%d) · %s",
-		done,
-		total,
-		PhaseLabel(phase.Number, phase.Name),
-	)))
-	b.WriteByte('\n')
-	renderPhaseRatingLine(b, "Complexity", phase.Complexity, phase.ComplexityReason, width)
-	renderPhaseRatingLine(b, "Risk", phase.Risk, phase.RiskReason, width)
-	nextLine := f.nextTaskLine(phase)
-	start, end := planWindow(phase.Tasks, nextLine)
-	if start > 0 {
-		b.WriteString(subtleStyle.Render(fmt.Sprintf("  … %d earlier tasks", start)))
-		b.WriteByte('\n')
-	}
-	for _, task := range phase.Tasks[start:end] {
-		marker := "     "
-		if task.Line == nextLine {
-			marker = "next "
-		}
-		box := "[ ]"
-		if task.Done {
-			box = "[x]"
-		}
-		text := fit(task.Text, width-11)
-		switch {
-		case task.Line == nextLine:
-			b.WriteString(selectedStyle.Render("  " + marker + box + " " + text))
-		case task.Done:
-			b.WriteString(okStyle.Render("  " + marker + box + " " + text))
-		default:
-			b.WriteString(valueStyle.Render("  " + marker + box + " " + text))
-		}
-		b.WriteByte('\n')
-	}
-	if end < len(phase.Tasks) {
-		b.WriteString(subtleStyle.Render(fmt.Sprintf(
-			"  … %d more tasks · --print shows the full plan",
-			len(phase.Tasks)-end,
-		)))
-		b.WriteByte('\n')
-	}
-	if brief.Handoff == nil {
-		b.WriteString(subtleStyle.Render("  Handoff: none yet · first session for this change"))
-		b.WriteByte('\n')
-		return
-	}
-	b.WriteString(subtleStyle.Render("  Handoff: " + brief.Handoff.Name))
-	b.WriteByte('\n')
-	lines := nonEmptyLines(brief.Handoff.Body)
-	const maxHandoffLines = 4
-	for i := 0; i < len(lines) && i < maxHandoffLines; i++ {
-		b.WriteString(subtleStyle.Render("    " + fit(lines[i], width-6)))
-		b.WriteByte('\n')
-	}
-	if len(lines) > maxHandoffLines {
-		b.WriteString(subtleStyle.Render(fmt.Sprintf(
-			"    … %d more lines · --print shows the full plan",
-			len(lines)-maxHandoffLines,
-		)))
-		b.WriteByte('\n')
-	}
-}
-
 // nextTaskLine is the first open task in a phase. The brief names it for the
 // run's starting phase; other phases use their own first open task.
 func (f *roleForm) nextTaskLine(phase change.Phase) int {
@@ -2726,244 +2315,6 @@ func (f *roleForm) nextTaskLine(phase change.Phase) int {
 	return 0
 }
 
-// selectionMarker is the cursor in the focused pane and a static bar in an
-// unfocused one. It is blank when the row is not selected.
-func selectionMarker(selected, focused bool) string {
-	switch {
-	case !selected:
-		return "  "
-	case focused:
-		return "▸ "
-	default:
-		return "│ "
-	}
-}
-
-// selectionStyle styles a selected row by pane focus.
-func selectionStyle(selected, focused bool) lipgloss.Style {
-	switch {
-	case selected && focused:
-		return selectedStyle
-	case selected:
-		return subtleStyle
-	default:
-		return valueStyle
-	}
-}
-
-// renderRoster lists the run row, the phase rows, and the final gate row.
-func (f *roleForm) renderRoster(b *strings.Builder, width int) {
-	switch {
-	case f.planning:
-		if f.hasRunRow() {
-			f.renderRunRow(b, width)
-		}
-		f.renderPhases(b, width)
-	case f.opts.brief != nil:
-		// A single phase still gets a row so the selection matches the detail
-		// pane when the final gate is also on.
-		phase := f.opts.brief.Phase
-		done, total := phaseCounts(phase)
-		lineup := orchestrate.PhaseLineup{
-			Worker:    f.roles.Worker,
-			Reviewers: f.roles.Reviewers,
-			Cadence:   f.roles.Cadence,
-		}
-		f.renderRowBlock(b, width, rowBlock{
-			title:    PhaseLabel(phase.Number, phase.Name),
-			meta:     fmt.Sprintf("%d/%d tasks", done, total),
-			pills:    f.phasePills(lineup),
-			profile:  lineup.Profile,
-			ratings:  phase.Ratings(),
-			selected: f.scope != scopeFinal,
-		})
-	}
-	if f.final == nil {
-		return
-	}
-	b.WriteString(subtleStyle.Render(strings.Repeat("─", width)))
-	b.WriteByte('\n')
-	note := ""
-	switch f.final.ReviewersFrom {
-	case orchestrate.FinalReviewersFromRun:
-		note = "reviewers from run"
-	case orchestrate.FinalReviewersFromPair:
-		note = "reviewers from pair"
-	}
-	note = withMeta(note, orchestrate.FinalWorkerNote(f.final))
-	f.renderRowBlock(b, width, rowBlock{
-		title:    "Final gate",
-		pills:    f.finalPills(),
-		note:     note,
-		selected: f.scope == scopeFinal,
-	})
-}
-
-// renderRunRow draws the All phases row: the run-wide worker and reviewers
-// that a confirmation copies to every phase.
-func (f *roleForm) renderRunRow(b *strings.Builder, width int) {
-	f.renderRowBlock(b, width, rowBlock{
-		title:    "All phases",
-		pills:    f.runPills(),
-		selected: f.scope == scopeRun,
-	})
-}
-
-// runPills names the run-wide agents without claiming one phase's review
-// timing, because run scope changes agents, not cadence. A change-cadence phase
-// hides its own reviewers, so the run row does too and names the final review
-// instead.
-func (f *roleForm) runPills() string {
-	worker := ""
-	switch {
-	case f.runWorkerMixed:
-		worker = labelStyle.Render("build") + " " + warnStyle.Render("mixed across phases")
-	case f.runRoles.Worker.Harness != "":
-		worker = f.lineupPills(
-			orchestrate.PhaseLineup{Worker: f.runRoles.Worker}, "build", "", subtleStyle,
-		)
-	default:
-		return ""
-	}
-	separator := subtleStyle.Render(" · ")
-	if f.runReviewersMixed {
-		return worker + separator + warnStyle.Render("review mixed across phases")
-	}
-	changeCadence := f.runRoles.Cadence == "" || f.runRoles.Cadence == config.CadenceChange
-	label := orchestrate.ReviewLabel(f.runRoles.Cadence, f.hasFinalReviewers())
-	review := label
-	style := subtleStyle
-	switch {
-	case changeCadence:
-		if !f.hasFinalReviewers() {
-			style = warnStyle
-		}
-	case len(f.runRoles.Reviewers) == 0:
-		review = "no review"
-		style = warnStyle
-	default:
-		review = labeledReview(label, f.rolePills(f.runRoles.Reviewers))
-	}
-	return worker + separator + style.Render(review)
-}
-
-// renderPhases lists every phase the run will cover in scannable three-line
-// blocks: the title with its rating badges, the task badge, and the labeled
-// pills that say who builds and who reviews.
-func (f *roleForm) renderPhases(b *strings.Builder, width int) {
-	limit := f.phaseWindow()
-	start, end := windowRange(len(f.phases), f.phase, limit)
-	if start > 0 {
-		b.WriteString(subtleStyle.Render(fmt.Sprintf("  ↑ %d more", start)))
-		b.WriteByte('\n')
-	}
-	for i := start; i < end; i++ {
-		phase := f.phases[i]
-		done, total := phaseCounts(phase)
-		lineup, _ := orchestrate.FindLineup(f.roster, phase.Number)
-		prefilled := ""
-		if style, ok := f.selectedStyle(); ok {
-			if entry, ok := orchestrate.FindLineup(style.Roster, phase.Number); ok {
-				prefilled = entry.Profile
-			}
-		}
-		f.renderRowBlock(b, width, rowBlock{
-			title:     PhaseLabel(phase.Number, phase.Name) + groupSuffix(phase.Group),
-			meta:      fmt.Sprintf("%d/%d tasks", done, total),
-			pills:     f.phasePills(lineup),
-			profile:   lineup.Profile,
-			prefilled: prefilled,
-			ratings:   phase.Ratings(),
-			selected:  i == f.phase && f.scope == scopePhase,
-		})
-	}
-	if end < len(f.phases) {
-		b.WriteString(subtleStyle.Render(fmt.Sprintf("  ↓ %d more", len(f.phases)-end)))
-		b.WriteByte('\n')
-	}
-}
-
-// phaseWindow is how many phase rows fit in the form's height. It reserves
-// room for the header, the footer, the pane borders, and the final gate row,
-// which always shows. A zero height means the form has not seen a window size
-// yet, so it uses a conservative default.
-func (f *roleForm) phaseWindow() int {
-	const (
-		defaultRows = 6
-		rowLines    = 3
-	)
-	if f.height <= 0 {
-		return defaultRows
-	}
-	// Header (4 lines), a blank line, the wrapped footer and its blank line,
-	// the pane border (2), the divider plus the final row (5), and the scroll
-	// notes (2). The All phases row adds two lines when it is shown. A resume
-	// adds a line to the header, and a stop reason adds another.
-	footer := max(f.footerLines, 1)
-	reserved := 4 + 1 + (1 + footer) + 2 + 5 + 2
-	if f.hasRunRow() {
-		reserved += 2
-	}
-	extra := 0
-	if f.opts.resume != nil {
-		extra = 1
-		if f.opts.resume.StopReason != "" {
-			extra = 2
-		}
-	}
-	return min(max((f.height-reserved-extra)/rowLines, 1), defaultRows)
-}
-
-// ratingStyle maps a rating level to its display color. Low ratings stay quiet
-// so medium and high ratings are the only ones that draw attention.
-func ratingStyle(level change.Level) lipgloss.Style {
-	switch level {
-	case change.LevelMedium:
-		return warnStyle
-	case change.LevelHigh:
-		return failStyle
-	default:
-		return subtleStyle
-	}
-}
-
-// ratingBadge renders one complexity or risk badge ("c:med", "r:high"), colored
-// by level.
-func ratingBadge(prefix string, level change.Level) string {
-	badge := level.Badge()
-	if badge == "" {
-		return ""
-	}
-	return ratingStyle(level).Render(prefix + ":" + badge)
-}
-
-// ratingBadges renders compact complexity and risk badges (e.g. "c:med r:high").
-func ratingBadges(r change.Ratings) string {
-	var parts []string
-	if b := ratingBadge("c", r.Complexity); b != "" {
-		parts = append(parts, b)
-	}
-	if b := ratingBadge("r", r.Risk); b != "" {
-		parts = append(parts, b)
-	}
-	return strings.Join(parts, " ")
-}
-
-// renderPhaseRatingLine draws one `Complexity: <level> — <reason>` or
-// `Risk: <level> — <reason>` line in the detail pane when the axis is set.
-func renderPhaseRatingLine(b *strings.Builder, label string, level change.Level, reason string, width int) {
-	if level == "" {
-		return
-	}
-	levelStyled := ratingStyle(level).Render(string(level))
-	line := subtleStyle.Render("  "+label+": ") + levelStyled
-	if trimmed := trimRatingReason(reason); trimmed != "" {
-		line += subtleStyle.Render(" — " + trimmed)
-	}
-	b.WriteString(fit(line, width))
-	b.WriteByte('\n')
-}
-
 // trimRatingReason strips the parentheses a ratings line keeps around its
 // reason, and any surrounding whitespace.
 func trimRatingReason(reason string) string {
@@ -2973,37 +2324,6 @@ func trimRatingReason(reason string) string {
 	return strings.TrimSpace(reason)
 }
 
-// phasePills names who builds a phase and when it is reviewed:
-// "build claude · Sonnet · final review" or
-// "build claude · Sonnet · review claude · Opus per phase". A change-cadence
-// phase hides its own reviewers because they never run; the review label names
-// the final gate instead. A phase or task cadence with no reviewers reviews
-// nothing, so it warns instead of naming a review.
-func (f *roleForm) phasePills(lineup orchestrate.PhaseLineup) string {
-	if lineup.Worker.Harness == "" {
-		return ""
-	}
-	changeCadence := lineup.Cadence == "" || lineup.Cadence == config.CadenceChange
-	label := orchestrate.ReviewLabel(lineup.Cadence, f.hasFinalReviewers())
-	review := label
-	style := subtleStyle
-	switch {
-	case changeCadence:
-		if !f.hasFinalReviewers() {
-			style = warnStyle
-		}
-	case len(lineup.Reviewers) == 0:
-		review = "no review"
-		style = warnStyle
-	default:
-		review = labeledReview(label, f.rolePills(lineup.Reviewers))
-	}
-	if note := cadenceSuggestionNote(lineup); note != "" {
-		review += " · " + note
-	}
-	return f.lineupPills(lineup, "build", review, style)
-}
-
 // cadenceSuggestionNote words a suggested cadence's source and reason, so a
 // person can see why the screen picked it.
 func cadenceSuggestionNote(lineup orchestrate.PhaseLineup) string {
@@ -3011,121 +2331,6 @@ func cadenceSuggestionNote(lineup orchestrate.PhaseLineup) string {
 		return ""
 	}
 	return "suggested · " + lineup.CadenceReason
-}
-
-// finalPills names the final gate's worker and reviewers:
-// "fix claude · Opus · review opencode · GLM". An empty reviewer list warns
-// instead.
-func (f *roleForm) finalPills() string {
-	if f.finalRoles.Worker.Harness == "" {
-		return ""
-	}
-	if len(f.finalRoles.Reviewers) == 0 {
-		return f.lineupPills(orchestrate.PhaseLineup{Worker: f.finalRoles.Worker}, "fix", "no review", warnStyle)
-	}
-	return f.lineupPills(orchestrate.PhaseLineup{Worker: f.finalRoles.Worker}, "fix",
-		"review "+f.rolePills(f.finalRoles.Reviewers), subtleStyle)
-}
-
-// lineupPills renders a lineup's worker and its review segment as labeled
-// pills: "build claude · Sonnet · review claude · Opus per phase". The caller
-// supplies the review text, so a change-cadence row can name the final review
-// instead of showing reviewers that never run.
-func (f *roleForm) lineupPills(
-	lineup orchestrate.PhaseLineup,
-	workerLabel, review string,
-	reviewStyle lipgloss.Style,
-) string {
-	worker := labelStyle.Render(workerLabel) + " " + f.rolePills([]orchestrate.Role{lineup.Worker})
-	if review == "" {
-		return worker
-	}
-	return worker + subtleStyle.Render(" · ") + reviewStyle.Render(review)
-}
-
-// labeledReview puts a lineup's reviewer pills inside its review label:
-// "review per phase" becomes "review [top] per phase". It keeps the words from
-// ReviewLabel so the start screen never grows a second string table.
-func labeledReview(label, pills string) string {
-	if pills == "" {
-		return label
-	}
-	head, tail, ok := strings.Cut(label, " ")
-	if !ok {
-		return label + " " + pills
-	}
-	return head + " " + pills + " " + tail
-}
-
-// renderRowBlock draws one phase or final gate row as a title line with its
-// rating badges, a metadata line, a line of labeled pills, and an optional note.
-// The final gate row has no metadata line, so its pills take that place. The
-// struct keeps the many strings named so a caller cannot swap two silently.
-func (f *roleForm) renderRowBlock(b *strings.Builder, width int, row rowBlock) {
-	focused := f.focus == focusPhases
-	marker := selectionMarker(row.selected, focused)
-	room := max(width-2, 8)
-	tagText := row.ratings.Badges()
-	if tagText != "" {
-		room = max(room-len(tagText)-2, 8)
-	}
-	titleLine := marker + fit(row.title, room)
-	if rendered := ratingBadges(row.ratings); rendered != "" {
-		titleLine += "  " + rendered
-	}
-	b.WriteString(selectionStyle(row.selected, focused).Render(titleLine))
-	b.WriteByte('\n')
-
-	meta := row.meta
-	if row.profile != "" {
-		meta = withMeta(meta, "from "+row.profile)
-	} else if row.prefilled != "" {
-		meta = withMeta(meta, "edited")
-	}
-	if meta != "" {
-		b.WriteString(fit(subtleStyle.Render("  "+meta), width))
-		b.WriteByte('\n')
-	}
-	if row.pills != "" {
-		b.WriteString(fit("  "+row.pills, width))
-		b.WriteByte('\n')
-	}
-	if row.note != "" {
-		b.WriteString(fit(subtleStyle.Render("  "+row.note), width))
-		b.WriteByte('\n')
-	}
-}
-
-// rowBlock is one phase or final gate row. Each call names its fields so a
-// swapped argument cannot compile silently.
-type rowBlock struct {
-	title     string
-	meta      string
-	pills     string
-	note      string
-	profile   string
-	prefilled string
-	ratings   change.Ratings
-	selected  bool
-}
-
-// withMeta adds one metadata part with the shared separator.
-func withMeta(meta, part string) string {
-	if part == "" {
-		return meta
-	}
-	if meta == "" {
-		return part
-	}
-	return meta + subtleStyle.Render("  ·  ") + part
-}
-
-// groupSuffix marks a phase that shares a parallel group.
-func groupSuffix(group string) string {
-	if group == "" {
-		return ""
-	}
-	return "  ∥ " + group
 }
 
 // pairRecord is the pair the selected choice carries, including any run-wide
@@ -3184,79 +2389,6 @@ func (f *roleForm) pairWarnings() []orchestrate.Warning {
 	}, risk)
 }
 
-// reviewLine is the header's review plan: where the run reviews, and with
-// which agent when one lineup covers every phase.
-func (f *roleForm) reviewLine() string {
-	roster := f.activeRoster()
-	plan := orchestrate.PlanReview(f.defaultCadence(), roster, f.final)
-	if plan.None() {
-		return warnStyle.Render("Review: none · verify only")
-	}
-	segments := make([]string, 0, 3)
-	if len(plan.Phases) > 0 {
-		segments = append(segments, reviewSegment(plan.Phases, plan.Total, "phase"))
-	}
-	if len(plan.Tasks) > 0 {
-		segments = append(segments, reviewSegment(plan.Tasks, plan.Total, "task"))
-	}
-	pill := ""
-	switch {
-	case plan.Final && len(segments) == 0:
-		segments = append(segments, "once, at the final gate")
-		pill = f.rolePills(f.final.Reviewers)
-	case plan.Final:
-		segments = append(segments, "final gate reviews all")
-	case len(plan.Tasks) == 0:
-		pill = f.rolePills(reviewersForPhase(roster, plan.Phases[0]))
-	case len(plan.Phases) == 0:
-		pill = f.rolePills(reviewersForPhase(roster, plan.Tasks[0]))
-	}
-	line := labelStyle.Render("Review: ") + valueStyle.Render(strings.Join(segments, " · "))
-	if pill != "" {
-		line += subtleStyle.Render(" · ") + pill
-	}
-	return line
-}
-
-// reviewSegment names a set of phases and when they review.
-func reviewSegment(phases []int, total int, unit string) string {
-	if total > 0 && len(phases) == total {
-		return "after every " + unit
-	}
-	noun := "phases"
-	if len(phases) == 1 {
-		noun = "phase"
-	}
-	return noun + " " + phaseRanges(phases) + " per " + unit
-}
-
-// phaseRanges joins phase numbers, folding runs into ranges: "2–3, 5".
-func phaseRanges(phases []int) string {
-	parts := make([]string, 0, len(phases))
-	for i := 0; i < len(phases); {
-		j := i
-		for j+1 < len(phases) && phases[j+1] == phases[j]+1 {
-			j++
-		}
-		if j > i {
-			parts = append(parts, fmt.Sprintf("%d–%d", phases[i], phases[j]))
-		} else {
-			parts = append(parts, strconv.Itoa(phases[i]))
-		}
-		i = j + 1
-	}
-	return strings.Join(parts, ", ")
-}
-
-// reviewersForPhase returns a phase's planned reviewers.
-func reviewersForPhase(roster []orchestrate.PhaseLineup, phase int) []orchestrate.Role {
-	lineup, ok := orchestrate.FindLineup(roster, phase)
-	if !ok {
-		return nil
-	}
-	return lineup.Reviewers
-}
-
 // rolePills summarizes roles with the same concrete identity a role card uses.
 func (f *roleForm) rolePills(roles []orchestrate.Role) string {
 	parts := make([]string, 0, len(roles))
@@ -3278,44 +2410,6 @@ func phaseCounts(phase change.Phase) (done, total int) {
 		}
 	}
 	return done, total
-}
-
-// planWindow keeps a long phase from pushing the lineup off screen. It shows
-// a window around the next task and leaves a note for the rest.
-func planWindow(tasks []change.Task, nextLine int) (start, end int) {
-	const maxTasks = 12
-	if len(tasks) <= maxTasks {
-		return 0, len(tasks)
-	}
-	next := 0
-	for i, task := range tasks {
-		if task.Line == nextLine {
-			next = i
-			break
-		}
-	}
-	start = max(next-2, 0)
-	if start+maxTasks > len(tasks) {
-		start = len(tasks) - maxTasks
-	}
-	return start, start + maxTasks
-}
-
-// nonEmptyLines drops blank lines so a handoff preview stays compact.
-func nonEmptyLines(body string) []string {
-	var lines []string
-	for line := range strings.SplitSeq(strings.TrimSpace(body), "\n") {
-		line = strings.TrimSpace(line)
-		if line != "" {
-			lines = append(lines, line)
-		}
-	}
-	return lines
-}
-
-// hint renders one key and its action.
-func hint(key, action string) string {
-	return hintKeyStyle.Render(key) + hintStyle.Render(" "+action)
 }
 
 // roleEditor edits one role's harness and exact model.

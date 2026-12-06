@@ -201,10 +201,6 @@ func (m *landModel) View() tea.View {
 	return view
 }
 
-// landMaxWidth keeps the landing screen at a calm reading width on wide
-// terminals. Narrow terminals keep their full width.
-const landMaxWidth = contentMaxWidth
-
 // landMetaLabelWidth aligns the metadata labels so their values share a column.
 const landMetaLabelWidth = 8
 
@@ -220,7 +216,7 @@ func (m *landModel) viewWidth() int {
 	if width <= 0 {
 		width = contentMaxWidth
 	}
-	return contentWidth(width, landMaxWidth)
+	return contentWidth(width, contentMaxWidth)
 }
 
 // renderHeader draws the screen's title bar with the run ID on the right.

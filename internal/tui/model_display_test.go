@@ -168,7 +168,8 @@ func TestRoleLabelsTruncateNarrowPanes(t *testing.T) {
 		brief:   rosterBrief(),
 	})
 
-	assert.Contains(t, plain(form.reviewLine()), "Claude Opus 4.5 with an Extremely Long Published Display Name")
+	assert.Contains(t, plain(form.launchpadReviewerValue(form.launchpadRoles())),
+		"Claude Opus 4.5 with an Extremely Long Published Display Name")
 	workspace := plain(form.View(60))
 	assert.Contains(t, workspace, "…", "long concrete names are clipped, not wrapped")
 	for line := range strings.SplitSeq(workspace, "\n") {

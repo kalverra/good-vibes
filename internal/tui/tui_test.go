@@ -228,6 +228,18 @@ func plain(view string) string {
 	return ansi.Strip(view)
 }
 
+// openPhaseRow opens the Phase Customizer on a zero-based phase row.
+func openPhaseRow(form *roleForm, index int) {
+	form.customizer = true
+	form.selectCustomizerRow(index)
+}
+
+// openFinalRow opens the Phase Customizer on the final gate row.
+func openFinalRow(form *roleForm) {
+	form.customizer = true
+	form.selectCustomizerRow(len(form.customizerPhases()))
+}
+
 // dashboardRow returns the first plain line that satisfies match.
 func dashboardRow(view string, match func(string) bool) string {
 	for line := range strings.SplitSeq(view, "\n") {
@@ -259,18 +271,6 @@ func stripRowHasRole(line, role string) bool {
 // dashboardLine returns the first plain line that contains needle.
 func dashboardLine(view, needle string) string {
 	return dashboardRow(view, func(line string) bool { return strings.Contains(line, needle) })
-}
-
-// phasePillLine returns the labeled-pill line under a phase row.
-func phasePillLine(t *testing.T, lines []string, title string) string {
-	t.Helper()
-	for i, line := range lines {
-		if strings.Contains(line, title) && i+2 < len(lines) {
-			return lines[i+2]
-		}
-	}
-	t.Fatalf("no phase row %q", title)
-	return ""
 }
 
 func TestRoleFormAddsAndRemovesReviewers(t *testing.T) {
@@ -684,56 +684,6 @@ func TestRoleFormScopesInputToLaunchpad(t *testing.T) {
 	assert.Equal(t, 0, form.phase, "the Launchpad has no row cursor to move")
 }
 
-func TestRoleFormPhaseBlocksFormatMetadataOnTheirOwnLine(t *testing.T) {
-	t.Parallel()
-	final := &orchestrate.FinalLineup{
-		Worker:    orchestrate.Role{Harness: "claude", Tier: "top"},
-		Reviewers: []orchestrate.Role{{Harness: "opencode", Tier: "mid"}},
-	}
-	start := planStart(1)
-	start.Choices[1].Final = final
-	form := newRoleForm(formOptions{
-		catalog: testCatalog(),
-		change:  "rate-limit-api",
-		mode:    "careful",
-		start:   start,
-		brief:   rosterBrief(),
-	})
-	view := plain(renderRosterText(form))
-	lines := strings.Split(view, "\n")
-
-	phaseLine := dashboardLine(view, "Phase 1: Storage")
-	require.NotEmpty(t, phaseLine)
-	assert.NotContains(t, phaseLine, "0/2 tasks", "the task badge moves to the metadata line")
-	phaseIndex := -1
-	for i, line := range lines {
-		if strings.Contains(line, "Phase 1: Storage") {
-			phaseIndex = i
-			break
-		}
-	}
-	require.NotEqual(t, -1, phaseIndex)
-	require.Less(t, phaseIndex+2, len(lines))
-	assert.Contains(t, lines[phaseIndex+1], "0/2 tasks")
-	assert.Contains(t, lines[phaseIndex+2], "build claude · sonnet · final review")
-	assert.NotContains(t, lines[phaseIndex+2], "review claude · opus",
-		"a change-cadence phase hides its reviewer pills")
-
-	finalIndex := -1
-	for i, line := range lines {
-		if strings.Contains(line, "Final gate") {
-			finalIndex = i
-			break
-		}
-	}
-	require.NotEqual(t, -1, finalIndex)
-	require.Positive(t, finalIndex)
-	assert.Contains(t, lines[finalIndex-1], "─", "a divider separates the phases from the final gate")
-	require.Less(t, finalIndex+1, len(lines))
-	assert.Contains(t, lines[finalIndex+1], "fix claude · opus · review opencode ·",
-		"the final row names its worker and its reviewers")
-}
-
 func TestRoleFormShowsSuggestedFinalWorker(t *testing.T) {
 	t.Parallel()
 	final := &orchestrate.FinalLineup{
@@ -752,7 +702,8 @@ func TestRoleFormShowsSuggestedFinalWorker(t *testing.T) {
 		brief:   rosterBrief(),
 	})
 
-	view := plain(renderRosterText(form))
+	openFinalRow(form)
+	view := plain(form.View(120))
 	assert.Contains(t, view, "Final gate")
 	assert.Contains(t, view, "suggested · high-rated change")
 }
@@ -769,42 +720,26 @@ func TestRoleFormCadenceControlsFinalGate(t *testing.T) {
 	require.True(t, form.planning)
 	require.Equal(t, "change", form.cadence())
 
-	view := plain(renderRosterText(form))
+	openPhaseRow(form, 0)
+	view := plain(form.View(120))
 	assert.Contains(t, view, "Final gate")
-	assert.Contains(t, view, "final review")
-	lines := strings.Split(view, "\n")
-	assert.NotContains(t, phasePillLine(t, lines, "Phase 1: Storage"), "review claude · opus",
-		"change rows hide reviewer pills")
+	assert.Contains(t, view, "default", "change rows hide their own reviewers")
 
-	// Select phase 1, then cycle it to phase: it reviews early, while phase 2
-	// still defers.
-	form.changePhase(1)
+	// Cycle phase 1 to phase cadence: it reviews early, while phase 2 still
+	// defers to the final gate.
 	form.cycleCadence()
 	require.Equal(t, "phase", form.cadence())
-	view = plain(renderRosterText(form))
+	view = plain(form.View(120))
 	assert.Contains(t, view, "Final gate")
-	assert.Contains(t, view, "review claude · opus per phase")
-	lines = strings.Split(view, "\n")
-	assert.Contains(t, phasePillLine(t, lines, "Phase 1: Storage"), "build claude · sonnet · review claude · opus",
-		"early-review rows show reviewer pills")
-
-	// Copy phase cadence to every phase: no configured gate, so the row goes.
-	form.applyToAll()
-	assert.NotContains(t, plain(renderRosterText(form)), "Final gate",
-		"every phase reviews early and the gate has no config")
-
-	// Cycle to change and copy it: the final row returns.
-	form.cycleCadence() // phase -> task
-	form.cycleCadence() // task -> change
-	require.Equal(t, "change", form.cadence())
-	form.applyToAll()
-	assert.Contains(t, plain(renderRosterText(form)), "reviewers from run")
+	assert.Contains(t, view, "claude · opus", "early-review rows show reviewer pills")
+	assert.Contains(t, view, "final gate")
 
 	sel := submitSelection(t, form)
 	require.NotNil(t, sel.Roster)
-	for _, lineup := range sel.Roster {
-		assert.Equal(t, "change", lineup.Cadence, "the selection carries each phase's cadence")
-	}
+	first, _ := orchestrate.FindLineup(sel.Roster, 1)
+	second, _ := orchestrate.FindLineup(sel.Roster, 2)
+	assert.Equal(t, config.CadencePhase, first.Cadence)
+	assert.Equal(t, config.CadenceChange, second.Cadence)
 	require.NotNil(t, sel.Final)
 	assert.Equal(t, orchestrate.FinalReviewersFromRun, sel.Final.ReviewersFrom)
 	assert.Equal(t, testRoles().Worker, sel.Final.Worker,
@@ -820,7 +755,7 @@ func TestRoleFormKeepsEditedFinalWorker(t *testing.T) {
 		start:   testFinalStartPlan(t, testRoles(), nil),
 		brief:   rosterBrief(),
 	})
-	form.changePhase(-1)
+	openFinalRow(form)
 	require.Equal(t, scopeFinal, form.scope)
 
 	chosen := orchestrate.Role{Harness: "opencode", Tier: "mid"}
@@ -843,14 +778,11 @@ func TestRoleFormFinalGateUsesPhaseReviewers(t *testing.T) {
 		brief:   rosterBrief(),
 	})
 
-	assert.Contains(t, plain(renderRosterText(form)), "final review")
-	assert.Contains(t, plain(renderRosterText(form)), "reviewers from run")
-
-	// A lineup copied to every phase becomes the final gate's reviewers too.
 	chosen := orchestrate.Role{Harness: "opencode", Tier: "mid"}
 	form.setRole(1, chosen)
-	form.changePhase(1)
-	form.applyToAll()
+	openFinalRow(form)
+	assert.Contains(t, plain(form.View(120)), "reviewers from run")
+
 	sel := submitSelection(t, form)
 	require.NotNil(t, sel.Final)
 	assert.Equal(t, []orchestrate.Role{chosen}, sel.Final.Reviewers,
@@ -868,7 +800,7 @@ func TestRoleFormClearedFinalReviewersSayNone(t *testing.T) {
 	})
 
 	// Walk to the final gate row and delete every reviewer.
-	form.changePhase(-1)
+	openFinalRow(form)
 	require.Equal(t, scopeFinal, form.scope)
 	for len(form.finalRoles.Reviewers) > 0 {
 		form.removeReviewer(1)
@@ -1027,73 +959,46 @@ func TestRoleFormUnreviewedEarlyCadenceWarns(t *testing.T) {
 				start:   start,
 				brief:   rosterBrief(),
 			})
-			assert.NotContains(t, plain(renderRosterText(form)), "Final gate",
-				"no reviewers anywhere means no gate")
-
 			view := form.View(120)
 			assert.Contains(t, plain(view), "no review")
 			assert.Contains(t, plain(view), "verify still runs")
 			assert.Contains(t, view, warnStyle.Render("no review"),
 				"the row warns that nothing reviews")
-			assert.Contains(t, plain(renderPhasesText(form)), "build claude · sonnet · no review")
+			openPhaseRow(form, 0)
+			table := plain(form.View(120))
+			assert.NotContains(t, table, "Final gate",
+				"no reviewers anywhere means no gate")
+			assert.Contains(t, table, "no review")
 		})
 	}
 }
 
-func TestRoleFormRowsShowLabeledPillsAt120Columns(t *testing.T) {
+func TestRoleFormCustomizerFitsAt80Columns(t *testing.T) {
 	t.Parallel()
 	form := gatePlanForm(t)
-	form.height = 40
-	view := plain(renderRosterText(form))
-	lines := strings.Split(view, "\n")
-
-	for _, title := range []string{"Phase 1: Storage", "Phase 2: API"} {
-		pills := phasePillLine(t, lines, title)
-		assert.Contains(t, pills, "build claude · sonnet · final review", "a change phase names the final review")
-		assert.NotContains(t, pills, "review claude · opus", "a change phase hides its own reviewers")
+	form.customizer = true
+	view := plain(form.View(80))
+	assert.Contains(t, view, "PHASE")
+	assert.Contains(t, view, "Phase 1: Storage")
+	assert.Contains(t, view, "Final gate")
+	for line := range strings.SplitSeq(view, "\n") {
+		assert.LessOrEqual(t, ansi.StringWidth(line), 80, "no line may overflow: %q", line)
 	}
-	assert.Contains(t, view, "fix claude · sonnet · review claude ·")
-	assert.Contains(t, view, "reviewers from run")
-}
-
-func TestRoleFormRowsFitAt80x24(t *testing.T) {
-	t.Parallel()
-	form := gatePlanForm(t)
-	form.height = 24
-	view := plain(renderRosterWidth(form, 80))
-	lines := strings.Split(view, "\n")
-
-	phaseIndex, finalIndex := -1, -1
-	for i, line := range lines {
-		if strings.Contains(line, "Phase 1: Storage") {
-			phaseIndex = i
-		}
-		if strings.Contains(line, "Final gate") {
-			finalIndex = i
-		}
-	}
-	require.NotEqual(t, -1, phaseIndex, "the selected phase row stays visible")
-	require.NotEqual(t, -1, finalIndex, "the final gate row stays visible")
-	assert.Less(t, finalIndex, 24, "the final row fits the terminal height")
-	assert.Contains(t, lines[finalIndex+1], "fix claude · sonnet · ")
-	assert.Contains(t, lines[finalIndex+2], "reviewers from run")
 }
 
 func TestRoleFormChangeCadenceHidesSavedReviewers(t *testing.T) {
 	t.Parallel()
 	form := gatePlanForm(t)
 	form.height = 40
-	form.changePhase(1)
+	openPhaseRow(form, 0)
 	require.Equal(t, config.CadenceChange, form.cadence())
 	require.NotEmpty(t, form.roles.Reviewers)
 
+	form.customizer = false
 	view := plain(form.View(200))
 	assert.Contains(t, view, "final gate only")
 	assert.Contains(t, view, "claude · opus", "the row names the final gate's reviewers")
-	assert.NotContains(t, view, "Reviewers (1)", "the hidden reviewer list shows no count")
 	assert.NotContains(t, view, "+ Add reviewer")
-	assert.Equal(t, 1, form.itemCount())
-	assert.Equal(t, -1, form.addIndex())
 
 	// The Launchpad hides the reviewer controls while review defers to the gate.
 	before := len(form.roles.Reviewers)
@@ -1108,8 +1013,6 @@ func TestRoleFormChangeCadenceHidesSavedReviewers(t *testing.T) {
 	view = plain(form.View(120))
 	assert.Contains(t, view, "custom", "phase 1 reviews early while phase 2 still defers")
 	assert.Contains(t, view, "claude · opus")
-	assert.Contains(t, plain(renderRosterText(form)), "build claude · sonnet · review claude")
-	assert.Equal(t, 3, form.itemCount())
 
 	// And c hides them again without dropping them.
 	form.cycleCadence() // phase -> task
@@ -1136,8 +1039,7 @@ func TestBoundaryPickerCyclesCadenceFromAgentsPane(t *testing.T) {
 		maxRounds: 3,
 		allowKeep: true,
 	})
-	require.False(t, form.hasMasterPane())
-	require.Equal(t, focusAgents, form.focus)
+	require.False(t, form.planning, "a boundary picker has no phase roster")
 	require.Equal(t, config.CadenceChange, form.cadence())
 
 	view := plain(form.View(100))
@@ -1153,10 +1055,9 @@ func TestBoundaryPickerCyclesCadenceFromAgentsPane(t *testing.T) {
 	form.Update(press('c', "c"))
 	require.Equal(t, config.CadencePhase, form.cadence())
 	view = plain(form.View(100))
-	assert.Contains(t, view, "Reviewers (1)")
+	assert.Contains(t, view, "Reviewers")
 	assert.Contains(t, view, "claude · opus", "the saved reviewer returns")
 	assert.NotContains(t, view, "Press c to review it on its own.")
-	assert.Equal(t, 3, form.itemCount())
 
 	form.setRole(1, orchestrate.Role{Harness: "opencode", Tier: "mid"})
 	assert.Len(t, form.roles.Reviewers, before, "the visible reviewer is editable")
@@ -1182,7 +1083,7 @@ func TestBoundaryPickerUsesRunRoundBudget(t *testing.T) {
 		maxRounds: 2,
 		allowKeep: true,
 	})
-	require.False(t, form.hasMasterPane(), "a boundary picker has no phase roster")
+	require.False(t, form.planning, "a boundary picker has no phase roster")
 	form.roles.MaxRounds = initial.MaxRounds
 
 	assert.Equal(t, 2, form.currentMaxRounds(), "the run's budget wins over the lineup's")
@@ -1267,12 +1168,11 @@ func TestRoleFormRatingBadgesTone(t *testing.T) {
 		start:   planStart(1),
 		brief:   brief,
 	})
-	form.height = 40
-	rows := renderPhasesText(form)
+	openPhaseRow(form, 0)
+	rows := form.View(120)
 	assert.Contains(t, rows, failStyle.Render("c:high"), "a high complexity rating uses red")
 	assert.Equal(t, warnStyle.Render("c:med"), ratingBadge("c", change.LevelMedium), "a medium rating uses amber")
 	assert.Contains(t, rows, subtleStyle.Render("r:low"), "a low risk rating stays quiet")
-	assert.NotContains(t, plain(rows), "(from change)", "unrated phases do not inherit a change rating")
 
 	brief.Ratings = change.Ratings{}
 	brief.Phases[0].Complexity = ""
@@ -1283,87 +1183,10 @@ func TestRoleFormRatingBadgesTone(t *testing.T) {
 		start:   planStart(1),
 		brief:   brief,
 	})
-	form.height = 40
-	plainRows := plain(renderPhasesText(form))
+	openPhaseRow(form, 0)
+	plainRows := plain(form.View(120))
 	assert.NotContains(t, plainRows, "c:", "an unrated change shows no complexity badge")
 	assert.NotContains(t, plainRows, "r:", "an unrated change shows no risk badge")
-}
-
-func TestRoleFormPhaseWindowFollowsHeight(t *testing.T) {
-	t.Parallel()
-	phases := make([]change.Phase, 6)
-	for i := range phases {
-		phases[i] = change.Phase{
-			Name:   fmt.Sprintf("Phase %d: Work", i+1),
-			Number: i + 1,
-			Tasks:  []change.Task{{Text: "Do it", Line: 10 + i}},
-		}
-	}
-	brief := &implement.Brief{
-		Phase:  phases[4],
-		Next:   phases[4].Tasks[0],
-		Phases: phases,
-		Total:  6,
-	}
-	form := newRoleForm(formOptions{
-		catalog: testCatalog(),
-		change:  "rate-limit-api",
-		start:   testFinalStartPlan(t, testRoles(), nil),
-		brief:   brief,
-	})
-	form.height = 24
-	form.changePhase(5)
-	form.focus = focusPhases
-	view := plain(renderRosterWidth(form, 80))
-	lines := strings.Split(view, "\n")
-
-	selectedIndex := -1
-	finalIndex := -1
-	for i, line := range lines {
-		if strings.Contains(line, "▸ Phase 5: Work") {
-			selectedIndex = i
-		}
-		if strings.Contains(line, "Final gate") {
-			finalIndex = i
-		}
-	}
-	require.NotEqual(t, -1, selectedIndex, "the window keeps the selected phase in view")
-	require.NotEqual(t, -1, finalIndex, "the final gate row stays in view")
-	assert.Less(t, finalIndex, 24, "the final row fits the terminal height")
-	assert.Contains(t, view, "↑ ")
-	assert.Contains(t, view, "more")
-	assert.Contains(t, view, "↓ 1 more")
-	assert.Contains(t, lines[selectedIndex+2], "build claude · sonnet ·",
-		"the selected phase keeps its pill line, clipped only at the pane edge")
-}
-
-func TestPhaseWindowReservesResumeHeaderLines(t *testing.T) {
-	t.Parallel()
-	form := gatePlanForm(t)
-	// At this height a new run fits three phase rows. A resume adds a header
-	// line, so the window drops one row to keep the final gate visible.
-	form.height = 27
-	running := form.phaseWindow()
-	form.opts.resume = &ResumeInfo{ID: "run-1"}
-	assert.Less(t, form.phaseWindow(), running,
-		"a resume header takes a line, so one fewer phase row fits")
-}
-
-func TestPhaseRanges(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		phases []int
-		want   string
-	}{
-		{phases: nil, want: ""},
-		{phases: []int{2}, want: "2"},
-		{phases: []int{2, 3}, want: "2–3"},
-		{phases: []int{2, 3, 5}, want: "2–3, 5"},
-		{phases: []int{1, 3, 4}, want: "1, 3–4"},
-	}
-	for _, test := range tests {
-		assert.Equal(t, test.want, phaseRanges(test.phases))
-	}
 }
 
 func TestRoleFormNoReviewersSaysNone(t *testing.T) {
@@ -1416,28 +1239,20 @@ func TestRoleFormAgentCardsSplitIdentityAndTelemetry(t *testing.T) {
 		mode:      "careful",
 		maxRounds: 3,
 	})
-	form.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	form.Update(press('w', "w"))
+	require.NotNil(t, form.editor)
+	view := plain(form.editor.View(120))
+	assert.Contains(t, view, "$0.15/$0.50")
+	assert.Contains(t, view, "31.7")
+	assert.Contains(t, view, "80 t/s")
+	assert.Contains(t, view, "fireworks-ai")
 
-	view := plain(form.View(120))
-	lines := strings.Split(view, "\n")
-	identityIndex := -1
-	for i, line := range lines {
-		if strings.Contains(line, "opencode · GLM-5.3 (Max)") {
-			identityIndex = i
-			break
-		}
-	}
-	require.NotEqual(t, -1, identityIndex)
-	assert.NotContains(t, lines[identityIndex], "$0.15", "the price moves off the identity line")
-	require.Less(t, identityIndex+1, len(lines))
-	telemetry := lines[identityIndex+1]
-	assert.Contains(t, telemetry, "$0.15/$0.50")
-	assert.Contains(t, telemetry, "IQ 31.7")
-	assert.Contains(t, telemetry, "80 t/s")
-	assert.Contains(t, telemetry, "fireworks-ai")
-
-	assert.NotContains(t, view, "reviewer 1", "redundant role notes are gone")
-	assert.NotContains(t, view, "  worker", "the WORKER header already names the role")
+	form.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+	boundary := plain(form.View(120))
+	assert.Contains(t, boundary, "opencode · GLM-5.3 (Max)")
+	assert.NotContains(t, boundary, "$0.15", "pricing stays in the model picker")
+	assert.NotContains(t, boundary, "reviewer 1", "redundant role notes are gone")
+	assert.NotContains(t, boundary, "  worker", "the WORKER header already names the role")
 }
 
 func TestRoleFormLaunchpadFooter(t *testing.T) {
@@ -1866,15 +1681,13 @@ func TestRoleFormPlansEveryPhase(t *testing.T) {
 	})
 	require.True(t, form.planning)
 
-	view := plain(renderRosterText(form))
-	assert.Contains(t, view, "All phases")
+	openPhaseRow(form, 0)
+	view := plain(form.View(100))
 	assert.Contains(t, view, "Phase 1: Storage")
 	assert.Contains(t, view, "Phase 2: API")
-	assert.Contains(t, view, "claude · sonnet")
-	assert.Contains(t, view, "claude · opus")
 	assert.NotContains(t, view, "Serve the row")
 
-	form.changePhase(2)
+	openPhaseRow(form, 1)
 	assert.Equal(t, 1, form.phase)
 	view = plain(form.View(100))
 	assert.Contains(t, view, "Serve the row")
@@ -1882,15 +1695,13 @@ func TestRoleFormPlansEveryPhase(t *testing.T) {
 
 	form.setRole(0, orchestrate.Role{Harness: "opencode", Model: "phase-two"})
 	assert.Equal(t, "phase-two", form.roles.Worker.Model)
-	rows := plain(renderPhasesText(form))
-	assert.Contains(t, rows, "claude · sonnet", "editing phase 2 leaves phase 1 alone")
 
-	form.applyToAll()
 	sel := submitSelection(t, form)
 	require.Len(t, sel.Roster, 2)
-	for _, lineup := range sel.Roster {
-		assert.Equal(t, "opencode", lineup.Worker.Harness)
-	}
+	first, _ := orchestrate.FindLineup(sel.Roster, 1)
+	second, _ := orchestrate.FindLineup(sel.Roster, 2)
+	assert.Equal(t, testRoles().Worker, first.Worker, "editing phase 2 leaves phase 1 alone")
+	assert.Equal(t, "phase-two", second.Worker.Model)
 }
 
 // ratingRosterStart offers a by rating choice with a per-phase roster.
@@ -1965,52 +1776,28 @@ func TestRoleFormRatingRosterAndBadges(t *testing.T) {
 	assert.Contains(t, header, "c:high r:med")
 	assert.NotContains(t, header, "Ratings:")
 	assert.Contains(t, plain(form.View(160)), "quick from complexity/risk")
-	rows := plain(renderPhasesText(form))
-	assert.Contains(t, rows, "Phase 1: Storage  c:low")
-	assert.Contains(t, rows, "Phase 2: API  c:high r:med")
+
+	openPhaseRow(form, 0)
+	rows := plain(form.View(160))
+	assert.Contains(t, rows, "c:low")
+	openPhaseRow(form, 1)
+	rows = plain(form.View(160))
+	assert.Contains(t, rows, "c:high r:med")
 	assert.NotContains(t, rows, "(from change)")
-	assert.Contains(t, rows, "from quick")
-	assert.Contains(t, rows, "from careful")
 
 	// Navigating away keeps the prefill; editing the phase clears it.
-	form.Update(tea.KeyPressMsg{Code: tea.KeyDown})
-	rows = plain(renderPhasesText(form))
-	assert.Contains(t, rows, "from quick")
+	openPhaseRow(form, 0)
+	first, _ := orchestrate.FindLineup(form.roster, 1)
+	assert.Equal(t, "quick", first.Profile)
 	form.setRole(0, orchestrate.Role{Harness: "claude", Model: "edited"})
-	rows = plain(renderPhasesText(form))
-	assert.Contains(t, rows, "edited")
-	assert.NotContains(t, rows, "from careful")
-
-	// Applying the edited lineup to every phase is an edit too, so no row
-	// keeps a profile that prefilled it.
-	form.applyToAll()
-	rows = plain(renderPhasesText(form))
-	assert.NotContains(t, rows, "from quick")
-	assert.NotContains(t, rows, "from careful")
+	first, _ = orchestrate.FindLineup(form.roster, 1)
+	assert.Empty(t, first.Profile, "an edit clears the profile that prefilled the phase")
 
 	sel := submitSelection(t, form)
-	for _, lineup := range sel.Roster {
-		assert.Empty(t, lineup.Profile)
-	}
-}
-
-// renderPhasesText renders the phase rows without the start screen frame.
-func renderPhasesText(form *roleForm) string {
-	var b strings.Builder
-	form.renderPhases(&b, 120)
-	return b.String()
-}
-
-// renderRosterText renders the roster rows at the standard test width.
-func renderRosterText(form *roleForm) string {
-	return renderRosterWidth(form, 120)
-}
-
-// renderRosterWidth renders the roster rows at a given width.
-func renderRosterWidth(form *roleForm, width int) string {
-	var b strings.Builder
-	form.renderRoster(&b, width)
-	return b.String()
+	first, _ = orchestrate.FindLineup(sel.Roster, 1)
+	second, _ := orchestrate.FindLineup(sel.Roster, 2)
+	assert.Empty(t, first.Profile)
+	assert.Equal(t, "careful", second.Profile)
 }
 
 func TestRoleFormStyleChangeUsesRatingRoster(t *testing.T) {
@@ -2023,7 +1810,9 @@ func TestRoleFormStyleChangeUsesRatingRoster(t *testing.T) {
 		start:   start,
 		brief:   rosterBrief(),
 	})
-	assert.NotContains(t, plain(renderPhasesText(form)), "from quick", "the careful profile fills every phase")
+	for _, lineup := range form.roster {
+		assert.NotEqual(t, "quick", lineup.Profile, "the careful profile fills every phase")
+	}
 
 	form.Update(tea.KeyPressMsg{Code: tea.KeyRight})
 	assert.Equal(t, "by rating", form.styleLabel())
@@ -2035,7 +1824,7 @@ func TestRoleFormStyleChangeUsesRatingRoster(t *testing.T) {
 	assert.Equal(t, config.CadencePhase, second.Cadence, "the phase keeps its profile's cadence")
 }
 
-func TestRoleFormRenderPlanShowsPhaseRatingsAndReasons(t *testing.T) {
+func TestRoleFormCustomizerShowsPhaseRatingsAndReasons(t *testing.T) {
 	t.Parallel()
 	brief := rosterBrief()
 	brief.Phases[0].Complexity = change.LevelLow
@@ -2052,32 +1841,24 @@ func TestRoleFormRenderPlanShowsPhaseRatingsAndReasons(t *testing.T) {
 		brief:   brief,
 	})
 
-	var b strings.Builder
-	form.renderPlan(&b, 80)
-	first := plain(b.String())
-	lines := strings.Split(first, "\n")
-	require.GreaterOrEqual(t, len(lines), 4)
-	assert.Contains(t, lines[0], "Phase Tasks")
-	assert.Equal(t, "  Complexity: low — mechanical rename", lines[1])
-	assert.Equal(t, "  Risk: high — public feed contract", lines[2])
-	assert.Contains(t, lines[3], "Store the row", "reasons sit directly above the task list")
+	openPhaseRow(form, 0)
+	first := plain(form.View(80))
+	assert.Contains(t, first, "c:low")
+	assert.Contains(t, first, "r:high")
+	assert.Contains(t, first, "public feed contract")
+	assert.Contains(t, first, "Store the row", "the next task sits below the ratings")
 
-	// Moving to phase 2 updates the detail pane to phase 2's ratings and omits unset Risk.
-	form.changePhase(2)
-	b.Reset()
-	form.renderPlan(&b, 80)
-	second := plain(b.String())
-	assert.Contains(t, second, "  Complexity: medium — touches parser")
-	assert.NotContains(t, second, "Risk:")
+	// Moving to phase 2 updates the note to phase 2's ratings and omits unset Risk.
+	openPhaseRow(form, 1)
+	second := plain(form.View(80))
+	assert.Contains(t, second, "c:med")
+	assert.Contains(t, second, "touches parser")
+	assert.NotContains(t, second, "r:")
 
-	// Narrow panes fit the rating lines without overflowing width.
-	form.changePhase(1)
-	b.Reset()
-	form.renderPlan(&b, 28)
-	for line := range strings.SplitSeq(plain(b.String()), "\n") {
-		if strings.Contains(line, "Complexity:") || strings.Contains(line, "Risk:") {
-			assert.LessOrEqual(t, len([]rune(line)), 28)
-		}
+	// Narrow panes fit the context lines without overflowing width.
+	openPhaseRow(form, 0)
+	for line := range strings.SplitSeq(plain(form.View(60)), "\n") {
+		assert.LessOrEqual(t, ansi.StringWidth(line), 60, "no line may overflow: %q", line)
 	}
 }
 
@@ -2098,14 +1879,12 @@ func TestRoleFormEditsFinalGateRow(t *testing.T) {
 		brief:   rosterBrief(),
 	})
 
-	view := plain(renderRosterText(form))
+	openFinalRow(form)
+	view := plain(form.View(120))
 	assert.Contains(t, view, "Final gate")
-	assert.Contains(t, view, "fix claude · opus · review opencode ·", "the final gate lineup renders as labeled pills")
 	assert.Equal(t, final.Worker, form.finalRoles.Worker)
 	assert.NotEqual(t, final.Worker, form.roles.Worker, "the final gate has its own lineup")
 
-	// Walk to the final gate row.
-	form.changePhase(-1)
 	require.Equal(t, scopeFinal, form.scope)
 
 	form.setRole(0, orchestrate.Role{Harness: "claude", Model: "final-opus"})
@@ -2116,13 +1895,10 @@ func TestRoleFormEditsFinalGateRow(t *testing.T) {
 	assert.Equal(t, "final", form.final.ReviewersFrom,
 		"editing the final reviewers records that they came from final config")
 
-	// Copying phases never reaches the final gate.
-	form.applyToAll()
-	assert.Equal(t, "final-opus", form.final.Worker.Model)
 	first, ok := orchestrate.FindLineup(form.roster, 1)
 	require.True(t, ok)
 	assert.Equal(t, "claude", first.Worker.Harness)
-	assert.Empty(t, first.Worker.Model)
+	assert.Empty(t, first.Worker.Model, "editing the gate leaves the phase roster alone")
 
 	form.addReviewer()
 	require.Len(t, form.finalRoles.Reviewers, 2)
@@ -2196,16 +1972,17 @@ func TestRoleFormSinglePhaseCanEditFinalGate(t *testing.T) {
 	})
 	require.False(t, form.planning, "one phase needs no phase plan")
 	require.NotNil(t, form.final)
-	assert.Contains(t, plain(renderRosterText(form)), "Final gate")
 
-	form.changePhase(1)
+	openFinalRow(form)
+	assert.Contains(t, plain(form.View(120)), "Final gate")
 	require.Equal(t, scopeFinal, form.scope, "the final row is reachable without a phase plan")
 	form.setRole(0, orchestrate.Role{Harness: "claude", Model: "single-final"})
 	require.Equal(t, "single-final", form.finalRoles.Worker.Model)
-	form.changePhase(1)
+
+	openPhaseRow(form, 0)
 	require.NotEqual(t, scopeFinal, form.scope, "the next row returns to the current lineup")
 
-	form.changePhase(1)
+	openFinalRow(form)
 	require.Equal(t, scopeFinal, form.scope)
 	form.Update(press('s', "s"))
 	require.True(t, form.finished)
@@ -2241,7 +2018,7 @@ func TestRoleFormResumeKeepsSavedFinalGate(t *testing.T) {
 	assert.Equal(t, "saved-final", form.final.Worker.Model)
 
 	// Move to the final gate row, change its worker, and submit.
-	form.changePhase(-1)
+	openFinalRow(form)
 	require.Equal(t, scopeFinal, form.scope)
 	form.setRole(0, orchestrate.Role{Harness: "claude", Model: "edited-final"})
 	form.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
@@ -2309,10 +2086,10 @@ func TestRoleFormResumeKeepsSavedRoster(t *testing.T) {
 	require.Len(t, form.roster, 2)
 	assert.Equal(t, "saved-one", form.roles.Worker.Model)
 
-	form.changePhase(2)
-	assert.Equal(t, "saved-two", form.roles.Worker.Model)
-	form.changePhase(-1)
+	openPhaseRow(form, 0)
 	assert.Equal(t, "saved-one", form.roles.Worker.Model)
+	openPhaseRow(form, 1)
+	assert.Equal(t, "saved-two", form.roles.Worker.Model)
 
 	form.Update(press('s', "s"))
 	require.True(t, form.finished)
@@ -2575,22 +2352,6 @@ func TestRoleFormTeamsSelection(t *testing.T) {
 	assert.Equal(t, 2, sel.Teams, "the selection carries the team count")
 }
 
-func TestRoleFormRosterMarksGroupedPhases(t *testing.T) {
-	t.Parallel()
-	form := newRoleForm(formOptions{
-		catalog: testCatalog(),
-		change:  "rate-limit-api",
-		start:   groupedStart(1),
-		brief:   groupedBrief(),
-	})
-	require.True(t, form.planning)
-
-	view := plain(renderRosterText(form))
-	assert.Contains(t, view, "∥ base")
-	assert.Contains(t, view, "∥ panel")
-	assert.Contains(t, view, "Phase 1: Intro", "an ungrouped phase has no marker")
-}
-
 func TestRoleFormStyleChangeLoadsTeamCount(t *testing.T) {
 	t.Parallel()
 	form := newRoleForm(formOptions{
@@ -2635,36 +2396,6 @@ func TestRoleFormResumeStartsFromSavedTeams(t *testing.T) {
 	require.NotNil(t, model.result)
 	require.NotNil(t, model.result.Plan)
 	assert.Equal(t, 3, model.result.Plan.Teams, "a changed count returns in the plan")
-}
-
-func TestRoleFormPreviewWithoutHandoff(t *testing.T) {
-	t.Parallel()
-	brief := &implement.Brief{
-		Phase: change.Phase{Name: "Phase 1: Storage", Number: 1, Tasks: []change.Task{
-			{Text: "Add the rate_limits table", Line: 4},
-		}},
-		Next:  change.Task{Text: "Add the rate_limits table", Line: 4},
-		Total: 1,
-	}
-	form := newRoleForm(formOptions{
-		catalog: testCatalog(),
-		change:  "rate-limit-api",
-		mode:    "careful",
-		start: &orchestrate.StartPlan{
-			Choices: []orchestrate.StartChoice{
-				{Style: StyleOrchestrated, Label: "careful", Profile: "careful", Roles: testRoles()},
-			},
-		},
-		brief: brief,
-	})
-
-	view := form.View(100)
-	assert.Contains(t, view, "Phase 1: Storage")
-	assert.Contains(t, view, "Add the rate_limits table")
-
-	var plan strings.Builder
-	form.renderPlan(&plan, 100)
-	assert.Contains(t, plan.String(), "none yet")
 }
 
 func TestRoleFormShowsResumeInfo(t *testing.T) {
@@ -2756,7 +2487,6 @@ func TestRoleFormResumeFinalGateStage(t *testing.T) {
 	})
 
 	assert.Equal(t, scopeFinal, form.scope)
-	assert.Equal(t, focusAgents, form.focus)
 
 	wide := plain(form.View(140))
 	assert.Contains(t, wide, "run run-1 · final gate · round 3")
@@ -2810,24 +2540,6 @@ func TestRoleFormResumeIntegrationStage(t *testing.T) {
 	assert.NotContains(t, view, "phase 1 task 1")
 }
 
-func TestPlanWindowKeepsNextTaskVisible(t *testing.T) {
-	t.Parallel()
-	tasks := make([]change.Task, 20)
-	for i := range tasks {
-		tasks[i] = change.Task{Line: i + 1}
-	}
-	brief := &implement.Brief{Phase: change.Phase{Tasks: tasks}, Next: tasks[15]}
-
-	start, end := planWindow(brief.Phase.Tasks, brief.Next.Line)
-	assert.Equal(t, 8, start)
-	assert.Equal(t, 20, end, "the window reaches the end so the next task is visible")
-
-	brief.Next = tasks[1]
-	start, end = planWindow(brief.Phase.Tasks, brief.Next.Line)
-	assert.Equal(t, 0, start)
-	assert.Equal(t, 12, end)
-}
-
 func TestRoleFormCustomModel(t *testing.T) {
 	t.Parallel()
 	initial := testRoles()
@@ -2841,7 +2553,7 @@ func TestRoleFormCustomModel(t *testing.T) {
 		maxRounds: 3,
 	})
 
-	form.Update(enter())
+	form.Update(press('w', "w"))
 	require.NotNil(t, form.editor)
 	assert.True(t, form.editor.custom, "an unconfigured model opens the custom field")
 	assert.Equal(t, "anthropic/claude-opus-4.5", form.editor.input.Value())
@@ -2887,7 +2599,7 @@ func TestRoleFormGateMode(t *testing.T) {
 	view := plain(form.View(100))
 	assert.Contains(t, view, "Final Gate Assignment")
 	assert.Contains(t, view, "Reviews the whole change after the last phase.")
-	assert.Contains(t, view, "Final reviewers (1)")
+	assert.Contains(t, view, "Reviewers")
 	assert.NotContains(t, view, "Agents")
 
 	// The gate has no cadence, so the key changes nothing.
@@ -2901,7 +2613,7 @@ func TestRoleFormGateMode(t *testing.T) {
 	require.Empty(t, form.roles.Reviewers)
 	view = form.View(100)
 	assert.Contains(t, plain(view), "none · the gate has nothing to run")
-	assert.Contains(t, view, warnStyle.Render("  none · the gate has nothing to run"))
+	assert.Contains(t, view, warnStyle.Render("none · the gate has nothing to run"))
 	assert.NotContains(t, plain(view), "verify still runs")
 }
 
@@ -2918,7 +2630,7 @@ func TestRoleFormGateModeKeepsVerifyTone(t *testing.T) {
 	})
 
 	view := plain(form.View(100))
-	assert.Contains(t, view, "Final reviewers (0)")
+	assert.Contains(t, view, "Reviewers")
 	assert.Contains(t, view, "verify still runs")
 	assert.NotContains(t, view, "the gate has nothing to run")
 }
@@ -2939,7 +2651,7 @@ func TestRoleFormShowsHintsAndRoles(t *testing.T) {
 	assert.Contains(t, view, "Worker")
 	assert.Contains(t, plain(view), "claude · sonnet")
 	assert.Contains(t, view, "Reviewers")
-	assert.Contains(t, view, "start run")
+	assert.Contains(t, view, "Start")
 }
 
 func TestDashboardRendersRunningAgents(t *testing.T) {
@@ -6345,7 +6057,7 @@ func TestDashboardGatePickerReturnsRoles(t *testing.T) {
 	view := plain(model.form.View(100))
 	assert.Contains(t, view, "Final Gate Assignment")
 	assert.Contains(t, view, "Reviews the whole change after the last phase.")
-	assert.Contains(t, view, "Final reviewers (1)")
+	assert.Contains(t, view, "Reviewers")
 
 	model.form.cursor = 1
 	model.form.Update(press('d', "d"))
@@ -6736,7 +6448,11 @@ func TestRoleFormShowsTierPrice(t *testing.T) {
 
 	view := plain(form.View(100))
 	assert.Contains(t, view, "opencode · fireworks-ai/ember-1")
-	assert.Contains(t, view, "$0.15/$0.50", "the price moves to the telemetry line")
+
+	form.Update(press('w', "w"))
+	require.NotNil(t, form.editor)
+	assert.Contains(t, plain(form.editor.View(120)), "$0.15/$0.50",
+		"the price lives in the model picker")
 }
 
 func TestRoleEditorShowsModelPrice(t *testing.T) {
@@ -6931,9 +6647,15 @@ func TestRoleFormShowsQuality(t *testing.T) {
 	})
 
 	view := plain(form.View(100))
-	assert.Contains(t, view, "IQ 31.7 · 80 t/s")
 	assert.NotContains(t, view, quality.Attribution,
 		"attribution lives in the role editor, not the start screen")
+
+	form.Update(press('w', "w"))
+	require.NotNil(t, form.editor)
+	picker := plain(form.editor.View(120))
+	assert.Contains(t, picker, "IQ 31.7")
+	assert.Contains(t, picker, "80 t/s")
+	assert.Contains(t, picker, quality.Attribution)
 }
 
 func TestRoleEditorRebuildsAfterDiscovery(t *testing.T) {
@@ -7027,9 +6749,7 @@ func TestRoleFormOpensOnRunAssignment(t *testing.T) {
 
 	require.True(t, form.planning)
 	require.Equal(t, scopeRun, form.scope)
-	require.Equal(t, focusAgents, form.focus)
 	require.Equal(t, 0, form.cursor, "the worker is under the cursor")
-	require.Equal(t, 0, form.rowIndex(), "the All phases row is selected")
 
 	view := plain(form.View(120))
 	assert.Contains(t, view, "Worker")
@@ -7177,7 +6897,7 @@ func TestRoleFormPairStartsOnEnter(t *testing.T) {
 		brief:   rosterBrief(),
 	})
 
-	require.Equal(t, focusAgents, form.focus, "the pair still opens on the run controls")
+	require.Equal(t, scopeRun, form.scope, "the pair still opens on the run controls")
 	header := plain(form.renderHeader(160))
 	assert.Contains(t, header, "Pair: deep · used")
 	assert.Contains(t, header, "build claude · sonnet")
@@ -7326,25 +7046,12 @@ func TestRoleFormGateWarningClearsOnAProfileWithChecks(t *testing.T) {
 		"a profile that adds a check clears the gate warning")
 }
 
-func TestRoleFormRunPillsHideChangeCadenceReviewers(t *testing.T) {
-	t.Parallel()
-	form := gatePlanForm(t)
-	assert.Contains(t, plain(form.runPills()), "build claude · sonnet · final review")
-	assert.NotContains(t, plain(form.runPills()), "review claude · opus",
-		"the All phases row hides reviewers that only run at the final gate")
-
-	roles := testRoles()
-	phaseForm := runScopeForm(t, roles.Worker, roles.Reviewers)
-	assert.Contains(t, plain(phaseForm.runPills()), "review claude · opus per phase",
-		"a phase-cadence row still names the run reviewers")
-}
-
 func TestRoleFormPhaseEditLeavesOtherPhasesAlone(t *testing.T) {
 	t.Parallel()
 	roles := testRoles()
 	form := runScopeForm(t, roles.Worker, roles.Reviewers)
 
-	form.changePhase(2)
+	openPhaseRow(form, 1)
 	require.Equal(t, scopePhase, form.scope)
 	worker := orchestrate.Role{Harness: "claude", Model: "phase-two-worker"}
 	form.setRole(0, worker)
@@ -7355,15 +7062,6 @@ func TestRoleFormPhaseEditLeavesOtherPhasesAlone(t *testing.T) {
 	second, _ := orchestrate.FindLineup(form.roster, 2)
 	assert.Equal(t, worker, second.Worker)
 	assert.Equal(t, config.CadenceChange, second.Cadence, "the phase keeps its cadence")
-
-	// The phase-scope apply-to-all shortcut still copies the selected lineup.
-	form.applyToAll()
-	first, _ = orchestrate.FindLineup(form.roster, 1)
-	assert.Equal(t, worker, first.Worker)
-	assert.Empty(t, first.Profile)
-	second, _ = orchestrate.FindLineup(form.roster, 2)
-	assert.Equal(t, worker, second.Worker, "A copies the selected phase worker")
-	assert.Empty(t, second.Profile, "A clears the selected phase profile marker")
 }
 
 func TestRoleFormExplicitFinalSurvivesRunEdit(t *testing.T) {
@@ -7388,13 +7086,13 @@ func TestRoleFormExplicitFinalSurvivesRunEdit(t *testing.T) {
 
 	finalWorker := orchestrate.Role{Harness: "opencode", Model: "final-worker"}
 	finalReviewer := orchestrate.Role{Harness: "claude", Model: "final-reviewer"}
-	form.selectRow(form.rowCount() - 1)
+	openFinalRow(form)
 	require.Equal(t, scopeFinal, form.scope)
 	form.setRole(0, finalWorker)
 	form.setRole(1, finalReviewer)
 
-	form.selectRow(0)
-	require.Equal(t, scopeRun, form.scope)
+	form.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+	require.Equal(t, scopeRun, form.scope, "esc returns to the Launchpad")
 	form.setRole(0, orchestrate.Role{Harness: "opencode", Model: "run-worker"})
 	form.setRole(1, orchestrate.Role{Harness: "claude", Model: "run-reviewer"})
 
@@ -7496,7 +7194,6 @@ func TestRoleFormOnePhaseKeepsRunControlsWithoutAllRow(t *testing.T) {
 	})
 	require.False(t, form.planning)
 	require.Equal(t, scopePhase, form.scope)
-	require.Equal(t, focusAgents, form.focus, "the worker and reviewer controls open focused")
 	view := plain(form.View(100))
 	assert.NotContains(t, view, "All phases")
 	assert.Contains(t, view, "Worker")
@@ -7561,9 +7258,8 @@ func TestRoleFormOnePhaseRosterHasNoAllRow(t *testing.T) {
 		plan:   plan,
 	})
 	require.True(t, form.planning)
-	require.False(t, form.hasRunRow(), "one phase needs no redundant scope row")
+	require.False(t, form.hasRunScope(), "one phase needs no redundant scope row")
 	require.Equal(t, scopePhase, form.scope)
-	require.Equal(t, focusAgents, form.focus)
 	assert.NotContains(t, plain(form.View(100)), "All phases")
 	assert.Contains(t, plain(form.View(100)), "Worker")
 }
@@ -7679,12 +7375,11 @@ func TestRoleFormMixedRunScopePreservesSavedLineup(t *testing.T) {
 	assert.Contains(t, view, "+ 1 override", "the mixed worker and reviewer keep their override counts")
 
 	// Moving between scopes and back leaves the saved phases alone.
-	form.changePhase(1)
+	openPhaseRow(form, 0)
 	require.Equal(t, scopePhase, form.scope)
-	form.changePhase(1)
+	openPhaseRow(form, 1)
 	require.Equal(t, 1, form.phase)
-	form.changePhase(-1)
-	form.changePhase(-1)
+	form.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
 	require.Equal(t, scopeRun, form.scope)
 	assert.Equal(t, before, form.roster)
 	assert.Equal(t, finalBefore, *form.final)
@@ -7779,10 +7474,9 @@ func TestRoleFormResumeMixedUnchangedKeepsPlan(t *testing.T) {
 	require.NotNil(t, form.final)
 	finalBefore := form.final.Clone()
 
-	form.changePhase(1)
-	form.changePhase(1)
-	form.changePhase(-1)
-	form.changePhase(-1)
+	openPhaseRow(form, 0)
+	openPhaseRow(form, 1)
+	form.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
 	require.Equal(t, scopeRun, form.scope)
 	assert.Equal(t, before, form.roster)
 	assert.Equal(t, finalBefore, *form.final)
@@ -7955,7 +7649,7 @@ func TestRoleFormSinglePhaseAndBoundaryHaveNoMixedRunState(t *testing.T) {
 		},
 	})
 	require.Equal(t, scopePhase, single.scope)
-	assert.False(t, single.hasRunRow())
+	assert.False(t, single.hasRunScope())
 	assert.False(t, single.runWorkerMixed)
 	assert.False(t, single.runReviewersMixed)
 	assert.NotContains(t, plain(single.View(120)), "mixed across phases")
@@ -7969,7 +7663,7 @@ func TestRoleFormSinglePhaseAndBoundaryHaveNoMixedRunState(t *testing.T) {
 	})
 	require.False(t, boundary.planning)
 	require.Equal(t, scopePhase, boundary.scope)
-	assert.False(t, boundary.hasRunRow())
+	assert.False(t, boundary.hasRunScope())
 	assert.False(t, boundary.runWorkerMixed)
 	assert.False(t, boundary.runReviewersMixed)
 	assert.NotContains(t, plain(boundary.View(120)), "mixed across phases")
@@ -9041,8 +8735,7 @@ func TestRoleFormCyclesCadenceOnOnePhaseStartScreen(t *testing.T) {
 
 	require.NotNil(t, form.draft)
 	require.False(t, form.planning, "one-phase start without roster does not plan per phase")
-	require.True(t, form.hasMasterPane(), "the final gate gives the form more than one lineup")
-	require.NotNil(t, form.final)
+	require.NotNil(t, form.final, "the final gate gives the form more than one lineup")
 	require.Equal(t, orchestrate.FinalReviewersFromRun, form.final.ReviewersFrom)
 
 	// Cycle cadence off "change" from the Launchpad.
