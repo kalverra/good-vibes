@@ -61,7 +61,6 @@ type formFocus int
 const (
 	focusPhases formFocus = iota
 	focusAgents
-	focusHeader
 )
 
 // assignmentScope is which part of the run the agents pane edits: every phase,
@@ -181,11 +180,6 @@ func newRoleForm(opts formOptions) *roleForm {
 		form.syncNormalizedRoles()
 		form.initScope()
 		form.normalizeFocus()
-		if form.draft.Pair() != nil {
-			// A pair is a whole-run choice, so the header opens focused and
-			// shows what enter will start.
-			form.focus = focusHeader
-		}
 		return form
 	}
 
@@ -231,15 +225,11 @@ func (f *roleForm) syncFromDraft() {
 }
 
 // focusOrder lists the panes this form can show, in Tab order. The agent
-// controls come first so Tab from the initial run assignment reaches the phase
-// list, then the header.
+// controls come first so Tab from the run assignment reaches the phase list.
 func (f *roleForm) focusOrder() []formFocus {
 	order := []formFocus{focusAgents}
 	if f.hasMasterPane() {
 		order = append(order, focusPhases)
-	}
-	if len(f.startChoices()) > 0 {
-		order = append(order, focusHeader)
 	}
 	return order
 }
@@ -525,7 +515,9 @@ func (f *roleForm) showTeams() bool {
 	return len(f.startChoices()) > 0 && !f.single() && f.hasTeams()
 }
 
-// changeTeams raises or lowers the team count without leaving its range.
+// changeTeams raises or lowers the team count. Raising past the widest group
+// wraps back to one, so the cycle key never stalls at the limit. Lowering stops
+// at one.
 func (f *roleForm) changeTeams(delta int) {
 	if !f.showTeams() {
 		if f.hasTeams() && len(f.startChoices()) > 0 {
@@ -533,11 +525,16 @@ func (f *roleForm) changeTeams(delta int) {
 		}
 		return
 	}
-	if f.draft != nil {
-		f.draft.SetTeams(f.draft.Teams() + delta)
-		f.teams = f.draft.Teams()
-		f.errMsg = ""
+	if f.draft == nil {
+		return
 	}
+	next := f.draft.Teams() + delta
+	if delta > 0 && next > f.teamLimit() {
+		next = 1
+	}
+	f.draft.SetTeams(next)
+	f.teams = f.draft.Teams()
+	f.errMsg = ""
 }
 
 // selectionTeams is the count a finished screen returns to the run.
@@ -968,9 +965,7 @@ func (f *roleForm) handleLaunchpadKey(key tea.KeyPressMsg) {
 		}
 	case "c":
 		f.cycleRunCadence()
-	case "t":
-		f.changeTeams(1)
-	case "+", "=", "shift+=", "equal", "plus":
+	case "t", "+", "=", "shift+=", "equal", "plus":
 		f.changeTeams(1)
 	case "-", "shift+-", "minus":
 		f.changeTeams(-1)
@@ -1010,22 +1005,6 @@ func (f *roleForm) handleKey(key tea.KeyPressMsg) tea.Cmd {
 		f.moveCursor(-1)
 	case "down", "j":
 		f.moveCursor(1)
-	case "left", "h":
-		if f.focus == focusHeader {
-			f.changeStyle(-1)
-		}
-	case "right", "l":
-		if f.focus == focusHeader {
-			f.changeStyle(1)
-		}
-	case "+", "=", "shift+=", "equal", "plus":
-		if f.focus == focusHeader {
-			f.changeTeams(1)
-		}
-	case "-", "shift+-", "minus":
-		if f.focus == focusHeader {
-			f.changeTeams(-1)
-		}
 	case "enter":
 		f.enter()
 	case "a":
@@ -1084,12 +1063,9 @@ func (f *roleForm) moveCursor(delta int) {
 	}
 }
 
-// enter acts on the focused pane's selection. The header starts the run, so a
-// pair that opens there needs only enter.
+// enter acts on the focused pane's selection.
 func (f *roleForm) enter() {
 	switch f.focus {
-	case focusHeader:
-		f.submit()
 	case focusPhases:
 		f.focus = focusAgents
 		f.errMsg = ""
@@ -1110,17 +1086,10 @@ func (f *roleForm) enter() {
 // escape backs out of the agents pane, or cancels the form when there is no
 // pane to return to.
 func (f *roleForm) escape() {
-	if f.focus == focusAgents {
-		switch {
-		case f.hasMasterPane():
-			f.focus = focusPhases
-			f.errMsg = ""
-			return
-		case len(f.startChoices()) > 0:
-			f.focus = focusHeader
-			f.errMsg = ""
-			return
-		}
+	if f.focus == focusAgents && f.hasMasterPane() {
+		f.focus = focusPhases
+		f.errMsg = ""
+		return
 	}
 	f.cancel()
 }
@@ -1421,9 +1390,9 @@ func (f *roleForm) handleCustomizerKey(key tea.KeyPressMsg) {
 	case "down", "j", "tab":
 		f.moveCustomizer(1)
 	case "w":
-		f.openCustomizerEditor(0)
+		f.openEditor(0)
 	case "r":
-		f.openCustomizerEditor(1)
+		f.openEditor(1)
 	case "c":
 		if f.scope == scopePhase {
 			f.cycleCadence()
@@ -1433,7 +1402,17 @@ func (f *roleForm) handleCustomizerKey(key tea.KeyPressMsg) {
 	case "enter", "s", "ctrl+s":
 		f.submit()
 	case "esc":
+		// Return the Launchpad to the run (or the resume's gate) instead of
+		// leaving the last table row as the active assignment.
 		f.customizer = false
+		f.saveCurrent()
+		if f.opts.brief != nil && f.opts.brief.Phase.Number > 0 {
+			f.phase = f.phaseIndex(f.opts.brief.Phase.Number)
+		}
+		f.initScope()
+		if f.scope == scopePhase && f.planning {
+			f.loadPhase()
+		}
 		f.errMsg = ""
 	case "q", "ctrl+c":
 		f.cancel()
@@ -1509,9 +1488,10 @@ func (f *roleForm) moveCustomizer(delta int) {
 	f.errMsg = ""
 }
 
-// openCustomizerEditor opens the model picker for the selected row. It mirrors
-// the Launchpad's provisional first reviewer without falling back to run scope.
-func (f *roleForm) openCustomizerEditor(index int) {
+// openEditor opens the model picker for the selected scope's worker or first
+// reviewer. A lineup with no reviewer opens a provisional one that is only
+// saved when the person confirms it. The caller sets the scope first.
+func (f *roleForm) openEditor(index int) {
 	roles := f.editingRoles()
 	if index > 0 && len(roles.Reviewers) == 0 {
 		role := f.opts.catalog.DefaultReviewer(roles.Worker)
@@ -1704,18 +1684,21 @@ func (f *roleForm) viewCustomizer(width int) string {
 }
 
 // renderCustomizerTable draws the column header, one line per phase, a divider,
-// and the final gate row when the gate is on.
+// and the final gate row when the gate is on. It computes the run baseline and
+// the planned gate once, so every row compares against the same values.
 func (f *roleForm) renderCustomizerTable(widths customizerColumnWidths) string {
 	phases := f.customizerPhases()
 	selected := f.customizerIndex()
+	base := f.customizerBaseline()
+	finalBase := f.customizerFinalBaseline()
 	lines := make([]string, 0, len(phases)+3)
 	lines = append(lines, customizerHeader(widths))
 	for i, phase := range phases {
-		lines = append(lines, f.customizerPhaseRow(phase, i == selected, widths))
+		lines = append(lines, f.customizerPhaseRow(phase, i == selected, widths, base))
 	}
 	if f.final != nil {
 		lines = append(lines, subtleStyle.Render(strings.Repeat("─", widths.total())))
-		lines = append(lines, f.customizerFinalRow(selected == len(phases), widths))
+		lines = append(lines, f.customizerFinalRow(selected == len(phases), widths, finalBase))
 	}
 	return strings.Join(lines, "\n")
 }
@@ -1737,6 +1720,7 @@ func (f *roleForm) customizerPhaseRow(
 	phase change.Phase,
 	selected bool,
 	widths customizerColumnWidths,
+	base orchestrate.PhaseLineup,
 ) string {
 	marker := "  "
 	if selected {
@@ -1747,7 +1731,6 @@ func (f *roleForm) customizerPhaseRow(
 		nameStyle = selectedStyle
 	}
 	lineup, _ := f.savedLineup(phase)
-	base := f.customizerBaseline()
 	return marker + strings.Join([]string{
 		padCell(subtleStyle.Render(strconv.Itoa(phase.Number)), widths.num),
 		padCell(nameStyle.Render(fit(phase.Name, widths.phase)), widths.phase),
@@ -1759,7 +1742,11 @@ func (f *roleForm) customizerPhaseRow(
 
 // customizerFinalRow draws the gate after a divider. Its default is the
 // planned gate, not the gate as edited.
-func (f *roleForm) customizerFinalRow(selected bool, widths customizerColumnWidths) string {
+func (f *roleForm) customizerFinalRow(
+	selected bool,
+	widths customizerColumnWidths,
+	base *orchestrate.FinalLineup,
+) string {
 	marker := "  "
 	if selected {
 		marker = selectedStyle.Render("▸ ")
@@ -1772,8 +1759,8 @@ func (f *roleForm) customizerFinalRow(selected bool, widths customizerColumnWidt
 		padCell(subtleStyle.Render("─"), widths.num),
 		padCell(nameStyle.Render(fit("Final gate", widths.phase)), widths.phase),
 		padCell("", widths.risk),
-		padCell(f.customizerFinalBuildCell(widths.build), widths.build),
-		padCell(f.customizerFinalReviewCell(widths.review), widths.review),
+		padCell(f.customizerFinalBuildCell(widths.build, base), widths.build),
+		padCell(f.customizerFinalReviewCell(widths.review, base), widths.review),
 	}, "  ")
 }
 
@@ -1809,12 +1796,7 @@ func (f *roleForm) customizerBuildCell(worker, base orchestrate.Role, width int)
 	if identity == "" {
 		identity = "none"
 	}
-	marker := ""
-	if width > 2 {
-		identity = fit(identity, width-2)
-		marker = " *"
-	}
-	return accentStyle.Render(identity + marker)
+	return overrideCell(identity, width)
 }
 
 // customizerReviewCell says "default" when the reviewer list and cadence match
@@ -1835,20 +1817,14 @@ func (f *roleForm) customizerReviewCell(
 	if cadence != baseCadence {
 		text += " · " + cadenceDisplay(cadence)
 	}
-	marker := ""
-	if width > 2 {
-		text = fit(text, width-2)
-		marker = " *"
-	}
-	return accentStyle.Render(text + marker)
+	return overrideCell(text, width)
 }
 
 // customizerFinalBuildCell compares the gate's worker with its planned worker.
-func (f *roleForm) customizerFinalBuildCell(width int) string {
+func (f *roleForm) customizerFinalBuildCell(width int, base *orchestrate.FinalLineup) string {
 	if f.final == nil {
 		return ""
 	}
-	base := f.customizerFinalBaseline()
 	if base != nil && f.final.Worker == base.Worker {
 		return subtleStyle.Render(fit("default", width))
 	}
@@ -1856,28 +1832,31 @@ func (f *roleForm) customizerFinalBuildCell(width int) string {
 	if identity == "" {
 		identity = "none"
 	}
-	marker := ""
-	if width > 2 {
-		identity = fit(identity, width-2)
-		marker = " *"
-	}
-	return accentStyle.Render(identity + marker)
+	return overrideCell(identity, width)
 }
 
 // customizerFinalReviewCell compares the gate's reviewers with its planned
 // reviewers. An empty gate warns instead of claiming a review.
-func (f *roleForm) customizerFinalReviewCell(width int) string {
+func (f *roleForm) customizerFinalReviewCell(width int, base *orchestrate.FinalLineup) string {
 	if f.final == nil {
 		return ""
 	}
 	if len(f.final.Reviewers) == 0 {
 		return warnStyle.Render(fit("no review", width))
 	}
-	base := f.customizerFinalBaseline()
 	if base != nil && slices.Equal(f.final.Reviewers, base.Reviewers) {
 		return subtleStyle.Render(fit("default", width))
 	}
 	text := ansi.Strip(f.rolePills(f.final.Reviewers))
+	return overrideCell(text, width)
+}
+
+// overrideCell renders a per-row override: the value in the accent color with a
+// trailing marker, leaving room for the marker inside the cell width.
+func overrideCell(text string, width int) string {
+	if text == "" {
+		text = "none"
+	}
 	marker := ""
 	if width > 2 {
 		text = fit(text, width-2)
@@ -2364,9 +2343,9 @@ func (f *roleForm) removeLastReviewer() {
 	f.removeReviewer(len(roles.Reviewers))
 }
 
-// openLaunchpadEditor opens the model picker for the run-wide worker or the
-// first reviewer. A run with no reviewer opens a provisional one that is only
-// saved when the person confirms it.
+// openLaunchpadEditor points the launchpad's worker or reviewer key at the
+// run-wide lineup before opening the model picker. A resume that stops at the
+// gate keeps editing that gate.
 func (f *roleForm) openLaunchpadEditor(index int) {
 	if f.scope != scopeFinal {
 		switch {
@@ -2378,14 +2357,7 @@ func (f *roleForm) openLaunchpadEditor(index int) {
 			f.loadPhase()
 		}
 	}
-	roles := f.editingRoles()
-	if index > 0 && len(roles.Reviewers) == 0 {
-		role := f.opts.catalog.DefaultReviewer(roles.Worker)
-		f.editor = newRoleEditor(f.opts.catalog, role, 1, f.width)
-		f.editor.targetLabel = f.modelPickerTitle(index)
-		return
-	}
-	f.editRole(index)
+	f.openEditor(index)
 }
 
 // modelPickerTitle names the slot the model picker edits, including the phase

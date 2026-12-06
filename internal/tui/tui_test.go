@@ -1484,11 +1484,23 @@ func TestRoleFormPhaseCustomizerTable(t *testing.T) {
 		}
 	}
 
-	// Esc returns to the Launchpad rather than ending the picker.
+	// Esc returns to the Launchpad rather than ending the picker, and the
+	// Launchpad goes back to the run-wide assignment it shows by default.
+	form.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+	require.Equal(t, scopePhase, form.scope)
 	form.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
 	assert.False(t, form.customizer)
 	assert.False(t, form.finished)
-	assert.Contains(t, plain(form.View(100)), "Next up")
+	assert.Equal(t, scopeRun, form.scope, "esc returns to the run, not the last row")
+	assert.Equal(t, 0, form.phase, "esc restores the change's current phase")
+	launchpad := plain(form.View(100))
+	assert.Contains(t, launchpad, "Next up")
+	assert.Contains(t, launchpad, "Cadence", "the run-wide cadence row returns")
+
+	form.Update(press('w', "w"))
+	require.NotNil(t, form.editor)
+	assert.Equal(t, scopeRun, form.scope, "w edits the run-wide worker")
+	form.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
 }
 
 func TestRoleFormPhaseCustomizerOverridesAndResets(t *testing.T) {
@@ -1550,6 +1562,16 @@ func TestRoleFormPhaseCustomizerGateRow(t *testing.T) {
 	assert.NotContains(t, view, "opencode · gpt-5", "reset returns the gate to its planned reviewers")
 	require.Len(t, form.final.Reviewers, 1)
 	assert.Equal(t, testRoles().Reviewers[0], form.final.Reviewers[0])
+
+	// Esc leaves the gate row for the run-wide assignment.
+	form.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+	assert.False(t, form.customizer)
+	assert.Equal(t, scopeRun, form.scope, "esc leaves the gate row for the run")
+	assert.Contains(t, plain(form.View(96)), "Cadence", "the run-wide controls return")
+	form.Update(press('w', "w"))
+	require.NotNil(t, form.editor)
+	assert.Equal(t, scopeRun, form.scope, "w edits the run-wide worker")
+	form.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
 }
 
 func TestRoleFormPhaseCustomizerOnePhase(t *testing.T) {
@@ -2484,20 +2506,50 @@ func TestRoleFormChangesTeamsWithinWidestGroup(t *testing.T) {
 	assert.Contains(t, view, "1/3")
 	assert.Contains(t, view, "t teams")
 
-	for range 5 {
-		form.Update(press('t', "t"))
-	}
-	assert.Equal(t, 3, form.teams, "the count stops at the widest group")
+	form.Update(press('t', "t"))
+	assert.Equal(t, 2, form.teams)
+	form.Update(press('t', "t"))
+	assert.Equal(t, 3, form.teams, "the count reaches the widest group")
 	assert.Contains(t, plain(form.View(120)), "3/3")
+	form.Update(press('t', "t"))
+	assert.Equal(t, 1, form.teams, "t wraps to one after the widest group")
 
-	for range 5 {
-		form.Update(press('-', "-"))
-	}
+	form.Update(press('t', "t"))
+	form.Update(press('-', "-"))
 	assert.Equal(t, 1, form.teams, "the count stops at one")
+	form.Update(press('-', "-"))
+	assert.Equal(t, 1, form.teams, "the count never leaves its range")
 	assert.Contains(t, plain(form.View(120)), "1/3")
 
 	form.Update(press('=', "="))
 	assert.Equal(t, 2, form.teams, "= raises the count like +")
+}
+
+func TestRoleFormTeamsSelection(t *testing.T) {
+	t.Parallel()
+	form := newRoleForm(formOptions{
+		catalog: testCatalog(),
+		change:  "rate-limit-api",
+		start:   groupedStart(1),
+		brief:   groupedBrief(),
+	})
+	require.Equal(t, 1, form.teams)
+
+	for range 2 {
+		form.Update(press('t', "t"))
+	}
+	require.Equal(t, 3, form.teams)
+	form.Update(press('t', "t"))
+	require.Equal(t, 1, form.teams, "t cycles back to one at the limit")
+	for range 2 {
+		form.Update(press('+', "+"))
+	}
+	require.Equal(t, 3, form.teams)
+	form.Update(press('-', "-"))
+	require.Equal(t, 2, form.teams)
+
+	sel := submitSelection(t, form)
+	assert.Equal(t, 2, sel.Teams, "the selection carries the team count")
 }
 
 func TestRoleFormRosterMarksGroupedPhases(t *testing.T) {
@@ -2690,6 +2742,13 @@ func TestRoleFormResumeFinalGateStage(t *testing.T) {
 	narrow := plain(form.View(70))
 	assert.Contains(t, narrow, "run run-1 · final gate · round 3")
 	assert.NotContains(t, narrow, "phase 2 task 1")
+
+	// A customizer round trip keeps a gate resume on the gate.
+	form.Update(press('p', "p"))
+	require.True(t, form.customizer)
+	form.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+	require.False(t, form.customizer)
+	assert.Equal(t, scopeFinal, form.scope, "a gate resume returns to the gate")
 }
 
 func TestRoleFormResumeIntegrationStage(t *testing.T) {
@@ -6916,7 +6975,7 @@ func TestRoleFormRunEditMarksPairEdited(t *testing.T) {
 	assert.Equal(t, orchestrate.PairSourceEdited, sel.Pair.Source)
 }
 
-func TestRoleFormPairStartsFromHeader(t *testing.T) {
+func TestRoleFormPairStartsOnEnter(t *testing.T) {
 	t.Parallel()
 	roles := testRoles()
 	plan := testFinalStartPlan(t, roles, nil)
@@ -6941,7 +7000,7 @@ func TestRoleFormPairStartsFromHeader(t *testing.T) {
 		brief:   rosterBrief(),
 	})
 
-	require.Equal(t, focusHeader, form.focus, "a pair opens the screen on the header")
+	require.Equal(t, focusAgents, form.focus, "the pair still opens on the run controls")
 	header := plain(form.renderHeader(160))
 	assert.Contains(t, header, "Pair: deep · used")
 	assert.Contains(t, header, "build claude · sonnet")
