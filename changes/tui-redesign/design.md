@@ -185,7 +185,7 @@ and final gate contracts.)
 Risk: medium (Interactive keybindings and layout behavior across multiple start modes rely on string and state tests in
 `internal/tui/tui_test.go` that cannot fully verify visual ergonomics.)
 
-- [ ] Refactor `roleForm` in `internal/tui/form.go` to default to the single-column Launchpad view (header bar, preset
+- [x] Refactor `roleForm` in `internal/tui/form.go` to default to the single-column Launchpad view (header bar, preset
       switcher, run-wide worker/reviewer/cadence rows, optional team count, next-task preview, and single-key actions)
       while keeping single-session, resume-preview, and `PickForPhase` boundary flows working, with updated tests in
       `internal/tui/tui_test.go`.

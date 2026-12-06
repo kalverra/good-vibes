@@ -168,9 +168,9 @@ func TestRoleLabelsTruncateNarrowPanes(t *testing.T) {
 	})
 
 	assert.Contains(t, plain(form.reviewLine()), "Claude Opus 4.5 with an Extremely Long Published Display Name")
-	workspace := plain(form.renderTwoColumn(60))
+	workspace := plain(form.View(60))
 	assert.Contains(t, workspace, "…", "long concrete names are clipped, not wrapped")
 	for line := range strings.SplitSeq(workspace, "\n") {
-		assert.LessOrEqual(t, ansi.StringWidth(line), 60, "no label overflows a narrow pane")
+		assert.LessOrEqual(t, ansi.StringWidth(line), 60, "no label overflows a narrow screen")
 	}
 }

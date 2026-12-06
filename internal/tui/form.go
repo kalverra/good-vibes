@@ -943,8 +943,54 @@ func modelProvider(model string) string {
 	return ""
 }
 
+// handleLaunchpadKey maps the start screen's single-key actions. Selection
+// keys like up/down and tab are deliberately inert: the Launchpad has no rows
+// to walk, and per-phase overrides live in the Phase Customizer.
+func (f *roleForm) handleLaunchpadKey(key tea.KeyPressMsg) {
+	switch key.String() {
+	case "left", "h":
+		if f.opts.resume == nil {
+			f.changeStyle(-1)
+		}
+	case "right", "l":
+		if f.opts.resume == nil {
+			f.changeStyle(1)
+		}
+	case "w":
+		f.openLaunchpadEditor(0)
+	case "r":
+		if !f.single() {
+			f.openLaunchpadEditor(1)
+		}
+	case "c":
+		f.cycleRunCadence()
+	case "t":
+		f.changeTeams(1)
+	case "+", "=", "shift+=", "equal", "plus":
+		f.changeTeams(1)
+	case "-", "shift+-", "minus":
+		f.changeTeams(-1)
+	case "a":
+		if !f.single() && !f.reviewersHidden() {
+			f.addReviewer()
+		}
+	case "d":
+		if !f.single() && !f.reviewersHidden() {
+			f.removeLastReviewer()
+		}
+	case "enter", "s", "ctrl+s":
+		f.submit()
+	case "esc", "q", "ctrl+c":
+		f.cancel()
+	}
+}
+
 // handleKey moves the cursor, edits a role, or finishes the form.
 func (f *roleForm) handleKey(key tea.KeyPressMsg) tea.Cmd {
+	if f.launchpad() {
+		f.handleLaunchpadKey(key)
+		return nil
+	}
 	switch key.String() {
 	case "tab":
 		f.cycleFocus(1)
@@ -1116,13 +1162,18 @@ func (f *roleForm) editRole(index int) {
 	}
 }
 
-// setRole writes an edited role back to its slot.
+// setRole writes an edited role back to its slot. A reviewer slot one past the
+// list appends, so the Launchpad can create a reviewer that was not there.
 func (f *roleForm) setRole(index int, role orchestrate.Role) {
 	roles := f.editingRoles()
-	if index == 0 {
+	switch {
+	case index == 0:
 		roles.Worker = role
-	} else if index-1 < len(roles.Reviewers) {
+	case index-1 < len(roles.Reviewers):
 		roles.Reviewers[index-1] = role
+		f.markFinalReviewersEdited()
+	case index-1 == len(roles.Reviewers):
+		roles.Reviewers = append(roles.Reviewers, role)
 		f.markFinalReviewersEdited()
 	}
 	f.errMsg = ""
@@ -1169,48 +1220,41 @@ func (f *roleForm) View(width int) string {
 	if f.editor != nil {
 		return f.editor.View(width)
 	}
-	f.footerLines = 1
 	if len(f.startChoices()) > 0 {
-		f.footerLines = strings.Count(f.startHints(width), "\n") + 1
+		return f.viewLaunchpad(width)
 	}
 
+	f.footerLines = 1
 	var b strings.Builder
-	if len(f.startChoices()) > 0 {
-		b.WriteString(f.renderHeader(width))
-		b.WriteString("\n\n")
-		b.WriteString(f.renderTwoColumn(width))
-		b.WriteString("\n")
-	} else {
-		if f.opts.resume != nil {
-			f.renderResume(&b, width)
-			b.WriteByte('\n')
-		}
-		b.WriteString(titleStyle.Render(f.paneTitle()))
-		if f.opts.phaseLabel != "" {
-			b.WriteString(subtleStyle.Render("  " + f.opts.phaseLabel))
-		}
+	if f.opts.resume != nil {
+		f.renderResume(&b, width)
 		b.WriteByte('\n')
-		if f.opts.gate {
-			b.WriteString(subtleStyle.Render("Reviews the whole change after the last phase."))
-			b.WriteByte('\n')
-		}
-		b.WriteString(subtleStyle.Render(fmt.Sprintf(
-			"%s · mode %s · max %d rounds",
-			f.opts.change,
-			f.opts.mode,
-			f.opts.maxRounds,
-		)))
-		b.WriteString("\n\n")
-		if f.opts.brief != nil {
-			f.renderPlan(&b, width)
-			b.WriteByte('\n')
-		}
-		if f.planning || f.final != nil {
-			f.renderRoster(&b, width)
-			b.WriteByte('\n')
-		}
-		f.renderAgentConfig(&b, width)
 	}
+	b.WriteString(titleStyle.Render(f.paneTitle()))
+	if f.opts.phaseLabel != "" {
+		b.WriteString(subtleStyle.Render("  " + f.opts.phaseLabel))
+	}
+	b.WriteByte('\n')
+	if f.opts.gate {
+		b.WriteString(subtleStyle.Render("Reviews the whole change after the last phase."))
+		b.WriteByte('\n')
+	}
+	b.WriteString(subtleStyle.Render(fmt.Sprintf(
+		"%s · mode %s · max %d rounds",
+		f.opts.change,
+		f.opts.mode,
+		f.opts.maxRounds,
+	)))
+	b.WriteString("\n\n")
+	if f.opts.brief != nil {
+		f.renderPlan(&b, width)
+		b.WriteByte('\n')
+	}
+	if f.planning || f.final != nil {
+		f.renderRoster(&b, width)
+		b.WriteByte('\n')
+	}
+	f.renderAgentConfig(&b, width)
 
 	if f.errMsg != "" {
 		b.WriteString("\n")
@@ -1223,11 +1267,6 @@ func (f *roleForm) View(width int) string {
 		b.WriteByte('\n')
 	}
 	b.WriteString("\n")
-	if len(f.startChoices()) > 0 {
-		b.WriteString(f.startHints(width))
-		b.WriteByte('\n')
-		return b.String()
-	}
 	b.WriteString(hint("↑/↓", "move"))
 	b.WriteString(hintStyle.Render("  ·  "))
 	b.WriteString(hint("enter", "edit"))
@@ -1253,6 +1292,478 @@ func (f *roleForm) View(width int) string {
 	}
 	b.WriteByte('\n')
 	return b.String()
+}
+
+// launchpadMaxWidth keeps the start screen at a comfortable reading width on
+// wide terminals. The phase table and model picker use their own caps.
+const launchpadMaxWidth = 88
+
+// launchpadLabelWidth is the aligned first column of the Launchpad controls.
+const launchpadLabelWidth = 10
+
+// launchpad reports whether the form is showing the start-screen Launchpad.
+func (f *roleForm) launchpad() bool {
+	return len(f.startChoices()) > 0
+}
+
+// viewLaunchpad renders the single-column start screen: a header, the run-wide
+// controls, the next task, and the keys that act on them.
+func (f *roleForm) viewLaunchpad(width int) string {
+	content := contentWidth(width, launchpadMaxWidth)
+	f.footerLines = 1
+
+	var b strings.Builder
+	b.WriteString(f.renderHeader(content))
+	b.WriteString("\n\n")
+	b.WriteString(f.renderLaunchpadControls(content))
+	b.WriteByte('\n')
+	if next := f.renderNextUp(content); next != "" {
+		b.WriteString(next)
+		b.WriteByte('\n')
+	}
+	if f.errMsg != "" {
+		b.WriteString("\n")
+		b.WriteString(failStyle.Render("  " + f.errMsg))
+		b.WriteByte('\n')
+	}
+	if f.discoveryNote != "" {
+		b.WriteString("\n")
+		b.WriteString(subtleStyle.Render("  " + f.discoveryNote))
+		b.WriteByte('\n')
+	}
+	b.WriteByte('\n')
+	b.WriteString(f.startHints(content))
+	b.WriteByte('\n')
+	return b.String()
+}
+
+// launchpadRoles is the lineup the Launchpad's worker and reviewer rows show.
+// A resume that stops at the final gate edits that gate instead of the run.
+func (f *roleForm) launchpadRoles() orchestrate.Roles {
+	switch {
+	case f.scope == scopeFinal:
+		return f.finalRoles
+	case f.hasRunRow():
+		return f.runRoles
+	default:
+		return f.roles
+	}
+}
+
+// launchpadWorkerValue is the worker identity, plus an override count when the
+// saved phases do not all share one worker.
+func (f *roleForm) launchpadWorkerValue(roles orchestrate.Roles) string {
+	value := f.roleIdentity(roles.Worker)
+	if value == "" {
+		return subtleStyle.Render("none")
+	}
+	if overrides := f.workerOverrides(roles.Worker); overrides > 0 {
+		value += subtleStyle.Render(fmt.Sprintf(
+			" + %d override%s",
+			overrides,
+			plural(overrides),
+		))
+	}
+	return value
+}
+
+// launchpadWorkerMeta names what the worker row affects.
+func (f *roleForm) launchpadWorkerMeta() string {
+	switch {
+	case f.scope == scopeFinal:
+		return "final gate"
+	case f.hasRunRow():
+		return fmt.Sprintf("all %d phases", len(f.phases))
+	case f.single():
+		return "single session"
+	default:
+		return "current phase"
+	}
+}
+
+// launchpadReviewerValue is the reviewer identity or the reason nothing
+// reviews. A change-cadence run reviews at the final gate, so its row names
+// that gate instead of reviewers that never run.
+func (f *roleForm) launchpadReviewerValue(roles orchestrate.Roles) string {
+	cadence := f.runCadence()
+	if f.scope != scopeFinal && cadence == config.CadenceChange {
+		if f.final == nil || len(f.final.Reviewers) == 0 {
+			return warnStyle.Render("no review")
+		}
+		return f.rolePills(f.final.Reviewers)
+	}
+	if len(roles.Reviewers) == 0 {
+		return warnStyle.Render("no review")
+	}
+	value := f.rolePills(roles.Reviewers)
+	if overrides := f.reviewerOverrides(roles.Reviewers); overrides > 0 {
+		value += subtleStyle.Render(fmt.Sprintf(
+			" + %d override%s",
+			overrides,
+			plural(overrides),
+		))
+	}
+	return value
+}
+
+// launchpadReviewerMeta names when the reviewers run.
+func (f *roleForm) launchpadReviewerMeta() string {
+	if f.scope == scopeFinal {
+		return "final gate"
+	}
+	roles := f.launchpadRoles()
+	cadence := f.runCadence()
+	if cadence == config.CadenceChange {
+		if f.final == nil || len(f.final.Reviewers) == 0 {
+			return "verify still runs"
+		}
+		return "final gate only"
+	}
+	if len(roles.Reviewers) == 0 {
+		return "verify still runs"
+	}
+	return cadenceDisplay(cadence)
+}
+
+// workerOverrides counts saved phases whose worker differs from base.
+func (f *roleForm) workerOverrides(base orchestrate.Role) int {
+	if !f.planning || f.scope == scopeFinal {
+		return 0
+	}
+	count := 0
+	for _, phase := range f.phases {
+		lineup, ok := orchestrate.FindLineup(f.roster, phase.Number)
+		if ok && lineup.Worker != base {
+			count++
+		}
+	}
+	return count
+}
+
+// reviewerOverrides counts saved phases whose reviewers differ from base.
+func (f *roleForm) reviewerOverrides(base []orchestrate.Role) int {
+	if !f.planning || f.scope == scopeFinal {
+		return 0
+	}
+	count := 0
+	for _, phase := range f.phases {
+		lineup, ok := orchestrate.FindLineup(f.roster, phase.Number)
+		if ok && !slices.Equal(lineup.Reviewers, base) {
+			count++
+		}
+	}
+	return count
+}
+
+// plural returns "" for one and "s" otherwise.
+func plural(n int) string {
+	if n == 1 {
+		return ""
+	}
+	return "s"
+}
+
+// runCadence is the cadence shared by every phase, or "custom" when they
+// differ. It reads the saved roster so a phase override is visible here.
+func (f *roleForm) runCadence() string {
+	if f.scope == scopeFinal {
+		return config.CadenceChange
+	}
+	if !f.planning {
+		if f.roles.Cadence != "" {
+			return f.roles.Cadence
+		}
+		return f.defaultCadence()
+	}
+	cadence := ""
+	for _, phase := range f.phases {
+		lineup, ok := orchestrate.FindLineup(f.roster, phase.Number)
+		if !ok {
+			continue
+		}
+		value := lineup.Cadence
+		if value == "" {
+			value = f.defaultCadence()
+		}
+		if cadence == "" {
+			cadence = value
+			continue
+		}
+		if cadence != value {
+			return "custom"
+		}
+	}
+	if cadence == "" {
+		return f.defaultCadence()
+	}
+	return cadence
+}
+
+// runCadenceNote explains a suggested cadence when every phase shares it.
+func (f *roleForm) runCadenceNote() string {
+	if !f.planning || f.scope == scopeFinal {
+		return ""
+	}
+	note := ""
+	for _, phase := range f.phases {
+		lineup, ok := orchestrate.FindLineup(f.roster, phase.Number)
+		if !ok {
+			continue
+		}
+		phaseNote := cadenceSuggestionNote(lineup)
+		if phaseNote == "" {
+			continue
+		}
+		if note == "" {
+			note = phaseNote
+			continue
+		}
+		if note != phaseNote {
+			return ""
+		}
+	}
+	return note
+}
+
+// cadenceDisplay words a cadence for the Launchpad row.
+func cadenceDisplay(cadence string) string {
+	switch cadence {
+	case config.CadenceChange:
+		return "final gate only"
+	case config.CadencePhase:
+		return "every phase"
+	case config.CadenceTask:
+		return "every task"
+	default:
+		return "custom"
+	}
+}
+
+// renderLaunchpadControls draws the preset, worker, reviewer, cadence, and team
+// rows. Single-session runs hide the reviewer and cadence controls.
+func (f *roleForm) renderLaunchpadControls(width int) string {
+	lines := make([]string, 0, 5)
+	if preset := f.renderPresetRow(width); preset != "" {
+		lines = append(lines, preset)
+	}
+	roles := f.launchpadRoles()
+	workerLabel := "Worker"
+	if f.single() {
+		workerLabel = "Harness"
+	}
+	lines = append(lines, renderOptionRow(
+		workerLabel,
+		f.launchpadWorkerValue(roles),
+		f.launchpadWorkerMeta(),
+		"w",
+		width,
+	))
+	if !f.single() {
+		lines = append(lines, renderOptionRow(
+			"Reviewers",
+			f.launchpadReviewerValue(roles),
+			f.launchpadReviewerMeta(),
+			"r",
+			width,
+		))
+		if f.scope != scopeFinal {
+			lines = append(lines, renderOptionRow(
+				"Cadence",
+				subtleStyle.Render("◀ ")+valueStyle.Render(cadenceDisplay(f.runCadence()))+
+					subtleStyle.Render(" ▶"),
+				f.runCadenceNote(),
+				"c",
+				width,
+			))
+		}
+	}
+	if f.showTeams() {
+		lines = append(lines, renderOptionRow(
+			"Teams",
+			valueStyle.Render(fmt.Sprintf("%d/%d", f.teams, f.teamLimit())),
+			"",
+			"t",
+			width,
+		))
+	}
+	return strings.Join(lines, "\n")
+}
+
+// renderPresetRow draws the run preset switcher and its source note.
+func (f *roleForm) renderPresetRow(width int) string {
+	choices := f.startChoices()
+	if len(choices) == 0 {
+		return ""
+	}
+	value := f.styleLabel()
+	if pair := f.pairRecord(); pair != nil && strings.TrimSpace(pair.Name) != "" {
+		value = "Pair: " + pair.Name
+	}
+	if len(choices) > 1 && f.opts.resume == nil {
+		value = "◀ " + value + " ▶"
+	}
+	note := ""
+	switch {
+	case f.opts.profileSource != "" && f.opts.profileName != "":
+		note = f.opts.profileName + " from " + f.opts.profileSource
+	case f.opts.resume != nil:
+		note = "saved run"
+	}
+	return renderOptionRow("Preset", selectedStyle.Render(value), note, "", width)
+}
+
+// renderOptionRow aligns a label, its value, a muted note, and an optional key.
+func renderOptionRow(label, value, note, key string, width int) string {
+	labelCell := labelStyle.Render(padRight(label, launchpadLabelWidth))
+	left := labelCell + "  " + value
+	right := ""
+	if note != "" {
+		right = subtleStyle.Render(note)
+	}
+	if key != "" {
+		if right != "" {
+			right += "  "
+		}
+		right += hintKeyStyle.Render("[" + key + "]")
+	}
+	if right == "" {
+		return fit(left, width)
+	}
+	gap := width - lipgloss.Width(left) - lipgloss.Width(right)
+	if gap < 1 {
+		// Drop the note before losing the action key.
+		if note != "" {
+			right = hintKeyStyle.Render("[" + key + "]")
+			gap = width - lipgloss.Width(left) - lipgloss.Width(right)
+		}
+		if gap < 1 {
+			return fit(left, width)
+		}
+	}
+	return left + strings.Repeat(" ", gap) + right
+}
+
+// padRight pads text to width using display cells, leaving long text alone.
+func padRight(text string, width int) string {
+	if w := lipgloss.Width(text); w < width {
+		return text + strings.Repeat(" ", width-w)
+	}
+	return text
+}
+
+// renderNextUp shows the current phase and its first open task in two lines.
+func (f *roleForm) renderNextUp(width int) string {
+	phase := f.currentPhase()
+	if phase.Number == 0 && phase.Name == "" {
+		return ""
+	}
+	done, total := phaseCounts(phase)
+	label := labelStyle.Render(padRight("Next up", launchpadLabelWidth))
+	line := label + "  " + valueStyle.Render(PhaseLabel(phase.Number, phase.Name)) +
+		subtleStyle.Render(fmt.Sprintf(" · %d/%d tasks", done, total))
+	lines := []string{fit(line, width)}
+	indent := strings.Repeat(" ", launchpadLabelWidth+2)
+	if text := taskText(phase.Tasks, f.nextTaskLine(phase)); text != "" {
+		lines = append(lines, indent+selectedStyle.Render("[ ] "+fit(text, max(width-launchpadLabelWidth-2, 8))))
+	} else if total > 0 {
+		lines = append(lines, indent+okStyle.Render("all tasks done"))
+	}
+	return strings.Join(lines, "\n")
+}
+
+// taskText returns the text of the task at line, or "" when it is missing.
+func taskText(tasks []change.Task, line int) string {
+	for _, task := range tasks {
+		if task.Line == line {
+			return task.Text
+		}
+	}
+	return ""
+}
+
+// roleIdentity is a role's concrete label, with a missing-harness note.
+func (f *roleForm) roleIdentity(role orchestrate.Role) string {
+	if role.IsZero() {
+		return ""
+	}
+	identity := styledRoleLabel(role, f.opts.catalog)
+	if choice, ok := f.opts.catalog.Harness(role.Harness); ok && choice.Missing() {
+		identity += subtleStyle.Render(" (not installed)")
+	}
+	return identity
+}
+
+// cycleRunCadence advances every phase's review cadence together. A mixed
+// roster cycles back to the final-gate default first.
+func (f *roleForm) cycleRunCadence() {
+	if f.single() || f.scope == scopeFinal {
+		return
+	}
+	next := config.CadenceChange
+	switch f.runCadence() {
+	case config.CadenceChange:
+		next = config.CadencePhase
+	case config.CadencePhase:
+		next = config.CadenceTask
+	case config.CadenceTask:
+		next = config.CadenceChange
+	}
+	f.applyRunCadence(next)
+}
+
+// applyRunCadence writes one cadence to every phase and replans the final gate.
+func (f *roleForm) applyRunCadence(cadence string) {
+	if f.draft == nil {
+		f.roles.Cadence = cadence
+		f.errMsg = ""
+		return
+	}
+	if !f.planning {
+		f.roles.Cadence = cadence
+		f.savePhaseEdit()
+		f.errMsg = ""
+		return
+	}
+	for _, lineup := range f.draft.Roster() {
+		lineup.Cadence = cadence
+		f.draft.SetPhase(lineup)
+	}
+	f.syncFromDraft()
+	f.loadPhase()
+	f.loadRun()
+	f.errMsg = ""
+}
+
+// removeLastReviewer deletes the final reviewer in the edited lineup.
+func (f *roleForm) removeLastReviewer() {
+	roles := f.editingRoles()
+	if len(roles.Reviewers) == 0 {
+		return
+	}
+	f.removeReviewer(len(roles.Reviewers))
+}
+
+// openLaunchpadEditor opens the model picker for the run-wide worker or the
+// first reviewer. A run with no reviewer opens a provisional one that is only
+// saved when the person confirms it.
+func (f *roleForm) openLaunchpadEditor(index int) {
+	if f.scope != scopeFinal {
+		switch {
+		case f.hasRunRow():
+			f.scope = scopeRun
+			f.loadRun()
+		case f.planning:
+			f.scope = scopePhase
+			f.loadPhase()
+		}
+	}
+	roles := f.editingRoles()
+	if index > 0 && len(roles.Reviewers) == 0 {
+		role := f.opts.catalog.DefaultReviewer(roles.Worker)
+		f.editor = newRoleEditor(f.opts.catalog, role, 1, f.width)
+		return
+	}
+	f.editRole(index)
 }
 
 // renderAgentConfig draws the worker/harness and reviewer cards.
@@ -1376,48 +1887,11 @@ func (f *roleForm) renderAgentRow(b *strings.Builder, width, index int, label st
 	b.WriteByte('\n')
 }
 
-// renderBorderedPanel wraps content in a rounded border style with an embedded title.
-func renderBorderedPanel(style lipgloss.Style, title, content string, width int) string {
-	rendered := style.Width(width).Render(content)
-	if title == "" {
-		return rendered
-	}
-	lines := strings.Split(rendered, "\n")
-	if len(lines) == 0 {
-		return rendered
-	}
-	borderColor := style.GetBorderTopForeground()
-	if borderColor == (lipgloss.NoColor{}) {
-		borderColor = colorLine
-	}
-	top := cardTop(title, width)
-	lines[0] = lipgloss.NewStyle().Foreground(borderColor).Render(top)
-	return strings.Join(lines, "\n")
-}
-
-// hasMasterPane reports whether the form displays the left master pane.
+// hasMasterPane reports whether the form has more than the current lineup to
+// show. The Launchpad always shows the run-wide controls; the boundary picker
+// uses this to decide whether it has a roster to draw.
 func (f *roleForm) hasMasterPane() bool {
 	return f.planning || f.final != nil
-}
-
-// masterPhasesCount returns current and total phase numbers for master pane titling.
-func (f *roleForm) masterPhasesCount() (current, total int) {
-	if len(f.phases) > 0 {
-		return f.phase + 1, len(f.phases)
-	}
-	if f.opts.brief != nil {
-		return 1, 1
-	}
-	return 0, 0
-}
-
-// leftPaneTitle returns the border title for the master pane.
-func (f *roleForm) leftPaneTitle() string {
-	current, total := f.masterPhasesCount()
-	if total > 0 {
-		return fmt.Sprintf("1. Phases (%d/%d)", current, total)
-	}
-	return "1. Phases"
 }
 
 // paneTitle is the heading for a single-lineup picker.
@@ -1428,214 +1902,81 @@ func (f *roleForm) paneTitle() string {
 	return "Agents"
 }
 
-// rightPaneTitle returns the border title for the detail pane.
-func (f *roleForm) rightPaneTitle() string {
-	if f.opts.gate {
-		return "Final Gate Assignment"
-	}
-	if f.hasMasterPane() {
-		if f.scope == scopeFinal {
-			return "2. Final Gate Assignment"
-		}
-		if f.scope == scopeRun {
-			return "2. Run Assignment"
-		}
-		if phase := f.currentPhase(); phase.Number > 0 {
-			return fmt.Sprintf("2. Phase %d Assignment", phase.Number)
-		}
-		return "2. Assignment"
-	}
-	if f.scope == scopeFinal {
-		return "Final Gate Assignment"
-	}
-	if phase := f.currentPhase(); phase.Number > 0 {
-		return fmt.Sprintf("Phase %d Assignment", phase.Number)
-	}
-	if f.opts.phaseLabel != "" {
-		return f.opts.phaseLabel + " Assignment"
-	}
-	return "Assignment"
-}
-
-// paneStyle gives the focused pane an accent border and the others a muted one.
-func paneStyle(focused bool) lipgloss.Style {
-	if focused {
-		return focusStyle
-	}
-	return idleStyle
-}
-
-// renderLeftPane draws the master phases and final gate panel.
-func (f *roleForm) renderLeftPane(width int) string {
-	var b strings.Builder
-	innerWidth := max(width-4, 10)
-	f.renderRoster(&b, innerWidth)
-	title := f.leftPaneTitle()
-	return renderBorderedPanel(paneStyle(f.focus == focusPhases), title, strings.TrimRight(b.String(), "\n"), width)
-}
-
-// renderRightPane draws the agent config and phase task preview panel.
-func (f *roleForm) renderRightPane(width int) string {
-	var b strings.Builder
-	innerWidth := max(width-4, 10)
-	f.renderAgentConfig(&b, innerWidth)
-	if f.opts.brief != nil {
-		b.WriteString("\n")
-		b.WriteString(subtleStyle.Render(strings.Repeat("─", innerWidth)))
-		b.WriteString("\n\n")
-		f.renderPlan(&b, innerWidth)
-	}
-	title := f.rightPaneTitle()
-	return renderBorderedPanel(paneStyle(f.focus == focusAgents), title, strings.TrimRight(b.String(), "\n"), width)
-}
-
-// renderTwoColumn renders the master-detail workspace: side-by-side bordered
-// panels when width >= 80, or a single-column stack on narrower viewports.
-func (f *roleForm) renderTwoColumn(width int) string {
-	if !f.hasMasterPane() {
-		return f.renderRightPane(width)
-	}
-	if width < 80 {
-		left := f.renderLeftPane(width)
-		right := f.renderRightPane(width)
-		return left + "\n" + right
-	}
-	leftWidth := width * 38 / 100
-	rightWidth := width - leftWidth - 1
-	left := f.renderLeftPane(leftWidth)
-	right := f.renderRightPane(rightWidth)
-	return lipgloss.JoinHorizontal(lipgloss.Top, left, " ", right)
-}
-
-// startHints renders only the keys the focused pane understands, wrapped to
-// the terminal width so a longer run-scope footer stays readable.
+// startHints renders the Launchpad's primary action and its plain key hints.
 func (f *roleForm) startHints(width int) string {
-	var parts []string
-	switch f.focus {
-	case focusHeader:
-		if len(f.startChoices()) > 1 {
-			parts = append(parts, hint("←/→", "change mode"))
-		}
-		if f.showTeams() {
-			parts = append(parts, hint("+/-", "teams"))
-		}
-		parts = append(parts, hint("tab", "next pane"))
-	case focusPhases:
-		parts = append(parts, hint("↑/↓", "select row"), hint("enter", "configure"))
-		if f.scope == scopePhase {
-			parts = append(parts, hint("c", "cadence"), hint("A", "all"))
-		}
-		parts = append(parts, hint("tab", "next pane"))
-	case focusAgents:
-		parts = append(parts, hint("↑/↓", "select agent"), hint("enter", "edit model"))
-		if !f.single() && !f.reviewersHidden() {
-			parts = append(parts, hint("a", "add reviewer"), hint("d", "delete reviewer"))
-		}
-		parts = append(parts, hint("tab", "next pane"), hint("esc", "back"))
-	}
-	startLabel := "start"
+	label := "Start"
 	if f.opts.resume != nil {
-		startLabel = "resume"
+		label = "Resume"
 	}
-	if f.focus == focusHeader {
-		parts = append(parts, hint("enter", startLabel))
+	primary := selectedStyle.Render("[ enter  " + label + " ]")
+	pairs := []KeyHelp{{Key: "w", Action: "worker"}}
+	if !f.single() {
+		pairs = append(pairs, KeyHelp{Key: "r", Action: "reviewer"})
+		if f.scope != scopeFinal {
+			pairs = append(pairs, KeyHelp{Key: "c", Action: "cadence"})
+		}
 	}
-	parts = append(parts, hint("s", startLabel))
-	if f.focus != focusAgents {
-		parts = append(parts, hint("esc", "cancel"))
+	if f.showTeams() {
+		pairs = append(pairs, KeyHelp{Key: "t", Action: "teams"})
 	}
-	return joinHintParts(parts, width)
+	pairs = append(pairs, KeyHelp{Key: "esc", Action: "cancel"})
+	room := width - lipgloss.Width(primary) - 2
+	hints := renderFooterHints(pairs, room)
+	if hints == "" {
+		return fit(primary, width)
+	}
+	return fit(primary+"  "+hints, width)
 }
 
-// joinHintParts separates hint parts and wraps them at the terminal width.
-func joinHintParts(parts []string, width int) string {
-	separator := hintStyle.Render(" · ")
-	if width <= 0 {
-		return strings.Join(parts, separator)
-	}
-	var lines []string
-	line := ""
-	for _, part := range parts {
-		candidate := part
-		if line != "" {
-			candidate = line + separator + part
-		}
-		if line == "" || lipgloss.Width(candidate) <= width {
-			line = candidate
-			continue
-		}
-		lines = append(lines, line)
-		line = part
-	}
-	lines = append(lines, line)
-	return strings.Join(lines, "\n")
-}
-
-// renderHeader draws the top bordered container with run metadata, mode,
-// max rounds, task progress, teams, and any resume info.
+// renderHeader draws the Launchpad title bar and the notes a person needs
+// before starting: pair details, gate warnings, and resume state.
 func (f *roleForm) renderHeader(width int) string {
 	if width < 40 {
 		width = 40
 	}
-	var items []string
+	title := "Implement"
 	if f.opts.change != "" {
-		items = append(items, labelStyle.Render("Change: ")+valueStyle.Render(f.opts.change))
+		title += "  " + f.opts.change
 	}
+	if f.opts.resume != nil {
+		title = "Resume"
+		if f.opts.change != "" {
+			title += "  " + f.opts.change
+		}
+	}
+
+	var meta []string
 	if f.opts.brief != nil {
+		phases := len(f.opts.brief.Phases)
+		if phases == 0 && f.opts.brief.Phase.Number > 0 {
+			phases = 1
+		}
+		if phases > 0 {
+			meta = append(meta, fmt.Sprintf("%d phase%s", phases, plural(phases)))
+		}
+		meta = append(meta, fmt.Sprintf("%d/%d tasks", f.opts.brief.Done, f.opts.brief.Total))
 		if badges := ratingBadges(f.opts.brief.Ratings); badges != "" {
-			items = append(items, labelStyle.Render("Ratings: ")+badges)
+			meta = append(meta, badges)
 		}
 	}
-	if len(f.startChoices()) > 0 {
-		modeVal := f.styleLabel()
-		if len(f.startChoices()) > 1 && f.opts.resume == nil {
-			modeText := subtleStyle.Render("◂ ") +
-				selectedStyle.Render(modeVal) +
-				subtleStyle.Render(" ▸")
-			items = append(items, labelStyle.Render("Mode: ")+modeText)
-		} else {
-			items = append(items, labelStyle.Render("Mode: ")+selectedStyle.Render(modeVal))
-		}
-	} else if f.opts.mode != "" {
-		items = append(items, labelStyle.Render("Mode: ")+valueStyle.Render(f.opts.mode))
-	}
-	if f.opts.profileSource != "" {
-		profile := f.opts.profileName
-		if profile == "" {
-			profile = f.styleProfile()
-		}
-		if profile != "" {
-			items = append(items, labelStyle.Render("Profile: ")+valueStyle.Render(
-				profile+" (from "+f.opts.profileSource+")",
-			))
+	if !f.single() {
+		if rounds := f.currentMaxRounds(); rounds > 0 {
+			meta = append(meta, fmt.Sprintf("max %d rounds", rounds))
 		}
 	}
+	lines := []string{renderHeaderBar(title, strings.Join(meta, " · "), width)}
 
-	if !f.single() && f.roles.MaxRounds > 0 {
-		roundsText := labelStyle.Render("Max Rounds: ") +
-			valueStyle.Render(strconv.Itoa(f.roles.MaxRounds))
-		items = append(items, roundsText)
+	if f.opts.resume != nil {
+		resume := f.opts.resume
+		lines = append(lines, labelStyle.Render("Resume: ")+subtleStyle.Render(resumeSummary(resume)))
+		if resume.StopReason != "" {
+			lines = append(lines, labelStyle.Render("Stopped: ")+subtleStyle.Render(resume.StopReason))
+		}
 	}
-
-	if f.opts.brief != nil {
-		progress := fmt.Sprintf("%d/%d", f.opts.brief.Done, f.opts.brief.Total)
-		tasksText := labelStyle.Render("Total Tasks: ") + valueStyle.Render(progress)
-		items = append(items, tasksText)
-	}
-
-	if f.hasTeams() {
-		teamsCount := fmt.Sprintf("%d/%d", f.teams, f.teamLimit())
-		teamsText := labelStyle.Render("Teams: ") + valueStyle.Render(teamsCount)
-		items = append(items, teamsText)
-	}
-
-	metaLine := strings.Join(items, subtleStyle.Render("  ·  "))
-	lines := []string{metaLine}
 	if pair := f.pairLine(width); pair != "" {
 		lines = append(lines, pair)
 	}
 	if !f.single() {
-		lines = append(lines, f.reviewLine())
 		if style, ok := f.selectedStyle(); ok && style.Gate != nil {
 			lines = append(lines, warnStyle.Render(fit("⛔ "+style.Gate.Text, max(width-2, 20))))
 		}
@@ -1646,20 +1987,13 @@ func (f *roleForm) renderHeader(width int) string {
 			lines = append(lines, warnStyle.Render(fit("⚠ "+warning.Text, max(width-2, 20))))
 		}
 	}
-
-	if f.opts.resume != nil {
-		resume := f.opts.resume
-		lines = append(lines, labelStyle.Render("Resume: ")+subtleStyle.Render(resumeSummary(resume)))
-		if resume.StopReason != "" {
-			lines = append(lines, labelStyle.Render("Stopped: ")+subtleStyle.Render(resume.StopReason))
-		}
+	if f.runWorkerMixed || f.runReviewersMixed {
+		lines = append(lines, warnStyle.Render(fit(
+			"Mixed across phases · confirming an edit applies the run lineup to every phase.",
+			width,
+		)))
 	}
-
-	style := idleStyle
-	if f.focus == focusHeader {
-		style = focusStyle
-	}
-	return style.Width(width).Render(strings.Join(lines, "\n"))
+	return strings.Join(lines, "\n")
 }
 
 // resumeSummary formats the active position of a resumed run.
@@ -1762,7 +2096,7 @@ func (f *roleForm) renderPlan(b *strings.Builder, width int) {
 // nextTaskLine is the first open task in a phase. The brief names it for the
 // run's starting phase; other phases use their own first open task.
 func (f *roleForm) nextTaskLine(phase change.Phase) int {
-	if f.opts.brief != nil && phase.Number == f.opts.brief.Phase.Number {
+	if f.opts.brief != nil && phase.Number == f.opts.brief.Phase.Number && f.opts.brief.Next.Line > 0 {
 		return f.opts.brief.Next.Line
 	}
 	for _, task := range phase.Tasks {
@@ -1961,18 +2295,16 @@ func (f *roleForm) phaseWindow() int {
 	return min(max((f.height-reserved-extra)/rowLines, 1), defaultRows)
 }
 
-// ratingStyle maps a rating level to its display color: low=green, med=yellow,
-// high=red.
+// ratingStyle maps a rating level to its display color. Low ratings stay quiet
+// so medium and high ratings are the only ones that draw attention.
 func ratingStyle(level change.Level) lipgloss.Style {
 	switch level {
-	case change.LevelLow:
-		return okStyle
 	case change.LevelMedium:
 		return warnStyle
 	case change.LevelHigh:
 		return failStyle
 	default:
-		return valueStyle
+		return subtleStyle
 	}
 }
 
