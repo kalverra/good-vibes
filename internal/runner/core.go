@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -204,7 +205,7 @@ func (h *coreHost) startWith(
 	}
 	base, team := roleBaseTeam(role)
 	args := []string{
-		"run", "--bg", "--json",
+		"run", "--bg", "--no-notify", "--json",
 		"--name", name,
 		"--cwd", h.worktree,
 		"--label", "gv.run=" + h.runID,
@@ -772,10 +773,37 @@ func hcTimeout(ctx context.Context) string {
 	return strconv.Itoa(seconds)
 }
 
+// envWithout returns environ with every entry for key removed.
+//
+//nolint:unparam // key stays a parameter so the helper reads as a general filter
+func envWithout(environ []string, key string) []string {
+	prefix := key + "="
+	out := make([]string, 0, len(environ))
+	for _, entry := range environ {
+		if strings.HasPrefix(entry, prefix) {
+			continue
+		}
+		out = append(out, entry)
+	}
+	return out
+}
+
+// hcEnviron returns the environment for one hc command. send and wait run
+// without HC_TERMINAL_ID: herdr-core then treats the caller as ppid:<pid>, so
+// it does not wrap the pasted prompt in an <hc from="..."> tag. Every other
+// command keeps the inherited environment.
+func hcEnviron(args, environ []string) []string {
+	if len(args) > 0 && (args[0] == "send" || args[0] == "wait") {
+		return envWithout(environ, "HC_TERMINAL_ID")
+	}
+	return environ
+}
+
 // execHC runs the hc binary. The context bounds both the CLI and the wait it
 // performs.
 func execHC(ctx context.Context, args ...string) ([]byte, []byte, error) {
 	cmd := exec.CommandContext(ctx, "hc", args...) //nolint:gosec // fixed binary and constructed args
+	cmd.Env = hcEnviron(args, os.Environ())
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr

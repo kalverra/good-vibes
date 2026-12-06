@@ -160,7 +160,7 @@ lifecycle or turn tracking)
 
 Risk: low (isolated to internal/runner/core.go with unit tests and trivial revert)
 
-- [ ] Pass `--no-notify` on `hc run` in `coreHost.startWith` (`internal/runner/core.go`), add an `envWithout` helper,
+- [x] Pass `--no-notify` on `hc run` in `coreHost.startWith` (`internal/runner/core.go`), add an `envWithout` helper,
       and strip `HC_TERMINAL_ID` from `cmd.Env` in `execHC` for `send` and `wait` calls while keeping it for `run` and
       all other commands. Add unit tests covering `--no-notify` on `startWith` and `HC_TERMINAL_ID` stripping vs.
       preservation.
@@ -193,3 +193,7 @@ Risk: low (small blast radius inside prompt rendering with existing prompt and r
       working set, feedback / `## Problem`, and `## Current task` / `## Current fix` last. Update existing prompt tests
       and add prefix-stability tests covering consecutive tasks in a run and two runs with different slugs sharing the
       leading rules-and-checks prefix.
+
+## Reviews
+
+- [x] Phase 1 review: claude@claude-sonnet-5-5

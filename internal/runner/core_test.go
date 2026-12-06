@@ -651,7 +651,7 @@ func TestCoreTurnStartsChildAndPrompts(t *testing.T) {
 	run := fake.callsMatching("run")
 	require.Len(t, run, 1)
 	assert.Equal(t, []string{
-		"run", "--bg", "--json",
+		"run", "--bg", "--no-notify", "--json",
 		"--name", name,
 		"--cwd", runner.worktree,
 		"--label", "gv.run=run-1",
@@ -693,7 +693,7 @@ func TestCoreTurnPrefixesEnv(t *testing.T) {
 	run := fake.callsMatching("run")
 	require.Len(t, run, 1)
 	assert.Equal(t, []string{
-		"run", "--bg", "--json",
+		"run", "--bg", "--no-notify", "--json",
 		"--name", agentName("rate-limit-api", "worker", 2),
 		"--cwd", runner.worktree,
 		"--label", "gv.run=run-1",
@@ -1344,4 +1344,68 @@ func TestCheckinTimeoutCapsDeadline(t *testing.T) {
 	short, cancelShort := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancelShort()
 	assert.Equal(t, "5", checkinTimeout(short, 30*time.Second))
+}
+
+// TestCoreStartPassesNoNotify pins that a child agent starts without herdr
+// notifications, so herdr-core cannot type parent notes into the run terminal.
+func TestCoreStartPassesNoNotify(t *testing.T) {
+	t.Parallel()
+	fake := newFakeHC()
+	runner := newCoreRunner(t, fake)
+	adapter, err := runner.Wrap(fakeAdapter{name: "claude"}, "worker")
+	require.NoError(t, err)
+
+	_, err = adapter.Run(context.Background(), harness.Request{
+		Dir: runner.worktree, Prompt: "go", Stdout: &strings.Builder{},
+	})
+	require.NoError(t, err)
+
+	run := fake.callsMatching("run")
+	require.Len(t, run, 1)
+	assert.Contains(t, run[0], "--no-notify")
+}
+
+// TestEnvWithoutStripsKey pins the environment filter the sender-tag fix uses:
+// every entry for the key goes, and other entries stay in order.
+func TestEnvWithoutStripsKey(t *testing.T) {
+	t.Parallel()
+	environ := []string{
+		"PATH=/bin",
+		"HC_TERMINAL_ID=t16",
+		"HC_TERMINAL_ID=t20",
+		"HOME=/home/me",
+	}
+	assert.Equal(t, []string{"PATH=/bin", "HOME=/home/me"},
+		envWithout(environ, "HC_TERMINAL_ID"))
+	assert.Empty(t, envWithout([]string{"HC_TERMINAL_ID=t16"}, "HC_TERMINAL_ID"))
+	assert.Equal(t, []string{"PATH=/bin"}, envWithout([]string{"PATH=/bin"}, "HC_TERMINAL_ID"))
+}
+
+// TestHCEnvironStripsTerminalIDForSendAndWait pins which hc commands lose
+// HC_TERMINAL_ID: only send and wait, so herdr-core treats them as untagged
+// callers. Everything else keeps the run terminal.
+func TestHCEnvironStripsTerminalIDForSendAndWait(t *testing.T) {
+	t.Parallel()
+	environ := []string{"PATH=/bin", "HC_TERMINAL_ID=t16"}
+	kept := []string{"PATH=/bin", "HC_TERMINAL_ID=t16"}
+	stripped := []string{"PATH=/bin"}
+
+	cases := []struct {
+		args []string
+		want []string
+	}{
+		{args: []string{"send", "--wait", "worker", "go"}, want: stripped},
+		{args: []string{"wait", "worker", "--json"}, want: stripped},
+		{args: []string{"run", "--bg", "--no-notify"}, want: kept},
+		{args: []string{"get", "worker", "--json"}, want: kept},
+		{args: []string{"read", "worker", "--lines", "10"}, want: kept},
+		{args: []string{"kill", "worker", "--json"}, want: kept},
+		{args: []string{"rm", "worker", "--json"}, want: kept},
+		{args: []string{"ls", "--json"}, want: kept},
+		{args: []string{"label", "worker", "gv.warm=1", "--json"}, want: kept},
+		{args: nil, want: kept},
+	}
+	for _, tc := range cases {
+		assert.Equal(t, tc.want, hcEnviron(tc.args, environ), "hc %v", tc.args)
+	}
 }

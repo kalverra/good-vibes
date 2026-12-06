@@ -1,6 +1,6 @@
 ---
 slug: cache-friendly-prompts
-status: designed
+status: implementing
 created: "2026-12-05"
 summary: Put shared prompt content first, drop redundant per-session metadata, and strip dynamic Herdr sender tags so separate agent sessions reuse prompt caches.
 accepted_by:
