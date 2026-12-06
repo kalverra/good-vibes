@@ -173,7 +173,7 @@ fallback)
 Risk: low (prompt layout and verdict parsing are verified directly by internal/orchestrate unit tests, and template
 structs keep all fields for custom templates)
 
-- [ ] Reorder `internal/orchestrate/prompts/reviewer.md`, `final-reviewer.md`, `handoff-reviewer.md`, `final-docs.md`,
+- [x] Reorder `internal/orchestrate/prompts/reviewer.md`, `final-reviewer.md`, `handoff-reviewer.md`, `final-docs.md`,
       and `final-reviewer-docs.md` so static rules, review standards, `## Proposal`, `## Design`, handoffs, and diff
       index precede the per-session output section (`## Before you stop` with `{{.VerdictPath}}` / `{{.OutputPath}}`).
       Drop `{{.Number}}`, `{{.Reviewer}}`, `reviewer:` in YAML examples, and `{{.Diff.PromptPath}}` from the embedded

@@ -347,7 +347,8 @@ func TestDefaultFinalReviewerDocsTemplate(t *testing.T) {
 		OutputPath: "/tmp/final-review-2-docs.md",
 	})
 	require.NoError(t, err)
-	assert.Contains(t, prompt, "final reviewer 2 (claude:top)")
+	assert.Contains(t, prompt, "Your final review left these docs")
+	assert.NotContains(t, prompt, "claude:top", "no per-session reviewer metadata")
 	assert.Contains(t, prompt, "- docs/concepts/living-docs.md (internal/docs: lint.go)")
 	assert.Contains(t, prompt, "/tmp/diffs/final-r1")
 	assert.Contains(t, prompt, "/tmp/final-review-2-docs.md")
@@ -751,6 +752,137 @@ func TestDefaultIntegrationTemplateSyncBlock(t *testing.T) {
 	assert.Contains(t, prompt, "base's changes are already reviewed")
 	assert.NotContains(t, prompt, "## Phases in this group")
 	assert.NotContains(t, prompt, "## Commit note", "NotePath is optional")
+}
+
+// reviewSamplePrompts renders one sample of each of the five embedded reviewer
+// prompts with the given per-session metadata, so tests can compare what each
+// template does with the reviewer, number, prompt path, and verdict path.
+func reviewSamplePrompts(t *testing.T, prompts promptSet, number int, reviewer, verdictPath string) map[string]string {
+	t.Helper()
+	view := testDiffView()
+	view.PromptPath = "/tmp/saved-9.prompt.md"
+	impact := []docs.ImpactDoc{{
+		Rel:     "docs/concepts/living-docs.md",
+		Entries: []string{"internal/docs"},
+		Changed: []string{"internal/docs/lint.go"},
+	}}
+
+	reviewerText, err := renderPrompt(prompts.reviewer, reviewerPrompt{
+		Slug:        "rate-limit-api",
+		Reviewer:    reviewer,
+		Number:      number,
+		Task:        "First task",
+		Diff:        view,
+		Verify:      "ok",
+		Scope:       reviewScopeTask,
+		Proposal:    "# Proposal",
+		Design:      "# Design",
+		VerdictPath: verdictPath,
+		Context:     "Apply the rules.",
+	})
+	require.NoError(t, err)
+
+	handoffText, err := renderPrompt(prompts.handoff, handoffReviewPrompt{
+		Slug:        "rate-limit-api",
+		Reviewer:    reviewer,
+		Number:      number,
+		Phase:       phaseOne(),
+		Handoff:     "# Handoff",
+		Proposal:    "# Proposal",
+		Design:      "# Design",
+		VerdictPath: verdictPath,
+		Context:     "Apply the rules.",
+	})
+	require.NoError(t, err)
+
+	finalText, err := renderPrompt(prompts.finalReviewer, finalReviewerPrompt{
+		Slug:        "rate-limit-api",
+		Reviewer:    reviewer,
+		Number:      number,
+		Proposal:    "# Proposal",
+		Design:      "# Design",
+		Handoffs:    "# Handoffs",
+		Verify:      "ok",
+		Diff:        view,
+		VerdictPath: verdictPath,
+	})
+	require.NoError(t, err)
+
+	finalDocsText, err := renderPrompt(prompts.finalDocs, finalDocsPrompt{
+		Slug:        "rate-limit-api",
+		Reviewer:    reviewer,
+		DocsMap:     "# Docs",
+		TouchedDocs: []string{"docs/concepts/living-docs.md"},
+		ImpactDocs:  impact,
+		Diff:        view,
+		VerdictPath: verdictPath,
+		Fresh:       true,
+	})
+	require.NoError(t, err)
+
+	docsReaskText, err := renderPrompt(prompts.finalReviewerDocs, finalReviewerDocsPrompt{
+		Slug:        "rate-limit-api",
+		Reviewer:    reviewer,
+		Number:      number,
+		MissingDocs: impact,
+		Diff:        view,
+		OutputPath:  verdictPath,
+	})
+	require.NoError(t, err)
+
+	return map[string]string{
+		"reviewer":    reviewerText,
+		"handoff":     handoffText,
+		"final":       finalText,
+		"final docs":  finalDocsText,
+		"docs re-ask": docsReaskText,
+	}
+}
+
+// commonPromptPrefix returns the bytes two prompts share before they differ.
+func commonPromptPrefix(a, b string) string {
+	limit := min(len(a), len(b))
+	i := 0
+	for i < limit && a[i] == b[i] {
+		i++
+	}
+	return a[:i]
+}
+
+// TestReviewerTemplatesOmitSessionMetadata pins that the embedded reviewer
+// templates keep the reviewer number, reviewer name, saved prompt path, and
+// reviewer front-matter line out of the prompt, so parallel reviewers and
+// later sessions can share a prefix.
+func TestReviewerTemplatesOmitSessionMetadata(t *testing.T) {
+	t.Parallel()
+	prompts, err := loadConfigPrompts(config.Config{}, t.TempDir())
+	require.NoError(t, err)
+
+	for name, prompt := range reviewSamplePrompts(t, prompts, 9, "claude:top-unique", "/tmp/verdict-9.md") {
+		assert.NotContains(t, prompt, "claude:top-unique", name)
+		assert.NotContains(t, prompt, "reviewer 9", name)
+		assert.NotContains(t, prompt, "/tmp/saved-9.prompt.md", name)
+		assert.NotContains(t, prompt, "reviewer:", name)
+	}
+}
+
+// TestReviewerTemplatesShareStablePrefix checks that two parallel reviewers on
+// the same task or phase render the same bytes through `## Design`, differing
+// only in the per-session `## Before you stop` tail.
+func TestReviewerTemplatesShareStablePrefix(t *testing.T) {
+	t.Parallel()
+	prompts, err := loadConfigPrompts(config.Config{}, t.TempDir())
+	require.NoError(t, err)
+
+	first := reviewSamplePrompts(t, prompts, 1, "claude:top", "/tmp/review-1.md")
+	second := reviewSamplePrompts(t, prompts, 2, "other:top", "/tmp/review-2.md")
+	for _, name := range []string{"reviewer", "handoff", "final"} {
+		prefix := commonPromptPrefix(first[name], second[name])
+		assert.Contains(t, prefix, "## Design", name)
+		assert.Contains(t, prefix, "## Before you stop", name)
+		assert.NotContains(t, prefix, "/tmp/review-1.md", name)
+		assert.NotContains(t, prefix, "/tmp/review-2.md", name)
+	}
 }
 
 func TestDefaultFinalWorkerTemplateVerifyRules(t *testing.T) {

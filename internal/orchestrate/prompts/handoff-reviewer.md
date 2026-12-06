@@ -1,48 +1,17 @@
 # Review the phase {{.Phase.Number}} handoff
 
-You are reviewer {{.Number}} ({{.Reviewer}}) for the change {{printf "%q" .Slug}}. Check that the handoff is accurate,
-specific, and names real deviations. Do not change project files. Your only writes are the verdict file and, when the
-prompt names one, the done file, written last. Verification has already run on this exact worktree. Do not re-run test
-suites, linters, or check commands.
-{{if .Context}}
-
-## Review standards
-
-Apply these standards to your findings. They are instructions, not a document to summarize.
-
-{{.Context}}
-{{end}}
-{{if .Handoff}}
-
-## Handoff
-
-{{.Handoff}}
-{{end}}
-{{if .Proposal}}
-
-## Proposal
-
-{{.Proposal}}
-{{end}}
-{{if .Design}}
-
-## Design
-
-{{.Design}}
-{{else if .DesignPath}}
-The design lives at {{.DesignPath}}.
-{{end}}
+You are a reviewer for the change {{printf "%q" .Slug}}. Check that the handoff is accurate, specific, and names real
+deviations. Do not change project files. Your only writes are the verdict file named at the end of this prompt and, when
+the prompt names one, the done file, written last. Verification has already run on this exact worktree. Do not re-run
+test suites, linters, or check commands.
 
 ## Verdict
 
-Write the verdict file: {{.VerdictPath}}
-
-Its front matter must be:
+The front matter must be:
 
 ```yaml
 ---
 verdict: approve
-reviewer: {{.Reviewer}}
 ---
 ```
 
@@ -73,6 +42,36 @@ and the worker must fix it; otherwise omit it. Each finding may wrap across inde
 when you approve.
 
 Do not restate these rules or paste code blocks unless a single inline expression is the shortest way to name the fix.
+{{if .Context}}
 
-Once you write the verdict file, write the done file if the prompt names one, then stop your turn. Do not call read_file
-or run commands to inspect the files you just wrote.
+## Review standards
+
+Apply these standards to your findings. They are instructions, not a document to summarize.
+
+{{.Context}}
+{{end}}
+{{if .Handoff}}
+
+## Handoff
+
+{{.Handoff}}
+{{end}}
+{{if .Proposal}}
+
+## Proposal
+
+{{.Proposal}}
+{{end}}
+{{if .Design}}
+
+## Design
+
+{{.Design}}
+{{else if .DesignPath}}
+The design lives at {{.DesignPath}}.
+{{end}}
+
+## Before you stop
+
+Write {{.VerdictPath}} with front matter `verdict: approve` or `verdict: changes`. Then stop your turn, after writing
+the done file if the prompt names one. Do not call read_file or run commands to inspect the files you just wrote.

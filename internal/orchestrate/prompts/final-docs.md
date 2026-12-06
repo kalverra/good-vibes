@@ -1,19 +1,29 @@
 # Final docs review
 
-This prompt is saved in full at {{.Diff.PromptPath}}. If any part of it looks cut, read it there.
-
 Read every source patch under {{.Diff.Dir}}/files/, or all of them at once in {{.Diff.SourcePath}}. Do not run git diff,
 git log, or git status. Do not re-run test suites, linters, or check commands.
 {{if .Diff.Generated}}
 {{.Diff.Generated}} generated files are marked in the index and left out of the patches. Their diff is in
 {{.Diff.GeneratedPath}}. Open it when a doc names a generated file.
 {{end}}
+{{if .Fresh}}
 
-## Verdict
+## Docs
 
-Write the verdict file: {{.VerdictPath}}
+The docs map lists every living doc and its summary. This change touched: {{.TouchedDocList}}.
 
-Follow the verdict format and doc rules in your system instructions.
+{{if .DocsMap}}{{.DocsMap}}{{else}}The docs map is unavailable because the scan failed; judge the touched docs from the
+worktree.{{end}} An added or raised `budget` override is a `[Docs]` finding unless its reason holds: the doc still needs
+the room, and the reason says what for. A doc the change makes wrong and does not update is a finding.
+{{end}}
+
+## Docs to check
+
+Each doc below covers code this diff changed, and the diff did not edit it. Open every one and judge it against the
+diff. Give each one line under `## Docs checked`.
+
+{{if .ImpactDocs}}{{.ImpactDocList}}{{else}}No doc covers the changed code. Judge the docs the diff touched and the docs
+map above.{{end}}
 {{if .FollowUp.Active}}
 
 ## Follow-up round
@@ -37,27 +47,8 @@ The last round's verdict files are:
 {{.FollowUp.FixDiff.Index}}
 ```
 
-Confirm any previous docs finding is fixed, then judge the docs below against the fix. The full-change diff below is for
+Confirm any previous docs finding is fixed, then judge the docs above against the fix. The full-change diff below is for
 reference.
-{{end}}
-
-## Docs to check
-
-Each doc below covers code this diff changed, and the diff did not edit it. Open every one and judge it against the
-diff. Give each one line under `## Docs checked`.
-
-{{if .ImpactDocs}}{{.ImpactDocList}}{{else}}No doc covers the changed code. Judge the docs the diff touched and the docs
-map below.{{end}}
-
-{{if .Fresh}}
-
-## Docs
-
-The docs map lists every living doc and its summary. This change touched: {{.TouchedDocList}}.
-
-{{if .DocsMap}}{{.DocsMap}}{{else}}The docs map is unavailable because the scan failed; judge the touched docs from the
-worktree.{{end}} An added or raised `budget` override is a `[Docs]` finding unless its reason holds: the doc still needs
-the room, and the reason says what for. A doc the change makes wrong and does not update is a finding.
 {{end}}
 
 ## Diff since the run base
@@ -76,7 +67,7 @@ the patch beside each line is under the packet. Read each source patch, or all o
 ## Before you stop
 
 Write {{.VerdictPath}} using the verdict format and doc rules in your system instructions. A cut prompt is never a
-reason to skip the verdict: read the saved copy at {{.Diff.PromptPath}} and write it anyway. Then stop your turn.
+reason to skip the verdict. Then stop your turn.
 
 When the prompt names one, write the done file, written last. Do not call read_file or run commands to inspect the files
 you just wrote.

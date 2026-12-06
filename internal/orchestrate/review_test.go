@@ -166,6 +166,25 @@ Please fix it.
 	require.Error(t, err)
 }
 
+// TestParseVerdictFallsBackWithoutReviewer pins that the embedded reviewer
+// templates can drop the reviewer line and ParseVerdict still fills the role
+// from the fallback it is given.
+func TestParseVerdictFallsBackWithoutReviewer(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	path := writeTestFile(t, filepath.Join(dir, "no-reviewer.md"), `---
+verdict: approve
+---
+## Good
+
+- Keeps the seam.
+`)
+	verdict, err := ParseVerdict(path, "fallback-reviewer")
+	require.NoError(t, err)
+	assert.True(t, verdict.Approved)
+	assert.Equal(t, "fallback-reviewer", verdict.Reviewer)
+}
+
 func TestParseVerdictDocsChecked(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -527,7 +546,7 @@ func TestRenderWorkerAndReviewer(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assert.Contains(t, reviewer, "# Review task: First task")
-	assert.Contains(t, reviewer, "reviewer 1 (claude:top)")
+	assert.NotContains(t, reviewer, "claude:top", "no per-session reviewer metadata")
 	assert.Contains(t, reviewer, "Traffic spikes.")
 	assert.Contains(t, reviewer, "# Design")
 	assert.Contains(t, reviewer, "main.go")
@@ -537,7 +556,7 @@ func TestRenderWorkerAndReviewer(t *testing.T) {
 	assert.Contains(t, reviewer, "## Bad")
 	assert.Contains(t, reviewer, "Every finding is mandatory")
 	assert.Contains(t, reviewer, "Name the rule in every finding.")
-	assert.Contains(t, reviewer, "Do not run git diff, git log, or git status")
+	assert.Contains(t, reviewer, "Do not run git diff")
 	assert.Contains(t, reviewer, "Do not re-run test suites, linters, or check")
 	assert.Contains(t, reviewer, "Do not call read_file")
 	assert.Contains(t, reviewer, "files you just wrote")

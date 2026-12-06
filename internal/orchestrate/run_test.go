@@ -1817,7 +1817,8 @@ func TestRunFinalReviewDocsScanFailureStillReviews(t *testing.T) {
 	prompt := finalGatePrompt(t, fake)
 	require.NotEmpty(t, prompt)
 	assert.NotContains(t, prompt, "## Docs\n", "a failed scan drops the map section")
-	assert.Contains(t, prompt, "## Verdict")
+	assert.Contains(t, prompt, "## Final verify")
+	assert.Contains(t, finalGateSystem(t, fake), "## Verdict")
 	assert.Contains(t, output, "docs map unavailable")
 }
 
@@ -2330,7 +2331,7 @@ reviewer: fake
 	require.Len(t, reasks, 1, "only the reviewer that left the doc unreadable is asked again")
 	reask := reasks[0]
 	assert.Equal(t, "review-session", reask.Session, "the re-ask resumes the reviewer's own session")
-	assert.Contains(t, reask.Prompt, "final reviewer 1")
+	assert.Contains(t, reask.Prompt, "## Docs checked")
 	assert.Contains(t, reask.Prompt, "- docs/concepts/work.md")
 	assert.Contains(t, reask.Prompt, "final-review-r1-1-docs.md")
 	assert.Contains(t, reask.Prompt, "diffs/final-r1")
@@ -2430,7 +2431,7 @@ func TestRunFinalReviewReaskFailureNamesItsReviewer(t *testing.T) {
 
 	reasks := docReasks(fake)
 	require.Len(t, reasks, 1, "only the reviewer missing a doc is asked again")
-	assert.Contains(t, reasks[0].Prompt, "final reviewer 2")
+	assert.Contains(t, reasks[0].Prompt, "final-review-r1-2-docs.md")
 }
 
 // TestRunFinalReviewReaskStaleStartsFixRound checks that a stale answer to the

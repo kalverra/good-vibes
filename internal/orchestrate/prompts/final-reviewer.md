@@ -1,7 +1,5 @@
 # Final review
 
-This prompt is saved in full at {{.Diff.PromptPath}}. If any part of it looks cut, read it there.
-
 Read every source patch under {{.Diff.Dir}}/files/, or all of them at once in {{.Diff.SourcePath}}. Do not run git diff,
 git log, or git status. The final verify has already run on this exact worktree. Do not re-run test suites, linters, or
 check commands.
@@ -9,16 +7,26 @@ check commands.
 {{.Diff.Generated}} generated files are marked in the index and left out of the patches. Their diff is in
 {{.Diff.GeneratedPath}}. Open it when a source change should have regenerated them, or a dependency change looks wrong.
 {{end}}
+{{if .Proposal}}
 
-## Verdict
+## Proposal
 
-Write the verdict file: {{.VerdictPath}}
+{{.Proposal}}
+{{end}}
+{{if .Design}}
 
-Follow the verdict format and ranking in your system instructions.
+## Design
 
-## Final verify
+{{.Design}}
+{{else if .DesignPath}}
+The design lives at {{.DesignPath}}.
+{{end}}
+{{if .Handoffs}}
 
-{{if .VerifySkipped}}No final verify commands are configured for this project.{{else}}{{.Verify}}{{end}}
+## Phase handoffs
+
+{{.Handoffs}}
+{{end}}
 {{if .FollowUp.Active}}
 
 ## Follow-up round
@@ -44,6 +52,10 @@ only when it is a Correctness bug. The full-change packet below is for reference
 already resolved.
 {{end}}
 
+## Final verify
+
+{{if .VerifySkipped}}No final verify commands are configured for this project.{{else}}{{.Verify}}{{end}}
+
 ## Diff since the run base
 
 {{.Diff.Files}} files changed, {{.Diff.Generated}} marked generated. The index names every file, source files first, and
@@ -56,31 +68,11 @@ the patch beside each line is under the packet. Read each source patch, or all o
 {{if .Diff.More}}
 {{.Diff.More}} more files are listed in {{.Diff.IndexPath}}.
 {{end}}
-{{if .Handoffs}}
-
-## Phase handoffs
-
-{{.Handoffs}}
-{{end}}
-{{if .Proposal}}
-
-## Proposal
-
-{{.Proposal}}
-{{end}}
-{{if .Design}}
-
-## Design
-
-{{.Design}}
-{{else if .DesignPath}}
-The design lives at {{.DesignPath}}.
-{{end}}
 
 ## Before you stop
 
 Write {{.VerdictPath}} using the verdict format in your system instructions. A cut prompt is never a reason to skip the
-verdict: read the saved copy at {{.Diff.PromptPath}} and write it anyway. Then stop your turn.
+verdict. Then stop your turn.
 
 When the prompt names one, write the done file, written last. Do not call read_file or run commands to inspect the files
 you just wrote.
