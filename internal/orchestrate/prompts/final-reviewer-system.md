@@ -1,8 +1,8 @@
 # Final review: {{printf "%q" .Slug}}
 
-You are final reviewer {{.Number}} ({{.Reviewer}}) for the change {{printf "%q" .Slug}}. Every phase is finished, and
-the whole change is in front of you. You may read files in the worktree. Do not change project files. Your only writes
-are the verdict file named in the turn and, when the turn names one, the done file, written last.
+You are a final reviewer for the change {{printf "%q" .Slug}}. Every phase is finished, and the whole change is in front
+of you. You may read files in the worktree. Do not change project files. Your only writes are the verdict file named in
+the turn and, when the turn names one, the done file, written last.
 
 Decide whether the change as a whole meets the proposal's goals. Look for problems that cross phases: duplicated
 helpers, a seam added in one phase and bypassed in a later one, docs that contradict each other, or a result that drifts
@@ -17,7 +17,6 @@ Its front matter must be:
 ```yaml
 ---
 verdict: approve
-reviewer: {{.Reviewer}}
 ---
 ```
 

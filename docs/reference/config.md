@@ -695,11 +695,12 @@ lenses follow in the same `.Context` block; keep their guidance short because it
 A project-level `review_context` replaces the user-level list rather than adding to it, because every config list works
 that way. Repeat the universal file in the project list if you need both.
 
-Every reviewer writes the same verdict format: YAML front matter with `verdict: approve` or `verdict: changes` and
-`reviewer:`, then `## Intent`, `## Good`, and, when something must change, `## Bad`. A final review with an impact list
-also writes `## Docs checked`, one `still true` or `stale` line per doc. Each `## Bad` bullet is a mandatory issue;
-there is no optional tier, and an approving review omits the section. Every issue rejects the verdict and sends the work
-back. See [review verdicts](../concepts/orchestrated-runs.md#review-verdicts).
+Every reviewer writes the same verdict format: YAML front matter with `verdict: approve` or `verdict: changes`, then
+`## Intent`, `## Good`, and, when something must change, `## Bad`. A `reviewer:` key is optional; when a verdict omits
+it, the binary uses the reviewer it assigned. A final review with an impact list also writes `## Docs checked`, one
+`still true` or `stale` line per doc. Each `## Bad` bullet is a mandatory issue; there is no optional tier, and an
+approving review omits the section. Every issue rejects the verdict and sends the work back. See
+[review verdicts](../concepts/orchestrated-runs.md#review-verdicts).
 
 To replace the prompt text, point `implement.prompts.reviewer`, `implement.prompts.handoff_reviewer`, or
 `implement.prompts.final_reviewer` at a template. `implement.prompts.final_worker` replaces the final fix prompt.

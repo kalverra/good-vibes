@@ -113,6 +113,9 @@ is no design, the forward-looking sections of earlier handoffs, the earlier note
 Later turns omit the documents and point at `design.md`; the live conversation holds them. Final reviewers always get
 the proposal.
 
+The prompt order is stable-first: worker rules, note guidance, and project checks come before the change slug, then the
+per-task TODO, working set, feedback, and current task. Tasks in one change share a byte prefix.
+
 ## Reviewer prompts
 
 Reviewers get the design, the diff packet, and a one-line verify summary. `implement.review_context` adds the project's
@@ -122,20 +125,24 @@ and the review standards form run-constant **system text**, while each round's t
 map, packet paths, verify line, and findings. A follow-up round's turn also carries the previous findings, their verdict
 files, and the fix packet. The system text is byte-identical for every turn of one agent, so it stays in the harness's
 cached prefix. Claude reads it from its --append-system-prompt and --exclude-dynamic-system-prompt-sections flags; a
-harness without a system-prompt flag gets it prepended to a fresh conversation's first prompt. The packet holds
-`index.md`, `source.diff`, `generated.diff` when a file is generated, and one whole patch per source file. Each verdict
-and its prompt are saved beside the packet. A reviewer's conversation continues only while its adapter still holds the
-saved session. A hosted agent that was lost, or a saved token from another live agent, clears the token and sends the
-full prompt, so a fresh conversation always gets the documents it missed. The runner also restarts an agent whose system
-text changed. [Reviewer standards and prompts](../reference/config.md#reviewer-standards-and-prompts) owns the template
-fields and overrides.
+harness without a system-prompt flag gets it prepended to a fresh conversation's first prompt. Each prompt is also
+ordered stable-first, with the per-session verdict path last, and no saved-prompt path in the body; the prompt copy is
+still saved beside the verdict for debugging. Prompts carry no reviewer number or name, so parallel reviewers on one
+diff share a byte prefix; the binary fills the verdict's `reviewer:` field. The packet holds `index.md`, `source.diff`,
+`generated.diff` when a file is generated, and one whole patch per source file. Each verdict and its prompt are saved
+beside the packet. A reviewer's conversation continues only while its adapter still holds the saved session. A hosted
+agent that was lost, or a saved token from another live agent, clears the token and sends the full prompt, so a fresh
+conversation always gets the documents it missed. The runner also restarts an agent whose system text changed.
+[Reviewer standards and prompts](../reference/config.md#reviewer-standards-and-prompts) owns the template fields and
+overrides.
 
 ## Review verdicts
 
 Every reviewer writes the same compact file: YAML front matter with `verdict: approve` or `verdict: changes`, then
-`## Intent`, `## Good`, and, when something must change, `## Bad`. Every bullet under `## Bad` is a mandatory issue with
-no optional tier. A `verdict: changes` file with no issues gets a placeholder issue, so the work still goes back. A
-final review that holds an impact list also writes `## Docs checked`, one line per doc. The
+`## Intent`, `## Good`, and, when something must change, `## Bad`. A `reviewer:` key is optional; when a verdict omits
+it, the binary uses the reviewer it assigned. Every bullet under `## Bad` is a mandatory issue with no optional tier. A
+`verdict: changes` file with no issues gets a placeholder issue, so the work still goes back. A final review that holds
+an impact list also writes `## Docs checked`, one line per doc. The
 [configuration reference](../reference/config.md#reviewer-standards-and-prompts) owns the verdict format and the docs
 pass.
 

@@ -1008,9 +1008,9 @@ own_map = true
 # After verify passes, each final reviewer gets the diff packet for the change since the run base, every phase handoff,
 # the proposal, the design, the final verify summary, and the review context. The final review is not skipped for a diff
 # that only touches tests and docs. Any blocking `## Bad` issue starts a fix round: the final worker gets the reviewers'
-# intent, good notes, and issues plus every handoff, verify runs again, and the reviewers check the new whole-change packet.
-# An approved review carries no `## Bad` section. A reviewer that edits the worktree is reset and stops the run. Each round
-# writes its own packet and saves the prompt beside the verdict; see
+# intent, good notes, and issues plus every handoff, verify runs again, and the reviewers check the new whole-change
+# packet. An approved review carries no `## Bad` section. A reviewer that edits the worktree is reset and stops the run.
+# Each round writes its own packet and saves the prompt beside the verdict; see
 # [reviewer prompts](../concepts/orchestrated-runs.md#reviewer-prompts) for the layout.
 #
 # From the second round, the gate diffs from the tree the last review judged and writes a `final-r<k>-fix` packet. The
@@ -1032,9 +1032,9 @@ own_map = true
 #
 # A profile can set `final.verify`, `final.worker`, `final.reviewers`, `final.docs_pass`, `final.max_rounds`,
 # `final.blocking_after`, `final.late_blocking`, `final.effort`, and `final.ship`; keys it omits keep their plain value.
-# The run saves the final worker, the final reviewers, the final gate config, effort, the blocking rules, the ship
-# recipe, and the gate stage. A resume keeps them even when config changed, continues at the saved stage with the failed
-# output or issues, and gets a fresh fix budget without repeating the last handoff or a phase.
+# The run saves the final worker, the final reviewers, the final gate config, effort, the blocking rules, the ship recipe,
+# and the gate stage. A resume keeps them even when config changed, continues at the saved stage with the failed output or
+# issues, and gets a fresh fix budget without repeating the last handoff or a phase.
 #
 # `final.ship` applies after an approved run ends. It is an ordered recipe. `ask` opens the landing screen and must be the
 # only step. `sign` replays the branch with signed commits and comes first. `merge` fast-forwards the base branch in the
@@ -1122,11 +1122,12 @@ own_map = true
 # A project-level `review_context` replaces the user-level list rather than adding to it, because every config list works
 # that way. Repeat the universal file in the project list if you need both.
 #
-# Every reviewer writes the same verdict format: YAML front matter with `verdict: approve` or `verdict: changes` and
-# `reviewer:`, then `## Intent`, `## Good`, and, when something must change, `## Bad`. A final review with an impact list
-# also writes `## Docs checked`, one `still true` or `stale` line per doc. Each `## Bad` bullet is a mandatory issue;
-# there is no optional tier, and an approving review omits the section. Every issue rejects the verdict and sends the work
-# back. See [review verdicts](../concepts/orchestrated-runs.md#review-verdicts).
+# Every reviewer writes the same verdict format: YAML front matter with `verdict: approve` or `verdict: changes`, then
+# `## Intent`, `## Good`, and, when something must change, `## Bad`. A `reviewer:` key is optional; when a verdict omits
+# it, the binary uses the reviewer it assigned. A final review with an impact list also writes `## Docs checked`, one
+# `still true` or `stale` line per doc. Each `## Bad` bullet is a mandatory issue; there is no optional tier, and an
+# approving review omits the section. Every issue rejects the verdict and sends the work back. See
+# [review verdicts](../concepts/orchestrated-runs.md#review-verdicts).
 #
 # To replace the prompt text, point `implement.prompts.reviewer`, `implement.prompts.handoff_reviewer`, or
 # `implement.prompts.final_reviewer` at a template. `implement.prompts.final_worker` replaces the final fix prompt.

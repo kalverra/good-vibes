@@ -26,9 +26,9 @@ Write the note with a `## Commit` section:
 ## Change
 
 The change slug is `{{.Slug}}`.
-
+{{if .DesignPath}}
 The design lives at {{.DesignPath}}.
-{{if .Proposal}}
+{{end}}{{if .Proposal}}
 
 ## Proposal
 

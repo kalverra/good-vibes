@@ -16,7 +16,6 @@ Its front matter must be:
 ```yaml
 ---
 verdict: approve
-reviewer: {{.Reviewer}}
 ---
 ```
 

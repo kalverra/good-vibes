@@ -394,7 +394,7 @@ func TestDefaultFinalDocsTemplate(t *testing.T) {
 	assert.Contains(t, system, "Cross-doc duplication")
 	assert.Contains(t, system, "Code-retelling in `docs/`")
 	assert.Contains(t, system, "Glossary scope")
-	assert.Contains(t, system, "docs:claude:top")
+	assert.NotContains(t, system, "docs:claude:top", "no per-session reviewer metadata")
 	assert.Contains(t, system, "every listed doc still holds")
 }
 
@@ -820,6 +820,20 @@ func reviewSamplePrompts(t *testing.T, prompts promptSet, number int, reviewer, 
 	})
 	require.NoError(t, err)
 
+	finalSystemText, err := renderPrompt(prompts.finalReviewerSystem, finalReviewerPrompt{
+		Slug:     "rate-limit-api",
+		Reviewer: reviewer,
+		Number:   number,
+		Context:  "Apply the rules.",
+	})
+	require.NoError(t, err)
+
+	finalDocsSystemText, err := renderPrompt(prompts.finalDocsSystem, finalDocsPrompt{
+		Slug:     "rate-limit-api",
+		Reviewer: "docs:" + reviewer,
+	})
+	require.NoError(t, err)
+
 	docsReaskText, err := renderPrompt(prompts.finalReviewerDocs, finalReviewerDocsPrompt{
 		Slug:        "rate-limit-api",
 		Reviewer:    reviewer,
@@ -831,11 +845,13 @@ func reviewSamplePrompts(t *testing.T, prompts promptSet, number int, reviewer, 
 	require.NoError(t, err)
 
 	return map[string]string{
-		"reviewer":    reviewerText,
-		"handoff":     handoffText,
-		"final":       finalText,
-		"final docs":  finalDocsText,
-		"docs re-ask": docsReaskText,
+		"reviewer":     reviewerText,
+		"handoff":      handoffText,
+		"final":        finalText,
+		"final docs":   finalDocsText,
+		"docs re-ask":  docsReaskText,
+		"final system": finalSystemText,
+		"docs system":  finalDocsSystemText,
 	}
 }
 
@@ -850,9 +866,9 @@ func commonPromptPrefix(a, b string) string {
 }
 
 // TestReviewerTemplatesOmitSessionMetadata pins that the embedded reviewer
-// templates keep the reviewer number, reviewer name, saved prompt path, and
-// reviewer front-matter line out of the prompt, so parallel reviewers and
-// later sessions can share a prefix.
+// templates, including the run-constant system text, keep the reviewer number,
+// reviewer name, saved prompt path, and reviewer front-matter line out of the
+// prompt, so parallel reviewers and later sessions can share a prefix.
 func TestReviewerTemplatesOmitSessionMetadata(t *testing.T) {
 	t.Parallel()
 	prompts, err := loadConfigPrompts(config.Config{}, t.TempDir())
@@ -867,8 +883,9 @@ func TestReviewerTemplatesOmitSessionMetadata(t *testing.T) {
 }
 
 // TestReviewerTemplatesShareStablePrefix checks that two parallel reviewers on
-// the same task or phase render the same bytes through `## Design`, differing
-// only in the per-session `## Before you stop` tail.
+// the same task or phase render the same bytes through the last shared section,
+// differing only in the per-session `## Before you stop` tail. The system text
+// is identical in full because it carries no per-session value.
 func TestReviewerTemplatesShareStablePrefix(t *testing.T) {
 	t.Parallel()
 	prompts, err := loadConfigPrompts(config.Config{}, t.TempDir())
@@ -876,12 +893,21 @@ func TestReviewerTemplatesShareStablePrefix(t *testing.T) {
 
 	first := reviewSamplePrompts(t, prompts, 1, "claude:top", "/tmp/review-1.md")
 	second := reviewSamplePrompts(t, prompts, 2, "other:top", "/tmp/review-2.md")
-	for _, name := range []string{"reviewer", "handoff", "final"} {
+	stable := map[string]string{
+		"reviewer":   "## Design",
+		"handoff":    "## Design",
+		"final":      "## Design",
+		"final docs": "## Diff since the run base",
+	}
+	for name, marker := range stable {
 		prefix := commonPromptPrefix(first[name], second[name])
-		assert.Contains(t, prefix, "## Design", name)
+		assert.Contains(t, prefix, marker, name)
 		assert.Contains(t, prefix, "## Before you stop", name)
 		assert.NotContains(t, prefix, "/tmp/review-1.md", name)
 		assert.NotContains(t, prefix, "/tmp/review-2.md", name)
+	}
+	for _, name := range []string{"final system", "docs system"} {
+		assert.Equal(t, first[name], second[name], name)
 	}
 }
 
@@ -922,6 +948,13 @@ func TestDefaultFinalWorkerTemplateVerifyRules(t *testing.T) {
 	assert.Contains(t, withNote, "## Commit note")
 	assert.Contains(t, withNote, "changes/rate-limit-api/handoffs/notes/final-fix.md")
 	assert.Contains(t, withNote, "## Commit")
+
+	noDesign, err := renderPrompt(tmpl, finalWorkerPrompt{
+		Slug:   "rate-limit-api",
+		Checks: finalChecksSection(nil),
+	})
+	require.NoError(t, err)
+	assert.NotContains(t, noDesign, "The design lives at", "an empty DesignPath renders no line")
 }
 
 // TestDefaultFinalWorkerTemplatePutsStaticSectionsFirst pins that the final

@@ -13,8 +13,8 @@ covers:
   - internal/tui
   - internal/watch
 budget:
-  max_lines: 500
-  reason: One workflow spans setup, the panel, panes, telemetry, and resume; splitting it breaks the single path.
+  max_lines: 510
+  reason: One workflow spans setup, the panel, panes, telemetry, resume, and the runner's prompt and environment rules; splitting it breaks the single path.
 ---
 
 # Run inside Herdr
@@ -357,6 +357,10 @@ the next task, the handoff, or a new task's reviewers, stops the agent and start
 the desktop app that is `hc kill`, a wait for the terminal to finish, then `hc rm`; in the multiplexer it closes the
 pane. Expect a few seconds of agent startup per task. A startup dialog in the new agent blocks the turn like any other
 dialog.
+
+The runner also keeps Herdr's notes out of the prompt. Its `hc send` and `hc wait` calls drop `HC_TERMINAL_ID`, so
+`herdr-core` sees a parent-process caller and adds no `<hc from="...">` tag. `hc run` uses --no-notify, and child agents
+still inherit `HC_TERMINAL_ID` so they stay attached to the run terminal.
 
 Before the next fresh turn, the runner warms a spare under the role's alternate name: the same name with `-b` at the
 end, shortened together so both fit the cap, as in `rate-limit-api-worker-phase2-b`. The spare runs as a hidden
