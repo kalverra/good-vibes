@@ -223,7 +223,7 @@ Risk: low (Landing actions and report formatting have focused unit test suites i
 - [x] Restyle `readyView`, `signingView`, and `landedView` in `internal/tui/land.go` with the shared header bar, aligned
       metadata rows, and right-aligned `[ key ]` action rows without duplicating inline shortcut hints, updating
       `internal/tui/land_test.go`.
-- [ ] Restyle `RenderRunReport` and `RenderNextSteps` in `internal/tui/report.go` to use the calm palette, subtle header
+- [x] Restyle `RenderRunReport` and `RenderNextSteps` in `internal/tui/report.go` to use the calm palette, subtle header
       divider, and aligned `Models` and `Next` columns, updating `internal/tui/report_test.go`.
 
 ## Reviews

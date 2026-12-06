@@ -15,13 +15,16 @@ import (
 )
 
 // Limits that keep the end-of-run report short. The summary file keeps every
-// issue and every model.
+// issue and every model. The report is a single column, so it shares the
+// reading width of the other terminal surfaces.
 const (
-	reportIssueLimit = 5
-	reportModelLimit = 5
-	reportIssueWidth = 96
-	reportBarCells   = 10
-	reportLabelWidth = 8
+	reportIssueLimit   = 5
+	reportModelLimit   = 5
+	reportBarCells     = 10
+	reportLabelWidth   = 8
+	reportModelNameMax = 40
+	reportRuleWidth    = contentMaxWidth - 2
+	reportIssueWidth   = contentMaxWidth - 6
 )
 
 // NextStep is one command a person can run after a run ends.
@@ -47,6 +50,7 @@ func RenderRunReport(w io.Writer, r orchestrate.Report, details string) {
 	if r.Recovery != nil {
 		lines = append(lines, reportRecovery(r.Recovery)...)
 	}
+	lines = append(lines, reportRule())
 	lines = append(lines, "")
 	lines = append(lines, reportRows(r, details)...)
 	lines = append(lines, reportTime(r)...)
@@ -55,13 +59,27 @@ func RenderRunReport(w io.Writer, r orchestrate.Report, details string) {
 	_, _ = lipgloss.Fprint(w, strings.Join(lines, "\n")+"\n")
 }
 
+// reportRule is the muted divider under the report header. The two-space
+// indent matches the report body so the rule lines up with the rows.
+func reportRule() string {
+	return "  " + subtleStyle.Render(strings.Repeat("─", reportRuleWidth))
+}
+
 // RenderNextSteps prints the commands a person can run next, one per line,
-// after a blank line that sets them apart from what came before.
+// after a blank line that sets them apart from what came before. Labels are
+// padded so every command starts in the same column.
 func RenderNextSteps(w io.Writer, steps ...NextStep) {
+	labelWidth := 0
+	for _, step := range steps {
+		labelWidth = max(labelWidth, lipgloss.Width(step.Label)+1)
+	}
+
 	var b strings.Builder
 	b.WriteString("\n")
 	for _, step := range steps {
-		b.WriteString(hintKeyStyle.Render(step.Label + ":"))
+		label := padRight(step.Label+":", labelWidth)
+		b.WriteString("  ")
+		b.WriteString(hintKeyStyle.Render(label))
 		b.WriteString(" ")
 		b.WriteString(activeTextStyle.Render(step.Command))
 		if step.Note != "" {
@@ -81,18 +99,18 @@ func reportHeadline(r orchestrate.Report) string {
 }
 
 // reportStats is the one-line count of time, spend, tasks, phases, and
-// checkpoints.
+// checkpoints. It stays muted so the outcome and the sections below carry the
+// report's emphasis.
 func reportStats(r orchestrate.Report) string {
 	tasks := fmt.Sprintf("%d/%d", r.TasksDone, r.TasksTotal)
 	parts := []string{
-		valueStyle.Render(reportDuration(r.Duration)),
-		valueStyle.Render(reportCost(r.Cost, r.HasCost)),
-		valueStyle.Render(tasks) + subtleStyle.Render(" tasks"),
-		valueStyle.Render(strconv.Itoa(r.Phases)) + subtleStyle.Render(reportPlural(r.Phases, " phase", " phases")),
-		valueStyle.Render(strconv.Itoa(r.Checkpoints)) +
-			subtleStyle.Render(reportPlural(r.Checkpoints, " checkpoint", " checkpoints")),
+		reportDuration(r.Duration),
+		reportCost(r.Cost, r.HasCost),
+		tasks + " tasks",
+		strconv.Itoa(r.Phases) + reportPlural(r.Phases, " phase", " phases"),
+		strconv.Itoa(r.Checkpoints) + reportPlural(r.Checkpoints, " checkpoint", " checkpoints"),
 	}
-	return "  " + strings.Join(parts, subtleStyle.Render(" · "))
+	return "  " + subtleStyle.Render(strings.Join(parts, " · "))
 }
 
 // reportRecovery renders the blocked role, its question and remedy, and the
@@ -233,8 +251,9 @@ func reportTime(r orchestrate.Report) []string {
 	return lines
 }
 
-// reportModels draws spend per model with a bar for each model's share. The
-// share is by cost when every model reported one, and by tokens otherwise.
+// reportModels draws spend per model as an aligned table with a bar for each
+// model's share. The share is by cost when every model reported one, and by
+// tokens otherwise.
 func reportModels(r orchestrate.Report) []string {
 	if len(r.Models) == 0 {
 		return nil
@@ -253,14 +272,22 @@ func reportModels(r orchestrate.Report) []string {
 	}
 	byCost = byCost && total > 0
 
-	nameWidth, tokenWidth, costWidth := 0, 0, 0
+	nameWidth := lipgloss.Width("MODEL")
+	tokenWidth := lipgloss.Width("TOKENS")
+	costWidth := lipgloss.Width("COST")
 	for _, model := range shown {
 		nameWidth = max(nameWidth, lipgloss.Width(styledModelName(model.Name, "")))
 		tokenWidth = max(tokenWidth, len(formatTokens(model.Tokens)))
 		costWidth = max(costWidth, len(reportCost(model.Cost, model.HasCost)))
 	}
+	nameWidth = min(nameWidth, reportModelNameMax)
 
 	lines := []string{"", "  " + subtleStyle.Render("spend by model")}
+	lines = append(lines, "    "+
+		padCell(subtleStyle.Render("MODEL"), nameWidth)+"  "+
+		subtleStyle.Render(fmt.Sprintf("%*s", tokenWidth, "TOKENS"))+"  "+
+		subtleStyle.Render(fmt.Sprintf("%*s", costWidth, "COST"))+"  "+
+		subtleStyle.Render("SHARE"))
 	for _, model := range shown {
 		share := 0.0
 		switch {
@@ -269,14 +296,12 @@ func reportModels(r orchestrate.Report) []string {
 		case totalTokens > 0:
 			share = float64(model.Tokens) / float64(totalTokens)
 		}
-		name := styledModelName(model.Name, "")
-		name += strings.Repeat(" ", nameWidth-lipgloss.Width(name))
-		lines = append(lines, fmt.Sprintf("    %s  %s  %s  %s",
-			name,
-			subtleStyle.Render(fmt.Sprintf("%*s", tokenWidth, formatTokens(model.Tokens))),
-			valueStyle.Render(fmt.Sprintf("%*s", costWidth, reportCost(model.Cost, model.HasCost))),
-			reportBar(share),
-		))
+		name := padCell(fit(styledModelName(model.Name, ""), nameWidth), nameWidth)
+		lines = append(lines, "    "+
+			name+"  "+
+			subtleStyle.Render(fmt.Sprintf("%*s", tokenWidth, formatTokens(model.Tokens)))+"  "+
+			valueStyle.Render(fmt.Sprintf("%*s", costWidth, reportCost(model.Cost, model.HasCost)))+"  "+
+			reportBar(share))
 	}
 	if more := len(r.Models) - len(shown); more > 0 {
 		lines = append(lines, "    "+subtleStyle.Render(fmt.Sprintf("… and %d more", more)))

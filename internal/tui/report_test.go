@@ -7,7 +7,10 @@ import (
 	"testing"
 	"time"
 
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/kalverra/good-vibes/internal/orchestrate"
 )
@@ -43,8 +46,8 @@ func TestRenderRunReportShowsStatsReviewAndModels(t *testing.T) {
 
 	RenderRunReport(&out, doneReport(), ".good-vibes/runs/r1/summary.md")
 
-	text := out.String()
-	assert.NotContains(t, text, "\x1b", "a buffer is not a terminal, so no color codes")
+	text := ansi.Strip(out.String())
+	assert.NotContains(t, out.String(), "\x1b", "a buffer is not a terminal, so no color codes")
 	assert.Contains(t, text, "✓ rate-limit-api done")
 	assert.Contains(t, text, "12m30s · $1.50 · 5/5 tasks · 2 phases · 7 checkpoints")
 	assert.Contains(t, text, "✓ 2 of 2 approved · 2 rounds · verify passed")
@@ -56,6 +59,57 @@ func TestRenderRunReportShowsStatsReviewAndModels(t *testing.T) {
 	assert.Contains(t, text, "$1.20")
 	assert.Contains(t, text, "████████░░", "opus spent 80% of the total")
 	assert.NotContains(t, text, "open issues")
+}
+
+func TestRenderRunReportDrawsTheHeaderRule(t *testing.T) {
+	t.Parallel()
+	var out bytes.Buffer
+
+	RenderRunReport(&out, doneReport(), "")
+
+	lines := strings.Split(ansi.Strip(out.String()), "\n")
+	require.GreaterOrEqual(t, len(lines), 3, "headline, stats, and the rule")
+	assert.Equal(t, "✓ rate-limit-api done", lines[0])
+	assert.Contains(t, lines[1], "12m30s")
+	assert.Equal(t, "  "+strings.Repeat("─", reportRuleWidth), lines[2])
+	assert.Equal(t, contentMaxWidth, lipgloss.Width(lines[2]), "the rule spans the reading width")
+}
+
+func TestRenderRunReportAlignsTheModelsTable(t *testing.T) {
+	t.Parallel()
+	var out bytes.Buffer
+
+	RenderRunReport(&out, doneReport(), "")
+
+	lines := strings.Split(ansi.Strip(out.String()), "\n")
+	header := lineContaining(lines, "MODEL")
+	opus := lineContaining(lines, "claude-opus-5-5")
+	mini := lineContaining(lines, "gpt-mini")
+	require.NotEmpty(t, header, "the table names its columns")
+	require.NotEmpty(t, opus)
+	require.NotEmpty(t, mini)
+
+	assert.Contains(t, header, "TOKENS")
+	assert.Contains(t, header, "COST")
+	assert.Contains(t, header, "SHARE")
+	assert.Equal(
+		t,
+		strings.Index(opus, "900k")+len("900k"),
+		strings.Index(mini, "500k")+len("500k"),
+		"token cells are right-aligned",
+	)
+	assert.Equal(
+		t,
+		strings.Index(opus, "$1.20")+len("$1.20"),
+		strings.Index(mini, "$0.30")+len("$0.30"),
+		"cost cells are right-aligned",
+	)
+	assert.Equal(
+		t,
+		strings.Index(header, "SHARE"),
+		strings.Index(opus, "█"),
+		"the share bar starts under its header",
+	)
 }
 
 func TestRenderRunReportShowsTheShipSection(t *testing.T) {
@@ -225,5 +279,21 @@ func TestRenderNextStepsPrintsLabelCommandAndNote(t *testing.T) {
 		NextStep{Label: "pr", Command: "good-vibes pr demo"},
 	)
 
-	assert.Equal(t, "\nland: good-vibes commit demo --merge  # merge it\npr: good-vibes pr demo\n", out.String())
+	assert.Equal(
+		t,
+		"\n  land: good-vibes commit demo --merge  # merge it\n  pr:   good-vibes pr demo\n",
+		out.String(),
+		"labels share a column so the commands line up",
+	)
+}
+
+// lineContaining returns the first line that holds text, or "" when no line
+// does.
+func lineContaining(lines []string, text string) string {
+	for _, line := range lines {
+		if strings.Contains(line, text) {
+			return line
+		}
+	}
+	return ""
 }

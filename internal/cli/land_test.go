@@ -333,7 +333,7 @@ func TestShipPrintsTheRecipeCommandsWithoutAScreen(t *testing.T) {
 			require.NoError(t, err)
 
 			assert.Contains(t, out.String(), tt.wantMerge)
-			assert.Contains(t, out.String(), "push: git push -u origin main")
+			assert.Regexp(t, `push:\s+git push -u origin main`, out.String())
 			assert.Equal(
 				t,
 				"local-one\ntwo\nthree\nfour\nfive\n",
