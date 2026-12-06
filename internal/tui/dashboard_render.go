@@ -272,47 +272,23 @@ func (m *dashModel) renderFocus(width int) string {
 func (m *dashModel) renderCompact(width int) string {
 	header := m.renderHeader(width)
 	footer := strings.TrimRight(m.renderFooter(width), "\n")
-	remaining := -1
-	if m.height > 0 {
-		remaining = max(m.height-lineCount(header)-lineCount(footer), 1)
-	}
-
-	// Hold back the roster's fixed rows before the plan and lanes spend the
-	// column, so a failing verify tail stays visible on a short terminal.
-	stripFloor := 0
-	if remaining >= 0 {
-		stripFloor = min(m.agentStripMinRows(), max(remaining-2, 0))
-	}
+	layout := m.compactLayout(width)
 
 	blocks := []string{header}
-	if remaining < 0 || (remaining > 2 && remaining-2-1 >= stripFloor) {
+	if layout.showPlan {
 		if plan := m.renderCompactPlan(width); plan != "" {
 			blocks = append(blocks, plan)
-			if remaining > 0 {
-				remaining--
-			}
 		}
 	}
-	if lanes := m.renderLanes(width); lanes != "" {
-		lanesLines := lineCount(lanes)
-		if remaining < 0 || remaining-2-lanesLines >= stripFloor {
+	if layout.showLanes {
+		if lanes := m.renderLanes(width); lanes != "" {
 			blocks = append(blocks, lanes)
-			if remaining > 0 {
-				remaining -= lanesLines
-			}
 		}
 	}
-
-	agentLimit := -1
-	if remaining >= 0 {
-		agentLimit = max(remaining-2, stripFloor)
-	}
-	if agents := m.renderCompactAgents(width, agentLimit); agents != "" {
+	if agents := m.renderCompactAgents(width, layout.agentLimit); agents != "" {
 		blocks = append(blocks, agents)
 	}
-
-	drawerBudget := m.compactDrawerRows(width)
-	if drawer := m.renderCompactDrawer(width, drawerBudget); drawer != "" {
+	if drawer := m.renderCompactDrawer(width, layout.drawerRows); drawer != "" {
 		blocks = append(blocks, drawer)
 	}
 	if footer != "" {
@@ -400,33 +376,48 @@ func (m *dashModel) compactDrawerBudget() int {
 	return min(max(m.height/3, 2), 8)
 }
 
-// compactDrawerRows is the drawer budget left after the header, plan, agent
-// rows, and footer. Scrolling uses the same number so its clamp matches what
-// the compact frame draws.
-func (m *dashModel) compactDrawerRows(width int) int {
-	budget := m.compactDrawerBudget()
+// compactLayout is the compact frame's row plan: which sections fit, how many
+// agent rows the strip may draw, and how many rows the drawer gets. Rendering
+// and scrolling both read it so the clamp matches what the frame draws.
+type compactLayout struct {
+	showPlan   bool
+	showLanes  bool
+	agentLimit int
+	drawerRows int
+}
+
+// compactLayout computes the compact frame's section and row budgets. It holds
+// back the roster's fixed rows before the plan and lanes spend the column, so a
+// failing verify tail stays visible on a short terminal.
+func (m *dashModel) compactLayout(width int) compactLayout {
+	layout := compactLayout{agentLimit: -1, drawerRows: m.compactDrawerBudget()}
 	if m.height <= 0 {
-		return budget
+		layout.showPlan = m.renderCompactPlan(width) != ""
+		layout.showLanes = m.renderLanes(width) != ""
+		return layout
 	}
+
 	remaining := max(m.height-lineCount(m.renderHeader(width))-lineCount(m.renderFooter(width)), 1)
 	stripFloor := min(m.agentStripMinRows(), max(remaining-2, 0))
 	if remaining > 2 && remaining-2-1 >= stripFloor {
-		if plan := m.renderCompactPlan(width); plan != "" {
+		if m.renderCompactPlan(width) != "" {
+			layout.showPlan = true
 			remaining--
 		}
 	}
 	if lanes := m.renderLanes(width); lanes != "" {
 		lanesLines := lineCount(lanes)
 		if remaining-2-lanesLines >= stripFloor {
+			layout.showLanes = true
 			remaining -= lanesLines
 		}
 	}
-	if agentLimit := max(remaining-2, stripFloor); agentLimit != 0 {
-		if agents := m.renderCompactAgents(width, agentLimit); agents != "" {
-			remaining -= lineCount(agents)
-		}
+	layout.agentLimit = max(remaining-2, stripFloor)
+	if agents := m.renderCompactAgents(width, layout.agentLimit); agents != "" {
+		remaining -= lineCount(agents)
 	}
-	return min(budget, remaining)
+	layout.drawerRows = min(m.compactDrawerBudget(), remaining)
+	return layout
 }
 
 // lineCount counts the rendered rows in a block, ignoring a trailing newline.
@@ -1585,8 +1576,9 @@ func (m *dashModel) renderCompactAgents(width, limit int) string {
 }
 
 // renderAgentStrip assembles the roster rows and the gate rows. A tight limit
-// keeps the verify and gate rows and drops agent rows and failure tails first,
-// so a short terminal still reports a failing gate.
+// keeps the verify and gate rows last, dropping agent rows first, then the
+// AGENTS header, then failure tail lines, so a short terminal still reports a
+// failing gate.
 func (m *dashModel) renderAgentStrip(width, limit int) string {
 	if len(m.agents) == 0 {
 		return ""
@@ -1635,34 +1627,20 @@ func (m *dashModel) renderAgentStrip(width, limit int) string {
 	return strings.Join(lines, "\n")
 }
 
-// trimAgentStripFixed keeps the verify and gate rows first, then failure tail
-// lines, then the AGENTS header, and returns them in display order.
+// trimAgentStripFixed keeps the verify and gate rows when the limit is tight,
+// then as many failure tail lines as fit, and adds the AGENTS header only when
+// room remains.
 func trimAgentStripFixed(header, verifyRow string, tail []string, gateRow string, limit int) []string {
-	type stripItem struct {
-		text     string
-		order    int
-		priority int
+	k := min(len(tail), max(limit-2, 0))
+	lines := make([]string, 0, 3+k)
+	if limit-2 > len(tail) {
+		lines = append(lines, header)
 	}
-	items := make([]stripItem, 0, 3+len(tail))
-	items = append(items, stripItem{text: verifyRow, order: 1, priority: 0})
-	for i, line := range tail {
-		items = append(items, stripItem{text: line, order: 2 + i, priority: 1})
-	}
-	items = append(items, stripItem{text: header, order: 0, priority: 2})
-	items = append(items, stripItem{text: gateRow, order: 2 + len(tail), priority: 0})
-	sort.SliceStable(items, func(i, j int) bool {
-		if items[i].priority != items[j].priority {
-			return items[i].priority < items[j].priority
-		}
-		return items[i].order < items[j].order
-	})
-	if limit < len(items) {
-		items = items[:limit]
-	}
-	sort.Slice(items, func(i, j int) bool { return items[i].order < items[j].order })
-	lines := make([]string, len(items))
-	for i, item := range items {
-		lines[i] = item.text
+	lines = append(lines, verifyRow)
+	lines = append(lines, tail[:k]...)
+	lines = append(lines, gateRow)
+	if len(lines) > limit {
+		lines = lines[:limit]
 	}
 	return lines
 }
@@ -1677,7 +1655,7 @@ func (m *dashModel) agentStripMinRows() int {
 	rows := 3 // header, verify, gate
 	for _, check := range m.activeChecks() {
 		if check.State == orchestrate.CheckFailed {
-			rows += countVerifyTailLines(check.Tail)
+			rows += len(verifyTailRows(check.Tail))
 		}
 	}
 	return rows
@@ -1835,10 +1813,26 @@ func (m *dashModel) renderVerifyStrip(width, roleWidth int) (string, []string) {
 	return row, tail
 }
 
-// verifyLogName is the newest check log path, shown once per verify row so the
-// compact strip keeps the log pointer the old Verification Gate block carried.
+// verifyLogName picks the log path shown once per verify row so the compact
+// strip keeps the log pointer the old Verification Gate block carried. It
+// prefers the failing check, then a running one, then any check with a log,
+// because the pointer matters most on a failure.
 func verifyLogName(checks []orchestrate.CheckState) string {
+	for _, state := range []string{orchestrate.CheckFailed, orchestrate.CheckRunning} {
+		if log := firstCheckLog(checks, state); log != "" {
+			return log
+		}
+	}
+	return firstCheckLog(checks, "")
+}
+
+// firstCheckLog returns the base name of the first check log in state, or the
+// first log of any state when state is empty.
+func firstCheckLog(checks []orchestrate.CheckState, state string) string {
 	for _, check := range checks {
+		if state != "" && check.State != state {
+			continue
+		}
 		if log := strings.TrimSpace(check.Log); log != "" {
 			return filepath.Base(log)
 		}
@@ -2284,22 +2278,10 @@ func renderVerifyCheckRow(check orchestrate.CheckState, now time.Time, width int
 	return fit("  "+style.Render(glyph)+" "+name, width)
 }
 
-// countVerifyTailLines is the number of rows renderVerifyTail emits for a tail.
-func countVerifyTailLines(tail string) int {
-	tail = strings.TrimSpace(tail)
-	if tail == "" {
-		return 0
-	}
-	count := 0
-	for line := range strings.SplitSeq(tail, "\n") {
-		if strings.TrimRight(line, "\r") != "" {
-			count++
-		}
-	}
-	return min(count, verifyTailMaxLines)
-}
-
-func renderVerifyTail(tail string, width int) []string {
+// verifyTailRows trims a failure tail's blank lines and keeps its last
+// verifyTailMaxLines rows. The strip's reserved height and the rendered tail
+// both read this, so the row budget cannot drift from what is drawn.
+func verifyTailRows(tail string) []string {
 	tail = strings.TrimSpace(tail)
 	if tail == "" {
 		return nil
@@ -2311,15 +2293,17 @@ func renderVerifyTail(tail string, width int) []string {
 			trimmed = append(trimmed, s)
 		}
 	}
-	if len(trimmed) == 0 {
-		return nil
-	}
 	if len(trimmed) > verifyTailMaxLines {
 		trimmed = trimmed[len(trimmed)-verifyTailMaxLines:]
 	}
-	lines := make([]string, 0, len(trimmed))
-	for _, line := range trimmed {
-		lines = append(lines, failStyle.Render(fit("    "+line, width)))
+	return trimmed
+}
+
+func renderVerifyTail(tail string, width int) []string {
+	rows := verifyTailRows(tail)
+	lines := make([]string, 0, len(rows))
+	for _, row := range rows {
+		lines = append(lines, failStyle.Render(fit("    "+row, width)))
 	}
 	return lines
 }
@@ -2479,7 +2463,7 @@ func (m *dashModel) compactInspectorViewport(index int) (int, int) {
 		visible := max(height-1-len(m.inspectorHeaderLines(index, width, true)), 0)
 		return width, visible
 	}
-	budget := m.compactDrawerRows(width)
+	budget := m.compactLayout(width).drawerRows
 	body := max(budget-2, 0)
 	limit := body - body/2
 	visible := max(limit-len(m.inspectorHeaderLines(index, width, false)), 0)

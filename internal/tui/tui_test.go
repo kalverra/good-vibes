@@ -4677,6 +4677,33 @@ func TestDashboardVerifyFailureSurvivesTightRowBudget(t *testing.T) {
 	}
 }
 
+func TestVerifyLogNamePrefersFailedCheck(t *testing.T) {
+	t.Parallel()
+	checks := []orchestrate.CheckState{
+		{Name: "lint", State: orchestrate.CheckPassed, Log: "/tmp/logs/lint.log"},
+		{Name: "test", State: orchestrate.CheckFailed, Log: "/tmp/logs/test.log"},
+	}
+	assert.Equal(t, "test.log", verifyLogName(checks), "the failing check's log wins over a passing log")
+
+	running := []orchestrate.CheckState{
+		{Name: "lint", State: orchestrate.CheckPassed, Log: "/tmp/logs/lint.log"},
+		{Name: "build", State: orchestrate.CheckRunning, Log: "/tmp/logs/build.log"},
+	}
+	assert.Equal(t, "build.log", verifyLogName(running), "a running check's log wins over a passing log")
+
+	passed := []orchestrate.CheckState{
+		{Name: "lint", State: orchestrate.CheckPassed, Log: "/tmp/logs/lint.log"},
+	}
+	assert.Equal(t, "lint.log", verifyLogName(passed), "a passing check still names its log")
+
+	model := compactTestModel(140, 30)
+	model.apply(orchestrate.Event{Kind: orchestrate.EventVerifyStarted})
+	model.apply(orchestrate.Event{Kind: orchestrate.EventCheck, Checks: checks})
+	strip := plain(model.renderCompactAgents(140, -1))
+	assert.Contains(t, strip, "test.log", "the verify row points at the failing check's log")
+	assert.NotContains(t, strip, "lint.log", "the verify row does not point at a passing check's log")
+}
+
 func TestDashboardAgentStripRespectsRowBudget(t *testing.T) {
 	t.Parallel()
 	roles := testRoles()
@@ -4704,13 +4731,22 @@ func TestDashboardAgentStripRespectsRowBudget(t *testing.T) {
 		},
 	})
 
-	for _, limit := range []int{1, 3, 4, 5} {
+	for _, limit := range []int{1, 2, 3, 4, 5} {
 		strip := plain(model.renderCompactAgents(140, limit))
 		lines := strings.Split(strip, "\n")
 		assert.LessOrEqual(t, len(lines), limit, "limit %d must cap the strip", limit)
 		if limit >= 2 {
 			assert.NotEmpty(t, dashboardRowStarting(strip, "─    verify"), "limit %d keeps verify", limit)
 			assert.NotEmpty(t, dashboardRowStarting(strip, "Σ    gate"), "limit %d keeps the gate", limit)
+		}
+		if limit >= 3 {
+			assert.Contains(t, strip, "--- FAIL: TestGate", "limit %d keeps the failure tail", limit)
+		}
+		if limit <= 3 {
+			assert.NotContains(t, strip, "AGENTS", "limit %d drops the header before the tail", limit)
+		}
+		if limit >= 4 {
+			assert.Contains(t, strip, "AGENTS", "limit %d keeps the header", limit)
 		}
 		if limit == 5 {
 			assert.Contains(t, strip, "+4 more", "a tight budget folds the hidden agent rows")

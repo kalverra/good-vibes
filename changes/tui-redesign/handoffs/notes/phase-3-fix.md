@@ -2,15 +2,15 @@
 
 ## Done
 
-- `renderMasterPane` and `renderCompact` now reserve the AGENTS strip's fixed rows (header, verify row, failure tails, gate row) before the plan and lanes spend the column, so a failing check cannot be clipped off a short terminal.
-- `renderAgentStrip` keeps the verify and gate rows first, then failure tail lines, then the header, and folds hidden agent rows into `+N more`; the verify row now carries the check log pointer the old Verification Gate block showed.
-- Deleted the pass-through `agentRosterRole` wrapper and call `agentLabel` directly from the column measurement and row renderer.
-- Tests render the roster once and assert the sparkline, `[✔]`, `[✗]`, and `3 issues` on their own rows; hosted and master-detail layout tests anchor on the `AGENTS`, `─ verify`, and `Σ gate` rows instead of bare substrings.
-- Added `TestDashboardVerifyFailureSurvivesTightRowBudget` at 80x20 and short hosted height, plus `TestDashboardAgentStripRespectsRowBudget` for limits 1, 3, 4, and 5; renamed the cost-precision test and its `cards` variable to roster wording.
+- `verifyLogName` now prefers the failing check's log, then a running check's, then any check with a log, so the compact verify row points at the right log on failure instead of the first log it finds.
+- `verifyTailRows` is the single source for trimming blank lines and applying `verifyTailMaxLines`; `renderVerifyTail` styles its rows and `agentStripMinRows` counts them, and `countVerifyTailLines` is gone.
+- `compactLayout` now owns the whole compact frame budget: plan and lane visibility, the agent row limit, and the drawer rows. `renderCompact` and `compactInspectorViewport` read it, and `compactDrawerRows` is gone.
+- `trimAgentStripFixed` replaces the sort-and-priority scheme with arithmetic: verify and gate rows last, then failure tail lines, then the header if room remains, capped to the limit.
+- Tests cover strip limits 1 through 5 (header absent through 3, failure tail from 3, header back at 4) and a verify row whose passed and failed checks carry different logs.
 
 ## Deviations
 
-- At very tight limits the strip drops the `AGENTS` header before the verify row, failure tail, and gate row. The design only requires the gate and failure detail to survive, and the header is the cheapest row to lose.
+- None.
 
 ## Open issues
 
@@ -21,12 +21,12 @@
 
 ## Next-phase notes
 
-- `agentStripMinRows` is the single source of the strip's reserved height. Add any new fixed roster row there or the compact and master panes will trim it away first.
-- A large failure tail can starve the plan and lanes on purpose. If that becomes too aggressive, cap `agentStripMinRows` above the first tail line rather than removing the reservation.
-- The verify row's log pointer comes from the first check with a log path; do not repeat it per check without also widening the row budget.
+- `compactLayout` is now the only place that decides which compact sections fit and how many rows each gets. Add any new compact section there so scrolling clamps stay aligned with what the frame draws.
+- `agentStripMinRows` still counts the header, verify row, failure tails, and gate row. Update it whenever a fixed roster row is added or removed.
+- `verifyLogName` returns one log per strip. If separate logs for multiple failures are wanted, the row budget and rendering need to change together.
 
 ## Commit
 
-fix(tui): reserve roster rows for verify tails
+fix(tui): point verify at failing log
 
-Keep the verify row, its failure tail, and the gate row visible when a short terminal has to trim the dashboard. The roster strip now sacrifices agent rows and the header instead of hiding a failing check behind the plan.
+Show the failing check's log on the compact verify row so a short terminal still leads to the useful output. The tail budget now shares one trimming helper with the rendered rows, and the compact layout budget has one owner.
