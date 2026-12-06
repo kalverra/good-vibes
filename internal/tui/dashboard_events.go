@@ -168,6 +168,12 @@ func (m *dashModel) applyTask(event orchestrate.Event) {
 	case orchestrate.EventVerifyStarted:
 		m.stage = stageVerify
 		m.verify = "running"
+		if event.Lane > 0 {
+			delete(m.laneChecks, event.Lane)
+		} else {
+			m.checks = nil
+			m.checksLive = true
+		}
 		m.startPassing(0)
 	case orchestrate.EventVerifyDone:
 		m.applyVerify(event)
@@ -208,6 +214,7 @@ func (m *dashModel) applyVerify(event orchestrate.Event) {
 		return
 	}
 	m.stage = stageReview
+	m.checksLive = false
 	m.startPassing(1)
 }
 
@@ -222,6 +229,7 @@ func (m *dashModel) applyCheck(event orchestrate.Event) {
 		return
 	}
 	m.checks = event.Checks
+	m.checksLive = true
 }
 
 // checkLine renders the sequential cursor's check rows at the current clock.
@@ -249,6 +257,9 @@ func (m *dashModel) laneCheckLine(lane runview.Lane) string {
 // checks, or the sequential cursor's checks.
 func (m *dashModel) activeChecks() []orchestrate.CheckState {
 	if m.runView != nil && m.runView.Final != nil && m.runView.Final.Stage != "" {
+		if m.stage == stageVerify && m.checksLive {
+			return m.checks
+		}
 		if len(m.runView.Final.Checks) > 0 {
 			return m.runView.Final.Checks
 		}

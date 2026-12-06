@@ -7779,6 +7779,67 @@ func TestDashboardActiveChecksSequentialLaneAndFinalGate(t *testing.T) {
 	assert.Equal(t, finalChecks, model.activeChecks(), "final gate checks take precedence when active")
 }
 
+func TestActiveChecksLiveRerunOverridesStaleFinalChecks(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 4, 2, 12, 0, 0, 0, time.UTC)
+	model := newDashModel(DashboardOptions{
+		Change:    "demo",
+		Profile:   "careful",
+		MaxRounds: 3,
+		Roles:     testRoles(),
+		Now:       func() time.Time { return now },
+	})
+	model.width = 120
+	model.height = 36
+
+	staleView := &runview.View{
+		Final: &runview.FinalGate{
+			Stage: orchestrate.GateStageResync,
+			Checks: []orchestrate.CheckState{
+				{Name: "gv-fix", State: orchestrate.CheckPassed, DurationMS: 4000, Log: "verify-resync-a3.log"},
+				{Name: "race", State: orchestrate.CheckPassed, DurationMS: 119000, Log: "verify-resync-a3.log"},
+			},
+		},
+	}
+	feedDashboardView(model, staleView)
+
+	// Starting a verify re-run clears stale checks in both card and list views.
+	model.apply(orchestrate.Event{Kind: orchestrate.EventVerifyStarted})
+	assert.Empty(t, model.activeChecks())
+	assert.Contains(t, plain(model.renderVerifyCard(34)), "no checks yet")
+	listBeforeChecks := plain(strings.Join(model.verifyGateBlock(80), "\n"))
+	assert.Contains(t, listBeforeChecks, "● running")
+	assert.NotContains(t, listBeforeChecks, "verify-resync-a3.log")
+
+	// Live EventCheck rows win over stale Final.Checks even before runView reloads.
+	liveChecks := []orchestrate.CheckState{
+		{
+			Name:      "gv-fix",
+			State:     orchestrate.CheckRunning,
+			StartedAt: now.Add(-2 * time.Second).Format(time.RFC3339),
+			Log:       "verify-resync-a4.log",
+		},
+		{Name: "race", State: orchestrate.CheckQueued, Log: "verify-resync-a4.log"},
+	}
+	model.apply(orchestrate.Event{Kind: orchestrate.EventCheck, Checks: liveChecks})
+	assert.Equal(t, liveChecks, model.activeChecks())
+
+	// A stale view load arriving mid-verify must not clobber the live checks.
+	feedDashboardView(model, staleView)
+	assert.Equal(t, liveChecks, model.activeChecks())
+
+	card := plain(model.renderVerifyCard(34))
+	assert.Contains(t, card, "running")
+	assert.Contains(t, card, "gv-fix 2s")
+	assert.Contains(t, card, "○ race")
+
+	list := plain(strings.Join(model.verifyGateBlock(80), "\n"))
+	assert.Contains(t, list, "● gv-fix")
+	assert.Contains(t, list, "○ race")
+	assert.Contains(t, list, "verify-resync-a4.log")
+	assert.NotContains(t, list, "verify-resync-a3.log")
+}
+
 func TestLiveInspectorVerificationGateBlock(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 4, 2, 12, 0, 0, 0, time.UTC)

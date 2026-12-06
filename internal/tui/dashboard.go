@@ -376,6 +376,9 @@ type dashModel struct {
 	verify    string
 	// checks are the sequential lane's check rows from EventCheck.
 	checks []orchestrate.CheckState
+	// checksLive marks checks as newer than runView for the active verify, so
+	// stale Final.Checks from an earlier attempt do not mask live progress.
+	checksLive bool
 	// laneChecks maps a 1-based lane number to its check rows from EventCheck.
 	laneChecks map[int][]orchestrate.CheckState
 	// verifyFails counts gate failures in a row; maxVerifyFails is their limit.
@@ -587,6 +590,9 @@ func (m *dashModel) applyView(msg viewMsg) tea.Cmd {
 	}
 	if msg.view != nil {
 		m.runView = msg.view
+		if m.stage != stageVerify {
+			m.checksLive = false
+		}
 	}
 	if m.viewStale {
 		return m.loadView(msg.runID)

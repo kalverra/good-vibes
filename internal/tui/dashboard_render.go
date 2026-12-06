@@ -1035,6 +1035,9 @@ func (m *dashModel) finalGateReviewChipState() chipState {
 }
 
 func (m *dashModel) finalGateChecks(gate *runview.FinalGate) []orchestrate.CheckState {
+	if m.stage == stageVerify && m.checksLive {
+		return m.checks
+	}
 	if len(gate.Checks) > 0 {
 		return gate.Checks
 	}
