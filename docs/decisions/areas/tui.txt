@@ -4,12 +4,16 @@
 
 ## Live
 
+- [Redesign TUI visual system and start screen flow](../tui/tui-redesign.md) (2026-12-06): Unify the terminal UI around a calm monochrome-plus-accent palette, replace the start screen's split layout with a launchpad-first flow, and simplify the dashboard, landing screen, and end-of-run report.
 - [Master-detail implement TUI layout](../tui/tui-master-detail.md) (2026-11-13): Put the plan, roster, and event log on the left and give the Live Inspector the full body height on the right, with progressive disclosure for completed work and active gates.
 - [Show live agents and validation in the run view](../tui/live-run-view.md) (2026-11-11): Make the run's agents the main view, put them where the work is, and make validation a first-class step.
 - [Render the TUI dashboard from the run view](../tui/tui-run-view.md) (2026-11-05): The orchestrator sends a small event each time it saves run state.
 - [Build one run view for status, watch, and the panel](../tui/run-view.md) (2026-11-04): Add one run view module that takes a project and a change and returns a single read-only view of the run.
-- [Two-column master-detail layout for the implement start screen](../tui/tui-implement-view.md) (2026-11-04): Restructure the start screen into three distinct visual regions: a full-width run header, a two-column master-detail split, and a contextual footer.
 - [Show what agents are doing, and let a person step in](../tui/activity-view.md) (2026-11-03): Add a small narration seam in the harness layer.
 - [Show phase and task progress in the live run view](../tui/phase-progress-view.md) (2026-11-03): Give the dashboard the design's phase and task plan up front, then keep it current from the run events it already receives.
 - [Hybrid DAG and Live Inspector TUI Views](../tui/tui-hybrid-views.md) (2026-11-03): Adopt a two-mode hybrid TUI layout that balances pipeline visualization with deep agent inspection.
 - [Watch a run in the terminal](../tui/run-watch.md) (2026-10-29): Add `good-vibes watch [slug]`: a read-only terminal dashboard for one run.
+
+## Replaced
+
+- [Two-column master-detail layout for the implement start screen](../tui/replaced/tui-implement-view.md) (2026-11-04): Restructure the start screen into three distinct visual regions: a full-width run header, a two-column master-detail split, and a contextual footer. Replaced by [Redesign TUI visual system and start screen flow](../tui/tui-redesign.md).
