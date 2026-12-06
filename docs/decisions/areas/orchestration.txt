@@ -4,6 +4,7 @@
 
 ## Live
 
+- [Make agent prompts cache-friendly across sessions](../orchestration/cache-friendly-prompts.md) (2026-12-06): Put shared prompt content first, drop redundant per-session metadata, and strip dynamic Herdr sender tags so separate agent sessions reuse prompt caches.
 - [Wait on a blocked turn instead of stopping the run](../orchestration/hold-blocked-turns.md) (2026-12-05): Sort run interruptions into wait, retry, and stop, so a block a person can clear in seconds holds the run instead of ending it.
 - [Satisfy the checks gate without adopting the repo](../orchestration/personal-checks.md) (2026-12-05): Let a person satisfy the checks gate from good-vibes.local.toml, so a repo that has not run init can still start a real orchestrated run.
 - [Refuse an orchestrated run that has no checks to run](../orchestration/empty-gate-guard.md) (2026-12-04): Add a built-in readiness pre-check that fails an orchestrated start when neither the verify gate nor the final gate has a project check.
