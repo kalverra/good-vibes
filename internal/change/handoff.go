@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/kalverra/good-vibes/internal/docshape"
 	"github.com/kalverra/good-vibes/internal/markdown"
@@ -322,13 +323,67 @@ func noteForwardSection(body, heading string) string {
 	return section
 }
 
+// maxTaskHeadingLen caps a generated task heading title so that even a level-3
+// Markdown heading ("### " + title) stays within 100 columns, safely under
+// standard 100- and 120-column Markdown line-length rules.
+const maxTaskHeadingLen = 96
+
+// TaskHeading formats "Task <n>: <text>" for a generated Markdown heading
+// (phase handoffs and placeholder notes). Short tasks keep their full text;
+// long or wrapped TODO bullets are trimmed cleanly at a word boundary without
+// leaving unclosed inline code spans.
+func TaskHeading(global int, text string) string {
+	base := fmt.Sprintf("Task %d", global)
+	collapsed := strings.Join(strings.Fields(text), " ")
+	if collapsed == "" {
+		return base
+	}
+	prefix := base + ": "
+	full := prefix + collapsed
+	if utf8.RuneCountInString(full) <= maxTaskHeadingLen {
+		return full
+	}
+	budget := maxTaskHeadingLen - utf8.RuneCountInString(prefix) - 1 // room for "…"
+	if budget <= 0 {
+		return base
+	}
+	cut := truncateHeadingText(collapsed, budget)
+	if cut == "" {
+		return base
+	}
+	return prefix + cut + "…"
+}
+
+// truncateHeadingText trims collapsed prose to at most budget runes, breaking
+// on a word boundary when possible and dropping any unclosed backtick span.
+func truncateHeadingText(text string, budget int) string {
+	runes := []rune(text)
+	if len(runes) <= budget {
+		return text
+	}
+	cut := string(runes[:budget])
+	// Prefer a word boundary unless the next rune is already a space.
+	if runes[budget] != ' ' {
+		if idx := strings.LastIndexByte(cut, ' '); idx > 0 {
+			cut = cut[:idx]
+		}
+	}
+	// Never leave an unclosed inline code span.
+	if strings.Count(cut, "`")%2 == 1 {
+		if idx := strings.LastIndexByte(cut, '`'); idx >= 0 {
+			cut = cut[:idx]
+		}
+	}
+	return strings.TrimRight(cut, " ,;:-([")
+}
+
 // noteDoneTitle is a task's heading under Done. A Docs: none task keeps its
 // own text so a reader sees why no worker turn ran.
 func noteDoneTitle(note TaskNote) string {
 	if note.Fix {
 		return "Phase review fix"
 	}
-	return fmt.Sprintf("Task %d: %s", note.Global, note.Text)
+	return TaskHeading(note.Global, note.Text)
 }
 
 // noteTitle is a task's heading under a forward section.

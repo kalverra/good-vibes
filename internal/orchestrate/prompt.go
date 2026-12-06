@@ -300,7 +300,7 @@ func workingSetSection(stats []gitx.FileStat, phasePaths []string, changeDir str
 // renderPlaceholderNote is the note the binary writes when a worker never
 // writes one. It keeps the handoff shape and names the missing notes.
 func renderPlaceholderNote(global int, task change.Task) string {
-	return renderPlaceholder(fmt.Sprintf("Task %d: %s", global, task.Text))
+	return renderPlaceholder(change.TaskHeading(global, task.Text))
 }
 
 // renderPhaseFixPlaceholder is the placeholder for a phase review fix whose

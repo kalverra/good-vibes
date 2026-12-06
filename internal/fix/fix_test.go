@@ -349,6 +349,53 @@ Body.
 	assert.NotContains(t, content, "stale index")
 }
 
+func TestRunMarkdownSkipsChangeHandoffs(t *testing.T) {
+	root := t.TempDir()
+	binDir := t.TempDir()
+	logPath := filepath.Join(t.TempDir(), "rumdl-args.txt")
+	script := "#!/bin/sh\nprintf '%s\\n' \"$@\" >> " + logPath + "\n"
+	rumdlBin := filepath.Join(binDir, "rumdl")
+	require.NoError(t, os.WriteFile(rumdlBin, []byte(script), 0o700)) //nolint:gosec // test fixture
+	t.Setenv("PATH", binDir)
+
+	writeFiles(t, root, map[string]string{
+		"rumdl.toml":                            "[MD013]\nline-length = 120\n",
+		"changes/demo/design.md":                "# Design\n",
+		"changes/demo/handoffs/phase-1.md":      "# Phase 1\n\n### Task 1: " + strings.Repeat("word ", 60) + "\n",
+		"changes/demo/handoffs/notes/task-1.md": "# Task 1: " + strings.Repeat("word ", 60) + "\n",
+		"docs/concepts/alpha.md":                "# Alpha\n",
+	})
+
+	cfg := fixConfig()
+	_, err := fix.Run(t.Context(), fix.Options{
+		ProjectDir: root,
+		Config:     cfg,
+		Fast:       true,
+		NoChecks:   true,
+		Changed:    []string{"changes/demo/handoffs/phase-1.md", "docs/concepts/alpha.md"},
+	})
+	require.NoError(t, err)
+
+	args := readFile(t, logPath)
+	assert.Contains(t, args, "changes/demo/design.md")
+	assert.Contains(t, args, "docs/concepts/alpha.md")
+	assert.NotContains(t, args, "changes/demo/handoffs/phase-1.md")
+	assert.NotContains(t, args, "changes/demo/handoffs/notes/task-1.md")
+
+	require.NoError(t, os.WriteFile(logPath, nil, 0o600))
+	_, err = fix.Run(t.Context(), fix.Options{
+		ProjectDir: root,
+		Config:     cfg,
+		Fast:       true,
+		NoChecks:   true,
+	})
+	require.NoError(t, err)
+
+	allArgs := readFile(t, logPath)
+	assert.Contains(t, allArgs, "changes/demo/design.md")
+	assert.NotContains(t, allArgs, "changes/demo/handoffs/")
+}
+
 // readFile returns a file's content.
 func readFile(t *testing.T, path string) string {
 	t.Helper()

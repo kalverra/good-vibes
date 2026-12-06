@@ -331,7 +331,7 @@ func runRoundWorkStep(ctx context.Context, l *lane, spec roundSpec, lastVerify g
 		after, err := l.progressSnapshot(ctx)
 		if err != nil {
 			l.r.report("warning: snapshot the worktree after the worker turn: %v", err)
-		} else if !l.progressChanged(before, after) {
+		} else if !l.progressChanged(before, after, lastVerify) {
 			spec.budgets.NoChange++
 			spec.budgets.Attempt++
 			if spec.feedback != nil {

@@ -5,14 +5,14 @@ created: 2026-11-25
 area: review
 complexity: low
 risk: low
-depends_on: [review-and-security-docs]
+depends_on: [default-review-standards, review-and-security-docs]
 ---
 
 # Suggest REVIEW.md rules from review analysis
 
 ## Context
 
-`REVIEW.md` (see `review-and-security-docs`) gives a repo one place to tell reviewers what to look for. A file like that
+`REVIEW.md` (see `default-review-standards`) gives a repo one place to tell reviewers what to look for. A file like that
 only stays useful if someone keeps it short and current. Codex's own advice is to add a few rules, test them, and
 "narrow or remove guidance that repeatedly produces noise." Nobody has the time to do that from memory.
 

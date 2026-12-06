@@ -20,6 +20,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/docs"
 	"github.com/kalverra/good-vibes/internal/docs/generated"
@@ -202,7 +203,9 @@ func (r *run) markdown() (Step, error) {
 
 // markdownPaths lists the Markdown files the Markdown step owns. A nil Changed
 // means no filter, so every Markdown file in the project is in the set; a
-// filtered run takes the changed Markdown plus every change document.
+// filtered run takes the changed Markdown plus every change document. Ephemeral
+// handoff files under a change's handoffs folder stay out, matching check and
+// the shared rumdl config.
 func (r *run) markdownPaths() []string {
 	var paths []string
 	if r.opts.Changed == nil {
@@ -215,7 +218,43 @@ func (r *run) markdownPaths() []string {
 		}
 		paths = append(paths, walkMarkdown(r.opts.Config.ChangesDir(r.opts.ProjectDir))...)
 	}
-	return existingFiles(r.opts.ProjectDir, paths)
+	files := existingFiles(r.opts.ProjectDir, paths)
+	changesRel := r.changesRelDir()
+	filtered := files[:0]
+	for _, rel := range files {
+		if isChangeHandoff(rel, changesRel) {
+			continue
+		}
+		filtered = append(filtered, rel)
+	}
+	return filtered
+}
+
+// changesRelDir returns the project-relative slash path to the configured
+// changes folder, or "" when it sits outside the project root.
+func (r *run) changesRelDir() string {
+	rel, err := filepath.Rel(r.opts.ProjectDir, r.opts.Config.ChangesDir(r.opts.ProjectDir))
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return ""
+	}
+	return filepath.ToSlash(rel)
+}
+
+// isChangeHandoff reports whether a project-relative slash path sits under a
+// change's handoffs folder (<changes>/<slug>/handoffs/...).
+func isChangeHandoff(rel, changesRel string) bool {
+	if changesRel == "" {
+		return false
+	}
+	prefix := strings.Trim(changesRel, "/") + "/"
+	if !strings.HasPrefix(rel, prefix) {
+		return false
+	}
+	_, rest, ok := strings.Cut(strings.TrimPrefix(rel, prefix), "/")
+	if !ok {
+		return false
+	}
+	return strings.HasPrefix(rest, change.HandoffsDir+"/")
 }
 
 // walkMarkdown lists every Markdown file under root, skipping hidden folders so

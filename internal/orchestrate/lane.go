@@ -691,20 +691,39 @@ func (l *lane) progressSnapshot(ctx context.Context) (map[string]string, error) 
 	return gate.Snapshot(ctx, l.worktree.Dir)
 }
 
-// progressChanged reports whether a fix turn changed the worktree. The binary's
-// own handoff notes do not count, so a turn that only writes a note is a no-op.
-func (l *lane) progressChanged(before, after map[string]string) bool {
+// progressChanged reports whether a fix turn changed the worktree. Routine
+// writes under the notes folder do not count as progress unless the failing
+// gate output actually referenced that path, so a worker fixing a linter error
+// on a note still re-runs the gate while an unrelated note-only turn stays a
+// no-op. Edits to assembled phase handoffs (handoffs/phase-*.md) always count.
+func (l *lane) progressChanged(before, after map[string]string, lastVerify gate.Result) bool {
 	ignored := l.progressIgnorePrefixes()
 	for _, path := range gate.ChangedPaths(before, after) {
-		if hasAnyPrefix(path, ignored) {
-			continue
+		if !hasAnyPrefix(path, ignored) || verifyMentionsPath(lastVerify, path) {
+			return true
 		}
-		return true
 	}
 	return false
 }
 
-// progressIgnorePrefixes are the repo-relative handoff folders whose writes are
+// verifyMentionsPath reports whether any failing check in res named path in its
+// output. Normalizing backslashes keeps matching consistent across platforms.
+func verifyMentionsPath(res gate.Result, path string) bool {
+	if path == "" {
+		return false
+	}
+	for _, check := range res.Checks {
+		if check.Status != gate.Failed {
+			continue
+		}
+		if strings.Contains(strings.ReplaceAll(check.Output, "\\", "/"), path) {
+			return true
+		}
+	}
+	return false
+}
+
+// progressIgnorePrefixes are the repo-relative note folders whose writes are
 // bookkeeping rather than progress.
 func (l *lane) progressIgnorePrefixes() []string {
 	if l.worktree == nil {
@@ -712,7 +731,7 @@ func (l *lane) progressIgnorePrefixes() []string {
 	}
 	var dirs []string
 	if l.changes != nil {
-		dirs = append(dirs, filepath.Join(l.changes.Dir(l.r.opts.Slug), change.HandoffsDir))
+		dirs = append(dirs, filepath.Join(l.changes.Dir(l.r.opts.Slug), change.HandoffsDir, change.NotesDir))
 	}
 	if l.notesRoot != "" {
 		dirs = append(dirs, l.notesRoot)

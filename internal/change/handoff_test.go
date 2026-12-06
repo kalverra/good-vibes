@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -370,6 +371,44 @@ func TestAssembleHandoffExcludesCommitSection(t *testing.T) {
 	handoff := change.AssembleHandoff(phase, notes, []string{"store.go"}, "")
 	assert.NotContains(t, handoff, "## Commit")
 	assert.NotContains(t, handoff, "Why this exists.")
+}
+
+func TestTaskHeadingBoundsLongTasks(t *testing.T) {
+	t.Parallel()
+
+	longTask := "Add the player search endpoint and lines page handler under internal/board/search.go, " +
+		"wire query filtering across player name, team, and position, update the template and route table, " +
+		"and add unit tests covering empty queries, exact matches, partial matches, and pagination edge cases."
+	codeBoundaryTask := "Update the search query parser and filter implementation in " +
+		"`internal/board/very_long_package_path/player_search_handler_test.go` to cover edge cases."
+
+	assert.Equal(t, "Task 1", change.TaskHeading(1, "   "))
+	assert.Equal(t, "Task 2: Short task", change.TaskHeading(2, "Short task"))
+
+	gotLong := change.TaskHeading(5, longTask)
+	assert.True(t, strings.HasPrefix(gotLong, "Task 5: "))
+	assert.True(t, strings.HasSuffix(gotLong, "…"))
+	assert.LessOrEqual(t, utf8.RuneCountInString("### "+gotLong), 100)
+
+	gotCode := change.TaskHeading(6, codeBoundaryTask)
+	assert.LessOrEqual(t, utf8.RuneCountInString("### "+gotCode), 100)
+	assert.Equal(t, 0, strings.Count(gotCode, "`")%2, "truncation never leaves an unclosed backtick")
+
+	handoff := change.AssembleHandoff(
+		change.Phase{Number: 3, Name: "Lines page"},
+		[]change.TaskNote{{
+			Global: 5,
+			Text:   longTask,
+			Note:   "# Task 5\n\n## Done\n\n- Landed.\n",
+		}},
+		nil,
+		"",
+	)
+	for line := range strings.SplitSeq(handoff, "\n") {
+		if strings.HasPrefix(line, "### ") {
+			assert.LessOrEqual(t, utf8.RuneCountInString(line), 100, "heading line too long: %s", line)
+		}
+	}
 }
 
 // briefNote builds one earlier task note with the given Done and next-phase

@@ -281,6 +281,7 @@ func TestRunRoundsNoChangeGuard(t *testing.T) {
 		name          string
 		turns         []progressTurn
 		failVerifies  int
+		failOutput    string
 		wantErr       string
 		wantWork      int
 		wantVerify    int
@@ -319,6 +320,21 @@ func TestRunRoundsNoChangeGuard(t *testing.T) {
 			wantWork:      3,
 			wantVerify:    2,
 			wantUnchanged: 1,
+		},
+		{
+			name:         "phase handoff edit counts as progress",
+			turns:        []progressTurn{turnCode, turnHandoff},
+			failVerifies: 1,
+			wantWork:     2,
+			wantVerify:   2,
+		},
+		{
+			name:         "note edit counts when failing gate mentions the note",
+			turns:        []progressTurn{turnCode, turnNote},
+			failVerifies: 1,
+			failOutput:   "changes/test-slug/handoffs/notes/task-1.md:1:121 [MD013] Line length",
+			wantWork:     2,
+			wantVerify:   2,
 		},
 	}
 
@@ -365,6 +381,16 @@ func TestRunRoundsNoChangeGuard(t *testing.T) {
 							[]byte(fmt.Sprintf("# Task 1\n\n## Done\n\nRound %d.\n", workCalls)),
 							0o600,
 						)
+					case turnHandoff:
+						path := filepath.Join(l.changes.Dir(l.r.opts.Slug), change.HandoffsDir, "phase-1.md")
+						if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+							return err
+						}
+						return os.WriteFile(
+							path,
+							[]byte(fmt.Sprintf("# Phase 1\n\n## Done\n\nRound %d.\n", workCalls)),
+							0o600,
+						)
 					}
 					return nil
 				},
@@ -373,6 +399,9 @@ func TestRunRoundsNoChangeGuard(t *testing.T) {
 					result := passingGate()
 					if verifyCalls <= tc.failVerifies {
 						result = failingGate("unit")
+						if tc.failOutput != "" {
+							result.Checks[0].Output = tc.failOutput
+						}
 					}
 					l.lastVerify = result
 					return result
@@ -448,9 +477,10 @@ func TestRunRoundsResumeGetsFreshNoChangeBudget(t *testing.T) {
 type progressTurn string
 
 const (
-	turnNone progressTurn = ""
-	turnCode progressTurn = "code"
-	turnNote progressTurn = "note"
+	turnNone    progressTurn = ""
+	turnCode    progressTurn = "code"
+	turnNote    progressTurn = "note"
+	turnHandoff progressTurn = "handoff"
 )
 
 // newRoundProgressLane returns a test lane whose worktree is a real git repo,

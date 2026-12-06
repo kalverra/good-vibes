@@ -103,10 +103,10 @@ flowchart LR
 
 - **Easier:** A run that stops on the gate's round budget and resumes reports the same total as a single process.
 - **Easier:** A gate that approves on its first review now counts its reviewer and worker spend instead of dropping it.
-- **Easier:** A cost report is a trustworthy signal again: 1-hour Claude cache writes, the bulk of the real bill, price at
-  2× input rather than the 5-minute rate.
-- **Easier:** The gate's spend has one owner (`GateState.Spent`) and one move into a checkpoint, so the run rollup and the
-  phase rollup can no longer disagree about it.
+- **Easier:** A cost report is a trustworthy signal again: 1-hour Claude cache writes, the bulk of the real bill, price
+  at 2× input rather than the 5-minute rate.
+- **Easier:** The gate's spend has one owner (`GateState.Spent`) and one move into a checkpoint, so the run rollup and
+  the phase rollup can no longer disagree about it.
 - **Harder:** Callers of `pricing.Price.Estimate` pass a `Tokens` struct instead of five positional ints.
 - **Harder:** The 1-hour rate is a provider-scoped derivation (a constant) rather than data, so a change to Anthropic's
   pricing rule needs a code change.
@@ -115,31 +115,35 @@ flowchart LR
 
 ## Alternatives considered
 
-- **Rebuild the gate's spend at approval by re-reading every reviewer transcript.** Rejected: each turn already reads its
-  ledger delta, so a second read would duplicate that logic, and it would silently miss spend whose session file is gone.
+- **Rebuild the gate's spend at approval by re-reading every reviewer transcript.** Rejected: each turn already reads
+  its ledger delta, so a second read would duplicate that logic, and it would silently miss spend whose session file is
+  gone.
 - **Keep the gate total in a local variable and pass it to `approveFinalGate`.** Rejected: that is the bug. The variable
   dies with the process, and the first-review path already dropped it.
-- **Add a `cache_write_1h` field to the catalog parse.** Rejected: models.dev publishes no such field, so it would always
-  be empty. A 2× derivation scoped to `anthropic` is correct for every current model, and an explicit catalog rate still
-  wins if one appears.
-- **Price all cache writes at the catalog rate.** Rejected: it was the second leak. Claude Code writes 1-hour entries at 2×
-  input while the catalog carries the 5-minute rate, undercharging every such write.
+- **Add a `cache_write_1h` field to the catalog parse.** Rejected: models.dev publishes no such field, so it would
+  always be empty. A 2× derivation scoped to `anthropic` is correct for every current model, and an explicit catalog
+  rate still wins if one appears.
+- **Price all cache writes at the catalog rate.** Rejected: it was the second leak. Claude Code writes 1-hour entries at
+  2× input while the catalog carries the 5-minute rate, undercharging every such write.
 
 ## Implementation notes
 
-- The plan said `GateState.Spent` would use `json:"spent,omitempty"`. `omitempty` never omits a zero `Usage` struct and the
-  modernize linter flags it, so the tag is `json:"spent,omitzero"`. Saved shape and behavior are otherwise unchanged.
+- The plan said `GateState.Spent` would use `json:"spent,omitempty"`. `omitempty` never omits a zero `Usage` struct and
+  the modernize linter flags it, so the tag is `json:"spent,omitzero"`. Saved shape and behavior are otherwise
+  unchanged.
 - On a first-review approval the gate's spend folds into the last checkpoint, which the summary re-snapshot keeps. A run
   with no checkpoints would have nowhere to put it (`foldFinalUsage` returns early), though a final gate normally runs
   after at least one checkpoint.
 - `orchestrate.Usage` still stores only `cache_write_tokens`, not the 1-hour split. Cost is computed in the runner, so
   views see the same token totals; only a consumer that wants to re-price a saved run would miss the split.
-- The 1-hour rate is derived in one place (`withCacheWrite1h`) behind the existing lookup, including the unique-model path.
-  An explicit `pricing.New` rate wins, other providers keep the `CacheWrite` fallback, and their cost does not change.
+- The 1-hour rate is derived in one place (`withCacheWrite1h`) behind the existing lookup, including the unique-model
+  path. An explicit `pricing.New` rate wins, other providers keep the `CacheWrite` fallback, and their cost does not
+  change.
 - The restart test runs two real runners over one project and asserts exact totals: the `final` checkpoint's usage, an
-  empty `Spent` after approval, and a run rollup that counts nothing twice. A separate test covers the first-review fold.
-- The in-flight window loss on a crash (an earlier `BeginWindow` replaces a saved window) is unchanged and remains outside
-  this change.
+  empty `Spent` after approval, and a run rollup that counts nothing twice. A separate test covers the first-review
+  fold.
+- The in-flight window loss on a crash (an earlier `BeginWindow` replaces a saved window) is unchanged and remains
+  outside this change.
 
 ## Follow-ups
 
@@ -153,5 +157,14 @@ flowchart LR
 
 ## Docs checked
 
-- docs/concepts/implement-sessions.md — still true: it covers harness adapters and the picker's models.dev prices (input/output per million, cache and tier detail). The diff adds `Usage.CacheWrite1hTokens`, `Price.CacheWrite1h`, and a `Tokens` argument to `Estimate`, all of which feed run costing only. The picker's `Compact` and `Detail` output is unchanged, and the doc never describes cache-write pricing or the Claude ledger fields. (docs:claude@claude-sonnet-5-5)
-- docs/guides/herdr.md — still true: it says a harness with tokens but no cost, such as Claude Code, is priced from the models.dev catalog from each turn's delta. The runner still does that; it now also subtracts the 1-hour cache-write count and prices it at its own rate, which refines the number without changing the described flow. The telemetry paragraph lists the rollup sources as checkpointed work, unlanded lanes, and any open in-flight turn. It is not exhaustive (it already leaves out the close-out turn), and `docs/reference/run-state.md` owns the full list and was updated in this change. (docs:claude@claude-sonnet-5-5)
+- docs/concepts/implement-sessions.md — still true: it covers harness adapters and the picker's models.dev prices
+  (input/output per million, cache and tier detail). The diff adds `Usage.CacheWrite1hTokens`, `Price.CacheWrite1h`, and
+  a `Tokens` argument to `Estimate`, all of which feed run costing only. The picker's `Compact` and `Detail` output is
+  unchanged, and the doc never describes cache-write pricing or the Claude ledger fields.
+  (docs:claude@claude-sonnet-5-5)
+- docs/guides/herdr.md — still true: it says a harness with tokens but no cost, such as Claude Code, is priced from the
+  models.dev catalog from each turn's delta. The runner still does that; it now also subtracts the 1-hour cache-write
+  count and prices it at its own rate, which refines the number without changing the described flow. The telemetry
+  paragraph lists the rollup sources as checkpointed work, unlanded lanes, and any open in-flight turn. It is not
+  exhaustive (it already leaves out the close-out turn), and `docs/reference/run-state.md` owns the full list and was
+  updated in this change. (docs:claude@claude-sonnet-5-5)
