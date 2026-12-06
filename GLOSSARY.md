@@ -452,6 +452,13 @@ lists them under `## Working set`, with files changed in the current phase first
 leaves out the change folder and caps at 40 files, naming the rest in a `… and N more` line. A failed git read reports a
 warning and leaves the section out.
 
+## Review standards
+
+The text every reviewer applies to its findings: the built-in coding-standards document, or the files
+`implement.review_context` names in its place, followed by the review-stage lenses. `@default` in `review_context` names
+the built-in document; an empty list turns the standards off. A task, phase, or handoff reviewer sees them on its first
+prompt, and a final reviewer in its run-constant system text.
+
 ## Reviewer
 
 A role that reviews a task or phase and writes a verdict.

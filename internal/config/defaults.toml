@@ -84,6 +84,12 @@ reviewer_session = "task"
 # change reviews once after the last phase against the whole change diff;
 # phase reviews at each phase boundary; task reviews after every task.
 review_cadence = "change"
+# Files whose contents every reviewer prompt includes, in order. The default
+# `["@default"]` is the built-in coding standards. Keep @default in a list to
+# place it beside your own files; leave it out and the files replace it. Named
+# files resolve from the project root; "~/" means your home directory. [] turns
+# the standards off.
+review_context = ["@default"]
 # How many phases of a parallel group run at once. One runs them in order in the
 # run worktree.
 teams = 1
@@ -192,20 +198,14 @@ auto_fix = true
 # probes them; the ignore list only hides choices.
 # ignore_harnesses = []
 #
-# Files whose contents every reviewer prompt includes, for example a universal
-# coding-standards file. Set this in the user config to apply it to every
-# project. Relative paths resolve from the project root; "~/" means your home
-# directory.
-# review_context = []
-#
 # Path globs whose files are generated and kept out of source review. The
 # built-in list covers lockfiles, vendor folders, and build output; this adds
 # to it. A git attribute set to false keeps a file in review.
 # review_generated = ["internal/db/**"]
 #
 # Replacement reviewer prompt templates. Empty uses the embedded default.
-# Templates receive the prompt fields plus .Context, the joined review_context
-# files.
+# Templates receive the prompt fields plus .Context, the resolved review
+# standards.
 # [implement.prompts]
 # reviewer = ""
 # handoff_reviewer = ""
@@ -538,7 +538,6 @@ own_map = true
 # implement.final.verify.env.<name> | {} | Extra environment variables for the final gate only; a pin replaces an inherited value
 # implement.ignore_harnesses | [] | Harnesses hidden from the picker and `models`
 # implement.pre_checks.<name>.* | | Named readiness checks run before implement starts: `run`, `remedy`, optional `timeout`, `each_turn`, and `disabled`
-# implement.review_context | [] | Files whose contents the first turn of each reviewer conversation includes
 # implement.review_generated | [] | Path globs whose files are generated and left out of source review, in addition to the built-in lockfile, vendor, and build list
 # implement.prompts.reviewer | "" | Replacement task-review prompt template
 # implement.prompts.handoff_reviewer | "" | Replacement handoff-review prompt template
@@ -1000,7 +999,7 @@ own_map = true
 # and then passes writes a `final` checkpoint under the last phase, with task `0`.
 #
 # After verify passes, each final reviewer gets the diff packet for the change since the run base, every phase handoff,
-# the proposal, the design, the final verify summary, and the review context. The final review is not skipped for a diff
+# the proposal, the design, the final verify summary, and the review standards. The final review is not skipped for a diff
 # that only touches tests and docs. Any blocking `## Bad` issue starts a fix round: the final worker gets the reviewers'
 # intent, good notes, and issues plus every handoff, verify runs again, and the reviewers check the new whole-change
 # packet. An approved review carries no `## Bad` section. A reviewer that edits the worktree is reset and stops the run.
@@ -1100,18 +1099,22 @@ own_map = true
 #
 # ### Reviewer standards and prompts
 #
-# `review_context` adds your own rules to task, phase, handoff, and final reviews. The first turn of each reviewer
-# conversation carries them; resumed turns omit the standards along with the proposal and design. Put it in the user
-# config to apply the same standards to every project, or in a profile to keep a named set:
+# Every reviewer applies the built-in coding standards, which ship in the binary. A fresh install reviews the same way on
+# every machine, and `review_context` replaces or extends them for task, phase, handoff, and final reviews. The first turn
+# of each reviewer conversation carries them; resumed turns omit the standards along with the proposal and design. A final
+# reviewer keeps them in its run-constant system text. Put `review_context` in the user config to apply the same standards
+# to every project, or in a profile to keep a named set:
 #
 # ```toml
 # [implement]
-# review_context = ["~/Projects/agents/skills/coding-standards/SKILL.md"]
+# review_context = ["@default", "~/Projects/agents/skills/coding-standards/SKILL.md"]
 # ```
 #
-# Relative paths resolve from the project root; `~/` means your home directory. The files are read once when a run starts.
-# A missing file stops the run. YAML front matter is dropped, so a skill file contributes its body only. Review-stage
-# lenses follow in the same `.Context` block; keep their guidance short because it copies into every reviewer prompt.
+# `@default` names the built-in standards. Keep it in the list to add a file beside them; leave it out and the named files
+# replace the built-in text. An empty list turns the standards off. Relative paths resolve from the project root; `~/`
+# means your home directory. The files are read once when a run starts. A missing file stops the run. YAML front matter is
+# dropped, so a skill file contributes its body only. Review-stage lenses follow in the same `.Context` block; keep their
+# guidance short because it copies into every reviewer prompt.
 #
 # A project-level `review_context` replaces the user-level list rather than adding to it, because every config list works
 # that way. Repeat the universal file in the project list if you need both.
@@ -1125,9 +1128,9 @@ own_map = true
 #
 # To replace the prompt text, point `implement.prompts.reviewer`, `implement.prompts.handoff_reviewer`, or
 # `implement.prompts.final_reviewer` at a template. `implement.prompts.final_worker` replaces the final fix prompt.
-# Reviewer templates receive the prompt fields plus `.Context`, the joined review context; the task-review template also
-# receives `.Scope`, which is `task` or `phase`. The task, phase, and final reviewer templates receive `.Diff`: the packet
-# `Dir`, `SourcePath`, `GeneratedPath`, and `IndexPath`, the saved `PromptPath`, and the prompt's `Index`, `More`,
+# Reviewer templates receive the prompt fields plus `.Context`, the resolved review standards; the task-review template
+# also receives `.Scope`, which is `task` or `phase`. The task, phase, and final reviewer templates receive `.Diff`: the
+# packet `Dir`, `SourcePath`, `GeneratedPath`, and `IndexPath`, the saved `PromptPath`, and the prompt's `Index`, `More`,
 # `Files`, and `Generated` values. `Index` stops at 250 lines and `More` counts the rest; `GeneratedPath` is empty when no
 # file is generated. A template that reads `.Diff` as patch text, or still uses `.DiffStat`, `.DiffPath`, or `.LargeDiff`,
 # fails to render. The final reviewer template also receives `.DocsMap`, the docs map scanned from the run worktree,
@@ -1137,8 +1140,8 @@ own_map = true
 # owns that judgment. A custom template opts into doc verdicts by rendering `.ImpactDocs`: each listed doc then needs a
 # `## Docs checked` line, and a `stale` one becomes a `[Docs]` issue. A listed doc left without a readable line is
 # re-asked once in the reviewer's own session with the embedded, non-configurable `final-reviewer-docs` prompt. A template
-# that never renders the list keeps working, and its docs are not judged. An override must render `{{.Context}}` when
-# `review_context` or a review-stage lens is set; the error names whichever one is missing. Otherwise the run stops at
+# that never renders the list keeps working, and its docs are not judged. An override must render `{{.Context}}` when the
+# review standards or a review-stage lens are set; the error names whichever one is missing. Otherwise the run stops at
 # start. Templates no longer receive `.Mode`; remove it from a custom template or rendering fails. An override that drops
 # the verdict instructions makes reviewers write no usable verdict, which sends the work back to the worker.
 #

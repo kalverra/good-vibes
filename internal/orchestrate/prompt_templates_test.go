@@ -74,6 +74,64 @@ Name the rule in every finding.
 	assert.Contains(t, handoff, "Name the rule in every finding.")
 }
 
+// TestReviewPromptsShipBuiltinStandards pins the default review_context entry:
+// every reviewer kind opens on the embedded standards, and review-stage lens
+// guidance follows them.
+func TestReviewPromptsShipBuiltinStandards(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	require.NoError(t, fsx.WriteFile(filepath.Join(dir, "docs", "lenses", "threat.md"),
+		[]byte("Judge what an attacker can reach.\n")))
+	cfg := config.Config{
+		Implement: config.ImplementConfig{ReviewContext: []string{"@default"}},
+		Lenses: map[string]config.LensConfig{
+			"threat": {Title: "Threat model", Guidance: "docs/lenses/threat.md"},
+		},
+	}
+	prompts, err := loadConfigPrompts(cfg, dir)
+	require.NoError(t, err)
+	assert.True(t, strings.HasPrefix(prompts.context, "# Coding standards"), "the built-in standards come first")
+	assert.Less(t, strings.Index(prompts.context, "# Coding standards"),
+		strings.Index(prompts.context, "### Lens: Threat model"), "lens guidance follows the standards")
+
+	for _, scope := range []string{reviewScopeTask, reviewScopePhase} {
+		text, err := renderPrompt(prompts.reviewer, reviewerPrompt{
+			Slug:        "rate-limit-api",
+			Task:        "First task",
+			Diff:        testDiffView(),
+			Verify:      "ok",
+			Scope:       scope,
+			VerdictPath: "/tmp/review.md",
+			Context:     prompts.context,
+		})
+		require.NoError(t, err)
+		assert.Contains(t, text, "# Coding standards", scope)
+		assert.Contains(t, text, "`REVIEW.md` rules win", scope)
+		assert.Contains(t, text, "### Lens: Threat model", scope)
+	}
+
+	handoff, err := renderPrompt(prompts.handoff, handoffReviewPrompt{
+		Slug:        "rate-limit-api",
+		Phase:       phaseOne(),
+		Handoff:     "# Phase 1 handoff",
+		VerdictPath: "/tmp/handoff.md",
+		Context:     prompts.context,
+	})
+	require.NoError(t, err)
+	assert.Contains(t, handoff, "# Coding standards")
+	assert.Contains(t, handoff, "`REVIEW.md` rules win")
+
+	final := finalReviewerPrompt{
+		Slug:        "rate-limit-api",
+		VerdictPath: "/tmp/final.md",
+		Context:     prompts.context,
+	}
+	system, err := renderPrompt(prompts.finalReviewerSystem, final)
+	require.NoError(t, err)
+	assert.Contains(t, system, "# Coding standards")
+	assert.Contains(t, system, "`REVIEW.md` rules win")
+}
+
 func TestReviewPromptsCarryReviewLenses(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

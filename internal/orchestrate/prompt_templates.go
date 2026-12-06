@@ -9,6 +9,7 @@ import (
 
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/lens"
+	"github.com/kalverra/good-vibes/internal/review"
 )
 
 const (
@@ -64,7 +65,7 @@ type promptSet struct {
 	finalDocsAsked bool
 }
 
-// loadReviewPrompts reads the review context and review-stage lenses, then
+// loadReviewPrompts resolves the review standards and review-stage lenses, then
 // parses the reviewer and integration prompt templates. The policy supplies the
 // run's prompts and review context, so a resume keeps what it saved. An override
 // must render .Context when either source is set, so configured guidance is
@@ -74,10 +75,11 @@ func loadReviewPrompts(cfg config.Config, policy Policy, projectDir string) (pro
 	if err != nil {
 		return promptSet{}, err
 	}
-	context, err := loadReviewContext(projectDir, policy.ReviewContext)
+	stack, err := review.Load(projectDir, policy.ReviewContext)
 	if err != nil {
 		return promptSet{}, err
 	}
+	context := stack.Stable()
 	if guidance := lenses.ReviewGuidance(); guidance != "" {
 		if context != "" {
 			context += "\n\n"
@@ -185,7 +187,7 @@ func reviewContextError(label string, policy Policy, lenses lens.Set) error {
 	switch {
 	case lenses.ReviewGuidance() == "":
 		return fmt.Errorf(
-			"%s does not use .Context; add {{.Context}} or remove implement.review_context",
+			"%s does not use .Context; add {{.Context}} or set implement.review_context = []",
 			label,
 		)
 	case len(policy.ReviewContext) == 0:
@@ -195,7 +197,7 @@ func reviewContextError(label string, policy Policy, lenses lens.Set) error {
 		)
 	default:
 		return fmt.Errorf(
-			"%s does not use .Context; add {{.Context}} or remove implement.review_context and the review lenses",
+			"%s does not use .Context; add {{.Context}} or set implement.review_context = [] and remove the review lenses",
 			label,
 		)
 	}

@@ -250,7 +250,7 @@ and rewires the four reviewer prompts without changing the fresh-turn rule)
 Risk: medium (every reviewer prompt changes for every user; prompt goldens and config tests cover the stack, but review
 quality is only seen in real runs)
 
-- [ ] Ship the built-in standards: add `internal/review` with `Source`, `Stack`, `Builtin`, and the standards-only part
+- [x] Ship the built-in standards: add `internal/review` with `Source`, `Stack`, `Builtin`, and the standards-only part
       of `Load` and `Stable`, embed `templates/files/review/standards.md` adapted from the coding-standards skill body,
       make the default `review_context = ["@default"]`, and build `prompts.context` from `Stack.Stable()` plus review
       lenses in place of `loadReviewContext`. Update the prompt goldens for task, phase, handoff, and final reviewers.

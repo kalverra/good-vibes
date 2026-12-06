@@ -118,23 +118,23 @@ per-task TODO, working set, feedback, and current task. Tasks in one change shar
 
 ## Reviewer prompts
 
-Reviewers get the design, the diff packet, and a one-line verify summary. `implement.review_context` adds the project's
-standards, and review-stage lenses join the same block. A task, phase, or handoff reviewer reads the standards in its
-first prompt only. A final reviewer and the docs pass split their prompts: role rules, the verdict format, the ranking,
-and the review standards form run-constant **system text**, while each round's turn carries the proposal, design, docs
-map, packet paths, verify line, and findings. A follow-up round's turn also carries the previous findings, their verdict
-files, and the fix packet. The system text is byte-identical for every turn of one agent, so it stays in the harness's
-cached prefix. Claude reads it from its --append-system-prompt and --exclude-dynamic-system-prompt-sections flags; a
-harness without a system-prompt flag gets it prepended to a fresh conversation's first prompt. Each prompt is also
-ordered stable-first, with the per-session verdict path last, and no saved-prompt path in the body; the prompt copy is
-still saved beside the verdict for debugging. Prompts carry no reviewer number or name, so parallel reviewers on one
-diff share a byte prefix; the binary fills the verdict's `reviewer:` field. The packet holds `index.md`, `source.diff`,
-`generated.diff` when a file is generated, and one whole patch per source file. Each verdict and its prompt are saved
-beside the packet. A reviewer's conversation continues only while its adapter still holds the saved session. A hosted
-agent that was lost, or a saved token from another live agent, clears the token and sends the full prompt, so a fresh
-conversation always gets the documents it missed. The runner also restarts an agent whose system text changed.
-[Reviewer standards and prompts](../reference/config.md#reviewer-standards-and-prompts) owns the template fields and
-overrides.
+Reviewers get the design, the diff packet, and a one-line verify summary. Every reviewer applies the built-in
+**review standards**, a coding-standards document in the binary, so a fresh install needs no config.
+`implement.review_context` replaces them or adds files beside `@default`, and review-stage lenses follow in the same
+block. A task, phase, or handoff reviewer reads the standards in its first prompt only. A final reviewer and the docs
+pass split their prompts: role rules, the verdict format, the ranking, and the review standards form run-constant
+**system text**, while each round's turn carries the proposal, design, docs map, packet paths, verify line, and
+findings. A follow-up round's turn also carries the previous findings, their verdict files, and the fix packet. The
+system text is byte-identical for every turn of one agent, so it stays in the harness's cached prefix. Claude reads it
+from its system-prompt flags; a harness without one gets it prepended to a fresh conversation's first prompt. Each
+prompt is ordered stable-first, with the per-session verdict path last; its copy is saved beside the verdict for
+debugging. Prompts carry no reviewer number or name, so parallel reviewers on one diff share a byte prefix; the binary
+fills the verdict's `reviewer:` field. The packet holds `index.md`, `source.diff`, `generated.diff` when a file is
+generated, and one whole patch per source file. A reviewer's conversation continues only while its adapter still holds
+the saved session. A hosted agent that was lost, or a saved token from another live agent, clears the token and sends
+the full prompt, so a fresh conversation always gets the documents it missed, and an agent whose system text changed
+restarts. [Reviewer standards and prompts](../reference/config.md#reviewer-standards-and-prompts) owns the template
+fields and overrides.
 
 ## Review verdicts
 

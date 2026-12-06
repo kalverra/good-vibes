@@ -606,7 +606,7 @@ type reviewerPrompt struct {
 	VerdictPath string
 	// Scope is "task" or "phase", so a custom template can tell them apart.
 	Scope string
-	// Context is the joined review context files from config.
+	// Context is the resolved review standards from config.
 	Context string
 }
 
@@ -892,6 +892,6 @@ type handoffReviewPrompt struct {
 	DesignPath  string
 	Handoff     string
 	VerdictPath string
-	// Context is the joined review context files from config.
+	// Context is the resolved review standards from config.
 	Context string
 }

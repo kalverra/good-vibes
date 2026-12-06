@@ -6,8 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-
-	"github.com/kalverra/good-vibes/internal/frontmatter"
 )
 
 // resolvePromptPath turns a configured prompt path into a file path. A leading
@@ -32,33 +30,4 @@ func resolvePromptPath(projectDir, raw string) (string, error) {
 		return path, nil
 	}
 	return filepath.Join(projectDir, path), nil
-}
-
-// loadReviewContext reads the configured review context files and joins them
-// into one block. YAML front matter is dropped, so a skill file contributes its
-// body rather than its metadata. A read error names the configured path.
-func loadReviewContext(projectDir string, paths []string) (string, error) {
-	if len(paths) == 0 {
-		return "", nil
-	}
-	parts := make([]string, 0, len(paths))
-	for _, raw := range paths {
-		path, err := resolvePromptPath(projectDir, raw)
-		if err != nil {
-			return "", err
-		}
-		content, err := os.ReadFile(path) //nolint:gosec // the person names the context file
-		if err != nil {
-			return "", fmt.Errorf("read review context %q (%s): %w", raw, path, err)
-		}
-		if _, body, ok := frontmatter.Split(content); ok {
-			content = body
-		}
-		text := strings.TrimSpace(string(content))
-		if text == "" {
-			continue
-		}
-		parts = append(parts, text)
-	}
-	return strings.Join(parts, "\n\n"), nil
 }

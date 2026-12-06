@@ -1,6 +1,6 @@
 ---
 slug: default-review-standards
-status: designed
+status: implementing
 created: "2026-12-05"
 summary: Ship coding standards in the binary as every reviewer's default, let a user or project replace or extend them, and add the repo's root and nested REVIEW.md rules on top.
 accepted_by:

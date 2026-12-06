@@ -72,6 +72,8 @@ func TestLoadDefaults(t *testing.T) {
 	assert.Equal(t, config.CommitCheckpoint, got.Config.Implement.Commit)
 	assert.Equal(t, "task", got.Config.Implement.ReviewerSession)
 	assert.Equal(t, config.CadenceChange, got.Config.Implement.ReviewCadence)
+	assert.Equal(t, []string{"@default"}, got.Config.Implement.ReviewContext,
+		"a fresh install reviews against the built-in standards")
 	assert.Equal(t, 1, got.Config.Implement.Teams)
 	assert.True(t, got.Config.Implement.Verify.AutoFix, "the built-in fix step is on")
 	assert.True(t, got.Config.Implement.Final.Verify.AutoFix)

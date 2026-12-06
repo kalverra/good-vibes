@@ -74,6 +74,9 @@ const (
 	TemplateConfig   = "config.toml"
 	TemplateRumdl    = "rumdl.toml"
 	TemplateBare     = "guide/bare.md"
+	// TemplateReviewStandards is the built-in standards every reviewer
+	// applies unless config replaces or extends them.
+	TemplateReviewStandards = "review/standards.md"
 )
 
 // StubMarker identifies a stub file good-vibes owns. Install and remove touch
@@ -94,6 +97,16 @@ var funcs = template.FuncMap{
 		return strings.TrimSuffix(string(encoded), "\n"), nil
 	},
 	"join": strings.Join,
+}
+
+// File returns the embedded file at name without expanding it as a template.
+// It is for static text such as the built-in review standards.
+func File(name string) ([]byte, error) {
+	raw, err := fs.ReadFile(files, path.Join("files", name))
+	if err != nil {
+		return nil, fmt.Errorf("template %s: %w", name, err)
+	}
+	return raw, nil
 }
 
 // Render returns the named template with data applied. Names are paths under

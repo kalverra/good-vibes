@@ -124,7 +124,7 @@ environment names, and profile rules.
 | `implement.closeout.worker` | `""` | Role that writes it: harness, harness:tier, or harness@model. Empty uses the final gate's worker. |
 | `implement.closeout.auto_close` | `true` | Fold closeout.md into the decision ADR and remove changes/<slug>/ before landing. |
 | `implement.ignore_harnesses` | `[]` | Harnesses hidden from the picker and `models` |
-| `implement.review_context` | `[]` | Files whose contents the first turn of each reviewer conversation includes |
+| `implement.review_context` | `["@default"]` | Files whose contents every reviewer prompt includes, in order. The default `["@default"]` is the built-in coding standards. Keep @default in a list to place it beside your own files; leave it out and the files replace it. Named files resolve from the project root; "~/" means your home directory. [] turns the standards off. |
 | `implement.review_generated` | `[]` | Path globs whose files are generated and left out of source review, in addition to the built-in lockfile, vendor, and build list |
 | `implement.prompts.reviewer` | `""` | Replacement task-review prompt template |
 | `implement.prompts.handoff_reviewer` | `""` | Replacement handoff-review prompt template |
@@ -573,7 +573,7 @@ early stop on three identical failures. When a budget runs out the run stops res
 and then passes writes a `final` checkpoint under the last phase, with task `0`.
 
 After verify passes, each final reviewer gets the diff packet for the change since the run base, every phase handoff,
-the proposal, the design, the final verify summary, and the review context. The final review is not skipped for a diff
+the proposal, the design, the final verify summary, and the review standards. The final review is not skipped for a diff
 that only touches tests and docs. Any blocking `## Bad` issue starts a fix round: the final worker gets the reviewers'
 intent, good notes, and issues plus every handoff, verify runs again, and the reviewers check the new whole-change
 packet. An approved review carries no `## Bad` section. A reviewer that edits the worktree is reset and stops the run.
@@ -673,18 +673,22 @@ built-in match back into review. The reviewer's index marks each generated file 
 
 ### Reviewer standards and prompts
 
-`review_context` adds your own rules to task, phase, handoff, and final reviews. The first turn of each reviewer
-conversation carries them; resumed turns omit the standards along with the proposal and design. Put it in the user
-config to apply the same standards to every project, or in a profile to keep a named set:
+Every reviewer applies the built-in coding standards, which ship in the binary. A fresh install reviews the same way on
+every machine, and `review_context` replaces or extends them for task, phase, handoff, and final reviews. The first turn
+of each reviewer conversation carries them; resumed turns omit the standards along with the proposal and design. A final
+reviewer keeps them in its run-constant system text. Put `review_context` in the user config to apply the same standards
+to every project, or in a profile to keep a named set:
 
 ```toml
 [implement]
-review_context = ["~/Projects/agents/skills/coding-standards/SKILL.md"]
+review_context = ["@default", "~/Projects/agents/skills/coding-standards/SKILL.md"]
 ```
 
-Relative paths resolve from the project root; `~/` means your home directory. The files are read once when a run starts.
-A missing file stops the run. YAML front matter is dropped, so a skill file contributes its body only. Review-stage
-lenses follow in the same `.Context` block; keep their guidance short because it copies into every reviewer prompt.
+`@default` names the built-in standards. Keep it in the list to add a file beside them; leave it out and the named files
+replace the built-in text. An empty list turns the standards off. Relative paths resolve from the project root; `~/`
+means your home directory. The files are read once when a run starts. A missing file stops the run. YAML front matter is
+dropped, so a skill file contributes its body only. Review-stage lenses follow in the same `.Context` block; keep their
+guidance short because it copies into every reviewer prompt.
 
 A project-level `review_context` replaces the user-level list rather than adding to it, because every config list works
 that way. Repeat the universal file in the project list if you need both.
@@ -698,9 +702,9 @@ approving review omits the section. Every issue rejects the verdict and sends th
 
 To replace the prompt text, point `implement.prompts.reviewer`, `implement.prompts.handoff_reviewer`, or
 `implement.prompts.final_reviewer` at a template. `implement.prompts.final_worker` replaces the final fix prompt.
-Reviewer templates receive the prompt fields plus `.Context`, the joined review context; the task-review template also
-receives `.Scope`, which is `task` or `phase`. The task, phase, and final reviewer templates receive `.Diff`: the packet
-`Dir`, `SourcePath`, `GeneratedPath`, and `IndexPath`, the saved `PromptPath`, and the prompt's `Index`, `More`,
+Reviewer templates receive the prompt fields plus `.Context`, the resolved review standards; the task-review template
+also receives `.Scope`, which is `task` or `phase`. The task, phase, and final reviewer templates receive `.Diff`: the
+packet `Dir`, `SourcePath`, `GeneratedPath`, and `IndexPath`, the saved `PromptPath`, and the prompt's `Index`, `More`,
 `Files`, and `Generated` values. `Index` stops at 250 lines and `More` counts the rest; `GeneratedPath` is empty when no
 file is generated. A template that reads `.Diff` as patch text, or still uses `.DiffStat`, `.DiffPath`, or `.LargeDiff`,
 fails to render. The final reviewer template also receives `.DocsMap`, the docs map scanned from the run worktree,
@@ -710,8 +714,8 @@ without editing the doc. `.DocsMap` is empty on a resumed turn or a failed scan,
 owns that judgment. A custom template opts into doc verdicts by rendering `.ImpactDocs`: each listed doc then needs a
 `## Docs checked` line, and a `stale` one becomes a `[Docs]` issue. A listed doc left without a readable line is
 re-asked once in the reviewer's own session with the embedded, non-configurable `final-reviewer-docs` prompt. A template
-that never renders the list keeps working, and its docs are not judged. An override must render `{{.Context}}` when
-`review_context` or a review-stage lens is set; the error names whichever one is missing. Otherwise the run stops at
+that never renders the list keeps working, and its docs are not judged. An override must render `{{.Context}}` when the
+review standards or a review-stage lens are set; the error names whichever one is missing. Otherwise the run stops at
 start. Templates no longer receive `.Mode`; remove it from a custom template or rendering fails. An override that drops
 the verdict instructions makes reviewers write no usable verdict, which sends the work back to the worker.
 

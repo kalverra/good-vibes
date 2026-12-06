@@ -18,6 +18,7 @@ func configPolicy() orchestrate.Policy {
 		MaxVerifyFails:     5,
 		Cadence:            config.CadenceChange,
 		ReviewerSession:    "task",
+		ReviewContext:      []string{"@default"},
 		FinalVerify:        config.VerifyConfig{MaxFails: 5, Parallel: true, AutoFix: true},
 		FinalEffort:        "high",
 		FinalBlockingAfter: 2,
@@ -64,7 +65,9 @@ func TestPolicyFor(t *testing.T) {
 				want.MaxVerifyFails = 4
 				want.Ship = []string{config.ShipMerge}
 				want.ReviewerSession = "phase"
-				// Saved settings win even when they are empty.
+				// Saved settings win even when they are empty, so an old run
+				// that saved no standards keeps reviewing without them.
+				want.ReviewContext = nil
 				want.FinalVerify = config.VerifyConfig{}
 				return want
 			}(),
@@ -166,6 +169,7 @@ func TestPolicyFor(t *testing.T) {
 			want: func() orchestrate.Policy {
 				want := configPolicy()
 				want.ReviewerSession = "phase"
+				want.ReviewContext = nil
 				want.FinalVerify = config.VerifyConfig{}
 				return want
 			}(),

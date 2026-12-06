@@ -6866,7 +6866,7 @@ func TestRunResumeKeepsSavedPromptOverrides(t *testing.T) {
 	dir, cfg := newRunProject(t)
 	require.NoError(t, fsx.WriteFile(
 		filepath.Join(dir, "saved-reviewer.md"),
-		[]byte("SAVED REVIEWER PROMPT for {{.Slug}}\n"),
+		[]byte("SAVED REVIEWER PROMPT for {{.Slug}}\n\n{{.Context}}\n"),
 	))
 	cfg.Implement.Prompts.Reviewer = "saved-reviewer.md"
 	stopped := startBlockedRun(t, dir, cfg, orchestrate.Roles{
@@ -6877,7 +6877,7 @@ func TestRunResumeKeepsSavedPromptOverrides(t *testing.T) {
 
 	require.NoError(t, fsx.WriteFile(
 		filepath.Join(dir, "new-reviewer.md"),
-		[]byte("NEW REVIEWER PROMPT for {{.Slug}}\n"),
+		[]byte("NEW REVIEWER PROMPT for {{.Slug}}\n\n{{.Context}}\n"),
 	))
 	changed := cfg
 	changed.Implement.Prompts.Reviewer = "new-reviewer.md"
