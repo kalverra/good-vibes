@@ -1958,6 +1958,24 @@ func TestConfigShow(t *testing.T) {
 	assert.Contains(t, out, "(default)")
 }
 
+func TestConfigShowOriginReviewContextEntries(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	require.NoError(t, fsx.WriteFile(h.path("good-vibes.toml"), []byte(`
+[implement]
+review_context = ["@inherit", "docs/standards.md"]
+`)))
+
+	out := h.mustRun("config", "show", "--origin")
+
+	assert.Contains(t, out, `implement.review_context = [@default docs/standards.md]`)
+	assert.Contains(t, out, `1. "@default"`)
+	assert.Contains(t, out, `2. "docs/standards.md"`)
+	assert.Contains(t, out, "(default)")
+	assert.Contains(t, out, "(project: good-vibes.toml)")
+}
+
 func TestConfigShowPreChecks(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

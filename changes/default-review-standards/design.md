@@ -257,7 +257,7 @@ quality is only seen in real runs)
       Rewrite the "Reviewer standards and prompts" prose in `internal/config/defaults.toml` and the "Reviewer prompts"
       section of `docs/concepts/orchestrated-runs.md`. Add **Review standards** to `GLOSSARY.md`. Amend
       `ARCHITECTURE.md`: under Lenses, show that reviewers get the review standards stack, then lens guidance.
-- [ ] Extend instead of replace: resolve `@inherit` in `config.merge` for `implement.review_context` and profile
+- [x] Extend instead of replace: resolve `@inherit` in `config.merge` for `implement.review_context` and profile
       `review_context`, add `Loaded.ListOrigins` and print per-entry origins in `config show --origin`, and validate
       `@inherit` in the lowest layer, unknown `@` entries, and repeats. Replace the "A project-level `review_context`
       replaces the user-level list" paragraph in `internal/config/defaults.toml` with the `@inherit` rule and examples.

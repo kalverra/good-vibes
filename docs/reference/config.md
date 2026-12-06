@@ -124,7 +124,7 @@ environment names, and profile rules.
 | `implement.closeout.worker` | `""` | Role that writes it: harness, harness:tier, or harness@model. Empty uses the final gate's worker. |
 | `implement.closeout.auto_close` | `true` | Fold closeout.md into the decision ADR and remove changes/<slug>/ before landing. |
 | `implement.ignore_harnesses` | `[]` | Harnesses hidden from the picker and `models` |
-| `implement.review_context` | `["@default"]` | Files whose contents every reviewer prompt includes, in order. The default `["@default"]` is the built-in coding standards. Keep @default in a list to place it beside your own files; leave it out and the files replace it. Named files resolve from the project root; "~/" means your home directory. [] turns the standards off. |
+| `implement.review_context` | `["@default"]` | Files whose contents every reviewer prompt includes, in order. The default `["@default"]` is the built-in coding standards. Keep @default in a list to place it beside your own files; leave it out and the files replace it. Add `@inherit` to keep the list the layer below resolved. Named files resolve from the project root; "~/" means your home directory. [] turns the standards off. |
 | `implement.review_generated` | `[]` | Path globs whose files are generated and left out of source review, in addition to the built-in lockfile, vendor, and build list |
 | `implement.prompts.reviewer` | `""` | Replacement task-review prompt template |
 | `implement.prompts.handoff_reviewer` | `""` | Replacement handoff-review prompt template |
@@ -690,8 +690,24 @@ means your home directory. The files are read once when a run starts. A missing 
 dropped, so a skill file contributes its body only. Review-stage lenses follow in the same `.Context` block; keep their
 guidance short because it copies into every reviewer prompt.
 
-A project-level `review_context` replaces the user-level list rather than adding to it, because every config list works
-that way. Repeat the universal file in the project list if you need both.
+Lists replace the layer below unless they name `@inherit`. `@inherit` stands for the list the layer below resolved, so a
+user config can extend the built-in standards and a project file can extend the user list:
+
+```toml
+# user config
+[implement]
+review_context = ["@inherit", "~/standards.md"]
+
+# project good-vibes.toml
+[implement]
+review_context = ["@inherit", "docs/extra.md"]
+# resolved: @default, ~/standards.md, docs/extra.md
+```
+
+A list without `@inherit` replaces the inherited list, which is how every config list works. `config show --origin`
+prints each resolved entry's layer. A profile's `review_context` resolves `@inherit` against the plain
+`implement.review_context`. `@inherit` in the embedded defaults, an unknown `@` entry, and a repeated entry fail and
+name the layer.
 
 Every reviewer writes the same verdict format: YAML front matter with `verdict: approve` or `verdict: changes`, then
 `## Intent`, `## Good`, and, when something must change, `## Bad`. A `reviewer:` key is optional; when a verdict omits

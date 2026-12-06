@@ -662,6 +662,135 @@ final_reviewer = "prompts/final-reviewer.md"
 	assert.Equal(t, config.LayerProject, got.Origins["implement.prompts.final_reviewer"].Layer)
 }
 
+func TestLoadReviewContextReplacesByDefault(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	userPath := filepath.Join(dir, "home", "config.toml")
+	write(t, userPath, "[implement]\nreview_context = [\"~/mine.md\"]\n")
+
+	got := load(t, config.Options{Dir: dir, UserConfigPath: userPath})
+
+	assert.Equal(t, []string{"~/mine.md"}, got.Config.Implement.ReviewContext,
+		"a list without @inherit replaces the built-in standards")
+	assert.Equal(t, []config.Origin{
+		{Layer: config.LayerUser, File: filepath.Join("home", "config.toml")},
+	}, got.ListOrigins["implement.review_context"])
+}
+
+func TestLoadReviewContextInheritsAcrossLayers(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	userPath := filepath.Join(dir, "home", "config.toml")
+	write(t, userPath, "[implement]\nreview_context = [\"@inherit\", \"~/mine.md\"]\n")
+	write(
+		t,
+		filepath.Join(dir, config.ProjectFile),
+		"[implement]\nreview_context = [\"@inherit\", \"docs/extra.md\"]\n",
+	)
+
+	got := load(t, config.Options{Dir: dir, UserConfigPath: userPath})
+
+	assert.Equal(t,
+		[]string{"@default", "~/mine.md", "docs/extra.md"},
+		got.Config.Implement.ReviewContext,
+	)
+	assert.Equal(t, []config.Origin{
+		{Layer: config.LayerDefault},
+		{Layer: config.LayerUser, File: filepath.Join("home", "config.toml")},
+		{Layer: config.LayerProject, File: config.ProjectFile},
+	}, got.ListOrigins["implement.review_context"])
+}
+
+func TestLoadReviewContextCanTurnStandardsOff(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, config.ProjectFile), "[implement]\nreview_context = []\n")
+
+	got := load(t, config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
+
+	assert.Empty(t, got.Config.Implement.ReviewContext)
+	assert.Empty(t, got.ListOrigins["implement.review_context"])
+}
+
+func TestLoadReviewContextInheritsAnEmptyList(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	userPath := filepath.Join(dir, "home", "config.toml")
+	write(t, userPath, "[implement]\nreview_context = []\n")
+	write(
+		t,
+		filepath.Join(dir, config.ProjectFile),
+		"[implement]\nreview_context = [\"@inherit\", \"docs/extra.md\"]\n",
+	)
+
+	got := load(t, config.Options{Dir: dir, UserConfigPath: userPath})
+
+	assert.Equal(t, []string{"docs/extra.md"}, got.Config.Implement.ReviewContext,
+		"@inherit splices in an empty list as well as a populated one")
+	assert.Equal(t, []config.Origin{
+		{Layer: config.LayerProject, File: config.ProjectFile},
+	}, got.ListOrigins["implement.review_context"])
+}
+
+func TestLoadProfileReviewContextInherits(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	userPath := filepath.Join(dir, "home", "config.toml")
+	write(t, userPath, `
+[implement]
+review_context = ["@inherit", "~/mine.md"]
+
+[implement.profiles.careful]
+review_context = ["@inherit", "docs/extra.md"]
+`)
+
+	got := load(t, config.Options{Dir: dir, UserConfigPath: userPath, Profile: "careful"})
+
+	assert.Equal(t,
+		[]string{"@default", "~/mine.md", "docs/extra.md"},
+		got.Config.Implement.ReviewContext,
+		"a profile's @inherit keeps the plain list and appends its own files",
+	)
+	assert.Equal(t,
+		[]string{"@inherit", "docs/extra.md"},
+		got.Config.Implement.Profiles["careful"].ReviewContext,
+		"the saved profile keeps the token that resolves at overlay time",
+	)
+	assert.Equal(t, []config.Origin{
+		{Layer: config.LayerDefault},
+		{Layer: config.LayerUser, File: filepath.Join("home", "config.toml")},
+		{Layer: config.LayerUser, File: filepath.Join("home", "config.toml")},
+	}, got.ListOrigins["implement.review_context"])
+}
+
+func TestLoadRejectsUnknownReviewContextEntry(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, config.ProjectFile), "[implement]\nreview_context = [\"@unknown\"]\n")
+
+	_, err := config.Load(config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "project: good-vibes.toml")
+	assert.Contains(t, err.Error(), `unknown reserved entry "@unknown"`)
+}
+
+func TestLoadRejectsRepeatedReviewContextEntry(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write(
+		t,
+		filepath.Join(dir, config.ProjectFile),
+		"[implement]\nreview_context = [\"@default\", \"@default\"]\n",
+	)
+
+	_, err := config.Load(config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "project: good-vibes.toml")
+	assert.Contains(t, err.Error(), `lists "@default" twice`)
+}
+
 func TestLoadRejectsBlankReviewContext(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

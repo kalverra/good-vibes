@@ -61,6 +61,14 @@ good-vibes --set flow.require_accept=false config show`,
 					value = "***"
 				}
 				writef(w, "%s = %s\t(%s)\n", key, formatScalar(value), loaded.Origins[key])
+				entries, ok := value.([]string)
+				origins := loaded.ListOrigins[key]
+				if !ok || len(origins) != len(entries) || len(entries) == 0 {
+					continue
+				}
+				for i, entry := range entries {
+					writef(w, "  %d. %q (%s)\n", i+1, entry, origins[i])
+				}
 			}
 			return w.Flush()
 		},

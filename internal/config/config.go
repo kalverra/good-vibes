@@ -278,6 +278,13 @@ type ImplementConfig struct {
 	Suggest SuggestConfig `toml:"suggest"`
 }
 
+// Reserved review_context entries. Default names the built-in standards, and
+// Inherit splices in the list the layer below resolved.
+const (
+	ReviewContextDefault = "@default"
+	ReviewContextInherit = "@inherit"
+)
+
 // SuggestConfig is the rule a new run uses to suggest a review cadence per
 // phase. A person's edit, a risk entry, and an explicit review_cadence all win
 // over a suggestion.
@@ -1098,6 +1105,9 @@ type Options struct {
 type Loaded struct {
 	Config  Config
 	Origins map[string]Origin
+	// ListOrigins holds one origin per resolved entry for a list whose entries
+	// can come from different layers, such as implement.review_context.
+	ListOrigins map[string][]Origin
 	// Values holds the merged leaves by dotted key, before typed decoding.
 	Values map[string]any
 }
@@ -1170,6 +1180,9 @@ type source struct {
 	def     Origin
 	values  map[string]any
 	origins map[string]Origin
+	// listOrigins holds one origin per entry for a list built from more than
+	// one layer, such as a profile's review_context.
+	listOrigins map[string][]Origin
 }
 
 // Config file names read from a project root.
@@ -1304,7 +1317,7 @@ func Load(opts Options) (Loaded, error) {
 	if err != nil {
 		return Loaded{}, err
 	}
-	base, _, err := merge(sources, patterns)
+	base, err := merge(sources, patterns)
 	if err != nil {
 		return Loaded{}, err
 	}
@@ -1312,12 +1325,12 @@ func Load(opts Options) (Loaded, error) {
 	profile := strings.TrimSpace(opts.Profile)
 	explicitProfile := profile != ""
 	if profile == "" {
-		if selected, ok := base["implement.profile"].(string); ok {
+		if selected, ok := base.values["implement.profile"].(string); ok {
 			profile = strings.TrimSpace(selected)
 		}
 	}
 	if profile != "" {
-		overlay, err := profileSource(base, profile)
+		overlay, err := profileSource(base.values, base.listOrigins, profile)
 		if err != nil {
 			return Loaded{}, err
 		}
@@ -1334,15 +1347,20 @@ func Load(opts Options) (Loaded, error) {
 		sources = append(sources, flagSource(opts.Flags))
 	}
 
-	flat, origins, err := merge(sources, patterns)
+	merged, err := merge(sources, patterns)
 	if err != nil {
 		return Loaded{}, err
 	}
-	cfg, err := finalize(flat)
+	cfg, err := finalize(merged.values)
 	if err != nil {
 		return Loaded{}, err
 	}
-	return Loaded{Config: cfg, Origins: origins, Values: flat}, nil
+	return Loaded{
+		Config:      cfg,
+		Origins:     merged.origins,
+		ListOrigins: merged.listOrigins,
+		Values:      merged.values,
+	}, nil
 }
 
 // Defaults returns the embedded default config alone. It applies no user,
@@ -1357,11 +1375,11 @@ func Defaults() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
-	flat, _, err := merge([]source{{def: Origin{Layer: LayerDefault}, values: defaults}}, patterns)
+	flat, err := merge([]source{{def: Origin{Layer: LayerDefault}, values: defaults}}, patterns)
 	if err != nil {
 		return Config{}, err
 	}
-	return finalize(flat)
+	return finalize(flat.values)
 }
 
 // LoadLayer loads the embedded defaults with one extra TOML layer. It reads no
@@ -1390,14 +1408,14 @@ func LoadLayer(data []byte, label string) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
-	flat, _, err := merge([]source{
+	flat, err := merge([]source{
 		{def: Origin{Layer: LayerDefault}, values: defaults},
 		{def: Origin{Layer: LayerProject, File: label}, values: layer},
 	}, patterns)
 	if err != nil {
 		return Config{}, err
 	}
-	return finalize(flat)
+	return finalize(flat.values)
 }
 
 // layerSyntaxError is a syntax error in one config layer. The line is the
@@ -1490,11 +1508,13 @@ func flagSource(flags map[string]string) source {
 
 // profileSource turns implement.profiles.<name>.* into a layer of plain
 // implement.* values. Profiles merge by key, so the source reads the merged
-// values rather than one file.
-func profileSource(flat map[string]any, name string) (source, error) {
+// values rather than one file. A profile's review_context keeps the origins of
+// the entries it inherited from the list below.
+func profileSource(flat map[string]any, listOrigins map[string][]Origin, name string) (source, error) {
 	prefix := "implement.profiles." + name + "."
 	values := map[string]any{}
 	origins := map[string]Origin{}
+	entryOrigins := map[string][]Origin{}
 	for _, key := range sortedKeys(flat) {
 		rest, ok := strings.CutPrefix(key, prefix)
 		if !ok {
@@ -1503,6 +1523,9 @@ func profileSource(flat map[string]any, name string) (source, error) {
 		target := "implement." + rest
 		values[target] = flat[key]
 		origins[target] = Origin{Layer: LayerProfile, File: name}
+		if list, ok := listOrigins[key]; ok {
+			entryOrigins[target] = append([]Origin(nil), list...)
+		}
 	}
 	if len(values) == 0 {
 		known := profileNames(flat)
@@ -1516,9 +1539,10 @@ func profileSource(flat map[string]any, name string) (source, error) {
 		)
 	}
 	return source{
-		def:     Origin{Layer: LayerProfile, File: name},
-		values:  values,
-		origins: origins,
+		def:         Origin{Layer: LayerProfile, File: name},
+		values:      values,
+		origins:     origins,
+		listOrigins: entryOrigins,
 	}, nil
 }
 
@@ -1595,14 +1619,27 @@ func flatten(prefix string, value any, out map[string]any) {
 	}
 }
 
+// merged holds the flattened result of applying sources in order.
+type merged struct {
+	values      map[string]any
+	origins     map[string]Origin
+	listOrigins map[string][]Origin
+}
+
 // merge applies sources in order and validates every key against the schema.
-func merge(sources []source, patterns []string) (map[string]any, map[string]Origin, error) {
-	flat := map[string]any{}
-	origins := map[string]Origin{}
+// A review_context list may name @inherit, which is replaced by the list the
+// layers below resolved. A profile's review_context keeps its @inherit token
+// until the profile overlays the plain list.
+func merge(sources []source, patterns []string) (merged, error) {
+	result := merged{
+		values:      map[string]any{},
+		origins:     map[string]Origin{},
+		listOrigins: map[string][]Origin{},
+	}
 	for _, s := range sources {
 		for _, key := range sortedKeys(s.values) {
 			if removedRatingKey(key) {
-				return nil, nil, fmt.Errorf(
+				return merged{}, fmt.Errorf(
 					"%s: %s moved to implement.pairs and implement.rating_pairs; "+
 						"name a worker and reviewers in [implement.pairs.<name>] "+
 						"and map the rating level in [implement.rating_pairs]",
@@ -1614,7 +1651,7 @@ func merge(sources []source, patterns []string) (map[string]any, map[string]Orig
 				switch {
 				case strings.HasSuffix(key, ".final.land"):
 					shipKey := strings.TrimSuffix(key, ".land") + ".ship"
-					return nil, nil, fmt.Errorf(
+					return merged{}, fmt.Errorf(
 						"%s: %s was replaced by %s; set %s = [\"merge\"] (or [\"sign\", \"pr\"], "+
 							"[\"checkout\"], or [] to keep the branch)",
 						s.originFor(key),
@@ -1623,7 +1660,7 @@ func merge(sources []source, patterns []string) (map[string]any, map[string]Orig
 						shipKey,
 					)
 				case strings.HasSuffix(key, ".verify.fix"):
-					return nil, nil, fmt.Errorf(
+					return merged{}, fmt.Errorf(
 						"%s: %s is no longer a gate setting; move each command into "+
 							"[[%s.checks]] with a unique name, its run, and fix = true",
 						s.originFor(key),
@@ -1631,7 +1668,7 @@ func merge(sources []source, patterns []string) (map[string]any, map[string]Orig
 						strings.TrimSuffix(key, ".fix"),
 					)
 				case strings.HasSuffix(key, ".verify"):
-					return nil, nil, fmt.Errorf(
+					return merged{}, fmt.Errorf(
 						"%s: %s is now a table; define named checks with [[%s.checks]] and "+
 							"mark a command that may rewrite files with fix = true",
 						s.originFor(key),
@@ -1639,13 +1676,186 @@ func merge(sources []source, patterns []string) (map[string]any, map[string]Orig
 						key,
 					)
 				}
-				return nil, nil, fmt.Errorf("%s: unknown setting %q", s.originFor(key), key)
+				return merged{}, fmt.Errorf("%s: unknown setting %q", s.originFor(key), key)
 			}
-			flat[key] = s.values[key]
-			origins[key] = s.originFor(key)
+			value := s.values[key]
+			switch {
+			case key == "implement.review_context":
+				inherited, hasInherited := result.values[key]
+				if _, ok := stringList(inherited); !ok {
+					hasInherited = false
+				}
+				resolved, entryOrigins, err := resolveReviewContext(
+					key,
+					value,
+					s,
+					inherited,
+					hasInherited,
+					result.listOrigins[key],
+					result.origins[key],
+				)
+				if err != nil {
+					return merged{}, err
+				}
+				if entryOrigins != nil {
+					value = resolved
+					result.listOrigins[key] = entryOrigins
+				}
+			case isProfileReviewContext(key):
+				entries, ok := stringList(value)
+				if ok {
+					origin := s.originFor(key)
+					if err := validateReviewContextEntries(origin, key, entries, true); err != nil {
+						return merged{}, err
+					}
+					result.listOrigins[key] = listEntryOrigins(s, key, entries)
+				}
+			}
+			result.values[key] = value
+			result.origins[key] = s.originFor(key)
 		}
 	}
-	return flat, origins, nil
+	return result, nil
+}
+
+// isProfileReviewContext reports whether key is a profile's review_context.
+func isProfileReviewContext(key string) bool {
+	if !strings.HasPrefix(key, "implement.profiles.") || !strings.HasSuffix(key, ".review_context") {
+		return false
+	}
+	return strings.Count(key, ".") == 3
+}
+
+// resolveReviewContext expands @inherit in one layer's review_context list. It
+// returns the resolved list and one origin per entry. A non-list value is left
+// alone so decoding reports the type error.
+func resolveReviewContext(
+	key string,
+	value any,
+	s source,
+	inherited any,
+	hasInherited bool,
+	inheritedOrigins []Origin,
+	inheritedOrigin Origin,
+) ([]string, []Origin, error) {
+	entries, ok := stringList(value)
+	if !ok {
+		return nil, nil, nil
+	}
+	inheritedList, _ := stringList(inherited)
+	if len(inheritedOrigins) != len(inheritedList) {
+		inheritedOrigins = repeatOrigin(inheritedOrigin, len(inheritedList))
+	}
+	origin := s.originFor(key)
+	entryOrigins := listEntryOrigins(s, key, entries)
+	resolved := make([]string, 0, len(entries))
+	origins := make([]Origin, 0, len(entries))
+	seen := make(map[string]bool, len(entries))
+	for i, raw := range entries {
+		entry := strings.TrimSpace(raw)
+		if entry == ReviewContextInherit {
+			if !hasInherited {
+				return nil, nil, fmt.Errorf(
+					"%s: %s lists @inherit but no lower layer sets a list to inherit",
+					origin,
+					key,
+				)
+			}
+			for j, inheritedEntry := range inheritedList {
+				if seen[inheritedEntry] {
+					return nil, nil, fmt.Errorf("%s: %s lists %q twice", origin, key, inheritedEntry)
+				}
+				seen[inheritedEntry] = true
+				resolved = append(resolved, inheritedEntry)
+				origins = append(origins, inheritedOrigins[j])
+			}
+			continue
+		}
+		if entry == "" {
+			return nil, nil, fmt.Errorf("%s: %s must not contain an empty entry", origin, key)
+		}
+		if strings.HasPrefix(entry, "@") && entry != ReviewContextDefault {
+			return nil, nil, fmt.Errorf(
+				"%s: %s has unknown reserved entry %q; use @default, @inherit, or a file path",
+				origin,
+				key,
+				entry,
+			)
+		}
+		if seen[entry] {
+			return nil, nil, fmt.Errorf("%s: %s lists %q twice", origin, key, entry)
+		}
+		seen[entry] = true
+		resolved = append(resolved, entry)
+		origins = append(origins, entryOrigins[i])
+	}
+	return resolved, origins, nil
+}
+
+// validateReviewContextEntries rejects blank and repeated entries and an
+// unknown @ entry. A profile list may keep @inherit until its overlay.
+func validateReviewContextEntries(origin Origin, key string, entries []string, allowInherit bool) error {
+	seen := make(map[string]bool, len(entries))
+	for _, raw := range entries {
+		entry := strings.TrimSpace(raw)
+		switch {
+		case entry == "":
+			return fmt.Errorf("%s: %s must not contain an empty entry", origin, key)
+		case strings.HasPrefix(entry, "@") && entry != ReviewContextDefault &&
+			(!allowInherit || entry != ReviewContextInherit):
+			return fmt.Errorf(
+				"%s: %s has unknown reserved entry %q; use @default, @inherit, or a file path",
+				origin,
+				key,
+				entry,
+			)
+		}
+		if seen[entry] {
+			return fmt.Errorf("%s: %s lists %q twice", origin, key, entry)
+		}
+		seen[entry] = true
+	}
+	return nil
+}
+
+// listEntryOrigins returns one origin per entry. A source that built the list
+// from several layers supplies per-entry origins; every other source reports
+// its own origin for each entry.
+func listEntryOrigins(s source, key string, entries []string) []Origin {
+	if origins, ok := s.listOrigins[key]; ok && len(origins) == len(entries) {
+		return append([]Origin(nil), origins...)
+	}
+	return repeatOrigin(s.originFor(key), len(entries))
+}
+
+// repeatOrigin returns count copies of one origin.
+func repeatOrigin(origin Origin, count int) []Origin {
+	origins := make([]Origin, count)
+	for i := range origins {
+		origins[i] = origin
+	}
+	return origins
+}
+
+// stringList reads a decoded TOML array of strings. A value of another type
+// reports false so the caller can leave it for decoding to reject.
+func stringList(value any) ([]string, bool) {
+	switch list := value.(type) {
+	case []string:
+		return list, true
+	case []any:
+		entries := make([]string, 0, len(list))
+		for _, item := range list {
+			entry, ok := item.(string)
+			if !ok {
+				return nil, false
+			}
+			entries = append(entries, entry)
+		}
+		return entries, true
+	default:
+		return nil, false
+	}
 }
 
 // removedRatingKey reports whether key was a per-level rating setting that a
@@ -1945,7 +2155,7 @@ func (c Config) Validate() error {
 	if err := validateHarnessIgnores(c.Implement.IgnoreHarnesses); err != nil {
 		return err
 	}
-	if err := validateIgnores("implement.review_context", c.Implement.ReviewContext); err != nil {
+	if err := validateResolvedReviewContext("implement.review_context", c.Implement.ReviewContext); err != nil {
 		return err
 	}
 	if err := validateGlobs("implement.review_generated", c.Implement.ReviewGenerated); err != nil {
@@ -2472,6 +2682,14 @@ func (c Config) validateProfiles() error {
 		if profile.Teams < 0 {
 			return fmt.Errorf("implement.profiles.%s.teams must not be negative", name)
 		}
+		if err := validateReviewContextEntries(
+			Origin{Layer: LayerProfile, File: name},
+			"implement.profiles."+name+".review_context",
+			profile.ReviewContext,
+			true,
+		); err != nil {
+			return err
+		}
 		if err := validateGlobs(
 			"implement.profiles."+name+".review_generated",
 			profile.ReviewGenerated,
@@ -2729,6 +2947,24 @@ func validateHarnessIgnores(values []string) error {
 				"implement.ignore_harnesses has unknown harness %q; supported harnesses are %s",
 				name,
 				strings.Join(harness.Names(), ", "),
+			)
+		}
+	}
+	return nil
+}
+
+// validateResolvedReviewContext rejects blank and repeated entries and a
+// reserved entry the merge did not resolve.
+func validateResolvedReviewContext(key string, values []string) error {
+	if err := validateIgnores(key, values); err != nil {
+		return err
+	}
+	for _, entry := range values {
+		if strings.HasPrefix(entry, "@") && entry != ReviewContextDefault {
+			return fmt.Errorf(
+				"%s has unresolved reserved entry %q; @inherit needs a lower layer list",
+				key,
+				entry,
 			)
 		}
 	}

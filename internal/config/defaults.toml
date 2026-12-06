@@ -86,9 +86,9 @@ reviewer_session = "task"
 review_cadence = "change"
 # Files whose contents every reviewer prompt includes, in order. The default
 # `["@default"]` is the built-in coding standards. Keep @default in a list to
-# place it beside your own files; leave it out and the files replace it. Named
-# files resolve from the project root; "~/" means your home directory. [] turns
-# the standards off.
+# place it beside your own files; leave it out and the files replace it. Add
+# `@inherit` to keep the list the layer below resolved. Named files resolve from
+# the project root; "~/" means your home directory. [] turns the standards off.
 review_context = ["@default"]
 # How many phases of a parallel group run at once. One runs them in order in the
 # run worktree.
@@ -1116,8 +1116,24 @@ own_map = true
 # dropped, so a skill file contributes its body only. Review-stage lenses follow in the same `.Context` block; keep their
 # guidance short because it copies into every reviewer prompt.
 #
-# A project-level `review_context` replaces the user-level list rather than adding to it, because every config list works
-# that way. Repeat the universal file in the project list if you need both.
+# Lists replace the layer below unless they name `@inherit`. `@inherit` stands for the list the layer below resolved, so a
+# user config can extend the built-in standards and a project file can extend the user list:
+#
+# ```toml
+# # user config
+# [implement]
+# review_context = ["@inherit", "~/standards.md"]
+#
+# # project good-vibes.toml
+# [implement]
+# review_context = ["@inherit", "docs/extra.md"]
+# # resolved: @default, ~/standards.md, docs/extra.md
+# ```
+#
+# A list without `@inherit` replaces the inherited list, which is how every config list works. `config show --origin`
+# prints each resolved entry's layer. A profile's `review_context` resolves `@inherit` against the plain
+# `implement.review_context`. `@inherit` in the embedded defaults, an unknown `@` entry, and a repeated entry fail and
+# name the layer.
 #
 # Every reviewer writes the same verdict format: YAML front matter with `verdict: approve` or `verdict: changes`, then
 # `## Intent`, `## Good`, and, when something must change, `## Bad`. A `reviewer:` key is optional; when a verdict omits
