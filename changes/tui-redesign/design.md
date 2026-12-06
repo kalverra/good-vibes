@@ -205,7 +205,7 @@ verification failure tails.)
 Risk: medium (Dashboard layout budgets and scroll/pin interactions span multiple viewport sizes and hosted vs headless
 modes, where regressions disrupt live run visibility.)
 
-- [ ] Update `internal/tui/dashboard_render.go` and `internal/tui/dashboard.go` to use the shared header bar, replace
+- [x] Update `internal/tui/dashboard_render.go` and `internal/tui/dashboard.go` to use the shared header bar, replace
       boxed agent/verify/gate cards with a compact 1-line-per-row `AGENTS` strip (preserving verification failure tails
       and pin indicators), tone down Live Inspector tool badges, and switch the footer to plain muted key hints across
       Overview, Focus, Compact, and Hosted modes, updating dashboard tests in `internal/tui/tui_test.go`.

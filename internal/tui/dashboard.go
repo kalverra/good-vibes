@@ -212,8 +212,8 @@ type agentCard struct {
 	// lastEvent is the time of the agent's most recent event, so auto-follow
 	// can pick between agents that work at the same time.
 	lastEvent time.Time
-	// throughput keeps a rolling window of output-token speeds for the card's
-	// sparkline.
+	// throughput keeps a rolling window of output-token speeds for the roster
+	// row's sparkline.
 	throughput throughputTracker
 }
 
@@ -391,7 +391,7 @@ type dashModel struct {
 	// or docs-only diffs, so the saving stays visible.
 	skippedReviews int
 
-	// worktree is the run's working tree. Activity and cards shorten paths
+	// worktree is the run's working tree. Activity and the roster shorten paths
 	// inside it before rendering.
 	worktree string
 

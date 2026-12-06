@@ -250,22 +250,23 @@ func splitVerb(text string) (string, string) {
 	return verb, strings.TrimSpace(rest)
 }
 
-// toolBadge renders a fixed-width, colored tool verb.
+// toolBadge renders a fixed-width, muted tool label. The verb is uniform so
+// errors and passes stand out; shell commands read as "run".
 func toolBadge(verb string) string {
 	if verb == "" {
 		return ""
 	}
-	label := strings.ToUpper(verb)
-	if verb == "$" {
-		label = "BASH"
-	}
+	label := strings.ToLower(verb)
 	style := subtleStyle
-	switch strings.ToLower(verb) {
+	switch label {
 	case "read", "grep", "glob", "list", "ls", "find", "search", "fetch":
+		label = "read"
 		style = readBadgeStyle
 	case "edit", "write", "patch", "multiedit":
+		label = "edit"
 		style = editBadgeStyle
-	case "$", "bash", "shell", "test":
+	case "$", "bash", "shell", "test", "run":
+		label = "run"
 		style = bashBadgeStyle
 	}
 	return style.Width(5).Render(fit(label, 5))

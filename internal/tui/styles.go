@@ -31,7 +31,6 @@ var (
 	colorPink   = colorAccent
 	colorCyan   = colorAccent
 	colorGreen  = colorOk
-	colorRed    = colorFail
 	colorYellow = colorWarn
 )
 
@@ -57,16 +56,6 @@ var (
 	accentStyle = lipgloss.NewStyle().
 			Foreground(colorAccent)
 
-	focusStyle = lipgloss.NewStyle().
-			Padding(0, 1).
-			Border(lipgloss.RoundedBorder()).
-			BorderForeground(colorAccent)
-
-	idleStyle = lipgloss.NewStyle().
-			Padding(0, 1).
-			Border(lipgloss.RoundedBorder()).
-			BorderForeground(colorLine)
-
 	okStyle = lipgloss.NewStyle().
 		Foreground(colorOk)
 
@@ -82,14 +71,6 @@ var (
 
 	hintStyle = lipgloss.NewStyle().
 			Foreground(colorMuted)
-
-	// keyPillStyle backs the last boxed footers. New layouts use
-	// renderFooterHints instead and drop the background chip.
-	keyPillStyle = lipgloss.NewStyle().
-			Bold(true).
-			Foreground(colorText).
-			Background(colorCodeBg).
-			Padding(0, 1)
 
 	doneTextStyle = lipgloss.NewStyle().
 			Foreground(colorMuted)
