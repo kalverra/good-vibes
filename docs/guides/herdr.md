@@ -453,13 +453,14 @@ any other: the person answers it, and the prompt is sent once after they do. To 
 
 In the desktop app, `implement` draws the live terminal dashboard by default (`implement.ui = "auto"`). With the Herdr
 runner beside it, the dashboard is status-only, because the slot panes carry the live agent output: full-width plan,
-active lanes, Roster & Gates, an inline Verification Gate block while a check runs or fails, and the Event Log or Usage.
-It draws no Live Inspector, Focus Mode minimap, pin star, or numeric hotkey. `u` swaps Event Log and Usage, `q` or
-Ctrl-C stops the run, and the other dashboard keys do nothing because Herdr owns native agent navigation. On a narrow
-terminal the same status stacks as the compact plan, lanes, one-line agent list, verification detail, and an
-activity-only drawer. A headless run inside the app, and a Herdr run in the multiplexer, keep the full dashboard with
-its Live Inspector. The start screen still runs first so you can pick agents. Pass `--ui plain` or set
-`implement.ui = "plain"` when you want a short log of phase, task, verify, and review lines instead.
+active lanes, the `AGENTS` strip (agent rows, a verify row with failure tails while a check runs or fails, and a gate
+row), and the Event Log or Usage. Tool labels stay muted so failures and passes stand out. It draws no Live Inspector,
+Focus Mode minimap, pin star, or numeric hotkey. `u` swaps Event Log and Usage, `q` or Ctrl-C stops the run, and the
+other dashboard keys do nothing because Herdr owns native agent navigation. On a narrow terminal the same status stacks
+as the compact plan, lanes, the `AGENTS` strip, and an activity-only drawer. A headless run inside the app, and a Herdr
+run in the multiplexer, keep the full dashboard with its Live Inspector. The start screen still runs first so you can
+pick agents. Pass `--ui plain` or set `implement.ui = "plain"` when you want a short log of phase, task, verify, and
+review lines instead.
 
 In the multiplexer, panes split in the configured direction. A profile with a worker and three reviewers makes small
 panes; rearrange them as you like, or use `herdr_split = "down"` to stack them instead.

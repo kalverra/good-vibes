@@ -56,11 +56,11 @@ func (m *dashModel) render() string {
 }
 
 // renderHosted draws the status-only composition for a run whose agents live in
-// Herdr's native panes. The wide layout stacks the full-width plan, lanes,
-// roster, verification detail, and Event Log or Usage. Compact terminals reduce
-// the same sections to one column. Neither layout draws a Live Inspector or a
-// Focus Mode minimap. The column is capped so a wide hosted pane keeps a
-// readable line length.
+// Herdr's native panes. The wide layout stacks the full-width plan, lanes, the
+// AGENTS strip (with its verify and gate rows), and the Event Log or Usage.
+// Compact terminals reduce the same sections to one column. Neither layout
+// draws a Live Inspector or a Focus Mode minimap. The column is capped so a
+// wide hosted pane keeps a readable line length.
 func (m *dashModel) renderHosted(width int) string {
 	width = contentWidth(width, 96)
 	if m.compactViewport() {
@@ -1682,7 +1682,8 @@ func (m *dashModel) renderAgentRow(
 	if focused && !m.opts.HostedAgents {
 		marker = labelStyle.Render("▸ ")
 	}
-	left := marker + agentIndexColumn(agent, m.opts.HostedAgents) + padRight(agentLabel(agent), roleWidth)
+	left := stripGutter(marker+agentIndexColumn(agent, m.opts.HostedAgents)) +
+		padRight(agentLabel(agent), roleWidth)
 	if model := m.agentRosterModel(agent); model != "" {
 		left += "  " + padRight(model, modelWidth)
 	}
@@ -1697,6 +1698,16 @@ func (m *dashModel) renderAgentRow(
 		right = barStyle.Render(spark) + "  " + right
 	}
 	return planLine(left, right, width)
+}
+
+// stripGutterWidth is the shared left edge of every AGENTS strip row: the
+// cursor marker plus the three-cell hotkey column.
+const stripGutterWidth = 5
+
+// stripGutter pads a row's leading symbol out to the shared role column so
+// agent, verify, and gate rows line up.
+func stripGutter(symbol string) string {
+	return padRight(symbol, stripGutterWidth)
 }
 
 // agentIndexColumn keeps the hotkey column even when the hosted layout drops
@@ -1801,7 +1812,7 @@ func (m *dashModel) renderVerifyStrip(width, roleWidth int) (string, []string) {
 		}
 		detail += " · " + budget
 	}
-	left := "─ " + "   " + padRight("verify", roleWidth) + "  " + detail
+	left := stripGutter("─ ") + padRight("verify", roleWidth) + "  " + detail
 	row := planLine(left, style.Render(status), width)
 
 	var tail []string
@@ -1854,7 +1865,7 @@ func (m *dashModel) renderGateStrip(width, roleWidth int) string {
 	if m.reworking() {
 		detail += fmt.Sprintf(" · loopback round %d", m.round)
 	}
-	left := "Σ " + "   " + padRight("gate", roleWidth) + "  " + detail
+	left := stripGutter("Σ ") + padRight("gate", roleWidth) + "  " + detail
 	return planLine(left, style.Render(status), width)
 }
 

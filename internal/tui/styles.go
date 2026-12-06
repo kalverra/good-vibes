@@ -92,13 +92,7 @@ var (
 
 	// Stream labels stay quiet and uniform. Errors and passes carry the
 	// semantic color; the tool verb itself should not compete with them.
-	readBadgeStyle = lipgloss.NewStyle().
-			Foreground(colorSoft)
-
-	editBadgeStyle = lipgloss.NewStyle().
-			Foreground(colorSoft)
-
-	bashBadgeStyle = lipgloss.NewStyle().
+	toolLabelStyle = lipgloss.NewStyle().
 			Foreground(colorSoft)
 )
 

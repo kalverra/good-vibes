@@ -238,9 +238,22 @@ func dashboardRow(view string, match func(string) bool) string {
 	return ""
 }
 
-// dashboardRowStarting returns the first plain line with the given prefix.
-func dashboardRowStarting(view, prefix string) string {
-	return dashboardRow(view, func(line string) bool { return strings.HasPrefix(line, prefix) })
+// verifyStripRow returns the AGENTS strip's verify row, matched on its role word
+// so the test does not depend on the gutter's spacing.
+func verifyStripRow(view string) string {
+	return dashboardRow(plain(view), func(line string) bool { return stripRowHasRole(line, "verify") })
+}
+
+// gateStripRow returns the AGENTS strip's gate row.
+func gateStripRow(view string) string {
+	return dashboardRow(plain(view), func(line string) bool { return stripRowHasRole(line, "gate") })
+}
+
+// stripRowHasRole reports whether line is a strip row whose role column is role:
+// a leading gutter symbol, then the role word.
+func stripRowHasRole(line, role string) bool {
+	fields := strings.Fields(line)
+	return len(fields) >= 2 && (fields[0] == "─" || fields[0] == "Σ") && fields[1] == role
 }
 
 // dashboardLine returns the first plain line that contains needle.
@@ -4345,8 +4358,8 @@ func TestDashboardCompactViewportFallsBackToSingleColumn(t *testing.T) {
 	assert.NotEmpty(t, dashboardRow(view, func(line string) bool {
 		return strings.Contains(line, " worker ")
 	}), "the compact strip lists each agent")
-	assert.NotEmpty(t, dashboardRowStarting(view, "─    verify"), "the compact strip keeps the verify row")
-	assert.NotEmpty(t, dashboardRowStarting(view, "Σ    gate"), "the compact strip keeps the consensus row")
+	assert.NotEmpty(t, verifyStripRow(view), "the compact strip keeps the verify row")
+	assert.NotEmpty(t, gateStripRow(view), "the compact strip keeps the consensus row")
 	assert.NotContains(t, view, "╭", "the compact layout drops the boxed card row")
 	assert.Contains(t, view, "Phase 1: Storage")
 	assert.Contains(t, view, "task 1")
@@ -4533,8 +4546,8 @@ func TestDashboardHostedStatusOnlyLayouts(t *testing.T) {
 			assert.NotEmpty(t, dashboardRow(view, func(line string) bool {
 				return strings.Contains(line, " worker ")
 			}), "the hosted strip keeps the worker row")
-			assert.NotEmpty(t, dashboardRowStarting(view, "─    verify"), "the hosted strip keeps the verify row")
-			assert.NotEmpty(t, dashboardRowStarting(view, "Σ    gate"), "the hosted strip keeps the consensus row")
+			assert.NotEmpty(t, verifyStripRow(view), "the hosted strip keeps the verify row")
+			assert.NotEmpty(t, gateStripRow(view), "the hosted strip keeps the consensus row")
 			assert.NotContains(t, view, "★", "hosted strips drop pin stars")
 			assert.NotContains(t, view, "[1] worker", "hosted strips drop numeric hotkeys")
 			if size.compact {
@@ -4624,8 +4637,8 @@ func TestDashboardHostedInlineVerification(t *testing.T) {
 				return -1
 			}
 			agents := lineIndex(func(line string) bool { return strings.Contains(line, "── AGENTS") })
-			verify := lineIndex(func(line string) bool { return strings.HasPrefix(line, "─    verify") })
-			gate := lineIndex(func(line string) bool { return strings.HasPrefix(line, "Σ    gate") })
+			verify := lineIndex(func(line string) bool { return stripRowHasRole(line, "verify") })
+			gate := lineIndex(func(line string) bool { return stripRowHasRole(line, "gate") })
 			eventLog := lineIndex(func(line string) bool { return strings.Contains(line, "── Event Log") })
 			require.NotEqual(t, -1, agents, "the AGENTS header anchors the strip")
 			require.NotEqual(t, -1, verify, "the verify row anchors the strip")
@@ -4668,11 +4681,11 @@ func TestDashboardVerifyFailureSurvivesTightRowBudget(t *testing.T) {
 			lines := strings.Split(strings.TrimRight(view, "\n"), "\n")
 			assert.LessOrEqual(t, len(lines), tc.height, "the frame still fits the terminal")
 
-			verify := dashboardRowStarting(view, "─    verify")
+			verify := verifyStripRow(view)
 			require.NotEmpty(t, verify, "the verify row survives a tight budget")
 			assert.Contains(t, verify, "fail", "the verify row carries the failure status")
 			assert.Contains(t, view, "--- FAIL: TestGate", "the first failure tail line survives")
-			assert.NotEmpty(t, dashboardRowStarting(view, "Σ    gate"), "the gate row survives a tight budget")
+			assert.NotEmpty(t, gateStripRow(view), "the gate row survives a tight budget")
 		})
 	}
 }
@@ -4736,8 +4749,8 @@ func TestDashboardAgentStripRespectsRowBudget(t *testing.T) {
 		lines := strings.Split(strip, "\n")
 		assert.LessOrEqual(t, len(lines), limit, "limit %d must cap the strip", limit)
 		if limit >= 2 {
-			assert.NotEmpty(t, dashboardRowStarting(strip, "─    verify"), "limit %d keeps verify", limit)
-			assert.NotEmpty(t, dashboardRowStarting(strip, "Σ    gate"), "limit %d keeps the gate", limit)
+			assert.NotEmpty(t, verifyStripRow(strip), "limit %d keeps verify", limit)
+			assert.NotEmpty(t, gateStripRow(strip), "limit %d keeps the gate", limit)
 		}
 		if limit >= 3 {
 			assert.Contains(t, strip, "--- FAIL: TestGate", "limit %d keeps the failure tail", limit)
@@ -4756,8 +4769,8 @@ func TestDashboardAgentStripRespectsRowBudget(t *testing.T) {
 	full := plain(model.renderCompactAgents(140, -1))
 	assert.Contains(t, full, "worker", "the unlimited strip keeps every agent")
 	assert.Contains(t, full, "reviewer")
-	assert.Contains(t, full, "─    verify")
-	assert.Contains(t, full, "Σ    gate")
+	assert.NotEmpty(t, verifyStripRow(full))
+	assert.NotEmpty(t, gateStripRow(full))
 }
 
 func TestDashboardHostedKeysIgnoreInspectorControls(t *testing.T) {
@@ -8735,8 +8748,8 @@ func TestDashboardMasterDetailLayoutAndRowBudgeting(t *testing.T) {
 			assert.NotEmpty(t, dashboardRow(view, func(line string) bool {
 				return strings.Contains(line, " worker ")
 			}), "worker roster entry must stay visible")
-			assert.NotEmpty(t, dashboardRowStarting(view, "─    verify"), "verify row must stay visible")
-			assert.NotEmpty(t, dashboardRowStarting(view, "Σ    gate"), "consensus gate must stay visible")
+			assert.NotEmpty(t, verifyStripRow(view), "verify row must stay visible")
+			assert.NotEmpty(t, gateStripRow(view), "consensus gate must stay visible")
 			assert.Contains(t, view, "── Event Log", "event log must not clip off the bottom")
 			assert.Contains(t, view, "edit")
 			assert.Contains(t, view, "internal/tui/")

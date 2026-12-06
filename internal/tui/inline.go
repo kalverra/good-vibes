@@ -257,17 +257,13 @@ func toolBadge(verb string) string {
 		return ""
 	}
 	label := strings.ToLower(verb)
-	style := subtleStyle
 	switch label {
 	case "read", "grep", "glob", "list", "ls", "find", "search", "fetch":
 		label = "read"
-		style = readBadgeStyle
 	case "edit", "write", "patch", "multiedit":
 		label = "edit"
-		style = editBadgeStyle
 	case "$", "bash", "shell", "test", "run":
 		label = "run"
-		style = bashBadgeStyle
 	}
-	return style.Width(5).Render(fit(label, 5))
+	return toolLabelStyle.Width(5).Render(fit(label, 5))
 }
