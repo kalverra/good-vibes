@@ -923,3 +923,46 @@ func TestDefaultFinalWorkerTemplateVerifyRules(t *testing.T) {
 	assert.Contains(t, withNote, "changes/rate-limit-api/handoffs/notes/final-fix.md")
 	assert.Contains(t, withNote, "## Commit")
 }
+
+// TestDefaultFinalWorkerTemplatePutsStaticSectionsFirst pins that the final
+// worker's rules, checks, and commit guidance lead, then the change context,
+// with the verify failures and note path last.
+func TestDefaultFinalWorkerTemplatePutsStaticSectionsFirst(t *testing.T) {
+	t.Parallel()
+	tmpl, _, err := loadPromptTemplate(finalWorkerTemplate, "", t.TempDir())
+	require.NoError(t, err)
+	prompt, err := renderPrompt(tmpl, finalWorkerPrompt{
+		Slug:       "rate-limit-api",
+		Verify:     "go test ./... failed",
+		Proposal:   "# Proposal",
+		Design:     "# Design",
+		Handoffs:   "# Handoffs",
+		DesignPath: "/tmp/design.md",
+		NotePath:   "/tmp/note.md",
+		Checks:     finalChecksSection(nil),
+	})
+	require.NoError(t, err)
+
+	sections := map[string]int{
+		"rules":    strings.Index(prompt, "## Rules"),
+		"checks":   strings.Index(prompt, "## Checks"),
+		"commit":   strings.Index(prompt, "## Commit note"),
+		"change":   strings.Index(prompt, "## Change"),
+		"proposal": strings.Index(prompt, "## Proposal"),
+		"design":   strings.Index(prompt, "## Design"),
+		"handoffs": strings.Index(prompt, "## Phase handoffs"),
+		"problem":  strings.Index(prompt, "## Problem"),
+		"note":     strings.Index(prompt, "/tmp/note.md"),
+	}
+	for name, at := range sections {
+		require.Positive(t, at, "%s missing from:\n%s", name, prompt)
+	}
+	assert.Less(t, sections["rules"], sections["problem"])
+	assert.Less(t, sections["checks"], sections["problem"])
+	assert.Less(t, sections["commit"], sections["change"])
+	assert.Less(t, sections["change"], sections["proposal"])
+	assert.Less(t, sections["proposal"], sections["design"])
+	assert.Less(t, sections["design"], sections["handoffs"])
+	assert.Less(t, sections["handoffs"], sections["problem"])
+	assert.Less(t, sections["problem"], sections["note"], "the note path comes last")
+}

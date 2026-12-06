@@ -745,8 +745,44 @@ func TestRenderWorkerPrefixIsStableAcrossTasks(t *testing.T) {
 	require.Positive(t, todoAt, task2)
 	require.Positive(t, handoffAt, task2)
 	assert.Less(t, handoffAt, todoAt)
+	assert.Contains(t, task2[:todoAt], "## Design")
 	assert.Equal(t, task2[:todoAt], task3[:todoAt], "the fixed prefix caches across tasks")
 	assert.NotEqual(t, task2, task3)
+}
+
+// TestRenderWorkerStaticPrefixIsStableAcrossChanges checks that the rules, note
+// instructions, and checks come before the change slug and design path, so two
+// runs for different changes share that leading prefix.
+func TestRenderWorkerStaticPrefixIsStableAcrossChanges(t *testing.T) {
+	t.Parallel()
+	render := func(slug string) string {
+		return renderWorker(workerPrompt{
+			Slug:     slug,
+			Todo:     []change.Phase{phaseOne()},
+			Task:     taskOne(),
+			Global:   1,
+			Proposal: "# Proposal for " + slug + "\n",
+			Design:   "# Design for " + slug + "\n",
+			Checks: checksSection([]config.CheckConfig{
+				{Name: "test", Run: "go test ./..."},
+			}),
+			DesignPath: "changes/" + slug + "/design.md",
+			NotePath:   "changes/" + slug + "/handoffs/notes/task-1.md",
+		})
+	}
+
+	first, second := render("alpha-change"), render("beta-change")
+	firstChange := strings.Index(first, "## Change")
+	secondChange := strings.Index(second, "## Change")
+	require.Positive(t, firstChange, first)
+	require.Positive(t, secondChange, second)
+	assert.Equal(t, first[:firstChange], second[:secondChange], "the static sections cache across changes")
+	prefix := first[:firstChange]
+	assert.Contains(t, prefix, "## Rules")
+	assert.Contains(t, prefix, "## Task notes")
+	assert.Contains(t, prefix, "## Checks")
+	assert.NotContains(t, prefix, "alpha-change")
+	assert.NotContains(t, prefix, "changes/alpha-change")
 }
 
 func TestRenderWorkerMarksSiblingPhasesOffLimits(t *testing.T) {

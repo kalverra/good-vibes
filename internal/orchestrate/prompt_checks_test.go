@@ -418,7 +418,7 @@ func TestRenderNotePrompts(t *testing.T) {
 	assert.Contains(t, phaseFix, "## Phase fix note")
 	assert.Contains(t, phaseFix, "- Commit:")
 	assert.Contains(t, phaseFix, "phase-1-fix.md")
-	assert.Contains(t, phaseFix, "Describe the final state of phase 1")
+	assert.Contains(t, phaseFix, "Describe the final state of the phase")
 	assert.Contains(t, phaseFix, "## Current fix")
 }
 

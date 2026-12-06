@@ -42,17 +42,13 @@ type workerPrompt struct {
 	Siblings []change.Phase
 }
 
-// renderWorker builds the worker's task prompt. Parts fixed for the run or lane
-// come first, so a provider's prefix cache can reuse them across tasks. The
-// per-task parts follow, with the task to implement last.
+// renderWorker builds the worker's task prompt. The static rules, note
+// instructions, and checks come first, so a provider's prefix cache can reuse
+// them across tasks and even across changes in the same repo. The change
+// context follows, then the per-task parts, with the task to implement last.
 func renderWorker(p workerPrompt) string {
 	var b strings.Builder
-	fmt.Fprintf(
-		&b,
-		"You are the worker for the change %q in the run worktree.\n",
-		p.Slug,
-	)
-	fmt.Fprintf(&b, "The run worktree is the truth. Implement only the task under Current task.\n\n")
+	b.WriteString("You are the worker in the run worktree. Implement only the task under Current task.\n\n")
 
 	b.WriteString("## Rules\n\n")
 	b.WriteString("- Do only this task. Do not start the next one.\n")
@@ -65,11 +61,12 @@ func renderWorker(p workerPrompt) string {
 	b.WriteString("- Do not run `good-vibes done`, `commit`, or `sign`.\n")
 	b.WriteString("- Do not reword a task. Stop and say so only when a task is wrong or the design cannot work. ")
 	b.WriteString("For design prose that is out of date, correct it as the Task notes section says.\n")
-	fmt.Fprintf(&b, "- Write docs the task names under docs/.\n")
-	fmt.Fprintf(&b, "- The design lives at %s.\n", p.DesignPath)
+	b.WriteString("- Write docs the task names under docs/.\n")
 
-	writeTaskNotes(&b, p.DesignPath)
+	writeTaskNotes(&b)
 	writeChecks(&b, p.Checks)
+
+	writeChangeHeader(&b, p.Slug, p.DesignPath)
 	writeSection(&b, "Proposal", p.Proposal)
 	writeSection(&b, "Design", p.Design)
 	writeSection(&b, "Latest handoff", p.Handoff)
@@ -94,10 +91,11 @@ const commitNoteGuidance = "- Commit: first line is an imperative, capitalized s
 	"change something. If unsure of the type, write a plain imperative subject.\n\n"
 
 // writeTaskNotes tells a task worker how to write the note the phase handoff
-// reads. The note path lives under Current task, which stays per task. The
-// design-correction rule lives here, while the task is live, instead of at the
-// phase end.
-func writeTaskNotes(b *strings.Builder, designPath string) {
+// reads. It stays free of the change slug and design path so tasks in different
+// changes share the prefix. The note path lives under Current task, which stays
+// per task. The design-correction rule lives here, while the task is live,
+// instead of at the phase end.
+func writeTaskNotes(b *strings.Builder) {
 	b.WriteString("\n## Task notes\n\n")
 	b.WriteString("Write the note with these sections:\n\n")
 	b.WriteString("- Done: what landed, in one to five bullets.\n")
@@ -106,13 +104,14 @@ func writeTaskNotes(b *strings.Builder, designPath string) {
 	b.WriteString("- Next-phase notes\n")
 	b.WriteString(commitNoteGuidance)
 	b.WriteString("Rewrite the note on a fix round so it describes the final state. ")
-	fmt.Fprintf(b, "If the approach or risks in `%s` are now wrong, correct those sections in place; ", designPath)
+	b.WriteString("If the approach or risks in the design are now wrong, correct those sections in place; ")
 	b.WriteString("never reword a task.\n")
 }
 
 // writePhaseFixNote tells a phase fix worker how to write the note the phase
-// handoff reads. Current fix names the note path.
-func writePhaseFixNote(b *strings.Builder, phase int) {
+// handoff reads. It stays free of the phase number and design path so phase
+// fixes share the prefix. Current fix names the note path.
+func writePhaseFixNote(b *strings.Builder) {
 	b.WriteString("\n## Phase fix note\n\n")
 	b.WriteString("Write the note with these sections:\n\n")
 	b.WriteString("- Done: what the fix changed, in one to five bullets.\n")
@@ -120,7 +119,18 @@ func writePhaseFixNote(b *strings.Builder, phase int) {
 	b.WriteString("- Open issues: anything the next phase must know.\n")
 	b.WriteString("- Next-phase notes\n")
 	b.WriteString(commitNoteGuidance)
-	fmt.Fprintf(b, "Describe the final state of phase %d.\n", phase)
+	b.WriteString("Describe the final state of the phase.\n")
+}
+
+// writeChangeHeader names the change and where its design lives. It follows the
+// static rules and checks, so tasks in different changes share that prefix.
+func writeChangeHeader(b *strings.Builder, slug, designPath string) {
+	b.WriteString("\n## Change\n\n")
+	fmt.Fprintf(b, "The change slug is `%s`.\n", slug)
+	designPath = strings.TrimSpace(designPath)
+	if designPath != "" {
+		fmt.Fprintf(b, "\nThe design lives at %s.\n", designPath)
+	}
 }
 
 // renderTodo writes every phase in the design and marks the current task. The
@@ -531,12 +541,12 @@ type phaseFixPrompt struct {
 }
 
 // renderPhaseFix asks the worker to fix the issues a phase review found. Like
-// renderWorker, the fixed parts come first and the phase to close comes last.
+// renderWorker, the static parts come first, the change context follows, and
+// the phase to close comes last.
 func renderPhaseFix(p phaseFixPrompt) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "You are the worker for the change %q in the run worktree.\n", p.Slug)
-	b.WriteString("Reviewers found issues in the full phase diff. Fix every one and close the phase, ")
-	b.WriteString("do not start the next one.\n\n")
+	b.WriteString("You are the worker in the run worktree. Reviewers found issues in the full phase diff. ")
+	b.WriteString("Fix every one and close the phase, do not start the next one.\n\n")
 
 	b.WriteString("## Rules\n\n")
 	b.WriteString("- Fix every phase review issue. Do not start or reword a task.\n")
@@ -547,11 +557,12 @@ func renderPhaseFix(p phaseFixPrompt) string {
 	b.WriteString("- Do not tick checkboxes in the design. The binary owns them and resets any you touch.\n")
 	b.WriteString("- Do not commit, tag, or push. The binary records checkpoints and real commits.\n")
 	b.WriteString("- Do not run `good-vibes done`, `commit`, or `sign`.\n")
-	fmt.Fprintf(&b, "- Write docs the task names under docs/.\n")
-	fmt.Fprintf(&b, "- The design lives at %s.\n", p.DesignPath)
+	b.WriteString("- Write docs the task names under docs/.\n")
 
-	writePhaseFixNote(&b, p.Phase.Number)
+	writePhaseFixNote(&b)
 	writeChecks(&b, p.Checks)
+
+	writeChangeHeader(&b, p.Slug, p.DesignPath)
 	writeSection(&b, "Proposal", p.Proposal)
 	writeSection(&b, "Design", p.Design)
 	writeSection(&b, "Latest handoff", p.Handoff)

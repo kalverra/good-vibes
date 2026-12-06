@@ -187,7 +187,7 @@ Complexity: low (local section reordering inside internal/orchestrate/prompt.go 
 
 Risk: low (small blast radius inside prompt rendering with existing prompt and run tests covering every section)
 
-- [ ] Reorder `renderWorker` and `renderPhaseFix` (`internal/orchestrate/prompt.go`) and
+- [x] Reorder `renderWorker` and `renderPhaseFix` (`internal/orchestrate/prompt.go`) and
       `internal/orchestrate/prompts/final-worker.md` so static rules, note instructions, and project checks precede the
       change slug and `DesignPath`, followed by `## Proposal`, `## Design`, and handoffs, with per-turn `## TODO`,
       working set, feedback / `## Problem`, and `## Current task` / `## Current fix` last. Update existing prompt tests
