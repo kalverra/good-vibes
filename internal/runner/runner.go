@@ -291,7 +291,10 @@ type roleAdapter struct {
 	model   string
 	// system is the run-constant system text the live agent was started with.
 	// A turn whose system text differs stops the agent and starts a new one.
-	system   string
+	system string
+	// effort is the reasoning level the live agent was started with, kept
+	// beside system so a changed level restarts the agent the same way.
+	effort   string
 	ledgerID string
 	counted  map[string]harness.Usage
 	// commandsSeen is how many of the session's shell commands earlier turns
@@ -507,6 +510,7 @@ func (a *roleAdapter) ensure(ctx context.Context, req harness.Request) (agentInf
 		Dir:         req.Dir,
 		Model:       req.Model,
 		System:      req.System,
+		Effort:      req.Effort,
 		SessionPin:  pin,
 		Permissions: req.Permissions,
 		Role:        a.role,
@@ -526,6 +530,7 @@ func (a *roleAdapter) ensure(ctx context.Context, req harness.Request) (agentInf
 	a.pin = pin
 	a.model = req.Model
 	a.system = req.System
+	a.effort = req.Effort
 	a.ledgerID = ""
 	a.counted = nil
 	a.commandsSeen = 0
@@ -602,11 +607,15 @@ func (a *roleAdapter) keep(req harness.Request) bool {
 		if a.system == "" {
 			a.system = req.System
 		}
+		if a.effort == "" {
+			a.effort = req.Effort
+		}
 		return true
 	case req.Session != "" && (req.Session == a.session || a.session == ""):
-		if a.session != "" && a.system != req.System {
-			// The live agent reads different system text, so the conversation
-			// it holds cannot carry this turn. Start a fresh agent.
+		if a.session != "" && (a.system != req.System || a.effort != req.Effort) {
+			// The live agent reads different system text or runs at a different
+			// effort, so the conversation it holds cannot carry this turn.
+			// Start a fresh agent.
 			return false
 		}
 		a.session = req.Session
@@ -614,6 +623,10 @@ func (a *roleAdapter) keep(req harness.Request) bool {
 			// A process resume adopts an agent this process did not start. Its
 			// system text is assumed to match the role the run saved.
 			a.system = req.System
+		}
+		if a.effort == "" {
+			// The same assumption covers the effort the saved role requested.
+			a.effort = req.Effort
 		}
 		return true
 	default:

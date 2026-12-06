@@ -58,10 +58,24 @@ func (r *runner) finalGate(ctx context.Context) error {
 	}
 	// A spent final review budget stops only because its findings still block.
 	// The resume flag accepts them as follow-ups and approves without another
-	// reviewer turn. With no open finding the flag is a no-op, so a verify-stage
-	// stop still runs its gate.
-	if r.opts.Plan != nil && r.opts.Plan.AcceptFindings && len(state.Findings) > 0 {
+	// reviewer turn. Any other stop, such as a failed verify or an interrupted
+	// fix, must run its gate: code the last round did not judge is unverified.
+	if r.opts.Plan != nil && r.opts.Plan.AcceptFindings {
+		if !r.run.CanAcceptFindings() {
+			return errors.New(
+				"--accept-findings needs a final gate stopped for a spent round budget with open findings; " +
+					"resume without the flag to run the gate",
+			)
+		}
 		return r.acceptFinalFindings(todo)
+	}
+	if state.BudgetSpent {
+		// The resume gets a fresh round budget, so the old spent stop no longer
+		// applies. Clear it before the gate continues.
+		state.BudgetSpent = false
+		if err := r.save(); err != nil {
+			return err
+		}
 	}
 
 	verifySkipped := commands.Empty()
@@ -218,6 +232,9 @@ func (r *runner) finalBudgetStop() string {
 	if gate == nil || len(gate.Findings) == 0 {
 		return ""
 	}
+	// Record the stop so a resume can tell this remedy from a verify failure or
+	// an interrupted fix. The recorder's stop saves it with the run.
+	gate.BudgetSpent = true
 	texts := findingTexts(gate.Findings)
 	return fmt.Sprintf(
 		"max rounds (%d) reached in the final gate with %d open finding(s): %s; "+
@@ -770,21 +787,47 @@ func carryForwardDocVerdicts(verdicts []Verdict, previous []GateVerdict, judged 
 	for _, verdict := range previous {
 		old[verdict.Reviewer] = verdict.Docs
 	}
+	present := make(map[string]bool, len(verdicts))
 	for i := range verdicts {
-		carried := make([]DocVerdict, 0, len(old[verdicts[i].Reviewer]))
-		have := make(map[string]bool, len(verdicts[i].Docs))
-		for _, doc := range verdicts[i].Docs {
-			have[doc.Path] = true
+		present[verdicts[i].Reviewer] = true
+		verdicts[i].Docs = append(verdicts[i].Docs, carryDocs(verdicts[i].Docs, old[verdicts[i].Reviewer], inRound)...)
+	}
+	// A reviewer missing from this round keeps its previous doc verdicts. The
+	// docs pass is the usual case: a follow-up whose fix touches no doc or
+	// covered code skips it, and its last verdict must still reach the gate's
+	// doc record.
+	for _, verdict := range previous {
+		if present[verdict.Reviewer] {
+			continue
 		}
-		for _, doc := range old[verdicts[i].Reviewer] {
-			if doc.Stale || inRound[doc.Path] || have[doc.Path] {
-				continue
-			}
-			carried = append(carried, doc)
+		carried := carryDocs(nil, verdict.Docs, inRound)
+		if len(carried) == 0 {
+			continue
 		}
-		verdicts[i].Docs = append(verdicts[i].Docs, carried...)
+		verdicts = append(verdicts, Verdict{
+			Reviewer: verdict.Reviewer,
+			Approved: verdict.Approved,
+			Docs:     carried,
+		})
 	}
 	return verdicts
+}
+
+// carryDocs returns the previous doc verdicts the round did not already cover
+// and the fix did not make stale.
+func carryDocs(current, previous []DocVerdict, inRound map[string]bool) []DocVerdict {
+	have := make(map[string]bool, len(current))
+	for _, doc := range current {
+		have[doc.Path] = true
+	}
+	carried := make([]DocVerdict, 0, len(previous))
+	for _, doc := range previous {
+		if doc.Stale || inRound[doc.Path] || have[doc.Path] {
+			continue
+		}
+		carried = append(carried, doc)
+	}
+	return carried
 }
 
 // finalDocsPass runs the round's one docs-only review. It owns the doc judgment

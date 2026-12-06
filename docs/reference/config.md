@@ -581,9 +581,9 @@ and then passes writes a `final` checkpoint under the last phase, with task `0`.
 After verify passes, each final reviewer gets the diff packet for the change since the run base, every phase handoff,
 the proposal, the design, the final verify summary, and the review context. The final review is not skipped for a diff
 that only touches tests and docs. Any blocking `## Bad` issue starts a fix round: the final worker gets the reviewers'
-intent, good notes, and issues plus every handoff, verify runs again, and the reviewers check the new whole-change
-packet. An approved review carries no `## Bad` section. A reviewer that edits the worktree is reset and stops the run.
-Each round writes its own packet and saves the prompt beside the verdict; see
+intent, good notes, and issues plus every handoff, verify runs again, and the reviewers check the new whole-change packet.
+An approved review carries no `## Bad` section. A reviewer that edits the worktree is reset and stops the run. Each round
+writes its own packet and saves the prompt beside the verdict; see
 [reviewer prompts](../concepts/orchestrated-runs.md#reviewer-prompts) for the layout.
 
 From the second round, the gate diffs from the tree the last review judged and writes a `final-r<k>-fix` packet. The
@@ -605,9 +605,9 @@ follow-up round the docs pass re-judges only the docs the fix touched and carrie
 
 A profile can set `final.verify`, `final.worker`, `final.reviewers`, `final.docs_pass`, `final.max_rounds`,
 `final.blocking_after`, `final.late_blocking`, `final.effort`, and `final.ship`; keys it omits keep their plain value.
-The run saves the final worker, the final reviewers, the final gate config, effort, the blocking rules, the ship recipe,
-and the gate stage. A resume keeps them even when config changed, continues at the saved stage with the failed output or
-issues, and gets a fresh fix budget without repeating the last handoff or a phase.
+The run saves the final worker, the final reviewers, the final gate config, effort, the blocking rules, the ship
+recipe, and the gate stage. A resume keeps them even when config changed, continues at the saved stage with the failed
+output or issues, and gets a fresh fix budget without repeating the last handoff or a phase.
 
 `final.ship` applies after an approved run ends. It is an ordered recipe. `ask` opens the landing screen and must be the
 only step. `sign` replays the branch with signed commits and comes first. `merge` fast-forwards the base branch in the

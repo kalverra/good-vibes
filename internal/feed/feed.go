@@ -663,7 +663,7 @@ func buildRun(cfg config.Config, project, slug string, view *runview.View) *Run 
 		Branch:         run.Branch,
 		Usage:          runWire,
 		Resume:         fmt.Sprintf("good-vibes implement %s --run %s", slug, run.ID),
-		AcceptFindings: acceptFindingsCommand(slug, run, view.Final),
+		AcceptFindings: acceptFindingsCommand(slug, run),
 		Roles:          withRoleUsage(roles(cfg, run), view.Usage.Roles),
 		Lanes:          buildLanes(cfg, run, view),
 		Forecast:       forecastFromView(view.Forecast),
@@ -690,14 +690,8 @@ func buildRun(cfg config.Config, project, slug string, view *runview.View) *Run 
 // acceptFindingsCommand names the command that accepts a spent final gate's
 // open findings as follow-ups. It is empty unless the run stopped with the
 // final review budget spent and findings still open.
-func acceptFindingsCommand(slug string, run *orchestrate.Run, final *runview.FinalGate) string {
-	if run == nil || run.Status != orchestrate.Stopped || run.Gate == nil || final == nil {
-		return ""
-	}
-	if run.Gate.Stage == orchestrate.GateStageApproved || len(run.Gate.Findings) == 0 {
-		return ""
-	}
-	if run.Gate.Round <= final.MaxRounds {
+func acceptFindingsCommand(slug string, run *orchestrate.Run) string {
+	if run == nil || run.Status != orchestrate.Stopped || !run.CanAcceptFindings() {
 		return ""
 	}
 	return fmt.Sprintf("good-vibes implement %s --run %s --accept-findings", slug, run.ID)

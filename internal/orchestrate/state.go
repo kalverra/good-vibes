@@ -735,6 +735,10 @@ type GateState struct {
 	// FollowUps are findings the gate deferred, or the open findings a person
 	// accepted on a spent budget. The close-out lists them.
 	FollowUps []GateFinding `json:"follow_ups,omitempty"`
+	// BudgetSpent records a stop for a spent final review budget with open
+	// findings. Only that stop may accept its findings as follow-ups; a failed
+	// verify or an interrupted fix leaves the field false.
+	BudgetSpent bool `json:"budget_spent,omitempty"`
 	// Reviewed is the tree id of the worktree the last review round judged.
 	// A later round diffs from it, so it reads only the fix.
 	Reviewed string `json:"reviewed,omitempty"`
@@ -759,6 +763,15 @@ type DocCheck struct {
 	Path    string   `json:"path"`
 	Updated bool     `json:"updated,omitempty"`
 	Reasons []string `json:"reasons,omitempty"`
+}
+
+// CanAcceptFindings reports whether the final gate stopped because its review
+// budget was spent with open findings. It is the one rule behind the accept
+// remedy: a verify failure, an interrupted fix, or an approved gate does not
+// qualify.
+func (r *Run) CanAcceptFindings() bool {
+	return r != nil && r.Gate != nil && r.Gate.BudgetSpent &&
+		len(r.Gate.Findings) > 0 && r.Gate.Stage != GateStageApproved
 }
 
 // nextReviewRound records a final review rejection.

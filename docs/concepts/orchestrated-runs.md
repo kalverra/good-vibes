@@ -121,13 +121,13 @@ first prompt only. A final reviewer and the docs pass split their prompts: role 
 and the review standards form run-constant **system text**, while each round's turn carries the proposal, design, docs
 map, packet paths, verify line, and findings. A follow-up round's turn also carries the previous findings, their verdict
 files, and the fix packet. The system text is byte-identical for every turn of one agent, so it stays in the harness's
-cached prefix. Claude reads it from `--append-system-prompt` with `--exclude-dynamic-system-prompt-sections`; a harness
-without a system-prompt flag gets it prepended to a fresh conversation's first prompt. The packet holds `index.md`,
-`source.diff`, `generated.diff` when a file is generated, and one whole patch per source file. Each verdict and its
-prompt are saved beside the packet. A reviewer's conversation continues only while its adapter still holds the saved
-session. A hosted agent that was lost, or a saved token from another live agent, clears the token and sends the full
-prompt, so a fresh conversation always gets the documents it missed. The runner also restarts an agent whose system text
-changed. [Reviewer standards and prompts](../reference/config.md#reviewer-standards-and-prompts) owns the template
+cached prefix. Claude reads it from its --append-system-prompt and --exclude-dynamic-system-prompt-sections flags; a
+harness without a system-prompt flag gets it prepended to a fresh conversation's first prompt. The packet holds
+`index.md`, `source.diff`, `generated.diff` when a file is generated, and one whole patch per source file. Each verdict
+and its prompt are saved beside the packet. A reviewer's conversation continues only while its adapter still holds the
+saved session. A hosted agent that was lost, or a saved token from another live agent, clears the token and sends the
+full prompt, so a fresh conversation always gets the documents it missed. The runner also restarts an agent whose system
+text changed. [Reviewer standards and prompts](../reference/config.md#reviewer-standards-and-prompts) owns the template
 fields and overrides.
 
 ## Review verdicts
@@ -202,7 +202,7 @@ The first review round reads the whole change. After it, the gate saves the tree
 later round gets those findings and verdict files plus a `final-r<k>-fix` packet from the saved tree to the current
 tree. It confirms each finding is fixed, reviews the fix in full, and raises a new issue in code the fix does not touch
 only when that issue is a Correctness bug; the full-change packet stays beside it for reference. The final reviewers ask
-the harness for `implement.final.effort` (default `high`), which Claude maps to `--effort`. Other harnesses ignore it.
+the harness for `implement.final.effort` (default `high`), which Claude maps to --effort. Other harnesses ignore it.
 When the change has a `high` pair rating and `implement.final.worker` is unset, the gate's worker is suggested from the
 first phase's first reviewer, and the start screen marks it `suggested · high-rated change`; a risk `final.worker`
 overlay or a person's edit wins.

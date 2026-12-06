@@ -1908,6 +1908,58 @@ reviewer: docs:fake
 	assert.Contains(t, summary, "the docs pass read it. (docs:fake)")
 }
 
+// TestRunFinalFollowUpCarriesDocsWhenPassSkips checks that a follow-up round
+// whose fix touches no doc or covered code keeps the previous docs pass
+// verdict. The docs pass is skipped, but its last judgment still reaches the
+// gate's doc record instead of becoming "not judged".
+func TestRunFinalFollowUpCarriesDocsWhenPassSkips(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	commitWorkDoc(t, dir)
+	cfg.Implement.ReviewCadence = config.CadenceChange
+	cfg.Implement.Final.Reviewers = []string{"fake"}
+	cfg.Implement.Final.DocsPass = true
+	cfg.Implement.Final.MaxRounds = 3
+	fake := &fakeHarness{skipWorkWrite: true}
+	fake.onReviewer = func(_ *fakeHarness, path string) error {
+		switch {
+		case strings.HasSuffix(path, "final-docs-r1.md"):
+			return writeDocsPassVerdict(path,
+				"docs/concepts/work.md — still true: the worker writes work.txt.")
+		case strings.Contains(path, "final-review-"):
+			if finalReviewRound(path) == 1 {
+				return writeVerdict(path, "changes",
+					"- [Correctness] other.txt:1 — the second file is empty. Fix: write it.")
+			}
+			return writeVerdict(path, "approve", "")
+		}
+		return nil
+	}
+	fake.onWorker = func(_ *fakeHarness, req harness.Request) error {
+		switch req.Step.Kind {
+		case orchestrate.StepTask:
+			if err := fsx.WriteFile(filepath.Join(req.Dir, "work.txt"), []byte("worker\n")); err != nil {
+				return err
+			}
+			return fsx.WriteFile(filepath.Join(req.Dir, "other.txt"), []byte("other\n"))
+		case orchestrate.StepFinalFix:
+			return fsx.WriteFile(filepath.Join(req.Dir, "other.txt"), []byte("fixed other\n"))
+		}
+		return nil
+	}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	require.Equal(t, orchestrate.Done, run.Status)
+
+	assert.Empty(t, finalPrompt(fake, "final-docs-r2.md").Prompt,
+		"the docs pass is skipped when the fix touches no doc or covered code")
+	require.Len(t, run.Gate.Checked, 1)
+	assert.Equal(t, "docs/concepts/work.md", run.Gate.Checked[0].Path)
+	assert.ElementsMatch(t, []string{"the worker writes work.txt. (docs:fake)"},
+		run.Gate.Checked[0].Reasons, "the untouched doc keeps its previous verdict")
+}
+
 // apiDoc renders a living doc that covers api.txt.
 func apiDoc(body string) string {
 	return fmt.Sprintf(`---

@@ -12,6 +12,7 @@ import (
 
 	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/config"
+	"github.com/kalverra/good-vibes/internal/fsx"
 	"github.com/kalverra/good-vibes/internal/harness"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
 )
@@ -142,6 +143,7 @@ func TestRunAcceptFindingsApprovesWithoutReview(t *testing.T) {
 	require.ErrorIs(t, err, orchestrate.ErrStopped, output)
 	require.NotNil(t, run.Gate)
 	require.Len(t, run.Gate.Findings, 2)
+	assert.True(t, run.Gate.BudgetSpent, "the spent stop is saved for the accept predicate")
 	assert.Contains(t, run.StopReason, "--accept-findings")
 	assert.Contains(t, run.StopReason, "name the constant")
 	assert.Contains(t, run.StopReason, "split the seam")
@@ -177,6 +179,66 @@ func TestRunAcceptFindingsApprovesWithoutReview(t *testing.T) {
 	assert.Contains(t, summary, "- Follow-ups:")
 	assert.Contains(t, summary, "name the constant")
 	assert.Contains(t, summary, "split the seam")
+}
+
+// TestRunAcceptFindingsRefusesAVerifyFailure checks that the accept remedy
+// belongs only to a spent review budget. A run stopped on a failed final verify
+// still holds the last review's findings, but accepting them would approve
+// unverified code, so the flag is refused.
+func TestRunAcceptFindingsRefusesAVerifyFailure(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProjectWithDesign(t, runOnePhaseDesign)
+	cfg.Implement.Final.Reviewers = []string{"fake"}
+	cfg.Implement.Final.DocsPass = false
+	cfg.Implement.Final.MaxRounds = 5
+	cfg.Implement.Final.Verify = gateConfig("test ! -f fail-now")
+	cfg.Implement.Final.Verify.MaxFails = 0
+	fake := &fakeHarness{
+		onReviewer: finalVerdictRound(map[int]string{
+			1: "- [Correctness] work.txt:1 — the fix is incomplete. Fix: write it again.",
+		}),
+		onWorker: func(_ *fakeHarness, req harness.Request) error {
+			if req.Step.Kind == orchestrate.StepFinalFix {
+				return fsx.WriteFile(filepath.Join(req.Dir, "fail-now"), []byte("fail\n"))
+			}
+			return nil
+		},
+	}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.ErrorIs(t, err, orchestrate.ErrStopped, output)
+	require.NotNil(t, run.Gate)
+	require.NotEmpty(t, run.Gate.Findings, "the last review's findings are still saved")
+	assert.False(t, run.Gate.BudgetSpent, "a failed verify is not a spent review budget")
+	assert.NotEqual(t, orchestrate.GateStageApproved, run.Gate.Stage)
+
+	resume, err := orchestrate.LoadResume(dir, cfg, runSlug, run.ID, 0, 0)
+	require.NoError(t, err)
+	plan := resume.Plan
+	plan.AcceptFindings = true
+	resuming := &fakeHarness{}
+	var resumedOut strings.Builder
+	resumed, err := orchestrate.Start(context.Background(), orchestrate.Options{
+		ProjectDir: dir,
+		Config:     cfg,
+		Slug:       runSlug,
+		Mode:       "careful",
+		Plan:       &plan,
+		Harness: func(string, harness.Options) (harness.Adapter, error) {
+			return resuming, nil
+		},
+		Now:    func() time.Time { return fixedNow },
+		Stdout: &resumedOut,
+		Stderr: &resumedOut,
+	})
+	require.ErrorIs(t, err, orchestrate.ErrStopped, resumedOut.String())
+	require.Contains(t, resumedOut.String(), "--accept-findings", "the stop names the refused flag")
+	require.NotNil(t, resumed)
+	require.NotNil(t, resumed.Gate)
+	assert.NotEqual(t, orchestrate.GateStageApproved, resumed.Gate.Stage, "the gate stays open")
+	assert.NotEmpty(t, resumed.Gate.Findings, "the findings stay open")
+	assert.Empty(t, resumed.Gate.FollowUps, "a refused accept moves nothing to follow-ups")
+	assert.Zero(t, countFinalReviews(resuming), "the refused flag still runs no reviewer turn")
 }
 
 // TestRunFinalLateBlockingUsesSavedSetting checks that a resume keeps the

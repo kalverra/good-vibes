@@ -49,6 +49,7 @@ type spareSpec struct {
 	harness     string
 	model       string
 	system      string
+	effort      string
 	permissions harness.Permissions
 	bin         string
 	args        []string
@@ -60,6 +61,7 @@ func (s spareSpec) equal(other spareSpec) bool {
 	return s.harness == other.harness &&
 		s.model == other.model &&
 		s.system == other.system &&
+		s.effort == other.effort &&
 		s.permissions == other.permissions &&
 		s.bin == other.bin &&
 		slices.Equal(s.args, other.args) &&
@@ -77,6 +79,7 @@ func specFor(
 		Dir:         req.Dir,
 		Model:       req.Model,
 		System:      req.System,
+		Effort:      req.Effort,
 		SessionPin:  pin,
 		Permissions: req.Permissions,
 		Role:        req.Role,
@@ -88,6 +91,7 @@ func specFor(
 		harness:     inner.Name(),
 		model:       req.Model,
 		system:      req.System,
+		effort:      req.Effort,
 		permissions: req.Permissions,
 		bin:         command.Bin,
 		args:        slices.Clone(command.Args),
@@ -402,6 +406,7 @@ func (a *roleAdapter) adopt(ctx context.Context, spare *warmSpare, req harness.R
 	a.pin = spare.pin
 	a.model = req.Model
 	a.system = req.System
+	a.effort = req.Effort
 	a.ledgerID = ""
 	a.counted = nil
 	if warmer, ok := a.runner.host.(warmHost); ok {

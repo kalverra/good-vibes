@@ -485,6 +485,36 @@ func newCoreRunnerBuilder(
 	return runner
 }
 
+// TestCoreStartPassesFinalEffortAndRestartsOnChange pins that a hosted final
+// reviewer starts with the request's effort, and a later turn at a different
+// effort replaces the agent instead of reusing its conversation.
+func TestCoreStartPassesFinalEffortAndRestartsOnChange(t *testing.T) {
+	t.Parallel()
+	fake := newFakeHC()
+	runner := newCoreRunner(t, fake)
+	inner, err := harness.Lookup("claude", harness.Options{})
+	require.NoError(t, err)
+	adapter, err := runner.Wrap(inner, "final-reviewer-1")
+	require.NoError(t, err)
+
+	first, err := adapter.Run(context.Background(), harness.Request{
+		Dir: runner.worktree, Prompt: "review", Effort: "high",
+	})
+	require.NoError(t, err)
+	require.NotEmpty(t, first.Session)
+	run := fake.callsMatching("run")
+	require.Len(t, run, 1)
+	assert.Equal(t, "high", flagValue(run[0], "--effort"))
+
+	_, err = adapter.Run(context.Background(), harness.Request{
+		Dir: runner.worktree, Prompt: "review again", Session: first.Session, Effort: "max",
+	})
+	require.NoError(t, err)
+	run = fake.callsMatching("run")
+	require.Len(t, run, 2, "a changed effort restarts the agent")
+	assert.Equal(t, "max", flagValue(run[1], "--effort"))
+}
+
 // TestRoleAdapterResumesOnlyItsLiveAgent pins the hosted probe rule: a saved
 // token continues only while the role's agent is live and holds it.
 func TestRoleAdapterResumesOnlyItsLiveAgent(t *testing.T) {

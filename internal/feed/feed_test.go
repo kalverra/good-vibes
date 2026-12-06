@@ -288,8 +288,9 @@ func TestBuildFinalGateAcceptFindings(t *testing.T) {
 		MaxRounds: 2,
 	}
 	run.Gate = &orchestrate.GateState{
-		Stage: orchestrate.GateStageFix,
-		Round: 3,
+		Stage:       orchestrate.GateStageFix,
+		Round:       3,
+		BudgetSpent: true,
 		Findings: []orchestrate.GateFinding{
 			{Category: "Naming/Comments", Text: "- [Naming/Comments] name it"},
 		},
@@ -306,13 +307,13 @@ func TestBuildFinalGateAcceptFindings(t *testing.T) {
 		entry.Run.AcceptFindings)
 
 	// A budget that is not spent, or a gate that approved, offers no accept.
-	run.Gate.Round = 2
+	run.Gate.BudgetSpent = false
 	require.NoError(t, store.Save(run))
 	document, err = feed.Build(cfg, root, "running-change")
 	require.NoError(t, err)
 	assert.Empty(t, document.Changes[0].Run.AcceptFindings)
 
-	run.Gate.Round = 3
+	run.Gate.BudgetSpent = true
 	run.Gate.Stage = orchestrate.GateStageApproved
 	require.NoError(t, store.Save(run))
 	document, err = feed.Build(cfg, root, "running-change")

@@ -366,3 +366,7 @@ TUI tests cover only in part)
       gate row with its reason. Have `good-vibes design <slug>` print the suggested review plan after the TODO
       validates, and add one line to the `gv-design` skill template asking the planner to read it before settling
       phases.
+
+## Reviews
+
+- [x] Final review: claude@claude-opus-5-5

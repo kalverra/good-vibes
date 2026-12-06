@@ -133,7 +133,11 @@ one `good-vibes docs impact` pass in a session.
 ## Harness adapters
 
 `internal/harness` hides how a harness takes a prompt. An adapter receives the project directory, the prompt, the mode,
-a model, a session id, the permission level, and the terminal streams. It blocks until the session ends.
+a model, a session id, the permission level, run-constant system text, a reasoning effort, and the terminal streams,
+then blocks until the session ends. Claude passes the system text as --append-system-prompt with
+--exclude-dynamic-system-prompt-sections, and the effort as --effort. OpenCode, Antigravity, and generic prepend the
+system text to a fresh session's first prompt and ignore effort. [Orchestrated runs](orchestrated-runs.md) owns the
+system-text rules.
 
 The default `implement` flow uses interactive mode: Claude Code runs `claude <prompt>` and the terminal stays attached.
 Batch mode runs one turn and exits, which is what orchestrated runs need. `claude -p` is print mode; the default flow
