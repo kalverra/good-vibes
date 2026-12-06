@@ -243,6 +243,18 @@ auto_fix = true
 # run = "go test -race ./..."
 # paths = ["**/*.go", "go.mod"]
 
+# The review cadence a new run suggests per phase. A phase starts from its
+# risk's entry, and high complexity raises it one step. A person's edit on the
+# start screen, an implement.risk entry, and an explicit implement.review_cadence
+# all win over the suggestion.
+[implement.suggest]
+# Cadence per phase risk. low, medium, and high are the risk levels; change,
+# phase, and task are the cadences.
+cadence = { low = "change", medium = "phase", high = "phase" }
+# Above this many phases left at change, the highest-rated ones move to phase so
+# only this many defer to the final gate. Zero turns the cap off.
+defer_limit = 2
+
 # The final gate runs once after the last phase's handoff. Empty verify commands
 # and no reviewers turn it off.
 [implement.final]
@@ -538,6 +550,7 @@ own_map = true
 # implement.rating_pairs.<level> | | Maps `low`, `medium`, or `high` to the name of a pair in `implement.pairs`
 # implement.complexity.<level>.* | | Round-budget overrides for `low`, `medium`, or `high` complexity: `max_rounds`
 # implement.risk.<level>.* | | Cadence and final-gate overrides for `low`, `medium`, or `high` risk: `review_cadence` and `final.*`
+# implement.suggest.cadence.<level> | `change` for low, `phase` for medium and high | Suggested review cadence for a phase at that risk: `change`, `phase`, or `task`
 # docgen:keys-end
 
 # The configuration reference's prose lives here, so docs/reference/config.md

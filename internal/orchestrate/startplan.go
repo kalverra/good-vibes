@@ -24,12 +24,17 @@ const (
 // StartInput is everything a new run's setup reads. PlanStart reads only the
 // run store the caller supplies; it never discovers or loads config.
 type StartInput struct {
-	Config            config.Config            // merged, with the run's profile applied
-	Profiles          map[string]config.Config // each named profile, merged; nil when not loaded
-	Brief             *implement.Brief         // nil when flags pin the lineup for every phase
-	ExplicitProfile   bool                     // --profile was passed
-	ExplicitMaxRounds bool                     // --max-rounds was passed
-	PairFlag          string                   // --pair
+	Config   config.Config            // merged, with the run's profile applied
+	Profiles map[string]config.Config // each named profile, merged; nil when not loaded
+	Brief    *implement.Brief         // nil when flags pin the lineup for every phase
+	// Origins and ProfileOrigins say where each config value came from, so a
+	// cadence can tell an explicit review_cadence from the embedded default.
+	// Nil treats a set review_cadence as explicit.
+	Origins           map[string]config.Origin
+	ProfileOrigins    map[string]map[string]config.Origin
+	ExplicitProfile   bool   // --profile was passed
+	ExplicitMaxRounds bool   // --max-rounds was passed
+	PairFlag          string // --pair
 	// Store supplies the lineups a person used. Nil skips history.
 	Store *Store
 	// Machine is what this computer can run, so history never offers a lineup
@@ -65,8 +70,10 @@ type StartChoice struct {
 	// start screen and --print.
 	ChecksFrom   string
 	cfg          config.Config // plans the final gate for an edited roster
-	adopted      bool          // the project has a good-vibes.toml
-	canPlanFinal bool          // true when PlanStart populated cfg for StyleOrchestrated
+	origins      map[string]config.Origin
+	brief        *implement.Brief // the phases and ratings a cadence suggestion reads
+	adopted      bool             // the project has a good-vibes.toml
+	canPlanFinal bool             // true when PlanStart populated cfg for StyleOrchestrated
 }
 
 // gateProblem reports why this choice would be refused for having no project
@@ -99,7 +106,89 @@ func (c StartChoice) PlanFinal(roster []PhaseLineup) (*FinalLineup, error) {
 // FillRoster returns one lineup per phase for this choice, keeping any
 // prefilled entry and filling missing phases from Roles.
 func (c StartChoice) FillRoster(phases []change.Phase) []PhaseLineup {
-	return FillRoster(c.Roster, c.Roles, phases)
+	roster := FillRoster(c.Roster, c.Roles, phases)
+	plan := cadencePlanFor(c.cfg, c.origins, c.brief)
+	for i, phase := range phases {
+		if _, prefilled := FindLineup(c.Roster, phase.Number); prefilled {
+			continue
+		}
+		applyCadenceChoice(&roster[i], plan[phase.Number])
+	}
+	return roster
+}
+
+// cadencePlanFor resolves the cadence and its source for every phase of a
+// brief. Risk entries win over an explicit review_cadence, which wins over the
+// suggestion. A nil brief has no phases to plan.
+func cadencePlanFor(
+	cfg config.Config,
+	origins map[string]config.Origin,
+	brief *implement.Brief,
+) map[int]cadenceChoice {
+	if brief == nil {
+		return nil
+	}
+	configured, explicit := cadenceFromConfig(cfg, origins)
+	suggestions := make(map[int]CadenceSuggestion, len(brief.Phases))
+	if !explicit {
+		for _, suggestion := range SuggestCadence(cfg.Implement.Suggest, brief.Ratings, brief.Phases) {
+			suggestions[suggestion.Phase] = suggestion
+		}
+	}
+	out := make(map[int]cadenceChoice, len(brief.Phases))
+	for _, phase := range brief.Phases {
+		if entry, ok := lookupRisk(cfg, phase.Risk); ok && entry.ReviewCadence != "" {
+			out[phase.Number] = cadenceChoice{Cadence: entry.ReviewCadence, Source: "risk"}
+			continue
+		}
+		if explicit {
+			out[phase.Number] = cadenceChoice{Cadence: configured, Source: "config"}
+			continue
+		}
+		if suggestion, ok := suggestions[phase.Number]; ok {
+			out[phase.Number] = cadenceChoice{
+				Cadence: suggestion.Cadence,
+				Source:  "suggested",
+				Reason:  suggestion.Reason,
+			}
+		}
+	}
+	return out
+}
+
+// cadenceChoice is one phase's resolved cadence and why it was chosen.
+type cadenceChoice struct {
+	Cadence string
+	Source  string
+	Reason  string
+}
+
+// cadenceFromConfig returns implement.review_cadence when a config layer set
+// it above the embedded defaults. A nil origin map treats a non-empty value as
+// explicit, which keeps a directly built config working in tests.
+func cadenceFromConfig(cfg config.Config, origins map[string]config.Origin) (string, bool) {
+	if cfg.Implement.ReviewCadence == "" {
+		return "", false
+	}
+	if origins == nil {
+		return cfg.Implement.ReviewCadence, true
+	}
+	origin, ok := origins["implement.review_cadence"]
+	if !ok || origin.Layer == config.LayerDefault {
+		return "", false
+	}
+	return cfg.Implement.ReviewCadence, true
+}
+
+// applyCadenceChoice writes a resolved cadence onto one lineup, leaving the
+// lineup alone when no source applies.
+func applyCadenceChoice(lineup *PhaseLineup, choice cadenceChoice) {
+	if choice.Cadence == "" {
+		return
+	}
+	lineup.Cadence = choice.Cadence
+	lineup.CadenceSource = choice.Source
+	lineup.CadenceReason = choice.Reason
 }
 
 // FillRoster returns one lineup per phase, keeping any prefilled entry (with
@@ -225,7 +314,7 @@ func PlanStart(in StartInput) (StartPlan, error) {
 	}
 	pairIndexes := make([]int, 0, len(pairs))
 	for _, pair := range pairs {
-		roster, pairRoles, pairCfg := buildPairRoster(cfg, roles, in.Brief, in.ExplicitMaxRounds, *pair)
+		roster, pairRoles, pairCfg := buildPairRoster(cfg, in.Origins, roles, in.Brief, in.ExplicitMaxRounds, *pair)
 		pairChoice := StartChoice{
 			Style:        StyleOrchestrated,
 			Label:        pairChoiceLabel(*pair),
@@ -236,6 +325,8 @@ func PlanStart(in StartInput) (StartPlan, error) {
 			Pair:         pair,
 			PairRating:   rating,
 			cfg:          pairCfg,
+			origins:      in.Origins,
+			brief:        in.Brief,
 			adopted:      in.Adopted,
 			canPlanFinal: true,
 		}
@@ -256,6 +347,8 @@ func PlanStart(in StartInput) (StartPlan, error) {
 		Teams:        cfg.Implement.Teams,
 		PairRating:   rating,
 		cfg:          cfg,
+		origins:      in.Origins,
+		brief:        in.Brief,
 		adopted:      in.Adopted,
 		canPlanFinal: true,
 	}
@@ -278,13 +371,17 @@ func PlanStart(in StartInput) (StartPlan, error) {
 			Teams:        pCfg.Implement.Teams,
 			PairRating:   rating,
 			cfg:          pCfg,
+			origins:      in.ProfileOrigins[name],
+			brief:        in.Brief,
 			adopted:      in.Adopted,
 			canPlanFinal: true,
 		}
 		if pair := profilePairs[name]; pair != nil {
 			// Picking a profile behaves like --profile <name>, so its choice
 			// applies the profile's pair to every phase.
-			roster, pPairRoles, pairCfg := buildPairRoster(pCfg, pRoles, in.Brief, in.ExplicitMaxRounds, *pair)
+			roster, pPairRoles, pairCfg := buildPairRoster(
+				pCfg, in.ProfileOrigins[name], pRoles, in.Brief, in.ExplicitMaxRounds, *pair,
+			)
 			pChoice.Roster = roster
 			pChoice.Roles = pPairRoles
 			pChoice.FinalConfig = cloneFinalConfigPtr(pairCfg.Implement.Final)
@@ -329,14 +426,16 @@ type StartFlags struct {
 
 // StartRequest is everything PrepareStart reads to plan a new run.
 type StartRequest struct {
-	Config    config.Config            // merged, with the run's profile applied
-	Changes   *change.Store            // where the change's proposal and design live
-	Slug      string                   // the change to implement
-	Profiles  map[string]config.Config // each named profile, merged; nil when not loaded
-	Flags     StartFlags
-	Runs      *Store // past runs for used lineups; nil skips history
-	Machine   Machine
-	AllowDone bool // --print plans a finished TODO from phase 1
+	Config         config.Config                       // merged, with the run's profile applied
+	Changes        *change.Store                       // where the change's proposal and design live
+	Slug           string                              // the change to implement
+	Profiles       map[string]config.Config            // each named profile, merged; nil when not loaded
+	Origins        map[string]config.Origin            // where the base config's values came from
+	ProfileOrigins map[string]map[string]config.Origin // where each profile's values came from
+	Flags          StartFlags
+	Runs           *Store // past runs for used lineups; nil skips history
+	Machine        Machine
+	AllowDone      bool // --print plans a finished TODO from phase 1
 	// Adopted is true when the project has a good-vibes.toml, which chooses the
 	// remedy a blocked choice shows.
 	Adopted bool
@@ -378,6 +477,8 @@ func PrepareStart(in StartRequest) (PreparedStart, error) {
 		Config:            in.Config,
 		Profiles:          in.Profiles,
 		Brief:             ratingBrief,
+		Origins:           in.Origins,
+		ProfileOrigins:    in.ProfileOrigins,
 		ExplicitProfile:   in.Flags.Profile,
 		ExplicitMaxRounds: in.Flags.MaxRounds,
 		PairFlag:          in.Flags.Pair,
@@ -480,6 +581,7 @@ func selectInitialChoice(
 // only the run roles change.
 func buildPairRoster(
 	cfg config.Config,
+	origins map[string]config.Origin,
 	baseRoles Roles,
 	brief *implement.Brief,
 	explicitMaxRounds bool,
@@ -492,14 +594,13 @@ func buildPairRoster(
 
 	var roster []PhaseLineup
 	if brief != nil {
+		plan := cadencePlanFor(cfg, origins, brief)
 		roster = make([]PhaseLineup, 0, len(brief.Phases))
 		for _, phase := range brief.Phases {
 			lineup := baseRoles.ForPhase(phase.Number, phase.Name)
 			lineup.Worker = pair.Worker
 			lineup.Reviewers = slices.Clone(pair.Reviewers)
-			if rEntry, ok := lookupRisk(cfg, phase.Risk); ok && rEntry.ReviewCadence != "" {
-				lineup.Cadence = rEntry.ReviewCadence
-			}
+			applyCadenceChoice(&lineup, plan[phase.Number])
 			roster = append(roster, lineup)
 		}
 		if cEntry, ok := lookupComplexity(cfg, brief.Ratings.Complexity); ok {

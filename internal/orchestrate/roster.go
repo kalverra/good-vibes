@@ -18,6 +18,12 @@ type PhaseLineup struct {
 	// Cadence is when this phase's reviewers run. An empty value uses the
 	// run's default cadence.
 	Cadence string `json:"cadence,omitempty"`
+	// CadenceSource says where Cadence came from: edit, risk, config, or
+	// suggested. Empty means the run's embedded default.
+	CadenceSource string `json:"cadence_source,omitempty"`
+	// CadenceReason explains a suggested cadence, such as "risk high,
+	// complexity high".
+	CadenceReason string `json:"cadence_reason,omitempty"`
 	// Profile is the profile that prefilled this phase's lineup. It is display
 	// data only; a run never reloads a profile from it.
 	Profile string `json:"profile,omitempty"`
@@ -276,7 +282,7 @@ func LineupSummary(lineup PhaseLineup, hasFinalReviewers bool) string {
 	parts := []string{"worker " + worker}
 	if lineup.Cadence == config.CadenceChange {
 		parts = append(parts, ReviewLabel(lineup.Cadence, hasFinalReviewers))
-		return strings.Join(parts, "; ")
+		return strings.Join(append(parts, cadenceNote(lineup)...), "; ")
 	}
 	if len(lineup.Reviewers) == 0 {
 		parts = append(parts, "reviewers none")
@@ -291,5 +297,14 @@ func LineupSummary(lineup PhaseLineup, hasFinalReviewers bool) string {
 	case config.CadencePhase, config.CadenceTask:
 		parts = append(parts, CadenceLabel(lineup.Cadence))
 	}
-	return strings.Join(parts, "; ")
+	return strings.Join(append(parts, cadenceNote(lineup)...), "; ")
+}
+
+// cadenceNote words a suggested cadence for print, status, and the start
+// screen. Every other source keeps the plain review label.
+func cadenceNote(lineup PhaseLineup) []string {
+	if lineup.CadenceSource != "suggested" || lineup.CadenceReason == "" {
+		return nil
+	}
+	return []string{"suggested · " + lineup.CadenceReason}
 }

@@ -133,6 +133,11 @@ type Phase struct {
 	Lane *Lane
 	// Cadence is when this phase's reviewers run: change, phase, or task.
 	Cadence string
+	// CadenceSource is where Cadence came from: edit, risk, config, or
+	// suggested. Empty means the run's embedded default.
+	CadenceSource string
+	// CadenceReason explains a suggested cadence.
+	CadenceReason string
 	// Complexity is the phase's own complexity rating, empty when unrated.
 	Complexity change.Level
 	// ComplexityReason is the text after the phase's complexity level.
@@ -522,7 +527,7 @@ func (v *View) fill(
 		}
 		entry.TasksTotal = len(phase.Tasks)
 		entry.Usage = v.usage(orchestrate.PhaseScope(phase.Number))
-		entry.Cadence = policy.PhaseCadence(savedRoster(v.Run), phase.Number)
+		entry.Cadence, entry.CadenceSource, entry.CadenceReason = savedCadence(v.Run, policy, phase.Number)
 		entry.Complexity = phase.Complexity
 		entry.ComplexityReason = phase.ComplexityReason
 		entry.Risk = phase.Risk
@@ -542,12 +547,15 @@ func (v *View) fill(
 		if hasPhase(v.Phases, lane.Phase) {
 			continue
 		}
+		cadence, source, reason := savedCadence(v.Run, policy, lane.Phase)
 		entry := Phase{
-			Number:  lane.Phase,
-			Name:    lane.PhaseName,
-			Tasks:   []Task{},
-			Usage:   v.usage(orchestrate.PhaseScope(lane.Phase)),
-			Cadence: policy.PhaseCadence(savedRoster(v.Run), lane.Phase),
+			Number:        lane.Phase,
+			Name:          lane.PhaseName,
+			Tasks:         []Task{},
+			Usage:         v.usage(orchestrate.PhaseScope(lane.Phase)),
+			Cadence:       cadence,
+			CadenceSource: source,
+			CadenceReason: reason,
 		}
 		if v.Run != nil {
 			entry.Review = reviews.phaseReview(lane.Phase, nil)
@@ -891,6 +899,20 @@ func savedRoster(run *orchestrate.Run) []orchestrate.PhaseLineup {
 		return nil
 	}
 	return run.Roster
+}
+
+// savedCadence returns a phase's cadence and where it came from. A phase with
+// no saved roster entry uses the run-wide cadence and no source.
+func savedCadence(
+	run *orchestrate.Run,
+	policy orchestrate.Policy,
+	phase int,
+) (cadence, source, reason string) {
+	if lineup, ok := orchestrate.FindLineup(savedRoster(run), phase); ok {
+		return policy.PhaseCadence(savedRoster(run), phase),
+			lineup.CadenceSource, lineup.CadenceReason
+	}
+	return policy.PhaseCadence(savedRoster(run), phase), "", ""
 }
 
 // forecastOf copies a run's saved conflict forecast. A clean forecast and an

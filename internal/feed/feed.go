@@ -78,6 +78,11 @@ type Phase struct {
 	CostPerTask *float64 `json:"cost_per_task,omitempty"`
 	// Cadence is when this phase's reviewers run: change, phase, or task.
 	Cadence string `json:"cadence,omitempty"`
+	// CadenceSource is where Cadence came from: edit, risk, config, or
+	// suggested. Empty means the run's embedded default.
+	CadenceSource string `json:"cadence_source,omitempty"`
+	// CadenceReason explains a suggested cadence.
+	CadenceReason string `json:"cadence_reason,omitempty"`
 	// Complexity is the phase's own complexity rating, empty when unrated.
 	Complexity string `json:"complexity,omitempty"`
 	// ComplexityReason is the text after the phase's complexity level.
@@ -549,6 +554,8 @@ func phases(cfg config.Config, view *runview.View) []Phase {
 			TasksTotal:       phase.TasksTotal,
 			State:            string(phase.State),
 			Cadence:          phase.Cadence,
+			CadenceSource:    phase.CadenceSource,
+			CadenceReason:    phase.CadenceReason,
 			Complexity:       string(phase.Complexity),
 			ComplexityReason: phase.ComplexityReason,
 			Risk:             string(phase.Risk),

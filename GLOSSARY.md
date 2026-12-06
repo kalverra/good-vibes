@@ -483,6 +483,14 @@ Where a run reviews, from the roster and the final gate: which phases review per
 final gate reviews. The start screen's `Review:` line says it in the same words as `status` and the feed:
 `final review`, `review per phase`, `review per task`, or `no review`.
 
+## Suggested cadence
+
+The review cadence a new run proposes from a phase's ratings. A phase starts from its risk's entry in
+`implement.suggest.cadence`, high complexity raises it one step, and `implement.suggest.defer_limit` moves the
+highest-rated phases off `change` until only that many defer to the final gate. The start screen, `--print`, and
+`status` mark it `suggested · <reason>`. A person's edit, a risk entry, and an explicit `implement.review_cadence` all
+win over it.
+
 ## Reviews checklist
 
 The optional `## Reviews` section in `design.md`. The binary seeds, ticks, and resets its `Phase <N> review:` and

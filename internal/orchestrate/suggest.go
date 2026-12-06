@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/kalverra/good-vibes/internal/change"
+	"github.com/kalverra/good-vibes/internal/config"
 )
 
 // PairCandidate is one installed model a suggestion may rank. The catalog
@@ -40,6 +41,146 @@ const (
 	defaultWorkerTier = "mid"
 	reviewerTier      = "top"
 )
+
+// Default suggestion rule. It matches the embedded config, so a pure call with
+// a zero SuggestConfig still suggests the documented cadence.
+var defaultSuggestCadence = map[string]string{
+	string(change.LevelLow):    config.CadenceChange,
+	string(change.LevelMedium): config.CadencePhase,
+	string(change.LevelHigh):   config.CadencePhase,
+}
+
+// CadenceSuggestion is the review cadence a new run suggests for one phase.
+type CadenceSuggestion struct {
+	Phase   int
+	Cadence string // change, phase, or task
+	Reason  string // "risk high, complexity high"
+}
+
+// SuggestCadence proposes a review cadence per phase. A phase starts from its
+// risk's configured entry, high complexity raises it one step, and the defer
+// limit moves the highest-rated change-cadence phases to phase. It is pure and
+// never reads config or disk.
+func SuggestCadence(
+	rule config.SuggestConfig,
+	ratings change.Ratings,
+	phases []change.Phase,
+) []CadenceSuggestion {
+	if len(phases) == 0 {
+		return nil
+	}
+	cadences := rule.Cadence
+	if len(cadences) == 0 {
+		cadences = defaultSuggestCadence
+	}
+	deferLimit := rule.DeferLimit
+
+	out := make([]CadenceSuggestion, 0, len(phases))
+	for _, phase := range phases {
+		phaseRatings := effectiveRatings(ratings, phase)
+		cadence := cadenceForRisk(cadences, phaseRatings.Risk)
+		if phaseRatings.Complexity == change.LevelHigh {
+			cadence = raiseCadence(cadence)
+		}
+		out = append(out, CadenceSuggestion{
+			Phase:   phase.Number,
+			Cadence: cadence,
+			Reason:  ratingReason(phaseRatings),
+		})
+	}
+	if deferLimit <= 0 {
+		return out
+	}
+	applyDeferLimit(out, phases, deferLimit)
+	return out
+}
+
+// effectiveRatings fills each unrated phase axis from the change's rating, so
+// an unrated phase follows the change it belongs to.
+func effectiveRatings(changeRatings change.Ratings, phase change.Phase) change.Ratings {
+	out := phase.Ratings()
+	if out.Complexity == "" {
+		out.Complexity = changeRatings.Complexity
+	}
+	if out.Risk == "" {
+		out.Risk = changeRatings.Risk
+	}
+	return out
+}
+
+// cadenceForRisk reads the rule's entry for one risk level, defaulting to
+// change when the rule leaves it out.
+func cadenceForRisk(cadences map[string]string, risk change.Level) string {
+	switch cadence := cadences[string(risk)]; cadence {
+	case config.CadenceChange, config.CadencePhase, config.CadenceTask:
+		return cadence
+	default:
+		return config.CadenceChange
+	}
+}
+
+// raiseCadence moves one cadence a step toward more frequent review.
+func raiseCadence(cadence string) string {
+	switch cadence {
+	case config.CadenceChange:
+		return config.CadencePhase
+	case config.CadencePhase:
+		return config.CadenceTask
+	default:
+		return cadence
+	}
+}
+
+// ratingReason names the phase's effective ratings in the display order.
+func ratingReason(ratings change.Ratings) string {
+	parts := make([]string, 0, 2)
+	if ratings.Risk != "" {
+		parts = append(parts, "risk "+string(ratings.Risk))
+	}
+	if ratings.Complexity != "" {
+		parts = append(parts, "complexity "+string(ratings.Complexity))
+	}
+	return strings.Join(parts, ", ")
+}
+
+// applyDeferLimit moves the highest-rated change-cadence phases to phase until
+// only deferLimit remain. Phases compare by their higher rating, then by phase
+// order, so the result is stable.
+func applyDeferLimit(out []CadenceSuggestion, phases []change.Phase, deferLimit int) {
+	deferred := make([]int, 0, len(out))
+	byPhase := make(map[int]change.Phase, len(phases))
+	for _, phase := range phases {
+		byPhase[phase.Number] = phase
+	}
+	for i, suggestion := range out {
+		phase := byPhase[suggestion.Phase]
+		if suggestion.Cadence == config.CadenceChange &&
+			change.MaxLevel(phase.Complexity, phase.Risk).Rank() > 0 {
+			deferred = append(deferred, i)
+		}
+	}
+	excess := len(deferred) - deferLimit
+	if excess <= 0 {
+		return
+	}
+	slices.SortStableFunc(deferred, func(a, b int) int {
+		left, right := byPhase[out[a].Phase], byPhase[out[b].Phase]
+		leftRank := change.MaxLevel(left.Complexity, left.Risk).Rank()
+		rightRank := change.MaxLevel(right.Complexity, right.Risk).Rank()
+		if leftRank != rightRank {
+			return rightRank - leftRank
+		}
+		return out[a].Phase - out[b].Phase
+	})
+	for _, index := range deferred[:excess] {
+		out[index].Cadence = config.CadencePhase
+		out[index].Reason = fmt.Sprintf(
+			"%s; %d phases would defer to the final gate",
+			out[index].Reason,
+			deferLimit,
+		)
+	}
+}
 
 // SuggestPairs ranks installed models into up to three worker-and-reviewer
 // pairs for one rating. It is pure: the catalog supplies candidates and the

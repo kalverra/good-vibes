@@ -91,6 +91,13 @@ after every task is approved and before the handoff. `task` reviews after every 
 is reviewed again by the final review. Phase and task cadences skip the reviewer turn when the reviewed diff holds only
 tests and docs. Reviewer conversations last one task or one phase, per `reviewer_session`.
 
+A new run starts with a **suggested cadence** per phase, derived from the phase's ratings. A phase starts from its
+risk's `implement.suggest.cadence` entry, high complexity raises it one step, and `implement.suggest.defer_limit` moves
+the highest-rated phases off `change` until only that many defer to the final gate. The start screen shows the
+suggestion as `suggested · <reason>`, and `--print` and `status` print the same suffix. Three rules outrank it: a
+person's edit (`edit`), an `implement.risk.<level>.review_cadence` entry (`risk`), and an explicit
+`implement.review_cadence` in any config layer (`config`). A resume keeps the saved cadence and its source.
+
 ### The run environment
 
 Every check runs with one environment per lane: the binary's `PATH`, temp variables pointed at a folder beside the

@@ -388,6 +388,7 @@ func (c *command) prepareStart(
 	opens := !flags.print && !flags.noPick && (interactive || c.app.Preview != nil)
 	var profiles map[string]config.Config
 	var profileLoaded map[string]config.Loaded
+	profileOrigins := make(map[string]map[string]config.Origin, len(profileLoaded))
 	if opens {
 		var err error
 		profileLoaded, err = c.profileConfigs(cfg, flags)
@@ -395,21 +396,25 @@ func (c *command) prepareStart(
 			return startInputs{}, err
 		}
 		profiles = make(map[string]config.Config, len(profileLoaded))
+		profileOrigins = make(map[string]map[string]config.Origin, len(profileLoaded))
 		for name, profile := range profileLoaded {
 			profiles[name] = profile.Config
+			profileOrigins[name] = profile.Origins
 		}
 	}
 	catalog, refresh := c.catalogFor(cfg)
 	prepared, err := orchestrate.PrepareStart(orchestrate.StartRequest{
-		Config:    cfg,
-		Changes:   change.NewStore(cfg.ChangesDir(dir)),
-		Slug:      slug,
-		Profiles:  profiles,
-		Flags:     flags.startFlags(),
-		Runs:      orchestrate.NewStore(dir),
-		Machine:   catalog,
-		AllowDone: allowDone,
-		Adopted:   config.HasProjectFile(dir),
+		Config:         cfg,
+		Changes:        change.NewStore(cfg.ChangesDir(dir)),
+		Slug:           slug,
+		Profiles:       profiles,
+		Origins:        loaded.Origins,
+		ProfileOrigins: profileOrigins,
+		Flags:          flags.startFlags(),
+		Runs:           orchestrate.NewStore(dir),
+		Machine:        catalog,
+		AllowDone:      allowDone,
+		Adopted:        config.HasProjectFile(dir),
 	})
 	if err != nil {
 		return startInputs{}, err

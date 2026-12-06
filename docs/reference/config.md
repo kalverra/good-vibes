@@ -137,6 +137,8 @@ environment names, and profile rules.
 | `implement.rating_pairs.<level>` |  | Maps `low`, `medium`, or `high` to the name of a pair in `implement.pairs` |
 | `implement.complexity.<level>.*` |  | Round-budget overrides for `low`, `medium`, or `high` complexity: `max_rounds` |
 | `implement.risk.<level>.*` |  | Cadence and final-gate overrides for `low`, `medium`, or `high` risk: `review_cadence` and `final.*` |
+| `implement.suggest.cadence.<level>` | ``change` for low, `phase` for medium and high` | Suggested review cadence for a phase at that risk: `change`, `phase`, or `task` |
+| `implement.suggest.defer_limit` | `2` | Above this many phases left at change, the highest-rated ones move to phase so only this many defer to the final gate. Zero turns the cap off. |
 
 `implement.verify` and `implement.final.verify` are tables; their keys are listed here, and [Verify gate](#verify-gate)
 and [Final gate](#final-gate) explain the checks, budgets, and environment.

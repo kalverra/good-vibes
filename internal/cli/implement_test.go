@@ -1022,6 +1022,81 @@ review_cadence = "phase"
 	assert.NotContains(t, out, "final gate", "phase cadence with no final config needs no gate")
 }
 
+const suggestedCadenceDesign = `# Design: rate limit the API
+
+## Context
+
+Traffic is uneven.
+
+## Approach
+
+Count per key.
+
+## Risks
+
+Limits can be too tight.
+
+## TODO
+
+### Phase 1: Storage
+Complexity: high (the store is new)
+Risk: high (data loss)
+
+- [ ] Add the rate_limits table
+
+### Phase 2: API
+Complexity: high (the middleware touches every route)
+Risk: high (live traffic)
+
+- [ ] Add the limit middleware
+
+### Phase 3: Docs
+Complexity: medium (one page)
+Risk: medium (misleading examples)
+
+- [ ] Update the docs
+
+### Phase 4: Rollout
+Complexity: medium (one flag)
+Risk: medium (a bad default)
+
+- [ ] Add the rollout flag
+`
+
+func TestImplementPrintSuggestedCadence(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+	require.NoError(t, fsx.WriteFile(
+		h.path("changes", "rate-limit-api", change.DesignFile),
+		[]byte(suggestedCadenceDesign),
+	))
+
+	out := h.mustRun("implement", "rate-limit-api", "--style", "orchestrated", "--print")
+
+	assert.Contains(
+		t,
+		out,
+		"Phase 1: Storage · [c:high r:high] · worker claude:mid; reviewers claude:top; review per task; suggested · risk high, complexity high",
+	)
+	assert.Contains(
+		t,
+		out,
+		"Phase 2: API · [c:high r:high] · worker claude:mid; reviewers claude:top; review per task; suggested · risk high, complexity high",
+	)
+	assert.Contains(
+		t,
+		out,
+		"Phase 3: Docs · [c:med r:med] · worker claude:mid; reviewers claude:top; review per phase; suggested · risk medium, complexity medium",
+	)
+	assert.Contains(
+		t,
+		out,
+		"Phase 4: Rollout · [c:med r:med] · worker claude:mid; reviewers claude:top; review per phase; suggested · risk medium, complexity medium",
+	)
+}
+
 func TestImplementPrintNoReviewersSaysNone(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -1316,6 +1391,54 @@ func TestStatusPrintsCadence(t *testing.T) {
 
 	assert.Contains(t, out, "Phase 1: Storage · worker claude:mid; final review")
 	assert.Contains(t, out, "final gate · worker claude:mid; reviewers claude:top (from run)")
+}
+
+func TestStatusPrintsSuggestedCadence(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+	worker := orchestrate.Role{Harness: "claude", Tier: "mid"}
+	reviewers := []orchestrate.Role{{Harness: "claude", Tier: "top"}}
+	run := stoppedRun(t, h, orchestrate.Roles{
+		Worker:    worker,
+		Reviewers: reviewers,
+		MaxRounds: 3,
+	})
+	run.Roster = []orchestrate.PhaseLineup{
+		{
+			Phase:         1,
+			PhaseName:     "Phase 1: Storage",
+			Worker:        worker,
+			Reviewers:     reviewers,
+			Cadence:       config.CadenceTask,
+			CadenceSource: "suggested",
+			CadenceReason: "risk high, complexity high",
+		},
+		{
+			Phase:         2,
+			PhaseName:     "Phase 2: API",
+			Worker:        worker,
+			Reviewers:     reviewers,
+			Cadence:       config.CadencePhase,
+			CadenceSource: "suggested",
+			CadenceReason: "risk medium, complexity medium",
+		},
+	}
+	require.NoError(t, orchestrate.NewStore(h.dir).Save(run))
+
+	out := h.mustRun("status", "rate-limit-api")
+
+	assert.Contains(
+		t,
+		out,
+		"Phase 1: Storage · worker claude:mid; reviewers claude:top; review per task; suggested · risk high, complexity high",
+	)
+	assert.Contains(
+		t,
+		out,
+		"Phase 2: API · worker claude:mid; reviewers claude:top; review per phase; suggested · risk medium, complexity medium",
+	)
 }
 
 func TestImplementPrintProfile(t *testing.T) {

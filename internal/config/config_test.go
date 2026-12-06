@@ -2751,6 +2751,18 @@ each_turn = true
 	assert.Equal(t, config.MaxEachTurnTimeout, check.TimeoutDuration())
 }
 
+func TestDefaultsSuggestCadence(t *testing.T) {
+	t.Parallel()
+	cfg, err := config.Defaults()
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{
+		"low":    config.CadenceChange,
+		"medium": config.CadencePhase,
+		"high":   config.CadencePhase,
+	}, cfg.Implement.Suggest.Cadence)
+	assert.Equal(t, 2, cfg.Implement.Suggest.DeferLimit)
+}
+
 func TestKeysListsSchema(t *testing.T) {
 	t.Parallel()
 	keys, err := config.Keys()
@@ -2764,6 +2776,8 @@ func TestKeysListsSchema(t *testing.T) {
 	assert.Contains(t, keys, "implement.complexity.*.max_rounds")
 	assert.Contains(t, keys, "implement.risk.*.review_cadence")
 	assert.Contains(t, keys, "implement.risk.*.final.max_rounds")
+	assert.Contains(t, keys, "implement.suggest.cadence.*")
+	assert.Contains(t, keys, "implement.suggest.defer_limit")
 	assert.Contains(t, keys, "implement.closeout.enabled")
 	assert.Contains(t, keys, "implement.closeout.worker")
 	assert.Contains(t, keys, "implement.closeout.auto_close")
@@ -3073,6 +3087,30 @@ review_cadence = "hourly"
 max_rounds = -2
 `,
 			want: `implement.risk.high.final.max_rounds must not be negative`,
+		},
+		{
+			name: "unknown suggest cadence level",
+			config: `
+[implement.suggest.cadence]
+critical = "task"
+`,
+			want: `implement.suggest.cadence.critical must be low, medium, or high, got "critical"`,
+		},
+		{
+			name: "invalid suggest cadence",
+			config: `
+[implement.suggest.cadence]
+high = "hourly"
+`,
+			want: `implement.suggest.cadence.high must be change, phase, or task, got "hourly"`,
+		},
+		{
+			name: "negative suggest defer_limit",
+			config: `
+[implement.suggest]
+defer_limit = -1
+`,
+			want: `implement.suggest.defer_limit must not be negative`,
 		},
 		{
 			name: "invalid risk final ship",

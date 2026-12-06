@@ -957,12 +957,24 @@ func (r *runner) storeLineup(phase int, roles Roles) bool {
 	if len(r.run.Roster) == 0 {
 		return false
 	}
+	lineup := roles.ForPhase(phase, "")
 	if current, ok := FindLineup(r.run.Roster, phase); ok {
-		if sameAgents(current.Roles(r.lane().maxRounds()), roles) {
+		if lineup.Cadence == "" {
+			lineup.Cadence = current.Cadence
+		}
+		if sameAgents(current.Roles(r.lane().maxRounds()), roles) &&
+			current.Cadence == lineup.Cadence {
 			return false
 		}
+		if current.Cadence == lineup.Cadence {
+			lineup.CadenceSource = current.CadenceSource
+			lineup.CadenceReason = current.CadenceReason
+		} else {
+			lineup.CadenceSource = "edit"
+			lineup.CadenceReason = ""
+		}
 	}
-	r.run.Roster = SetLineup(r.run.Roster, roles.ForPhase(phase, ""))
+	r.run.Roster = SetLineup(r.run.Roster, lineup)
 	return true
 }
 

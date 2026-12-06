@@ -1033,6 +1033,21 @@ func TestRoleFormHeaderShowsReviewPlan(t *testing.T) {
 	}
 }
 
+func TestRoleFormShowsSuggestedCadence(t *testing.T) {
+	t.Parallel()
+	final := &orchestrate.FinalLineup{
+		Worker:    orchestrate.Role{Harness: "claude", Tier: "mid"},
+		Reviewers: []orchestrate.Role{{Harness: "claude", Tier: "top"}},
+		MaxRounds: 3,
+	}
+	form := reviewForm([]string{config.CadenceTask}, final)
+	form.roster[0].CadenceSource = "suggested"
+	form.roster[0].CadenceReason = "risk high, complexity high"
+
+	view := plain(form.View(220))
+	assert.Contains(t, view, "suggested · risk hig")
+}
+
 // gatePlanForm is a start screen whose final gate falls back to the run's
 // reviewers, so its final row says "reviewers from run".
 func gatePlanForm(t *testing.T) *roleForm {

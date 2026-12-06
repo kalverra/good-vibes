@@ -274,6 +274,21 @@ type ImplementConfig struct {
 	// Risk maps a risk level ("low", "medium", "high") to cadence and
 	// final-gate overrides.
 	Risk map[string]RiskConfig `toml:"risk"`
+	// Suggest tunes the suggested review cadence a new run starts with.
+	Suggest SuggestConfig `toml:"suggest"`
+}
+
+// SuggestConfig is the rule a new run uses to suggest a review cadence per
+// phase. A person's edit, a risk entry, and an explicit review_cadence all win
+// over a suggestion.
+type SuggestConfig struct {
+	// Cadence maps a risk level ("low", "medium", "high") to the review
+	// cadence a phase at that risk starts from.
+	Cadence map[string]string `toml:"cadence"`
+	// DeferLimit caps how many phases may keep the change cadence and defer to
+	// the final gate. Zero turns the cap off. When more phases would defer, the
+	// highest-rated ones move to the phase cadence.
+	DeferLimit int `toml:"defer_limit"`
 }
 
 // PreCheckConfig is one named readiness check. An enabled check needs a run
@@ -2546,7 +2561,10 @@ func (c Config) validateRatingTables() error {
 	if err := c.validateComplexity(); err != nil {
 		return err
 	}
-	return c.validateRisk()
+	if err := c.validateRisk(); err != nil {
+		return err
+	}
+	return c.validateSuggest()
 }
 
 // validatePairs checks every named pair, every rating_pairs entry, and the
@@ -2634,6 +2652,30 @@ func (c Config) validateRisk() error {
 		if err := entry.Final.validate("implement.risk." + level + ".final"); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// validateSuggest checks implement.suggest entries. Keys must be low, medium,
+// or high, cadence values must be change, phase, or task, and the defer limit
+// must not be negative.
+func (c Config) validateSuggest() error {
+	for _, level := range sortedMapKeys(c.Implement.Suggest.Cadence) {
+		if err := validateRatingLevel("implement.suggest.cadence", level); err != nil {
+			return err
+		}
+		switch cadence := c.Implement.Suggest.Cadence[level]; cadence {
+		case "", CadenceChange, CadencePhase, CadenceTask:
+		default:
+			return fmt.Errorf(
+				"implement.suggest.cadence.%s must be change, phase, or task, got %q",
+				level,
+				cadence,
+			)
+		}
+	}
+	if c.Implement.Suggest.DeferLimit < 0 {
+		return errors.New("implement.suggest.defer_limit must not be negative")
 	}
 	return nil
 }

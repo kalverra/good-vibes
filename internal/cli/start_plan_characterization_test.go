@@ -150,7 +150,7 @@ max_rounds = 5
 				"worker claude@careful-worker\n" +
 				"reviewer 1 claude@careful-reviewer\n" +
 				"roster 3\n" +
-				"Phase 1: Storage · [c:low r:low] · worker claude@careful-worker; reviewers claude@careful-reviewer; review per phase\n" +
+				"Phase 1: Storage · [c:low r:low] · worker claude@careful-worker; no review\n" +
 				"Phase 2: API · [c:high r:high] · worker claude@careful-worker; reviewers claude@careful-reviewer; review per phase\n" +
 				"Phase 3: Docs · worker claude@careful-worker; reviewers claude@careful-reviewer; review per phase\n" +
 				"checks none\n" +
@@ -346,7 +346,7 @@ Risk: high (data loss risk)
 				"worker claude:mid\n" +
 				"reviewer 1 claude:top\n" +
 				"roster 1\n" +
-				"Phase 1: Storage · [c:high r:high] · worker claude:mid; final review\n" +
+				"Phase 1: Storage · [c:high r:high] · worker claude:mid; reviewers claude:top; review per task; suggested · risk high, complexity high\n" +
 				"final gate · worker claude:mid; reviewers claude:top (from run)\n" +
 				"final verify none\n" +
 				"checks none\n" +

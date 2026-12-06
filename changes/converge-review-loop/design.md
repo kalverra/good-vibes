@@ -184,7 +184,7 @@ type CadenceSuggestion struct {
     Cadence string // change, phase, or task
     Reason  string // "risk high, complexity high"
 }
-func SuggestCadence(rule config.SuggestConfig, change change.Ratings, phases []implement.PhaseBrief) []CadenceSuggestion
+func SuggestCadence(rule config.SuggestConfig, change change.Ratings, phases []change.Phase) []CadenceSuggestion
 ```
 
 The rule lives in the embedded defaults, so a project can retune it:
@@ -356,7 +356,7 @@ display surfaces follow existing pair-suggestion patterns)
 Risk: medium (it changes which reviews a run performs by default and touches the start screen and feed, which golden and
 TUI tests cover only in part)
 
-- [ ] Add `SuggestCadence` with `[implement.suggest]` defaults (cadence per risk, a one-step raise for high complexity,
+- [x] Add `SuggestCadence` with `[implement.suggest]` defaults (cadence per risk, a one-step raise for high complexity,
       `defer_limit`), apply it below person edits, risk entries, and an explicit `review_cadence`, and save
       `CadenceSource` and `CadenceReason` on each `PhaseLineup`. Show `suggested · <reason>` on the start screen, in
       `--print`, `status`, and the feed. Cover the rule cases, precedence, a resume that keeps the saved source, and the

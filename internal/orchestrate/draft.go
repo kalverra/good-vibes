@@ -64,7 +64,8 @@ func NewDraft(choice StartChoice, phases []change.Phase) Draft {
 	d.roles.Reviewers = append([]Role(nil), c.Roles.Reviewers...)
 	d.SetTeams(c.Teams)
 
-	if len(d.phases) > 0 && d.choice.Style != StyleSingle && (len(d.choice.Roster) > 0 || len(d.phases) > 1) {
+	if len(d.phases) > 0 && d.choice.Style != StyleSingle &&
+		(len(d.choice.Roster) > 0 || len(d.phases) > 1 || d.choice.brief != nil) {
 		d.planning = true
 		d.initRoster(c.Roster)
 	}
@@ -147,12 +148,21 @@ func (d *Draft) SyncPhase(lineup PhaseLineup) {
 }
 
 func (d *Draft) setPhase(lineup PhaseLineup, clearProfile bool) {
+	existing, hadExisting := FindLineup(d.roster, lineup.Phase)
 	if clearProfile {
 		lineup.Profile = ""
-	} else if d.planning {
-		if existing, ok := FindLineup(d.roster, lineup.Phase); ok {
-			lineup.Profile = existing.Profile
-		}
+	} else if d.planning && hadExisting {
+		lineup.Profile = existing.Profile
+		lineup.CadenceSource = existing.CadenceSource
+		lineup.CadenceReason = existing.CadenceReason
+	}
+	if clearProfile && hadExisting && existing.Cadence == lineup.Cadence {
+		// A person who changed only the agents keeps the cadence source.
+		lineup.CadenceSource = existing.CadenceSource
+		lineup.CadenceReason = existing.CadenceReason
+	} else if clearProfile && (!hadExisting || existing.Cadence != lineup.Cadence) {
+		lineup.CadenceSource = "edit"
+		lineup.CadenceReason = ""
 	}
 	lineup.Reviewers = append([]Role(nil), lineup.Reviewers...)
 	if d.planning {
@@ -174,6 +184,8 @@ func (d *Draft) SetAll(roles Roles) {
 			lineup := roles.ForPhase(phase.Number, phase.Name)
 			if existing, ok := FindLineup(d.roster, phase.Number); ok {
 				lineup.Cadence = existing.Cadence
+				lineup.CadenceSource = existing.CadenceSource
+				lineup.CadenceReason = existing.CadenceReason
 			}
 			lineup.Profile = ""
 			d.roster = SetLineup(d.roster, lineup)
@@ -365,6 +377,7 @@ func (d *Draft) Result(current int) (DraftResult, error) {
 
 func (d *Draft) initRoster(initial []PhaseLineup) {
 	d.roster = CloneLineups(initial)
+	plan := cadencePlanFor(d.choice.cfg, d.choice.origins, d.choice.brief)
 	inherited := d.roles
 	if inherited.Cadence == "" {
 		inherited.Cadence = d.defaultCadence()
@@ -377,7 +390,9 @@ func (d *Draft) initRoster(initial []PhaseLineup) {
 			}
 			continue
 		}
-		d.roster = append(d.roster, inherited.ForPhase(phase.Number, phase.Name))
+		lineup := inherited.ForPhase(phase.Number, phase.Name)
+		applyCadenceChoice(&lineup, plan[phase.Number])
+		d.roster = append(d.roster, lineup)
 	}
 }
 

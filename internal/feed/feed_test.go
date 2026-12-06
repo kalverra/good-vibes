@@ -327,6 +327,8 @@ func TestBuildFinalGate(t *testing.T) {
 	run, err := store.Load("20261102-100000-running-change")
 	require.NoError(t, err)
 	run.Roster[0].Cadence = config.CadencePhase
+	run.Roster[0].CadenceSource = "suggested"
+	run.Roster[0].CadenceReason = "risk high, complexity high"
 	run.Final = &orchestrate.FinalLineup{
 		Worker:        orchestrate.Role{Harness: "claude"},
 		Reviewers:     []orchestrate.Role{{Harness: "opencode", Tier: "top"}},
@@ -347,6 +349,8 @@ func TestBuildFinalGate(t *testing.T) {
 
 	require.Len(t, entry.Phases, 3)
 	assert.Equal(t, config.CadencePhase, entry.Phases[1].Cadence)
+	assert.Equal(t, "suggested", entry.Phases[1].CadenceSource)
+	assert.Equal(t, "risk high, complexity high", entry.Phases[1].CadenceReason)
 	assert.Equal(t, config.CadenceChange, entry.Phases[2].Cadence)
 	assert.Equal(t, "review per phase", entry.Phases[1].ReviewLabel)
 	assert.Equal(t, "final review", entry.Phases[2].ReviewLabel)

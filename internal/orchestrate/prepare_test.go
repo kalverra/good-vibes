@@ -168,6 +168,12 @@ func startMachine() fakeMachine {
 // optional explicit profile and flag layer, the way cli loads a start.
 func startConfig(t *testing.T, toml, profile string, flags map[string]string) config.Config {
 	t.Helper()
+	return startLoaded(t, toml, profile, flags).Config
+}
+
+// startLoaded reads a project config with its origins, the way cli does.
+func startLoaded(t *testing.T, toml, profile string, flags map[string]string) config.Loaded {
+	t.Helper()
 	dir := t.TempDir()
 	require.NoError(t, fsx.WriteFile(filepath.Join(dir, config.ProjectFile), []byte(toml)))
 	loaded, err := config.Load(config.Options{
@@ -177,12 +183,12 @@ func startConfig(t *testing.T, toml, profile string, flags map[string]string) co
 		Profile:        profile,
 	})
 	require.NoError(t, err)
-	return loaded.Config
+	return loaded
 }
 
 // startProfiles loads every profile the TOML names, the way cli does when the
 // start screen will open.
-func startProfiles(t *testing.T, toml string, flags map[string]string) map[string]config.Config {
+func startProfiles(t *testing.T, toml string, flags map[string]string) map[string]config.Loaded {
 	t.Helper()
 	layer, err := config.LoadLayer([]byte(toml), "test")
 	require.NoError(t, err)
@@ -194,9 +200,9 @@ func startProfiles(t *testing.T, toml string, flags map[string]string) map[strin
 	if len(names) == 0 {
 		return nil
 	}
-	profiles := make(map[string]config.Config, len(names))
+	profiles := make(map[string]config.Loaded, len(names))
 	for _, name := range names {
-		profiles[name] = startConfig(t, toml, name, flags)
+		profiles[name] = startLoaded(t, toml, name, flags)
 	}
 	return profiles
 }
@@ -477,11 +483,12 @@ Risk: high (data loss risk)
 				MaxRounds: 5,
 			},
 			wantRoster: []PhaseLineup{{
-				Phase:     1,
-				PhaseName: "Phase 1: Storage",
-				Worker:    Role{Harness: "claude", Model: "careful-worker"},
-				Reviewers: []Role{{Harness: "claude", Model: "careful-reviewer"}},
-				Cadence:   config.CadencePhase,
+				Phase:         1,
+				PhaseName:     "Phase 1: Storage",
+				Worker:        Role{Harness: "claude", Model: "careful-worker"},
+				Reviewers:     []Role{{Harness: "claude", Model: "careful-reviewer"}},
+				Cadence:       config.CadencePhase,
+				CadenceSource: "risk",
 			}},
 			wantTeams: 1,
 			wantChoices: []startChoiceWant{
@@ -560,25 +567,28 @@ review_cadence = "phase"
 			},
 			wantRoster: []PhaseLineup{
 				{
-					Phase:     1,
-					PhaseName: "Phase 1: Storage",
-					Worker:    Role{Harness: "claude", Model: "careful-worker"},
-					Reviewers: []Role{{Harness: "claude", Model: "careful-reviewer"}},
-					Cadence:   config.CadenceChange,
+					Phase:         1,
+					PhaseName:     "Phase 1: Storage",
+					Worker:        Role{Harness: "claude", Model: "careful-worker"},
+					Reviewers:     []Role{{Harness: "claude", Model: "careful-reviewer"}},
+					Cadence:       config.CadenceChange,
+					CadenceSource: "risk",
 				},
 				{
-					Phase:     2,
-					PhaseName: "Phase 2: API",
-					Worker:    Role{Harness: "claude", Model: "careful-worker"},
-					Reviewers: []Role{{Harness: "claude", Model: "careful-reviewer"}},
-					Cadence:   config.CadencePhase,
+					Phase:         2,
+					PhaseName:     "Phase 2: API",
+					Worker:        Role{Harness: "claude", Model: "careful-worker"},
+					Reviewers:     []Role{{Harness: "claude", Model: "careful-reviewer"}},
+					Cadence:       config.CadencePhase,
+					CadenceSource: "risk",
 				},
 				{
-					Phase:     3,
-					PhaseName: "Phase 3: Docs",
-					Worker:    Role{Harness: "claude", Model: "careful-worker"},
-					Reviewers: []Role{{Harness: "claude", Model: "careful-reviewer"}},
-					Cadence:   config.CadenceChange,
+					Phase:         3,
+					PhaseName:     "Phase 3: Docs",
+					Worker:        Role{Harness: "claude", Model: "careful-worker"},
+					Reviewers:     []Role{{Harness: "claude", Model: "careful-reviewer"}},
+					Cadence:       config.CadenceChange,
+					CadenceSource: "config",
 				},
 			},
 			wantFinal: &FinalLineup{
@@ -1121,18 +1131,14 @@ Risk: high (bad)
 				MaxRounds: 4,
 			},
 			wantRoster: []PhaseLineup{{
-				Phase:     1,
-				PhaseName: "Phase 1: One",
-				Worker:    Role{Harness: "claude", Model: "deep-w"},
-				Reviewers: []Role{{Harness: "claude", Model: "deep-r"}},
-				Cadence:   config.CadenceChange,
-			}},
-			wantFinal: &FinalLineup{
+				Phase:         1,
+				PhaseName:     "Phase 1: One",
 				Worker:        Role{Harness: "claude", Model: "deep-w"},
 				Reviewers:     []Role{{Harness: "claude", Model: "deep-r"}},
-				ReviewersFrom: FinalReviewersFromPair,
-				MaxRounds:     4,
-			},
+				Cadence:       config.CadenceTask,
+				CadenceSource: "suggested",
+				CadenceReason: "risk high, complexity high",
+			}},
 			wantTeams: 1,
 		},
 		{
@@ -1155,11 +1161,12 @@ reviewers = ["claude@risky-reviewer"]
 				MaxRounds: 2,
 			},
 			wantRoster: []PhaseLineup{{
-				Phase:     1,
-				PhaseName: "Phase 1: Storage",
-				Worker:    Role{Harness: "claude", Model: "risky-worker"},
-				Reviewers: []Role{{Harness: "claude", Model: "risky-reviewer"}},
-				Cadence:   config.CadenceChange,
+				Phase:         1,
+				PhaseName:     "Phase 1: Storage",
+				Worker:        Role{Harness: "claude", Model: "risky-worker"},
+				Reviewers:     []Role{{Harness: "claude", Model: "risky-reviewer"}},
+				Cadence:       config.CadenceChange,
+				CadenceSource: "suggested",
 			}},
 			wantFinal: &FinalLineup{
 				Worker:        Role{Harness: "claude", Model: "risky-worker"},
@@ -1181,23 +1188,31 @@ reviewers = ["claude@risky-reviewer"]
 				Pair:      tc.pair,
 				SetsRoles: tc.setsRoles,
 			}
-			cfg := startConfig(t, tc.toml, tc.profile, tc.flags)
+			loaded := startLoaded(t, tc.toml, tc.profile, tc.flags)
+			cfg := loaded.Config
 			var profiles map[string]config.Config
+			profileOrigins := map[string]map[string]config.Origin{}
 			if tc.loadProfiles {
-				profiles = startProfiles(t, tc.toml, tc.flags)
+				profiles = map[string]config.Config{}
+				for name, profile := range startProfiles(t, tc.toml, tc.flags) {
+					profiles[name] = profile.Config
+					profileOrigins[name] = profile.Origins
+				}
 			}
 			machine := tc.machine
 			if machine == nil {
 				machine = startMachine()
 			}
 			prepared, err := PrepareStart(StartRequest{
-				Config:    cfg,
-				Changes:   startChangeStore(t, tc.design),
-				Slug:      "rate-limit-api",
-				Profiles:  profiles,
-				Flags:     flags,
-				Machine:   machine,
-				AllowDone: tc.allowDone,
+				Config:         cfg,
+				Changes:        startChangeStore(t, tc.design),
+				Slug:           "rate-limit-api",
+				Profiles:       profiles,
+				Origins:        loaded.Origins,
+				ProfileOrigins: profileOrigins,
+				Flags:          flags,
+				Machine:        machine,
+				AllowDone:      tc.allowDone,
 			})
 			if tc.wantErr != "" {
 				require.Error(t, err)

@@ -2038,7 +2038,19 @@ func (f *roleForm) phasePills(lineup orchestrate.PhaseLineup) string {
 	default:
 		review = labeledReview(label, f.rolePills(lineup.Reviewers))
 	}
+	if note := cadenceSuggestionNote(lineup); note != "" {
+		review += " · " + note
+	}
 	return f.lineupPills(lineup, "build", review, style)
+}
+
+// cadenceSuggestionNote words a suggested cadence's source and reason, so a
+// person can see why the screen picked it.
+func cadenceSuggestionNote(lineup orchestrate.PhaseLineup) string {
+	if lineup.CadenceSource != "suggested" || lineup.CadenceReason == "" {
+		return ""
+	}
+	return "suggested · " + lineup.CadenceReason
 }
 
 // finalPills names the final gate's worker and reviewers:
