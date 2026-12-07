@@ -744,21 +744,22 @@ func TestCoreLaneReviewerLabelsBaseRole(t *testing.T) {
 }
 
 // TestCoreLaneAgentsShowInGrid checks every lane's agent starts without
-// herdr.* labels and shows in its own slot in the shared grid.
+// herdr.* labels and opens a pane in the shared grid.
 func TestCoreLaneAgentsShowInGrid(t *testing.T) {
 	t.Parallel()
 	fakeApp := &wallFakeApp{}
 	wall := Wall{
-		Space: "sp-1",
-		Tab:   "tb-1",
-		Slots: []Slot{
-			{Pane: "p1", Terminal: "t-s1"},
-			{Pane: "p2", Terminal: "t-s2"},
-			{Pane: "p3", Terminal: "t-s3"},
-			{Pane: "p4", Terminal: "t-s4"},
-		},
+		Space:   "sp-1",
+		Tab:     "tb-1",
+		RunTab:  true,
+		RunPane: "p0",
 	}
-	grid := NewGrid(wall, WallOptions{RunID: "run-1", AppCommand: fakeApp.command}, nil)
+	fakeHC := &wallFakeHC{}
+	grid := NewGrid(wall, WallOptions{
+		RunID:       "run-1",
+		CoreCommand: fakeHC.command,
+		AppCommand:  fakeApp.command,
+	}, nil)
 	cases := []struct {
 		role string
 		name string
@@ -787,29 +788,37 @@ func TestCoreLaneAgentsShowInGrid(t *testing.T) {
 	}
 
 	shows := fakeApp.showRequests()
-	require.Len(t, shows, 3)
+	require.Len(t, shows, len(cases)*2)
 	for i, tc := range cases {
-		assert.Equal(t, "t-"+tc.name, shows[i].Terminal)
-		assert.Equal(t, tc.pane, shows[i].Pane)
+		open := shows[i*2]
+		assert.Equal(t, "t-"+tc.name, open.Terminal)
+		assert.Equal(t, tc.pane, open.Pane)
+		detach := shows[i*2+1]
+		assert.Empty(t, detach.Terminal, "a clean turn closes its pane")
+		assert.Equal(t, tc.pane, detach.Pane)
 	}
 }
 
-// TestCoreReplacementShowsInSameSlot checks the agent that replaces a stopped
-// one starts without herdr.* labels and shows in the same slot.
-func TestCoreReplacementShowsInSameSlot(t *testing.T) {
+// TestCoreReplacementShowsAfterCleanTurn checks the agent that replaces a
+// stopped one starts without herdr.* labels, in a fresh pane because the clean
+// previous turn closed its own.
+func TestCoreReplacementShowsAfterCleanTurn(t *testing.T) {
 	t.Parallel()
 	fake := newFakeHC()
 	fake.killDelay = 2
 	fakeApp := &wallFakeApp{}
+	fakeHC := &wallFakeHC{}
 	wall := Wall{
-		Space: "sp-1",
-		Tab:   "tb-1",
-		Slots: []Slot{
-			{Pane: "p1", Terminal: "t-s1"},
-			{Pane: "p2", Terminal: "t-s2"},
-		},
+		Space:   "sp-1",
+		Tab:     "tb-1",
+		RunTab:  true,
+		RunPane: "p0",
 	}
-	grid := NewGrid(wall, WallOptions{RunID: "run-1", AppCommand: fakeApp.command}, nil)
+	grid := NewGrid(wall, WallOptions{
+		RunID:       "run-1",
+		CoreCommand: fakeHC.command,
+		AppCommand:  fakeApp.command,
+	}, nil)
 	runner := newCoreRunnerInGrid(t, fake, grid)
 	adapter, err := runner.Wrap(fakeAdapter{name: "claude"}, "worker")
 	require.NoError(t, err)
@@ -831,9 +840,11 @@ func TestCoreReplacementShowsInSameSlot(t *testing.T) {
 		assert.Empty(t, labelValue(call, "herdr.tab"), "start %d", i)
 	}
 	shows := fakeApp.showRequests()
-	require.Len(t, shows, 2)
+	require.Len(t, shows, 4)
 	assert.Equal(t, "p1", shows[0].Pane)
-	assert.Equal(t, "p1", shows[1].Pane)
+	assert.Empty(t, shows[1].Terminal, "the clean first turn closed its pane")
+	assert.Equal(t, "p2", shows[2].Pane, "the replacement opens a fresh pane")
+	assert.Empty(t, shows[3].Terminal)
 	assert.Equal(t, [][]string{{
 		"kill", agentName("rate-limit-api", "worker", 2), "--json",
 	}}, fake.callsMatching("kill"))

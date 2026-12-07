@@ -2,12 +2,15 @@ package orchestrate
 
 import (
 	"context"
+	"time"
 
-	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/herdr"
 	herdrrunner "github.com/kalverra/good-vibes/internal/runner"
 )
+
+// wallCloseTimeout bounds closing a run's open agent panes at completion.
+const wallCloseTimeout = 5 * time.Second
 
 // grid returns the run's shared slot grid, if one was opened. The lock keeps a
 // parallel lane's first resolve from racing the save that published it.
@@ -17,36 +20,23 @@ func (r *runner) grid() *herdrrunner.Grid {
 	return r.wallGrid
 }
 
-// wallSlotCount sizes the grid from the widest lineup in the roster or current
-// roles times the widest parallel group. Zero lets OpenWall pick its default.
-func (r *runner) wallSlotCount(todo *change.Todo) int {
-	widest := 0
-	if r.seq != nil && r.seq.roles.Worker.Harness != "" {
-		widest = max(widest, 1+len(r.seq.roles.Reviewers))
+// closeWall closes every open agent pane when a run completes cleanly. A stop
+// keeps its panes open, so a person can see where the run stopped.
+func (r *runner) closeWall(ctx context.Context) {
+	grid := r.grid()
+	if grid == nil {
+		return
 	}
-	for _, entry := range r.run.Roster {
-		widest = max(widest, 1+len(entry.Reviewers))
-	}
-	if r.run.Final != nil {
-		widest = max(widest, 1+len(r.run.Final.Reviewers))
-	}
-	if widest == 0 {
-		return 0
-	}
-	parallel := 1
-	if todo != nil {
-		for _, group := range todo.Groups() {
-			parallel = max(parallel, min(len(group.Phases), r.teams()))
-		}
-	}
-	return widest * parallel
+	ctx, cancel := context.WithTimeout(ctx, wallCloseTimeout)
+	defer cancel()
+	grid.Close(ctx)
 }
 
 // ensureWall opens the run's wall once in the Herdr desktop app, saves it on
 // the run record, and creates the shared Grid for every lane runner. A failure
 // warns once and leaves the grid nil, so agents start as sub-agents; a display
 // failure never stops a run.
-func (r *runner) ensureWall(ctx context.Context, todo *change.Todo) {
+func (r *runner) ensureWall(ctx context.Context) {
 	if r.opts.Config.Implement.Runner != config.RunnerHerdr {
 		return
 	}
@@ -66,7 +56,6 @@ func (r *runner) ensureWall(ctx context.Context, todo *change.Todo) {
 		Worktree: r.run.Worktree,
 		RunID:    r.run.ID,
 		Change:   r.opts.Slug,
-		Slots:    r.wallSlotCount(todo),
 		Environ:  r.opts.Environ,
 	}
 	wall, err := herdrrunner.OpenWall(ctx, wallOpts, prev)
@@ -86,7 +75,7 @@ func (r *runner) ensureWall(ctx context.Context, todo *change.Todo) {
 		}
 		return
 	}
-	if wall.Space == "" && wall.Tab == "" && len(wall.Slots) == 0 {
+	if wall.Space == "" && wall.Tab == "" && wall.RunPane == "" && len(wall.Slots) == 0 {
 		return
 	}
 	grid := herdrrunner.NewGrid(wall, wallOpts, func(updated herdrrunner.Wall) error {

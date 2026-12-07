@@ -89,6 +89,11 @@ type placeHost interface {
 	place(ctx context.Context, terminal, role string) error
 }
 
+// hideHost is a host that can close the pane showing a role's settled agent.
+type hideHost interface {
+	hide(ctx context.Context, role string)
+}
+
 // Options configures a Herdr runner for one run.
 type Options struct {
 	// Worktree is the run worktree. Agents start in this directory.
@@ -429,6 +434,7 @@ func (a *roleAdapter) Answered(ctx context.Context, req harness.Request) (harnes
 	}
 	result := a.settled()
 	result.Usage, result.ByModel, result.Commands = a.usage()
+	a.hide(ctx)
 	return result, nil
 }
 
@@ -557,6 +563,17 @@ func (a *roleAdapter) place(ctx context.Context, terminal string) {
 	if err := placer.place(ctx, terminal, a.role); err != nil {
 		a.runner.warnOnce("place %s (%s): %v", a.role, a.name, err)
 	}
+}
+
+// hide closes the role's pane once a turn settles cleanly. The agent keeps
+// running as a hidden sub-agent, so the next turn shows it again. A blocked turn
+// never hides its pane: a person answers the dialog or question there.
+func (a *roleAdapter) hide(ctx context.Context) {
+	hider, ok := a.runner.host.(hideHost)
+	if !ok {
+		return
+	}
+	hider.hide(ctx, a.role)
 }
 
 // findAgent returns the role's live agent. A pending turn may belong to an
@@ -861,6 +878,7 @@ func (a *roleAdapter) resume(
 		return a.handOff(a.blocked(true)), nil
 	}
 	a.transcript(ctx, req)
+	a.hide(ctx)
 	return a.handOff(a.settled()), nil
 }
 
@@ -972,6 +990,7 @@ func (a *roleAdapter) finish(ctx context.Context, req harness.Request) (harness.
 	}
 	result := a.settled()
 	result.Usage, result.ByModel, result.Commands = a.usage()
+	a.hide(ctx)
 	return result, nil
 }
 

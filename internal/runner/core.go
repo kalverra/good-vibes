@@ -128,6 +128,15 @@ func (h *coreHost) place(ctx context.Context, terminal, role string) error {
 	return h.grid.Show(ctx, role, terminal)
 }
 
+// hide closes the role's pane after a clean turn. The agent keeps running as a
+// hidden sub-agent, so a conversation survives to the next turn.
+func (h *coreHost) hide(ctx context.Context, role string) {
+	if h.grid == nil {
+		return
+	}
+	h.grid.Hide(ctx, role)
+}
+
 func (h *coreHost) warnOnce(format string, args ...any) {
 	if h.warn != nil {
 		h.warn(format, args...)
