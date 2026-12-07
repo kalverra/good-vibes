@@ -47,9 +47,9 @@ open the Model Picker with `w` and `r`; when the saved phases differ, the row ad
 `final gate only`, `every phase`, and `every task` with `c`, and names `custom` when the saved phases disagree. `Teams`
 appears only when a phase in a parallel group is still ahead and changes with `t` or `+/-`. On a resume, a `Resume at`
 line names the phase, task, and round (or the final gate's stage), and a `Progress` line adds spent, active time, and
-task counts; the schedule replaces each finished phase's ratings with its task count, duration, and spend. A fresh run
-shows no raw task excerpt. A change-cadence run defers review to the final gate, so its reviewer row names the gate
-instead of reviewers that never run.
+task counts; the schedule shows each started phase's task count, duration, and spend in place of its ratings, while a
+queued phase keeps its ratings. A fresh run shows no raw task excerpt. A change-cadence run defers review to the final
+gate, so its reviewer row names the gate instead of reviewers that never run.
 
 The Phase Customizer (`p`) replaces the Launchpad with a single aligned table: #, PHASE, RISK, BUILD, and REVIEW. A cell
 that matches the run baseline reads `default`; a per-phase override is accented and marked `*`. A two-line note below

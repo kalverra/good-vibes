@@ -773,6 +773,8 @@ func TestRoleFormLaunchpadPlanFoldsLongPlans(t *testing.T) {
 	for line := range strings.SplitSeq(view, "\n") {
 		assert.LessOrEqual(t, ansi.StringWidth(line), 130, "no line may overflow: %q", line)
 	}
+	assert.LessOrEqual(t, strings.Count(view, "\n")+1, 20, "the folded plan fits the window height")
+	assert.Contains(t, view, "esc cancel", "the footer stays on screen after folding")
 }
 
 func TestRoleFormLaunchpadPlanFoldsFinishedResumePhases(t *testing.T) {
@@ -832,6 +834,84 @@ func TestRoleFormLaunchpadPlanFoldsFinishedResumePhases(t *testing.T) {
 	assert.Empty(t, dashboardLine(view, "P1 "), "the first finished phase folds away")
 	assert.NotContains(t, view, "P10", "a queued phase past the budget folds too")
 	assert.Contains(t, view, "+3 more (press p for all)")
+	for line := range strings.SplitSeq(view, "\n") {
+		assert.LessOrEqual(t, ansi.StringWidth(line), 130, "no line may overflow: %q", line)
+	}
+	assert.LessOrEqual(t, strings.Count(view, "\n")+1, 20, "the folded resume plan fits the window height")
+	assert.Contains(t, view, "esc cancel", "the footer stays on screen after folding")
+}
+
+func TestRoleFormLaunchpadPlanFoldsResumeWithPairAndStop(t *testing.T) {
+	t.Parallel()
+	worker := orchestrate.Role{
+		Harness: "opencode",
+		Model:   "accounts/fireworks/models/deepseek-v4p1-flash-1017",
+	}
+	reviewer := orchestrate.Role{
+		Harness: "claude",
+		Model:   "accounts/opencode/models/claude-sonnet-5-5",
+	}
+	const count = 10
+	phases := make([]change.Phase, count)
+	roster := make([]orchestrate.PhaseLineup, count)
+	saved := make([]runview.Phase, count)
+	for i := range phases {
+		number := i + 1
+		phases[i] = change.Phase{
+			Name:   fmt.Sprintf("Phase %d: Task %d", number, number),
+			Number: number,
+			Tasks:  []change.Task{{Text: fmt.Sprintf("Do task %d", number), Line: number}},
+		}
+		cadence := config.CadencePhase
+		if number == 1 {
+			cadence = config.CadenceChange
+		}
+		roster[i] = orchestrate.PhaseLineup{
+			Phase: number, PhaseName: phases[i].Name, Worker: worker,
+			Reviewers: []orchestrate.Role{reviewer}, Cadence: cadence,
+		}
+		state := runview.PhaseDone
+		switch {
+		case number == 8:
+			state = runview.PhaseActive
+		case number > 8:
+			state = runview.PhaseQueued
+		}
+		usage := orchestrate.Usage{}
+		if state == runview.PhaseDone {
+			usage = viewUsage(6*time.Minute, 0.20)
+		}
+		saved[i] = viewPhase(number, phases[i].Name, state, usage, openTask("Do task"))
+	}
+	plan := testFinalStartPlan(t, testRoles(), roster)
+	idx := plan.Initial
+	plan.Choices[idx].FinalConfig = &config.FinalConfig{DocsPass: true}
+	plan.Choices[idx].Pair = &orchestrate.PairRecord{
+		Name:      "deep",
+		Worker:    worker,
+		Reviewers: []orchestrate.Role{reviewer},
+		Source:    orchestrate.PairSourceHistory,
+		Reason:    "cheapest worker over the high floor",
+	}
+	form := newRoleForm(formOptions{
+		catalog: testCatalog(),
+		change:  "launchpad-start-screen-redesign",
+		mode:    "careful",
+		start:   plan,
+		brief:   planScheduleBrief(phases),
+	})
+	form.opts.resume = &ResumeInfo{
+		ID: "20261207-160721-launchpad-start-screen-redesign", Phase: 8, Task: 1, Round: 1,
+		DocsPass: true, StopReason: "max rounds (3) reached", View: viewOf(saved...),
+	}
+	form.Update(tea.WindowSizeMsg{Width: 130, Height: 20})
+
+	view := plain(form.View(130))
+	assert.Contains(t, view, "Pair: deep · used")
+	assert.Contains(t, view, "stopped: max rounds (3) reached")
+	assert.Contains(t, view, "Final gate", "the final gate stays visible")
+	assert.LessOrEqual(t, strings.Count(view, "\n")+1, 20, "the folded resume plan fits the window height")
+	assert.Contains(t, view, "esc cancel", "the footer stays on screen after folding")
 	for line := range strings.SplitSeq(view, "\n") {
 		assert.LessOrEqual(t, ansi.StringWidth(line), 130, "no line may overflow: %q", line)
 	}
@@ -976,6 +1056,10 @@ func TestRoleFormResumeLaunchpadShowsProgress(t *testing.T) {
 	phase2 := dashboardLine(rendered, "P2")
 	assert.Contains(t, phase2, "▸", "the phase a resume continues is marked")
 	assert.Contains(t, phase2, "0/1", "an active phase shows its progress")
+	phase3 := dashboardLine(rendered, "P3")
+	assert.Contains(t, phase3, "○", "a queued phase stays quiet")
+	assert.Contains(t, phase3, "c:med", "a queued phase keeps its ratings")
+	assert.Contains(t, phase3, "r:low", "a queued phase keeps its ratings")
 
 	for _, width := range []int{130, 100, 72} {
 		for line := range strings.SplitSeq(plain(form.View(width)), "\n") {

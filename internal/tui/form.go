@@ -2376,11 +2376,12 @@ func (f *roleForm) launchpadReviewerNames(roles []orchestrate.Role) string {
 }
 
 // launchpadPhaseMeta is the phase's ratings and task progress. A resumed run
-// replaces that with what the phase already spent and finished. A narrow screen
-// drops this column before it shortens a model name.
+// replaces that with what a phase already spent and finished, but a queued
+// phase has no result yet, so it keeps its ratings and brief task count. A
+// narrow screen drops this column before it shortens a model name.
 func (f *roleForm) launchpadPhaseMeta(phase change.Phase) string {
 	if view := f.resumeView(); view != nil {
-		if saved := viewPhaseByNumber(view, phase.Number); saved != nil {
+		if saved := viewPhaseByNumber(view, phase.Number); saved != nil && saved.State != runview.PhaseQueued {
 			if result := resumePhaseMeta(saved); result != "" {
 				return result
 			}
@@ -2398,7 +2399,7 @@ func (f *roleForm) launchpadPhaseMeta(phase change.Phase) string {
 }
 
 // resumePhaseMeta words a resumed phase's finished tasks, active time, and
-// spend. An untouched phase has no result and keeps its ratings instead.
+// spend. Callers only pass a started phase; a queued phase keeps its ratings.
 func resumePhaseMeta(phase *runview.Phase) string {
 	var parts []string
 	if phase.TasksTotal > 0 {
@@ -2485,8 +2486,8 @@ func (f *roleForm) launchpadFinalReview() string {
 	return strings.Join(parts, subtleStyle.Render(" + "))
 }
 
-// finalDocsPass reports whether the selected run style runs the final docs
-// review. A resume carries the saved run's config through ResumeInfo, and a
+// finalDocsPass reports whether the final docs review runs. A resume carries
+// the config the resumed run will execute with through ResumeInfo, while a
 // fresh run reads the chosen start choice.
 func (f *roleForm) finalDocsPass() bool {
 	if f.opts.resume != nil {
@@ -2585,30 +2586,52 @@ func renderLaunchpadPlanRow(row launchpadPlanRow, widths launchpadPlanWidths, wi
 	return fit(strings.TrimRight(strings.Join(cells, "  "), " "), width)
 }
 
+// Launchpad height reserves, counted in rendered lines. Each constant covers
+// the part of viewLaunchpad that is not the schedule, so a new header, footer,
+// or progress line has an obvious place to update.
+const (
+	// launchpadChromeLines is the header, controls, footer, and their blank
+	// separators before the schedule.
+	launchpadChromeLines = 13
+	// pairHeaderLines is the header's pair name, source, and reason.
+	pairHeaderLines = 1
+	// checksSourceLines is the header's `checks from` line.
+	checksSourceLines = 1
+	// resumeProgressLines is the `Resume at` line, the `Progress` line, and
+	// their blank separators.
+	resumeProgressLines = 3
+	// mixedRosterLines is the controls' `mixed across phases` note.
+	mixedRosterLines = 1
+	// errorLines is the inline error message.
+	errorLines = 1
+	// discoveryLines is the header's gate discovery remedy.
+	discoveryLines = 1
+)
+
 // launchpadPlanBudget is how many schedule rows fit before the footer. A zero
 // height means the screen has not seen a window size, so it shows every row.
 func (f *roleForm) launchpadPlanBudget() int {
 	if f.height <= 0 {
 		return 0
 	}
-	reserve := 13
+	reserve := launchpadChromeLines
 	if f.pairRecord() != nil {
-		reserve++
+		reserve += pairHeaderLines
 	}
 	if style, ok := f.selectedStyle(); ok && style.ChecksFrom != "" {
-		reserve++
+		reserve += checksSourceLines
 	}
 	if f.opts.resume != nil {
-		reserve += 3
+		reserve += resumeProgressLines
 	}
 	if f.runWorkerMixed || f.runReviewersMixed {
-		reserve++
+		reserve += mixedRosterLines
 	}
 	if f.errMsg != "" {
-		reserve++
+		reserve += errorLines
 	}
 	if f.discoveryNote != "" {
-		reserve++
+		reserve += discoveryLines
 	}
 	return max(f.height-reserve, 4)
 }

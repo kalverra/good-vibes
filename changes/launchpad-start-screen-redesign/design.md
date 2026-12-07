@@ -164,3 +164,4 @@ Risk: medium (touches CLI resume preview wiring and start-screen height budgets,
 ## Reviews
 
 - [x] Phase 1 review: claude@claude-sonnet-5-5
+- [x] Phase 2 review: claude@claude-sonnet-5-5
