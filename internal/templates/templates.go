@@ -51,6 +51,22 @@ type Data struct {
 	// Lenses are the repo-owned sections the scaffold adds, in name order. An
 	// empty list leaves the template output untouched.
 	Lenses []LensSection
+	// ProposalHints maps a proposal section heading to the plain question the
+	// scaffold writes under it.
+	ProposalHints map[string]string
+	// DesignHints maps a design section heading to the plain question the
+	// scaffold writes under it.
+	DesignHints map[string]string
+}
+
+// ProposalHint returns the scaffold hint for a proposal section.
+func (d Data) ProposalHint(section string) string {
+	return d.ProposalHints[section]
+}
+
+// DesignHint returns the scaffold hint for a design section.
+func (d Data) DesignHint(section string) string {
+	return d.DesignHints[section]
 }
 
 // LensSection is one scaffolded lens: its level-two heading and the guidance

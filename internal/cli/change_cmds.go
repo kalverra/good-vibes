@@ -19,6 +19,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/docs"
 	"github.com/kalverra/good-vibes/internal/feed"
 	"github.com/kalverra/good-vibes/internal/fsx"
+	"github.com/kalverra/good-vibes/internal/interview"
 	"github.com/kalverra/good-vibes/internal/lens"
 	"github.com/kalverra/good-vibes/internal/markdown"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
@@ -38,8 +39,8 @@ func (c *command) proposeCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "propose <slug>",
 		Short: "Scaffold a proposal",
-		Long: "Writes changes/<slug>/proposal.md. Fill in Why, Problem, and Decision\n" +
-			"before asking for acceptance. When the project declares ADR areas and\n" +
+		Long: "Writes changes/<slug>/proposal.md. Fill in Context, Goals and non-goals,\n" +
+			"and Decision before asking for acceptance. When the project declares ADR areas and\n" +
 			"--area is empty or names an undeclared area, the declared names and their\n" +
 			"summaries print after the new file.\n\n" +
 			"--breaking records one sentence naming the user-visible break and what to do about it. A set value marks the\n" +
@@ -65,15 +66,15 @@ good-vibes propose review-rename --breaking "Rename [review] to [reviews], or ru
 			if title == "" {
 				title = templates.TitleFromSlug(slug)
 			}
-			dependencies, err := normalizeDependsOn(dependsOn)
+			dependencies, err := change.NormalizeDependsOn(dependsOn)
 			if err != nil {
-				return err
+				return fmt.Errorf("--depends-on: %w", err)
 			}
 			refs, err := change.NormalizeTickets(tickets)
 			if err != nil {
 				return fmt.Errorf("--ticket: %w", err)
 			}
-			amended := normalizeAmends(amends)
+			amended := change.NormalizeAmends(amends)
 			area = strings.TrimSpace(area)
 			if area != "" && !config.ValidAreaName(area) {
 				return fmt.Errorf("--area %q must use lowercase letters, digits, and hyphens", area)
@@ -87,16 +88,17 @@ good-vibes propose review-rename --breaking "Rename [review] to [reviews], or ru
 				return err
 			}
 			content, err := templates.Render(templates.TemplateProposal, templates.Data{
-				Slug:      slug,
-				Title:     title,
-				Date:      c.app.Now().Format(docs.DateLayout),
-				DependsOn: dependencies,
-				Tickets:   refs,
-				Amends:    amended,
-				Area:      area,
-				Replaces:  superseded,
-				Breaking:  strings.TrimSpace(breaking),
-				Lenses:    lenses.Sections(lens.StageProposal),
+				Slug:          slug,
+				Title:         title,
+				Date:          c.app.Now().Format(docs.DateLayout),
+				DependsOn:     dependencies,
+				Tickets:       refs,
+				Amends:        amended,
+				Area:          area,
+				Replaces:      superseded,
+				Breaking:      strings.TrimSpace(breaking),
+				Lenses:        lenses.Sections(lens.StageProposal),
+				ProposalHints: interview.QuestionHints(interview.ProposalQuestions(lenses)),
 			})
 			if err != nil {
 				return err
@@ -153,24 +155,6 @@ func writeDeclaredAreas(w io.Writer, docsCfg config.DocsConfig, area string) err
 	return tw.Flush()
 }
 
-// normalizeDependsOn trims the flag value and validates each slug. Existence is
-// not required: a change may depend on one proposed later. `check` reports a
-// missing dependency.
-func normalizeDependsOn(values []string) ([]string, error) {
-	var slugs []string
-	for _, value := range values {
-		slug := strings.TrimSpace(value)
-		if slug == "" {
-			continue
-		}
-		if err := change.ValidateSlug(slug); err != nil {
-			return nil, fmt.Errorf("--depends-on: %w", err)
-		}
-		slugs = append(slugs, slug)
-	}
-	return slugs, nil
-}
-
 // normalizeReplaces trims each --replaces slug and validates its form. The ADR
 // existence check waits for `check`, since a change may close in the same
 // batch.
@@ -189,25 +173,6 @@ func normalizeReplaces(values []string) ([]string, error) {
 		slugs = append(slugs, slug)
 	}
 	return slugs, nil
-}
-
-// normalizeAmends trims the flag value and removes blanks and duplicates. The
-// names are checked against the configured high-level docs by `check`, so a
-// project can declare an amendment before it adds the doc table.
-func normalizeAmends(values []string) []string {
-	seen := make(map[string]bool, len(values))
-	var names []string
-	for _, value := range values {
-		for name := range strings.SplitSeq(value, ",") {
-			name = strings.TrimSpace(name)
-			if name == "" || seen[name] {
-				continue
-			}
-			seen[name] = true
-			names = append(names, name)
-		}
-	}
-	return names
 }
 
 func (c *command) ticketCmd() *cobra.Command {
@@ -393,9 +358,10 @@ func (c *command) writeOrConfirmDesign(
 			return err
 		}
 		content, err := templates.Render(templates.TemplateDesign, templates.Data{
-			Slug:   ch.Slug,
-			Title:  title,
-			Lenses: lenses.Sections(lens.StageDesign),
+			Slug:        ch.Slug,
+			Title:       title,
+			Lenses:      lenses.Sections(lens.StageDesign),
+			DesignHints: interview.QuestionHints(interview.KeyDecisionQuestions(lenses)),
 		})
 		if err != nil {
 			return err

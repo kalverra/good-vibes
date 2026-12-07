@@ -1,5 +1,11 @@
 # Design: Rate limit the API
 
+## Key decisions
+
+<!-- Approach: What approach did you choose, and what did you rule out? For example: A token bucket keyed by client id, because a fixed window lets bursts through at the boundary.
+Touches: Which parts of the system does it change, and what must not change? For example: The API middleware and the config; the response shape stays the same.
+Done when: How will we know it works, beyond the tests passing? For example: A noisy client is throttled while its neighbor stays under the limit. -->
+
 ## Context
 
 <!-- Technical codebase context: packages, seams, invariants, and constraints. Do not repeat the proposal. Diagram the
@@ -21,12 +27,7 @@ one line. -->
 
 ## TODO
 
-<!-- One phase per step that leaves the repo green. Put docs in the task that changes the behavior; add a Docs task only
-for a rewrite large enough to need its own session. Rate each phase with
-`Complexity: <low|medium|high> (<reason>)` and `Risk: <low|medium|high> (<reason>)` under its heading (not at the
-design level), with a blank line between them so the formatter does not join the two lines. Rate complexity by agent
-reasoning depth and context breadth, and risk by blast radius and automated verification coverage—never human hours or
-diff size. -->
+<!-- One phase per step that leaves the repo green, with one to three tasks under each phase. -->
 
 ### Phase 1: Name the first phase
 

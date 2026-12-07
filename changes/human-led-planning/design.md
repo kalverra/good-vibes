@@ -264,7 +264,7 @@ fold all read)
 Risk: medium (a new required section changes check results for every design; golden and check tests cover it, but other
 repos see new findings)
 
-- [ ] Add the `interview` package with the proposal and Key decisions question tables, `Pending`, and `Fill` (whole and
+- [x] Add the `interview` package with the proposal and Key decisions question tables, `Pending`, and `Fill` (whole and
       labeled answers, hint removal, front matter picks through the existing normalizers). Render each proposal and
       design hint from it so the template shows the plain question and example. Move agent-only guidance (Mermaid pair,
       ratings rubric) out of the template and into `gv-propose` and `gv-design`. Update the golden files. Fix the stale

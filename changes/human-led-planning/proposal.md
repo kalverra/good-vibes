@@ -1,6 +1,6 @@
 ---
 slug: human-led-planning
-status: designed
+status: implementing
 created: "2026-12-07"
 summary: A person writes the proposal and the design's key decisions through a guided terminal flow, consulting a strong model on bounded questions, while agents shift from authors to advisors, critics, and expanders.
 accepted_by:

@@ -90,9 +90,10 @@ list, and the rules check and implement enforce on them.
 
 ## Steps
 
-1. **Propose.** `good-vibes propose <slug>` writes the template. Fill in Context, Goals and non-goals, and Decision.
-   `--depends-on` records changes that must finish first, `--ticket` records tracker links, and `--amends` declares the
-   high-level docs the change may edit.
+1. **Propose.** `good-vibes propose <slug>` writes the template. Each section's comment asks one plain question with a
+   short example; replace the comment with the answer to Context, Goals and non-goals, and Decision. `--depends-on`
+   records changes that must finish first, `--ticket` records tracker links, and `--amends` declares the high-level docs
+   the change may edit.
 2. **Accept.** `good-vibes accept <slug> --by a,b [--in <url>]` records who agreed and when, plus where the review lives
    when there is a link. It refuses a proposal whose Context, Goals and non-goals, or Decision still holds only the
    template comment, or whose proposal lens section is empty. With `flow.require_accept` on, `design` and `implement`

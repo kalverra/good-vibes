@@ -22,6 +22,8 @@ const (
 	GoalsAlias = "Goals"
 	// Decision is what the change does and why.
 	Decision = "Decision"
+	// KeyDecisions is the design section holding the choices a person makes.
+	KeyDecisions = "Key decisions"
 	// Approach is how the design carries the decision out.
 	Approach = "Approach"
 	// Verification is how the work is proven.

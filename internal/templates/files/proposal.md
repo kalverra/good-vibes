@@ -30,18 +30,15 @@ breaking: {{yaml .Breaking}}
 
 ## Context
 
-<!-- What happens today, and why does it hurt? Numbers and links help. A Mermaid diagram of today's shape helps too. -->
+<!-- {{.ProposalHint "Context"}} -->
 
 ## Goals and non-goals
 
-<!-- Why solve it now, what success looks like, and explicit non-goals to bound scope. -->
+<!-- {{.ProposalHint "Goals and non-goals"}} -->
 
 ## Decision
 
-<!-- Brief HOW + WHY this way. Minimal text; lead with Mermaid Before and After diagrams of what changes, then say why
-it beats obvious alternatives. Say why the `complexity` and `risk` ratings fit: name the reasoning depth and context
-breadth for `complexity`, and the failure blast radius and automated verification coverage for `risk`, not time or diff
-size. Detailed file paths, schemas, and signatures belong in design.md. -->
+<!-- {{.ProposalHint "Decision"}} -->
 
 {{- range .Lenses}}
 

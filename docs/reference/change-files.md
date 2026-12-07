@@ -42,7 +42,9 @@ A slug is lowercase letters, digits, and single hyphens, never prefixed with a n
 body carries three sections, in order: `## Context`, `## Goals and non-goals` (a `## Goals` heading is also accepted),
 and `## Decision`.
 
-A section must hold text outside its HTML guidance comment. `good-vibes check` reports an `unfilled` error naming each
+A proposal section's scaffold comment, and the design's Key decisions comment, are a plain question and a one-line
+example written for the person answering it. A comment is guidance only: it never counts as prose, and `done` drops it
+from the ADR. A section must hold text outside its comment. `good-vibes check` reports an `unfilled` error naming each
 proposal or design section that still holds only the scaffold's comment, such as
 `"## Context" holds only its guidance comment`. A missing section is a separate `missing` finding, and an unclosed
 comment runs to the end of its section. `accept`, `design`, and `implement` also refuse an unfilled proposal or design

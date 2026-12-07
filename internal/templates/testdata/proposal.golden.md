@@ -12,15 +12,14 @@ created: 2026-10-28
 
 ## Context
 
-<!-- What happens today, and why does it hurt? Numbers and links help. A Mermaid diagram of today's shape helps too. -->
+<!-- What happens today, and why does it hurt? Who hits it, and how often? For example: Every client shares one limit, so one noisy client can starve the rest. -->
 
 ## Goals and non-goals
 
-<!-- Why solve it now, what success looks like, and explicit non-goals to bound scope. -->
+<!-- Why now: Why is this worth doing now? For example: Questions about throttling doubled last month.
+Goals: What does done look like? Name what you could check. For example: Each client gets its own limit and a 429 with a retry time.
+Non-goals: What is out of scope, even if it seems related? For example: Per-endpoint limits can wait. -->
 
 ## Decision
 
-<!-- Brief HOW + WHY this way. Minimal text; lead with Mermaid Before and After diagrams of what changes, then say why
-it beats obvious alternatives. Say why the `complexity` and `risk` ratings fit: name the reasoning depth and context
-breadth for `complexity`, and the failure blast radius and automated verification coverage for `risk`, not time or diff
-size. Detailed file paths, schemas, and signatures belong in design.md. -->
+<!-- Which way will you go, and why not the obvious alternative? For example: A token bucket per client, because a fixed window lets bursts through at the boundary. -->

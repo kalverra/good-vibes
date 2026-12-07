@@ -17,16 +17,20 @@ import (
 	"github.com/kalverra/good-vibes/internal/docshape"
 	"github.com/kalverra/good-vibes/internal/frontmatter"
 	"github.com/kalverra/good-vibes/internal/fsx"
+	"github.com/kalverra/good-vibes/internal/interview"
+	"github.com/kalverra/good-vibes/internal/lens"
 	"github.com/kalverra/good-vibes/internal/markdown"
 	"github.com/kalverra/good-vibes/internal/templates"
 )
 
 var data = templates.Data{
-	Slug:  "rate-limit-api",
-	Title: "Rate limit the API",
-	ID:    "rate-limit-api",
-	Type:  "concept",
-	Date:  "2026-10-28",
+	Slug:          "rate-limit-api",
+	Title:         "Rate limit the API",
+	ID:            "rate-limit-api",
+	Type:          "concept",
+	Date:          "2026-10-28",
+	ProposalHints: interview.QuestionHints(interview.ProposalQuestions(lens.New())),
+	DesignHints:   interview.QuestionHints(interview.KeyDecisionQuestions(lens.New())),
 }
 
 func TestEveryTemplateRenders(t *testing.T) {

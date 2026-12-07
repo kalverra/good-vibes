@@ -197,4 +197,7 @@ flowchart LR
 
 ## Docs checked
 
-- docs/concepts/configuration.md — still true: the config diff only adds `fresh` and `fresh_paths` to a check, with validation, and updates default prose. The doc covers layer order, env var naming, profiles, and the user file path, and none of that changed. Check keys live in `docs/reference/config.md`, which the change already updated. (docs:claude@claude-sonnet-5-5)
+- docs/concepts/configuration.md — still true: the config diff only adds `fresh` and `fresh_paths` to a check, with
+  validation, and updates default prose. The doc covers layer order, env var naming, profiles, and the user file path,
+  and none of that changed. Check keys live in `docs/reference/config.md`, which the change already updated.
+  (docs:claude@claude-sonnet-5-5)

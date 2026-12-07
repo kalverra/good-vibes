@@ -1,5 +1,9 @@
 # Design: {{.Title}}
 
+## Key decisions
+
+<!-- {{.DesignHint "Key decisions"}} -->
+
 ## Context
 
 <!-- Technical codebase context: packages, seams, invariants, and constraints. Do not repeat the proposal. Diagram the
@@ -25,12 +29,7 @@ one line. -->
 
 {{end}}## TODO
 
-<!-- One phase per step that leaves the repo green. Put docs in the task that changes the behavior; add a Docs task only
-for a rewrite large enough to need its own session. Rate each phase with
-`Complexity: <low|medium|high> (<reason>)` and `Risk: <low|medium|high> (<reason>)` under its heading (not at the
-design level), with a blank line between them so the formatter does not join the two lines. Rate complexity by agent
-reasoning depth and context breadth, and risk by blast radius and automated verification coverage—never human hours or
-diff size. -->
+<!-- One phase per step that leaves the repo green, with one to three tasks under each phase. -->
 
 ### Phase 1: Name the first phase
 

@@ -806,9 +806,9 @@ remote HEAD and falls back to relative paths offline; pr may query the remote an
 
 `good-vibes propose <slug> [--amends <name>] [--area <name>] [--breaking <name>] [--depends-on <name>] [--replaces <name>] [--ticket <name>] [--title <name>]`
 
-Writes changes/<slug>/proposal.md. Fill in Why, Problem, and Decision before asking for acceptance. When the project
-declares ADR areas and --area is empty or names an undeclared area, the declared names and their summaries print after
-the new file.
+Writes changes/<slug>/proposal.md. Fill in Context, Goals and non-goals, and Decision before asking for acceptance. When
+the project declares ADR areas and --area is empty or names an undeclared area, the declared names and their summaries
+print after the new file.
 
 --breaking records one sentence naming the user-visible break and what to do about it. A set value marks the change
 breaking for the ADR and release notes, and check reports a breaking error when the note is not one plain sentence under
