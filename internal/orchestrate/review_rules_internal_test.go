@@ -3,7 +3,6 @@ package orchestrate
 import (
 	"context"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"testing"
 
@@ -20,35 +19,22 @@ import (
 // started with.
 func TestReviewStackReloadsWhenTheBaseMoves(t *testing.T) {
 	t.Parallel()
-	dir := t.TempDir()
-	git := func(args ...string) {
-		//nolint:gosec // test helper with fixed arguments
-		cmd := exec.CommandContext(t.Context(), "git", args...)
-		cmd.Dir = dir
-		out, err := cmd.CombinedOutput()
-		require.NoError(t, err, string(out))
-	}
-	git("init", "-q")
-	git("config", "user.email", "test@example.com")
-	git("config", "user.name", "Test")
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "REVIEW.md"), []byte("First rule.\n"), 0o600))
-	git("add", "-A")
-	git("-c", "commit.gpgsign=false", "commit", "-q", "-m", "first")
-	repo := gitx.New(dir)
-	first, err := repo.Head()
-	require.NoError(t, err)
+	repo, first := promptReviewRepo(t, map[string]string{"REVIEW.md": "First rule.\n"})
 
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "REVIEW.md"), []byte("Second rule.\n"), 0o600))
-	git("add", "-A")
-	git("-c", "commit.gpgsign=false", "commit", "-q", "-m", "second")
-	second, err := repo.Head()
-	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(
+		filepath.Join(repo.Dir, "REVIEW.md"),
+		[]byte("Second rule.\n"),
+		0o600,
+	))
+	turnGit(t, repo.Dir, "add", "-A")
+	turnGit(t, repo.Dir, "commit", "-q", "-m", "second")
+	second := turnGit(t, repo.Dir, "rev-parse", "HEAD")
 
 	r := &runner{
 		run:    &Run{Base: first},
 		repo:   repo,
 		policy: Policy{ReviewContext: []string{"@default"}},
-		opts:   Options{ProjectDir: dir},
+		opts:   Options{ProjectDir: repo.Dir},
 	}
 	l := &lane{r: r}
 

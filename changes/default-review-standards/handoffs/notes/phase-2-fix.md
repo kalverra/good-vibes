@@ -2,11 +2,10 @@
 
 ## Done
 
-- `loadReviewStack` re-runs the `.Rules` override guard whenever a base sync makes it reload, using flags recorded in `promptSet`.
-- `writeDiffPacket` keeps its old signature; `review()` and `finalReview()` select and write the nested rules, so the fix packet no longer gets a stray `rules.md`.
-- The lane cache holds only reloads: the seeding sites and `reviewStackSet` are gone, and the stack loaded at start is read from `r.prompts`.
-- The override guard test covers reviewer, handoff, and final templates with and without a nested file, and a lane test covers handoff selection plus `.Rules` on a resumed turn.
-- `countLines` lost its dead empty-body branch, and the duplicate root-body assertion is gone.
+- `loadReviewPrompts` builds the `promptSet` first and calls `checkRules` once at the end, so the `.Rules` guard lives in one place.
+- The three per-template `.Rules` booleans became one `ruleChecks` slice holding each label with its check, so adding a reviewer template means one entry, not three edits.
+- `TestReviewStackReloadsWhenTheBaseMoves` builds its first commit with `promptReviewRepo` and its second with `turnGit`, dropping the local git closure.
+- The earlier fix round still holds: the guard re-runs after a base sync, `writeDiffPacket` writes only the diff, and the lane cache holds reloads only.
 
 ## Deviations
 
@@ -19,9 +18,10 @@ None.
 ## Next-phase notes
 
 - `good-vibes standards` can read `review.Load` directly; the lane cache is only for a base that moved after prompt load.
+- A new configurable reviewer prompt template needs a label and `.Rules` check in `loadReviewPrompts`'s `ruleChecks` slice, plus its compile field.
 
 ## Commit
 
-fix(review): re-check rules guard after a base sync
+refactor(review): check rules guard in one place
 
-A custom template without `.Rules` could load before a sync and then silently drop a nested `REVIEW.md` that landed on the new base. Re-checking the guard on reload keeps the design's promise that rules are never dropped.
+The `.Rules` guard was written three times and repeated its labels in `checkRules`, so a new reviewer template needed matching edits in every copy. One list built with the prompt set keeps the guard and its labels together.

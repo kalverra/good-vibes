@@ -65,12 +65,10 @@ type promptSet struct {
 	// reloads it when a base sync moves the run base.
 	stack    review.Stack
 	stackRev string
-	// rendersRules records whether each configurable reviewer template uses
+	// ruleChecks records whether each configurable reviewer template uses
 	// .Rules, so a reload after a base sync can re-check the guard against the
 	// new base.
-	reviewerRendersRules bool
-	handoffRendersRules  bool
-	finalRendersRules    bool
+	ruleChecks []ruleCheck
 	// lensGuidance is the review-stage lens text that follows the standards.
 	lensGuidance string
 	// finalDocsAsked is true when the final reviewer template renders
@@ -118,11 +116,6 @@ func loadReviewPrompts(
 	if context != "" && !strings.Contains(reviewerSource, ".Context") {
 		return promptSet{}, reviewContextError("implement.prompts.reviewer", policy, lenses)
 	}
-	if rulesError := reviewRulesError(
-		"implement.prompts.reviewer", strings.Contains(reviewerSource, ".Rules"), stack,
-	); rulesError != nil {
-		return promptSet{}, rulesError
-	}
 
 	handoff, handoffSource, err := loadPromptTemplate(
 		handoffReviewerTemplate,
@@ -134,11 +127,6 @@ func loadReviewPrompts(
 	}
 	if context != "" && !strings.Contains(handoffSource, ".Context") {
 		return promptSet{}, reviewContextError("implement.prompts.handoff_reviewer", policy, lenses)
-	}
-	if rulesError := reviewRulesError(
-		"implement.prompts.handoff_reviewer", strings.Contains(handoffSource, ".Rules"), stack,
-	); rulesError != nil {
-		return promptSet{}, rulesError
 	}
 
 	integration, _, err := loadPromptTemplate(integrationTemplate, "", projectDir)
@@ -162,11 +150,6 @@ func loadReviewPrompts(
 	)
 	if err != nil {
 		return promptSet{}, fmt.Errorf("implement.prompts.final_reviewer: %w", err)
-	}
-	if rulesError := reviewRulesError(
-		"implement.prompts.final_reviewer", strings.Contains(finalReviewerSource, ".Rules"), stack,
-	); rulesError != nil {
-		return promptSet{}, rulesError
 	}
 	// The review standards live in the run-constant system text, so a turn
 	// override never drops them.
@@ -199,39 +182,45 @@ func loadReviewPrompts(
 		return promptSet{}, fmt.Errorf("implement.prompts.closeout: %w", err)
 	}
 
-	return promptSet{
-		reviewer:             reviewer,
-		handoff:              handoff,
-		integration:          integration,
-		finalWorker:          finalWorker,
-		finalReviewer:        finalReviewer,
-		finalReviewerSystem:  finalReviewerSystem,
-		finalDocs:            finalDocs,
-		finalDocsSystem:      finalDocsSystem,
-		finalReviewerDocs:    finalReviewerDocs,
-		closeout:             closeout,
-		context:              context,
-		stack:                stack,
-		stackRev:             rev,
-		reviewerRendersRules: strings.Contains(reviewerSource, ".Rules"),
-		handoffRendersRules:  strings.Contains(handoffSource, ".Rules"),
-		finalRendersRules:    strings.Contains(finalReviewerSource, ".Rules"),
-		lensGuidance:         guidance,
-		finalDocsAsked:       strings.Contains(finalReviewerSource, ".ImpactDocs"),
-	}, nil
+	prompts := promptSet{
+		reviewer:            reviewer,
+		handoff:             handoff,
+		integration:         integration,
+		finalWorker:         finalWorker,
+		finalReviewer:       finalReviewer,
+		finalReviewerSystem: finalReviewerSystem,
+		finalDocs:           finalDocs,
+		finalDocsSystem:     finalDocsSystem,
+		finalReviewerDocs:   finalReviewerDocs,
+		closeout:            closeout,
+		context:             context,
+		stack:               stack,
+		stackRev:            rev,
+		ruleChecks: []ruleCheck{
+			{"implement.prompts.reviewer", strings.Contains(reviewerSource, ".Rules")},
+			{"implement.prompts.handoff_reviewer", strings.Contains(handoffSource, ".Rules")},
+			{"implement.prompts.final_reviewer", strings.Contains(finalReviewerSource, ".Rules")},
+		},
+		lensGuidance:   guidance,
+		finalDocsAsked: strings.Contains(finalReviewerSource, ".ImpactDocs"),
+	}
+	if err := prompts.checkRules(stack); err != nil {
+		return promptSet{}, err
+	}
+	return prompts, nil
+}
+
+// ruleCheck is one configurable reviewer template and whether its source
+// renders .Rules.
+type ruleCheck struct {
+	label   string
+	renders bool
 }
 
 // checkRules re-runs the .Rules override guard against a newly loaded stack, so
 // a nested REVIEW.md that landed on a synced base is never silently dropped.
 func (p promptSet) checkRules(stack review.Stack) error {
-	for _, check := range []struct {
-		label   string
-		renders bool
-	}{
-		{"implement.prompts.reviewer", p.reviewerRendersRules},
-		{"implement.prompts.handoff_reviewer", p.handoffRendersRules},
-		{"implement.prompts.final_reviewer", p.finalRendersRules},
-	} {
+	for _, check := range p.ruleChecks {
 		if err := reviewRulesError(check.label, check.renders, stack); err != nil {
 			return err
 		}
