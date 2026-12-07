@@ -17,14 +17,13 @@ package runner
 //     `focused_pane`, and `space.select`, `tab.select`, and `pane.focus` take
 //     ids back to it without another show.
 //   - Showing a second live sub-agent into the same slot swaps cleanly;
-//     killing both (`hc kill` + `hc rm`) leaves the placeholder terminal live
-//     and reverts the pane back to it.
-//   - Three same-direction splits (`right` twice) come out halved (1/2, 1/4,
-//     1/4: 204, 100, 100 cols), not equal, so shape(n) caps rows at 2 columns.
+//     `terminal.show {pane}` without a terminal detaches the agent and reverts
+//     the pane to its placeholder. Killing the placeholder terminal (`hc kill`
+//     + `hc rm`) then closes the pane while the detached agent stays live.
 //
 // A desktop-app wall lives in the run terminal's own tab, beside its pane. The
 // wall records that run pane at startup and opens no placeholder panes until an
-// agent activates; the grid opens and closes them per turn.
+// agent activates; the grid opens a pane per active turn and closes it after.
 
 import (
 	"bytes"
@@ -224,6 +223,17 @@ func (c *appClient) showTerminal(ctx context.Context, terminal, pane string) err
 	return c.do(ctx, "terminal.show", req, nil)
 }
 
+// unshowTerminal detaches a shown sub-agent from pane, reverting the pane to its
+// placeholder so the placeholder can be closed without stopping the agent.
+func (c *appClient) unshowTerminal(ctx context.Context, pane string) error {
+	req := struct {
+		Pane string `json:"pane"`
+	}{
+		Pane: pane,
+	}
+	return c.do(ctx, "terminal.show", req, nil)
+}
+
 // status reads the window's selected space and tab plus its focused pane.
 func (c *appClient) status(ctx context.Context) (appStatus, error) {
 	data, err := c.call(ctx, "status")
@@ -272,48 +282,6 @@ func (c *appClient) restoreFocus(ctx context.Context, prior, target focusSnapsho
 		}
 	}
 	return nil
-}
-
-// shape maps a slot count to row widths, capped at two columns per row because
-// three same-direction splits halve (1/2, 1/4, 1/4) in Herdr.
-func shape(n int) []int {
-	if n <= 0 {
-		return nil
-	}
-	var rows []int
-	for n > 0 {
-		cols := min(n, 2)
-		rows = append(rows, cols)
-		n -= cols
-	}
-	return rows
-}
-
-// runTabShape maps a slot count to row widths inside the run tab's right-hand
-// region. The run pane takes the left half, so the first column stacks up to
-// three rows before a second column starts: a two-slot grid is one column of
-// two rows, four slots are a square, and six fill two columns of three.
-func runTabShape(n int) []int {
-	if n <= 0 {
-		return nil
-	}
-	cols := 1
-	if n > 3 {
-		cols = 2
-	}
-	rows := make([]int, 0, (n+cols-1)/cols)
-	for left := n; left > 0; left -= cols {
-		rows = append(rows, min(cols, left))
-	}
-	return rows
-}
-
-// wallShape is the row layout for a wall at either location.
-func wallShape(runTab bool, n int) []int {
-	if runTab {
-		return runTabShape(n)
-	}
-	return shape(n)
 }
 
 // OpenWall locates the run terminal's pane and records it as the wall's split
@@ -393,49 +361,6 @@ func cleanupStaleSlots(ctx context.Context, client *coreClient, runID string) {
 		}
 		_, _ = client.call(ctx, "rm", addr, "--json")
 	}
-}
-
-// splitNeighbor picks the pane and direction that rebuild idx in the given row
-// layout. Slots in a row split right from their left neighbor; the first slot
-// of a later row splits down from the row above's first slot, so every row
-// stays a band of the saved shape.
-func splitNeighbor(slots []Slot, idx int, rows []int) (pane, dir string) {
-	rowStart := 0
-	above := -1
-	for _, cols := range rows {
-		if idx < rowStart+cols {
-			if col := idx - rowStart; col > 0 && slots[idx-1].Pane != "" {
-				return slots[idx-1].Pane, "right"
-			}
-			if above >= 0 && above < len(slots) && slots[above].Pane != "" {
-				return slots[above].Pane, "down"
-			}
-			break
-		}
-		above = rowStart
-		rowStart += cols
-	}
-	for j := idx - 1; j >= 0; j-- {
-		if slots[j].Pane != "" {
-			return slots[j].Pane, "down"
-		}
-	}
-	return "", ""
-}
-
-// liveNeighbor is the pane and direction that rebuilds idx in this layout. When
-// no slot above or left survives, the nearest later live slot splits right for
-// it, so a closed slot 0 recovers beside its neighbor.
-func liveNeighbor(slots []Slot, idx int, rows []int) (pane, dir string) {
-	if pane, dir := splitNeighbor(slots, idx, rows); pane != "" {
-		return pane, dir
-	}
-	for j, s := range slots {
-		if j != idx && s.Pane != "" {
-			return s.Pane, "right"
-		}
-	}
-	return "", ""
 }
 
 // runLocation is where the run terminal sits in the app: the tab a new grid

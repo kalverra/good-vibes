@@ -7,23 +7,35 @@ import (
 	"os/exec"
 	"slices"
 	"sync"
+	"time"
+
+	"github.com/kalverra/good-vibes/internal/herdr"
 )
 
-// Grid is the run's shared, locked slot table. Lanes call Show to place an
-// agent's terminal in its role's reserved pane; Grid calls herdr-app.
+// maxWallSlots caps the ephemeral agent panes a run opens at once. Further
+// concurrent agents keep running as hidden sub-agents.
+const maxWallSlots = 6
+
+// releaseTimeout bounds the cleanup Release runs when a role is stopped.
+const releaseTimeout = 5 * time.Second
+
+// Grid is the run's shared, locked pane table. Lanes call Show to open a pane
+// for an active agent and Hide to close it when the turn ends; Grid calls
+// herdr-app.
 type Grid struct {
-	mu       sync.Mutex
-	wall     Wall
-	shown    map[string]string
-	disabled bool
-	app      *appClient
-	hc       *coreClient
-	opts     WallOptions
-	save     func(Wall) error
+	mu          sync.Mutex
+	wall        Wall
+	shown       map[string]string
+	disabled    bool
+	app         *appClient
+	hc          *coreClient
+	opts        WallOptions
+	runTerminal string
+	save        func(Wall) error
 }
 
 // NewGrid builds a shared Grid around an opened Wall. save persists updated
-// slot claims to the run record when non-nil.
+// open panes to the run record when non-nil.
 func NewGrid(wall Wall, opts WallOptions, save func(Wall) error) *Grid {
 	hc := &coreClient{command: execHC}
 	if opts.CoreCommand != nil {
@@ -33,13 +45,18 @@ func NewGrid(wall Wall, opts WallOptions, save func(Wall) error) *Grid {
 	if opts.AppCommand != nil {
 		app.command = opts.AppCommand
 	}
+	terminal := opts.Terminal
+	if terminal == "" {
+		terminal = herdr.Detect(opts.Environ).Terminal
+	}
 	return &Grid{
-		wall:  cloneWall(wall),
-		shown: map[string]string{},
-		app:   app,
-		hc:    hc,
-		opts:  opts,
-		save:  save,
+		wall:        cloneWall(wall),
+		shown:       map[string]string{},
+		app:         app,
+		hc:          hc,
+		opts:        opts,
+		runTerminal: terminal,
+		save:        save,
 	}
 }
 
@@ -53,23 +70,79 @@ func (g *Grid) Wall() Wall {
 	return cloneWall(g.wall)
 }
 
-// Show displays terminal in role's slot. It reuses role's existing slot, claims
-// the lowest-index free slot, or splits the last slot down if all slots are
-// taken. Repeat calls for the same role and terminal are skipped by the memo.
-// If a slot's pane was closed, Show rebuilds it from a live neighbor; if no
-// slot is live or herdr-app is missing, Show disables the grid and returns the
-// error so the caller warns once and falls back to sub-agents.
+// Show opens a pane for role when it has none, swaps the agent shown in an
+// existing pane, or returns early when the same agent is already visible.
+// The first pane splits the run pane to the right; concurrent panes stack under
+// the last open one. Beyond maxWallSlots, agents stay hidden.
 func (g *Grid) Show(ctx context.Context, role, terminal string) error {
 	if g == nil || role == "" || terminal == "" {
 		return nil
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if g.disabled || len(g.wall.Slots) == 0 {
+	if g.disabled {
 		return nil
 	}
-	if g.shown[role] == terminal {
+	if idx := g.slotIndexLocked(role); idx >= 0 {
+		if g.shown[role] == terminal {
+			return nil
+		}
+		return g.swapLocked(ctx, idx, role, terminal)
+	}
+	if len(g.wall.Slots) >= maxWallSlots {
 		return nil
+	}
+	return g.openLocked(ctx, role, terminal)
+}
+
+// Hide detaches role's live agent from its pane and closes the ephemeral
+// placeholder pane. The agent keeps running as a hidden sub-agent, so a worker
+// conversation survives between turns and fix rounds.
+func (g *Grid) Hide(ctx context.Context, role string) {
+	if g == nil || role == "" {
+		return
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	idx := g.slotIndexLocked(role)
+	if idx < 0 {
+		delete(g.shown, role)
+		return
+	}
+	g.hideLocked(ctx, idx)
+}
+
+// Release hides role's pane. The caller has already stopped the agent, so the
+// pane closes without leaving a hidden terminal behind.
+func (g *Grid) Release(role string) {
+	if g == nil || role == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), releaseTimeout)
+	defer cancel()
+	g.Hide(ctx, role)
+}
+
+// Close hides every pane still open when a run finishes cleanly.
+func (g *Grid) Close(ctx context.Context) {
+	if g == nil {
+		return
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.disabled {
+		return
+	}
+	for len(g.wall.Slots) > 0 {
+		g.hideLocked(ctx, len(g.wall.Slots)-1)
+	}
+}
+
+// openLocked splits a new placeholder pane for role and shows terminal in it.
+func (g *Grid) openLocked(ctx context.Context, role, terminal string) error {
+	anchor, direction, err := g.anchorLocked()
+	if err != nil {
+		return err
 	}
 
 	// Read the focus terminal.show is about to steal. A failure skips the
@@ -82,63 +155,38 @@ func (g *Grid) Show(ctx context.Context, role, terminal string) error {
 		return fmt.Errorf("read window focus: %w", err)
 	}
 
-	idx, claimed, grew, err := g.findOrClaimSlotLocked(ctx, role)
+	idx := len(g.wall.Slots)
+	res, err := g.app.splitPane(ctx, anchor, direction, slotArgv(idx))
 	if err != nil {
-		return err
-	}
-
-	rebuilt := false
-	if g.wall.Slots[idx].Pane == "" {
-		if err := g.rebuildSlotLocked(ctx, idx); err != nil {
-			if !g.disabled {
-				g.rollbackClaimLocked(idx, claimed, grew)
-			}
-			return err
+		if errors.Is(err, exec.ErrNotFound) {
+			g.disableLocked()
+			return fmt.Errorf("open wall pane for %s: %w", role, err)
 		}
-		rebuilt = true
-	}
-
-	if err := g.app.showTerminal(ctx, terminal, g.wall.Slots[idx].Pane); err != nil {
-		if rebuilt {
-			if errors.Is(err, exec.ErrNotFound) {
-				g.disableLocked()
-			} else {
-				g.rollbackClaimLocked(idx, claimed, true)
-			}
-			return err
-		}
-		recovered, recErr := g.recoverSlotLocked(ctx, idx, err)
-		if recErr != nil {
-			if !g.disabled {
-				g.rollbackClaimLocked(idx, claimed, grew)
-			}
-			return recErr
-		}
-		if !recovered {
-			g.rollbackClaimLocked(idx, claimed, grew)
-			return err
-		}
-		rebuilt = true
-		if showErr := g.app.showTerminal(ctx, terminal, g.wall.Slots[idx].Pane); showErr != nil {
-			if errors.Is(showErr, exec.ErrNotFound) {
-				g.disableLocked()
-			} else {
-				g.rollbackClaimLocked(idx, claimed, true)
-			}
-			return showErr
+		res, err = g.retrySplitLocked(ctx, anchor, direction, idx, err)
+		if err != nil {
+			return fmt.Errorf("open wall pane for %s: %w", role, err)
 		}
 	}
-
-	// The agent is visible, so the claim stands even if the view cannot be
-	// put back. Focus restoration is best effort and never disables the grid.
-	target := focusSnapshot{
-		Space: g.wall.Space,
-		Tab:   g.wall.Tab,
-		Pane:  g.wall.Slots[idx].Pane,
+	if err := labelSlot(ctx, g.hc, res.Terminal, g.opts); err != nil {
+		cleanupTerminals(ctx, g.hc, []string{res.Terminal})
+		return fmt.Errorf("label wall pane for %s: %w", role, err)
 	}
+	target := focusSnapshot{Space: g.wall.Space, Tab: g.wall.Tab, Pane: res.Pane}
+	if err := g.app.showTerminal(ctx, terminal, res.Pane); err != nil {
+		cleanupTerminals(ctx, g.hc, []string{res.Terminal})
+		if errors.Is(err, exec.ErrNotFound) {
+			g.disableLocked()
+		}
+		return fmt.Errorf("show %s in wall pane: %w", role, err)
+	}
+	g.wall.Slots = append(g.wall.Slots, Slot{
+		Role:     role,
+		Pane:     res.Pane,
+		Terminal: res.Terminal,
+	})
 	g.shown[role] = terminal
 	var saveErr error
-	if (claimed || rebuilt) && g.save != nil {
+	if g.save != nil {
 		saveErr = g.save(cloneWall(g.wall))
 	}
 	restoreErr := g.app.restoreFocus(ctx, prior, target)
@@ -148,150 +196,94 @@ func (g *Grid) Show(ctx context.Context, role, terminal string) error {
 	return restoreErr
 }
 
-// Release frees role's slot and clears its Show memo. The caller has already
-// stopped the agent, so the pane shows its placeholder again. Release is a
-// no-op when the grid is nil or disabled.
-func (g *Grid) Release(role string) {
-	if g == nil || role == "" {
-		return
+// retrySplitLocked re-locates the run pane once when its saved id is stale and
+// repeats the first split. Concurrent panes anchor on a live slot, so they do
+// not re-locate the run pane.
+func (g *Grid) retrySplitLocked(
+	ctx context.Context,
+	anchor, direction string,
+	idx int,
+	splitErr error,
+) (paneSplitResult, error) {
+	if len(g.wall.Slots) > 0 || g.runTerminal == "" {
+		return paneSplitResult{}, splitErr
 	}
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	if g.disabled || len(g.wall.Slots) == 0 {
-		return
+	loc, err := locateRunPane(ctx, g.app, g.runTerminal)
+	if err != nil || loc.Pane == "" || loc.Pane == anchor {
+		return paneSplitResult{}, splitErr
 	}
-	delete(g.shown, role)
-	changed := false
-	for i := range g.wall.Slots {
-		if g.wall.Slots[i].Role == role {
-			g.wall.Slots[i].Role = ""
-			changed = true
-		}
+	g.wall.Space = loc.Space
+	g.wall.Tab = loc.Tab
+	g.wall.RunPane = loc.Pane
+	res, err := g.app.splitPane(ctx, loc.Pane, direction, slotArgv(idx))
+	if err != nil {
+		return paneSplitResult{}, err
 	}
-	if changed && g.save != nil {
-		_ = g.save(cloneWall(g.wall))
-	}
+	return res, nil
 }
 
-func (g *Grid) findOrClaimSlotLocked(ctx context.Context, role string) (idx int, claimed, grew bool, err error) {
-	for i, s := range g.wall.Slots {
-		if s.Role == role {
-			return i, false, false, nil
-		}
-	}
-	for i, s := range g.wall.Slots {
-		if s.Role == "" {
-			g.wall.Slots[i].Role = role
-			return i, true, false, nil
-		}
-	}
-	newIdx := len(g.wall.Slots)
-	targetPane, dir := g.wall.Slots[newIdx-1].Pane, "down"
-	if g.wall.RunTab {
-		// A same-tab grid grows down its first column and then starts the
-		// second column at the top, so it keeps the run pane on its left.
-		targetPane, dir = liveNeighbor(g.wall.Slots, newIdx, runTabShape(newIdx+1))
-	}
-	if targetPane == "" {
-		targetPane, dir = liveNeighbor(g.wall.Slots, newIdx, wallShape(g.wall.RunTab, len(g.wall.Slots)))
-	}
-	if targetPane == "" {
-		g.disableLocked()
-		return -1, false, false, errors.New("wall tab closed (no live slots)")
-	}
-	res, err := g.app.splitPane(ctx, targetPane, dir, slotArgv(newIdx))
+// swapLocked shows a new terminal in an existing role pane.
+func (g *Grid) swapLocked(ctx context.Context, idx int, role, terminal string) error {
+	prior, err := g.app.snapshot(ctx)
 	if err != nil {
 		if errors.Is(err, exec.ErrNotFound) {
 			g.disableLocked()
 		}
-		return -1, false, false, fmt.Errorf("grow wall grid for %s: %w", role, err)
+		return fmt.Errorf("read window focus: %w", err)
 	}
-	if err := labelSlot(ctx, g.hc, res.Terminal, g.opts); err != nil {
-		cleanupTerminals(ctx, g.hc, []string{res.Terminal})
-		return -1, false, false, fmt.Errorf("label grown wall slot %d: %w", newIdx, err)
-	}
-	g.wall.Slots = append(g.wall.Slots, Slot{
-		Role:     role,
-		Pane:     res.Pane,
-		Terminal: res.Terminal,
-	})
-	return newIdx, true, true, nil
-}
-
-func (g *Grid) recoverSlotLocked(ctx context.Context, idx int, showErr error) (bool, error) {
-	if errors.Is(showErr, exec.ErrNotFound) {
-		g.disableLocked()
-		return false, showErr
-	}
-	ls, lsErr := g.app.ls(ctx)
-	if lsErr != nil {
-		g.disableLocked()
-		return false, showErr
-	}
-	livePanes := make(map[string]bool)
-	for _, sp := range ls.Spaces {
-		for _, tb := range sp.Tabs {
-			for _, term := range tb.Terminals {
-				if term.Pane != "" {
-					livePanes[term.Pane] = true
-				}
-			}
-		}
-	}
-	if livePanes[g.wall.Slots[idx].Pane] {
-		return false, nil
-	}
-	for i, s := range g.wall.Slots {
-		if s.Pane != "" && !livePanes[s.Pane] {
-			g.wall.Slots[i].Pane = ""
-			g.wall.Slots[i].Terminal = ""
-			if s.Role != "" {
-				delete(g.shown, s.Role)
-			}
-		}
-	}
-	if err := g.rebuildSlotLocked(ctx, idx); err != nil {
-		if g.disabled && showErr != nil {
-			return false, fmt.Errorf("%w: %w", err, showErr)
-		}
-		return false, err
-	}
-	return true, nil
-}
-
-func (g *Grid) rebuildSlotLocked(ctx context.Context, idx int) error {
-	neighborPane, dir := liveNeighbor(
-		g.wall.Slots,
-		idx,
-		wallShape(g.wall.RunTab, len(g.wall.Slots)),
-	)
-	if neighborPane == "" {
-		g.disableLocked()
-		return errors.New("wall tab closed (no live slots)")
-	}
-	res, err := g.app.splitPane(ctx, neighborPane, dir, slotArgv(idx))
-	if err != nil {
+	slot := g.wall.Slots[idx]
+	if err := g.app.showTerminal(ctx, terminal, slot.Pane); err != nil {
 		if errors.Is(err, exec.ErrNotFound) {
 			g.disableLocked()
 		}
-		return fmt.Errorf("rebuild wall slot %d: %w", idx, err)
+		return fmt.Errorf("show %s in wall pane: %w", role, err)
 	}
-	if err := labelSlot(ctx, g.hc, res.Terminal, g.opts); err != nil {
-		cleanupTerminals(ctx, g.hc, []string{res.Terminal})
-		return fmt.Errorf("label rebuilt wall slot %d: %w", idx, err)
-	}
-	g.wall.Slots[idx].Pane = res.Pane
-	g.wall.Slots[idx].Terminal = res.Terminal
-	return nil
+	g.shown[role] = terminal
+	target := focusSnapshot{Space: g.wall.Space, Tab: g.wall.Tab, Pane: slot.Pane}
+	return g.app.restoreFocus(ctx, prior, target)
 }
 
-func (g *Grid) rollbackClaimLocked(idx int, claimed, modified bool) {
-	if claimed && idx < len(g.wall.Slots) {
-		g.wall.Slots[idx].Role = ""
+// hideLocked detaches the pane's live agent and closes only its ephemeral
+// placeholder terminal, then drops the pane from the grid record.
+func (g *Grid) hideLocked(ctx context.Context, idx int) {
+	if idx < 0 || idx >= len(g.wall.Slots) {
+		return
 	}
-	if modified && g.save != nil {
+	slot := g.wall.Slots[idx]
+	_ = g.app.unshowTerminal(ctx, slot.Pane)
+	cleanupTerminals(ctx, g.hc, []string{slot.Terminal})
+	g.wall.Slots = slices.Delete(g.wall.Slots, idx, idx+1)
+	if slot.Role != "" {
+		delete(g.shown, slot.Role)
+	}
+	if g.save != nil {
 		_ = g.save(cloneWall(g.wall))
 	}
+}
+
+// anchorLocked picks the pane and direction a new agent pane splits from.
+func (g *Grid) anchorLocked() (pane, direction string, err error) {
+	for _, slot := range slices.Backward(g.wall.Slots) {
+		if slot.Pane != "" {
+			return slot.Pane, "down", nil
+		}
+	}
+	if g.wall.RunPane != "" {
+		return g.wall.RunPane, "right", nil
+	}
+	return "", "", errors.New("wall has no run pane to split")
+}
+
+func (g *Grid) slotIndexLocked(role string) int {
+	if role == "" {
+		return -1
+	}
+	for i, slot := range g.wall.Slots {
+		if slot.Role == role {
+			return i
+		}
+	}
+	return -1
 }
 
 func (g *Grid) disableLocked() {
@@ -305,9 +297,10 @@ func (g *Grid) disableLocked() {
 
 func cloneWall(w Wall) Wall {
 	return Wall{
-		Space:  w.Space,
-		Tab:    w.Tab,
-		RunTab: w.RunTab,
-		Slots:  slices.Clone(w.Slots),
+		Space:   w.Space,
+		Tab:     w.Tab,
+		RunTab:  w.RunTab,
+		RunPane: w.RunPane,
+		Slots:   slices.Clone(w.Slots),
 	}
 }

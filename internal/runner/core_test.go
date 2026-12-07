@@ -744,21 +744,22 @@ func TestCoreLaneReviewerLabelsBaseRole(t *testing.T) {
 }
 
 // TestCoreLaneAgentsShowInGrid checks every lane's agent starts without
-// herdr.* labels and shows in its own slot in the shared grid.
+// herdr.* labels and opens a pane in the shared grid.
 func TestCoreLaneAgentsShowInGrid(t *testing.T) {
 	t.Parallel()
 	fakeApp := &wallFakeApp{}
 	wall := Wall{
-		Space: "sp-1",
-		Tab:   "tb-1",
-		Slots: []Slot{
-			{Pane: "p1", Terminal: "t-s1"},
-			{Pane: "p2", Terminal: "t-s2"},
-			{Pane: "p3", Terminal: "t-s3"},
-			{Pane: "p4", Terminal: "t-s4"},
-		},
+		Space:   "sp-1",
+		Tab:     "tb-1",
+		RunTab:  true,
+		RunPane: "p0",
 	}
-	grid := NewGrid(wall, WallOptions{RunID: "run-1", AppCommand: fakeApp.command}, nil)
+	fakeHC := &wallFakeHC{}
+	grid := NewGrid(wall, WallOptions{
+		RunID:       "run-1",
+		CoreCommand: fakeHC.command,
+		AppCommand:  fakeApp.command,
+	}, nil)
 	cases := []struct {
 		role string
 		name string
@@ -795,21 +796,24 @@ func TestCoreLaneAgentsShowInGrid(t *testing.T) {
 }
 
 // TestCoreReplacementShowsInSameSlot checks the agent that replaces a stopped
-// one starts without herdr.* labels and shows in the same slot.
+// one starts without herdr.* labels and shows in the same pane.
 func TestCoreReplacementShowsInSameSlot(t *testing.T) {
 	t.Parallel()
 	fake := newFakeHC()
 	fake.killDelay = 2
 	fakeApp := &wallFakeApp{}
+	fakeHC := &wallFakeHC{}
 	wall := Wall{
-		Space: "sp-1",
-		Tab:   "tb-1",
-		Slots: []Slot{
-			{Pane: "p1", Terminal: "t-s1"},
-			{Pane: "p2", Terminal: "t-s2"},
-		},
+		Space:   "sp-1",
+		Tab:     "tb-1",
+		RunTab:  true,
+		RunPane: "p0",
 	}
-	grid := NewGrid(wall, WallOptions{RunID: "run-1", AppCommand: fakeApp.command}, nil)
+	grid := NewGrid(wall, WallOptions{
+		RunID:       "run-1",
+		CoreCommand: fakeHC.command,
+		AppCommand:  fakeApp.command,
+	}, nil)
 	runner := newCoreRunnerInGrid(t, fake, grid)
 	adapter, err := runner.Wrap(fakeAdapter{name: "claude"}, "worker")
 	require.NoError(t, err)

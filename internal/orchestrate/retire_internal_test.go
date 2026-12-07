@@ -3,6 +3,7 @@ package orchestrate
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -39,25 +40,33 @@ func (f *fakeRetirer) roles() []string {
 	return append([]string(nil), f.retired...)
 }
 
-func newTestGrid(t *testing.T, slots int) *herdrrunner.Grid {
+func newTestGrid(t *testing.T) *herdrrunner.Grid {
 	t.Helper()
-	wall := herdrrunner.Wall{Space: "sp-1", Tab: "tb-1"}
-	for i := range slots {
-		wall.Slots = append(wall.Slots, herdrrunner.Slot{
-			Pane:     filepath.Join("p", string(rune('1'+i))),
-			Terminal: filepath.Join("t", string(rune('1'+i))),
-		})
+	wall := herdrrunner.Wall{
+		Space:   "sp-1",
+		Tab:     "tb-1",
+		RunTab:  true,
+		RunPane: "p0",
 	}
+	var next int
 	fakeApp := func(_ context.Context, args ...string) ([]byte, []byte, error) {
 		if len(args) >= 2 && args[0] == "do" && args[1] == "pane.split" {
-			data, _ := json.Marshal(map[string]string{"pane": "p-new", "terminal": "t-new"})
+			next++
+			data, _ := json.Marshal(map[string]string{
+				"pane":     fmt.Sprintf("p-new-%d", next),
+				"terminal": fmt.Sprintf("t-new-%d", next),
+			})
 			return data, nil, nil
 		}
 		return []byte("{}"), nil, nil
 	}
+	fakeHC := func(context.Context, ...string) ([]byte, []byte, error) {
+		return []byte("{}"), nil, nil
+	}
 	return herdrrunner.NewGrid(wall, herdrrunner.WallOptions{
-		RunID:      "run-1",
-		AppCommand: fakeApp,
+		RunID:       "run-1",
+		CoreCommand: fakeHC,
+		AppCommand:  fakeApp,
 	}, nil)
 }
 
@@ -147,7 +156,7 @@ func newParallelRetireLane(t *testing.T, grid *herdrrunner.Grid, retiree roleRet
 
 func TestRetireShrinkingLineupAndSlotReuse(t *testing.T) {
 	t.Parallel()
-	grid := newTestGrid(t, 4)
+	grid := newTestGrid(t)
 	retiree := &fakeRetirer{grid: grid}
 
 	wide := Roles{
@@ -181,20 +190,20 @@ func TestRetireShrinkingLineupAndSlotReuse(t *testing.T) {
 	assert.Equal(t, []string{"reviewer-2-p1", "reviewer-3-p1"}, retiree.roles())
 
 	slots := grid.Wall().Slots
-	require.Len(t, slots, 4)
+	require.Len(t, slots, 2, "retiring a role closes its pane")
 	assert.Equal(t, "worker-p1", slots[0].Role)
 	assert.Equal(t, "reviewer-1-p1", slots[1].Role)
-	assert.Empty(t, slots[2].Role)
-	assert.Empty(t, slots[3].Role)
 
-	// A new role takes the lowest free slot (index 2).
+	// A new role opens a fresh pane beside the remaining ones.
 	require.NoError(t, grid.Show(ctx, "worker-p2", "agent-new"))
-	assert.Equal(t, "worker-p2", grid.Wall().Slots[2].Role)
+	slots = grid.Wall().Slots
+	require.Len(t, slots, 3)
+	assert.Equal(t, "worker-p2", slots[2].Role)
 }
 
 func TestRetireFinishedParallelLaneReleasesSlots(t *testing.T) {
 	t.Parallel()
-	grid := newTestGrid(t, 4)
+	grid := newTestGrid(t)
 	retiree := &fakeRetirer{grid: grid}
 	_, l := newParallelRetireLane(t, grid, retiree)
 
@@ -205,13 +214,13 @@ func TestRetireFinishedParallelLaneReleasesSlots(t *testing.T) {
 	require.NoError(t, l.runPhase(ctx))
 	assert.Equal(t, []string{"worker-p1", "reviewer-1-p1"}, retiree.roles())
 
-	for _, slot := range grid.Wall().Slots {
-		assert.Empty(t, slot.Role)
-	}
+	assert.Empty(t, grid.Wall().Slots, "retiring every role closes every pane")
 
-	// Next phase reuses slot 0 first.
+	// Next phase opens a fresh pane.
 	require.NoError(t, grid.Show(ctx, "worker-p2", "t-w2"))
-	assert.Equal(t, "worker-p2", grid.Wall().Slots[0].Role)
+	slots := grid.Wall().Slots
+	require.Len(t, slots, 1)
+	assert.Equal(t, "worker-p2", slots[0].Role)
 }
 
 func TestStopPathKeepsEveryPane(t *testing.T) {
@@ -219,7 +228,7 @@ func TestStopPathKeepsEveryPane(t *testing.T) {
 
 	t.Run("canceled context keeps panes", func(t *testing.T) {
 		t.Parallel()
-		grid := newTestGrid(t, 2)
+		grid := newTestGrid(t)
 		retiree := &fakeRetirer{grid: grid}
 		_, l := newParallelRetireLane(t, grid, retiree)
 
@@ -238,7 +247,7 @@ func TestStopPathKeepsEveryPane(t *testing.T) {
 
 	t.Run("halted run keeps panes", func(t *testing.T) {
 		t.Parallel()
-		grid := newTestGrid(t, 2)
+		grid := newTestGrid(t)
 		retiree := &fakeRetirer{grid: grid}
 		r, l := newParallelRetireLane(t, grid, retiree)
 
@@ -257,7 +266,7 @@ func TestStopPathKeepsEveryPane(t *testing.T) {
 
 func TestRetireConsecutiveGroupsRetiresIntegrationRoles(t *testing.T) {
 	t.Parallel()
-	grid := newTestGrid(t, 4)
+	grid := newTestGrid(t)
 	retiree := &fakeRetirer{grid: grid}
 
 	dir := t.TempDir()
@@ -348,7 +357,5 @@ func TestRetireConsecutiveGroupsRetiresIntegrationRoles(t *testing.T) {
 	assert.Nil(t, r.run.Group)
 	assert.Equal(t, []string{"worker-p1", "reviewer-1-p1"}, retiree.roles())
 
-	for _, slot := range grid.Wall().Slots {
-		assert.Empty(t, slot.Role)
-	}
+	assert.Empty(t, grid.Wall().Slots, "retiring every role closes every pane")
 }

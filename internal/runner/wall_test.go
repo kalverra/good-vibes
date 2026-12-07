@@ -184,7 +184,7 @@ func (f *wallFakeApp) command(_ context.Context, args ...string) ([]byte, []byte
 			} else {
 				f.nextIdx++
 				res = paneSplitResult{
-					Pane:     fmt.Sprintf("p%d", f.nextIdx+1),
+					Pane:     fmt.Sprintf("p%d", f.nextIdx),
 					Terminal: fmt.Sprintf("t%d", f.nextIdx+10),
 				}
 			}
@@ -316,47 +316,6 @@ func wallTestOptions(fakeHC *wallFakeHC, fakeApp *wallFakeApp) WallOptions {
 		CoreCommand: fakeHC.command,
 		AppCommand:  fakeApp.command,
 	}
-}
-
-func TestShape(t *testing.T) {
-	t.Parallel()
-	cases := []struct {
-		n    int
-		want []int
-	}{
-		{0, nil},
-		{1, []int{1}},
-		{2, []int{2}},
-		{3, []int{2, 1}},
-		{4, []int{2, 2}},
-		{5, []int{2, 2, 1}},
-		{6, []int{2, 2, 2}},
-		{7, []int{2, 2, 2, 1}},
-	}
-	for _, tc := range cases {
-		assert.Equal(t, tc.want, shape(tc.n), "shape(%d)", tc.n)
-	}
-}
-
-func TestRunTabShape(t *testing.T) {
-	t.Parallel()
-	cases := []struct {
-		n    int
-		want []int
-	}{
-		{0, nil},
-		{1, []int{1}},
-		{2, []int{1, 1}},
-		{3, []int{1, 1, 1}},
-		{4, []int{2, 2}},
-		{5, []int{2, 2, 1}},
-		{6, []int{2, 2, 2}},
-	}
-	for _, tc := range cases {
-		assert.Equal(t, tc.want, runTabShape(tc.n), "runTabShape(%d)", tc.n)
-	}
-	assert.Equal(t, shape(6), wallShape(false, 6))
-	assert.Equal(t, runTabShape(6), wallShape(true, 6))
 }
 
 func TestOpenWallRecordsRunPaneWithoutOpeningSlots(t *testing.T) {
@@ -551,41 +510,19 @@ func TestOpenWallMissingHerdrApp(t *testing.T) {
 	assert.Empty(t, fakeHC.calls)
 }
 
-func TestSplitNeighborUsesLayoutShape(t *testing.T) {
+func TestAppClientUnshowTerminal(t *testing.T) {
 	t.Parallel()
-	slots := []Slot{
-		{Pane: "p1"},
-		{Pane: "p2"},
-		{Pane: "p3"},
-	}
-	// A two-column legacy row repairs slot 1 from its left neighbor.
-	pane, dir := splitNeighbor(slots[:2], 1, shape(2))
-	assert.Equal(t, "p1", pane)
-	assert.Equal(t, "right", dir)
+	fakeApp := &wallFakeApp{}
+	app := &appClient{command: fakeApp.command}
 
-	// The same two slots in the run tab stack.
-	pane, dir = splitNeighbor(slots[:2], 1, runTabShape(2))
-	assert.Equal(t, "p1", pane)
-	assert.Equal(t, "down", dir)
+	require.NoError(t, app.unshowTerminal(context.Background(), "p1"))
+	require.Len(t, fakeApp.calls, 1)
+	assert.Equal(t, []string{"do", "terminal.show", `{"pane":"p1"}`}, fakeApp.calls[0])
 
-	// A new row in a two-column run-tab grid starts under the first column.
-	pane, dir = splitNeighbor(
-		[]Slot{{Pane: "p1"}, {Pane: "p2"}, {Pane: "p3"}, {Pane: "p4"}, {}},
-		4,
-		runTabShape(5),
-	)
-	assert.Equal(t, "p3", pane)
-	assert.Equal(t, "down", dir)
-
-	// A missing slot 0 recovers from a later live slot.
-	pane, dir = liveNeighbor([]Slot{{}, {Pane: "p2"}, {Pane: "p3"}}, 0, runTabShape(3))
-	assert.Equal(t, "p2", pane)
-	assert.Equal(t, "right", dir)
-	assert.Empty(t, mustPane(liveNeighbor([]Slot{{}, {}}, 0, runTabShape(2))))
-}
-
-func mustPane(pane, _ string) string {
-	return pane
+	fakeApp.showErr = errors.New("no pane")
+	err := app.unshowTerminal(context.Background(), "p1")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "no pane")
 }
 
 func TestSlotArgvNamesTheSlot(t *testing.T) {

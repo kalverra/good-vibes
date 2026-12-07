@@ -180,7 +180,7 @@ unit tests)
 - [x] Update `Wall` (`RunPane`) and `OpenWall` in `internal/runner/wall.go` to locate the run pane without pre-opening
       placeholder slots, clean up any stale ephemeral placeholders from a prior `Wall`, and remove unused static-grid
       shape/repair code and `wallSlotCount` in `internal/orchestrate/wall.go`, with tests.
-- [ ] Update `Grid` in `internal/runner/grid.go` so `Show` dynamically splits `RunPane` right (or the last active pane
+- [x] Update `Grid` in `internal/runner/grid.go` so `Show` dynamically splits `RunPane` right (or the last active pane
       down for concurrent agents) and shows the agent with focus restoration, and add `Hide`/`Close` (and update
       `Release`) to detach `terminal.show` and kill only the ephemeral placeholder terminal so the pane closes while the
       live agent survives, with tests.
