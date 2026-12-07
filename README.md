@@ -48,7 +48,7 @@ good-vibes init --harness claude
 
 (`--harness claude` adds `.claude/skills/` symlinks; omit it if you only use Codex, OpenCode, or Antigravity.)
 
-- **New repo:** Scaffolds `good-vibes.toml`, `rumdl.toml`, `ARCHITECTURE.md`, `GLOSSARY.md`, `AGENTS.md`,
+- **New repo:** Scaffolds `good-vibes.toml`, `rumdl.toml`, `REVIEW.md`, `ARCHITECTURE.md`, `GLOSSARY.md`, `AGENTS.md`,
   `.agents/skills/gv-*/`, `changes/`, and `docs/`. Ask your agent to run **`gv-configure`** once your toolchain is in
   place.
 - **Existing repo:** Safe to run in place — existing files are never overwritten (without `--force`), and `AGENTS.md`

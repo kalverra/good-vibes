@@ -171,6 +171,23 @@ func TestFindRejectsDuplicateIDs(t *testing.T) {
 	assert.Contains(t, err.Error(), "is used by")
 }
 
+func TestScanSkipsNestedReviewFiles(t *testing.T) {
+	t.Parallel()
+	root := newProject(t, map[string]string{
+		"docs/concepts/flow.md":          "---\nid: flow\ntitle: Flow\ntype: concept\nsummary: One concept.\n---\n# Flow\n",
+		"docs/concepts/REVIEW.md":        "# Review\n",
+		"docs/concepts/deeper/REVIEW.md": "# Review\n",
+		"docs/concepts/review-notes.md":  "---\nid: notes\ntitle: Notes\ntype: concept\nsummary: Review notes.\n---\n# Notes\n",
+	})
+
+	got := scan(t, root)
+
+	require.Len(t, got.Docs, 2)
+	assert.Empty(t, got.Broken, "a nested REVIEW.md is skipped, not a broken doc")
+	assert.Equal(t, "docs/concepts/flow.md", got.Docs[0].Rel)
+	assert.Equal(t, "docs/concepts/review-notes.md", got.Docs[1].Rel)
+}
+
 func TestScanMissingRoot(t *testing.T) {
 	t.Parallel()
 	got, err := docs.NewTree(t.TempDir(), testConfig()).Scan()

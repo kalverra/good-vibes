@@ -13,6 +13,10 @@ import (
 	"github.com/kalverra/good-vibes/internal/config"
 )
 
+// reviewMetaFile is a repo's review rules. It is not a living doc, so the docs
+// tree skips it wherever it sits.
+const reviewMetaFile = "REVIEW.md"
+
 // Tree is the docs folder plus the configured doc types.
 type Tree struct {
 	ProjectDir string
@@ -82,6 +86,9 @@ func (t *Tree) Scan() (Scan, error) {
 			return nil
 		}
 		if strings.HasPrefix(name, ".") || !strings.HasSuffix(strings.ToLower(name), ".md") {
+			return nil
+		}
+		if name == reviewMetaFile {
 			return nil
 		}
 		rel, relErr := relPath(t.ProjectDir, path)

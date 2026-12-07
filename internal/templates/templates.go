@@ -77,6 +77,9 @@ const (
 	// TemplateReviewStandards is the built-in standards every reviewer
 	// applies unless config replaces or extends them.
 	TemplateReviewStandards = "review/standards.md"
+	// TemplateReview is the starter REVIEW.md init writes for a repo's own
+	// review rules.
+	TemplateReview = "review/REVIEW.md"
 )
 
 // StubMarker identifies a stub file good-vibes owns. Install and remove touch

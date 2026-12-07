@@ -17,6 +17,7 @@ var standardRootMetaFiles = map[string]bool{
 	"code_of_conduct.md": true,
 	"security.md":        true,
 	"license.md":         true,
+	"review.md":          true,
 }
 
 // lintRootDocs reports top-level Markdown files outside the docs root that are

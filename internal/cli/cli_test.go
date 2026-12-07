@@ -163,6 +163,7 @@ func TestInitCreatesProject(t *testing.T) {
 
 	assert.Contains(t, out, "created  good-vibes.toml")
 	assert.Contains(t, out, "created  rumdl.toml")
+	assert.Contains(t, out, "created  REVIEW.md")
 	assert.Contains(t, out, "created  AGENTS.md")
 	assert.Contains(t, out, "created  .agents/skills/gv-propose/SKILL.md")
 	assert.Contains(t, out, "created  .agents/skills/gv-configure/SKILL.md")
@@ -173,6 +174,12 @@ func TestInitCreatesProject(t *testing.T) {
 	assert.Contains(t, out, "Optional: good-vibes hooks print")
 	assert.FileExists(t, h.path("good-vibes.toml"))
 	assert.FileExists(t, h.path("rumdl.toml"))
+	assert.FileExists(t, h.path("REVIEW.md"))
+	review, err := os.ReadFile(h.path("REVIEW.md"))
+	require.NoError(t, err)
+	assert.Contains(t, string(review), "## What counts as severe here")
+	assert.Contains(t, string(review), "## What to skip")
+	assert.Contains(t, string(review), "## What to always check")
 	assert.FileExists(t, h.path("AGENTS.md"))
 	agents, err := os.ReadFile(h.path("AGENTS.md"))
 	require.NoError(t, err)
@@ -248,9 +255,24 @@ func TestInitSecondRunSkips(t *testing.T) {
 
 	out := h.mustRun("init")
 	assert.Contains(t, out, "skipped  good-vibes.toml (exists)")
+	assert.Contains(t, out, "skipped  REVIEW.md (exists)")
 	assert.Contains(t, out, "skipped  ARCHITECTURE.md (exists)")
 	assert.Contains(t, out, "skipped  GLOSSARY.md (exists)")
 	assert.Contains(t, out, "unchanged AGENTS.md")
+}
+
+func TestInitKeepsEditedReviewFile(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	require.NoError(t, fsx.WriteFile(h.path("REVIEW.md"), []byte("hand edited\n")))
+
+	out := h.mustRun("init")
+
+	assert.Contains(t, out, "skipped  REVIEW.md (exists)")
+	content, err := os.ReadFile(h.path("REVIEW.md"))
+	require.NoError(t, err)
+	assert.Equal(t, "hand edited\n", string(content))
 }
 
 func TestInitKeepsEditedHighLevelDocs(t *testing.T) {

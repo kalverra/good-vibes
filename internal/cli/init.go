@@ -175,6 +175,9 @@ func (c *command) runInit(harnesses []string, site string, force bool) error {
 	if err := w.writeFile(filepath.Join(dir, "rumdl.toml"), templates.TemplateRumdl); err != nil {
 		return err
 	}
+	if err := w.writeFile(filepath.Join(dir, "REVIEW.md"), templates.TemplateReview); err != nil {
+		return err
+	}
 	if err := w.writeHighLevelDocs(cfg); err != nil {
 		return err
 	}

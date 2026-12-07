@@ -277,7 +277,7 @@ files and a base sync cover it, but real runs show the review effect)
       `REVIEW.md` selection and the base rule in "Reviewer prompts" in `docs/concepts/orchestrated-runs.md` and the
       template fields in `internal/config/defaults.toml`. Amend `ARCHITECTURE.md`: the Lenses flow gains root
       `REVIEW.md` in the stable block and nested files in the turn.
-- [ ] Scaffold and lint `REVIEW.md`: `init` writes a starter root `REVIEW.md` from `templates/files/review/REVIEW.md`
+- [x] Scaffold and lint `REVIEW.md`: `init` writes a starter root `REVIEW.md` from `templates/files/review/REVIEW.md`
       when none exists, `review.md` joins `standardRootMetaFiles`, and the docs tree skips a nested `REVIEW.md`. Amend
       `README.md`: add `REVIEW.md` to the files `init` scaffolds for a new repo.
 

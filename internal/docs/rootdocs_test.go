@@ -33,6 +33,7 @@ func TestLintRootDocsStrayAndStandardMeta(t *testing.T) {
 		"CODE_OF_CONDUCT.md": "# Code of Conduct\n",
 		"SECURITY.md":        "# Security\n",
 		"license.md":         "# License\n",
+		"REVIEW.md":          "# Review\n",
 		"NOTES.txt":          "not markdown\n",
 		"docs/concepts/a.md": "---\nid: a\ntitle: A\ntype: concept\nsummary: One concept.\n---\n# A\n",
 	})

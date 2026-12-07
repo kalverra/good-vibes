@@ -31,6 +31,7 @@ func TestUninstallDryRunListsInitFiles(t *testing.T) {
 	for _, want := range []string{
 		"good-vibes.toml",
 		"rumdl.toml",
+		"REVIEW.md",
 		"ARCHITECTURE.md",
 		"GLOSSARY.md",
 		".agents/skills/gv-propose",

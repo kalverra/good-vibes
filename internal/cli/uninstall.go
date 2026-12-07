@@ -739,6 +739,7 @@ func planConfigFiles(dir string, plan *uninstallPlan) error {
 	}{
 		{path: config.ProjectFile, template: templates.TemplateConfig, reason: "matches the embedded config"},
 		{path: "rumdl.toml", template: templates.TemplateRumdl, reason: "matches the embedded rumdl config"},
+		{path: "REVIEW.md", template: templates.TemplateReview, reason: "matches the embedded review starter"},
 	} {
 		want, err := templates.Render(spec.template, templates.Data{})
 		if err != nil {
