@@ -43,4 +43,4 @@
 
 ## Runbook
 
-- [Release](runbooks/release.md): Cut a tagged release that publishes binaries, checksums, and the Homebrew cask.
+- [Release](runbooks/release.md): Cut a release on a weekly schedule, by dispatch, or by tag, and recover one that goes wrong.

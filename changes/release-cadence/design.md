@@ -273,7 +273,7 @@ dry run, and the first real cut)
 - [x] Add `workflow_call` with a `tag` input to `release.yml`, and add `.github/workflows/cut-release.yml` with the
       weekly schedule, the `bump` and `dry_run` dispatch inputs, the CI gate, the breaking-notes check, the tag push,
       and the `release` job that calls `release.yml`.
-- [ ] Docs: rewrite `docs/runbooks/release.md` around the scheduled and dispatched cut, add its Breaking changes
+- [x] Docs: rewrite `docs/runbooks/release.md` around the scheduled and dispatched cut, add its Breaking changes
       section, the `GITHUB_TOKEN` tag note, and the stalled-schedule check, and add the breaking-change rule to
       `AGENTS.md` outside the managed block.
 

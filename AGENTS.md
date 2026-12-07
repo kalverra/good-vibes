@@ -3,6 +3,10 @@
 `good-vibes` structures AI-assisted software development to raise the quality of what ships. It is in PoC status: break
 compatibility freely whenever that improves quality.
 
+A break still ships on purpose. Mark the proposal `breaking` with the sentence a user needs, and give
+`good-vibes update` the migration or put the manual steps in that sentence. A breaking change ships in a hand-dispatched
+`minor` release, never in a scheduled patch.
+
 ## Core Philosophy
 
 - **Mechanism over policy.** Keep the core lean. Put workflow logic, views, and orchestration in inspectable, hackable
