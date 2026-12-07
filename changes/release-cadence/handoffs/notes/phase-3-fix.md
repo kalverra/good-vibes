@@ -2,13 +2,12 @@
 
 ## Done
 
-- `planConfigFiles` no longer reads the running version. It renders the single config template and compares after
-  `normalizeMinVersion` blanks the `min_version` line in both the file and the template, so an untouched starter from
-  any release, including a pre-floor commented example, still matches.
-- Removed the `wants` slice and `managedFileItemAny`; the original single-template loop and one `managedFileItem` call
-  are back.
-- Added uninstall tests for a pre-floor commented config, a config whose floor comes from a different minor than the
-  running binary, and a config with another edit that must still ask.
+- Added a `gosec` suppression to the `writeFile` test helper in `internal/cli/uninstall_test.go`, matching the existing
+  `appendFile` helper. `good-vibes verify lint` now passes with 0 issues.
+- The uninstall fix from the previous round is unchanged: only the config spec in `planConfigFiles` normalizes the
+  generated `min_version` line, so `managedFileItem` stays generic.
+- The version and hand-raised-floor subtests still pin the config match, and `go test ./internal/cli/ -run TestUninstall`
+  passes.
 
 ## Deviations
 
@@ -20,13 +19,13 @@ None.
 
 ## Next-phase notes
 
-- The comparison ignores only the generated `min_version` line. Any other edit to `good-vibes.toml` still asks before
-  removal.
+- The config match ignores only the generated `min_version` line, whether commented or active. Any other edit to
+  `good-vibes.toml` still asks before removal.
 
 ## Commit
 
-fix(uninstall): match config regardless of release
+test(uninstall): silence gosec on fixture writer
 
-Uninstall compared the config against the floor of the binary running it, so an untouched starter stopped matching
-after an upgrade or a dev-to-release switch and was reported as edited. Ignoring the generated line makes the match
-version-independent and keeps real edits asking.
+gosec's path-traversal taint analysis flags the shared test fixture writer once a caller passes it a path it cannot
+prove is fixed. The helper writes only under the test's temp directories, so it gets the same suppression the append
+helper already uses.
