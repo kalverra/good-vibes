@@ -1094,9 +1094,10 @@ func (f *roleForm) launchpad() bool {
 }
 
 // viewLaunchpad renders the single-column start screen: a header, the run-wide
-// controls, the next task, and the keys that act on them.
+// controls, the resume's current task, and the keys that act on them. A fresh
+// run omits the raw task excerpt so the screen stays a plan, not a preview.
 func (f *roleForm) viewLaunchpad(width int) string {
-	content := contentWidth(width, contentMaxWidth)
+	content := contentWidth(width, launchpadMaxWidth)
 	f.footerLines = 1
 
 	var b strings.Builder
@@ -1104,9 +1105,11 @@ func (f *roleForm) viewLaunchpad(width int) string {
 	b.WriteString("\n\n")
 	b.WriteString(f.renderLaunchpadControls(content))
 	b.WriteByte('\n')
-	if next := f.renderNextUp(content); next != "" {
-		b.WriteString(next)
-		b.WriteByte('\n')
+	if f.opts.resume != nil {
+		if next := f.renderNextUp(content); next != "" {
+			b.WriteString(next)
+			b.WriteByte('\n')
+		}
 	}
 	if f.errMsg != "" {
 		b.WriteString("\n")
@@ -1128,7 +1131,7 @@ func (f *roleForm) viewLaunchpad(width int) string {
 // final gate. It uses the Launchpad's row grammar so the same keys edit the
 // same slots wherever a person picks agents.
 func (f *roleForm) viewBoundary(width int) string {
-	content := contentWidth(width, contentMaxWidth)
+	content := contentWidth(width, launchpadMaxWidth)
 	f.footerLines = 1
 
 	var b strings.Builder
@@ -2416,7 +2419,7 @@ func (f *roleForm) renderHeader(width int) string {
 			meta = append(meta, fmt.Sprintf("%d phase%s", phases, plural(phases)))
 		}
 		meta = append(meta, fmt.Sprintf("%d/%d tasks", f.opts.brief.Done, f.opts.brief.Total))
-		if badges := ratingBadges(f.opts.brief.Ratings); badges != "" {
+		if badges := ratingBadges(f.opts.brief.Ratings); badges != "" && width >= narrowLaunchpadWidth {
 			meta = append(meta, badges)
 		}
 	}
@@ -2513,7 +2516,10 @@ func (f *roleForm) pairRecord() *orchestrate.PairRecord {
 }
 
 // pairLine is the header's whole-run pair: its configured name, where it came
-// from, its worker and reviewers, and the reason a suggestion ranked it.
+// from, and the reason a suggestion ranked it. The worker and reviewer models
+// live on the Worker and Reviewers rows, so repeating them here only competes
+// for the width those rows need. A narrow screen keeps the source badge and
+// drops the reason.
 func (f *roleForm) pairLine(width int) string {
 	pair := f.pairRecord()
 	if pair == nil {
@@ -2528,15 +2534,7 @@ func (f *roleForm) pairLine(width int) string {
 		head = append(head, subtleStyle.Render(source))
 	}
 	line += strings.Join(head, subtleStyle.Render(" · "))
-	if worker := f.rolePills([]orchestrate.Role{pair.Worker}); worker != "" {
-		line += subtleStyle.Render(" · build ") + worker
-	}
-	if reviewers := f.rolePills(pair.Reviewers); reviewers != "" {
-		line += subtleStyle.Render(" · review ") + reviewers
-	} else {
-		line += subtleStyle.Render(" · no reviewer")
-	}
-	if reason := strings.TrimSpace(pair.Reason); reason != "" {
+	if reason := strings.TrimSpace(pair.Reason); reason != "" && width >= narrowLaunchpadWidth {
 		line += subtleStyle.Render(" · " + reason)
 	}
 	return fit(line, max(width-2, 20))

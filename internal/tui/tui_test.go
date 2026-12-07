@@ -339,9 +339,9 @@ func TestRoleFormShowsPlanAndChangesStyle(t *testing.T) {
 	})
 
 	view := form.View(100)
-	assert.Contains(t, view, "Next up")
-	assert.Contains(t, view, "Phase 2: API")
-	assert.Contains(t, plain(view), "[ ] Add the limit middleware")
+	assert.NotContains(t, view, "Next up", "a fresh start screen shows no raw task excerpt")
+	assert.NotContains(t, plain(view), "Add the limit middleware")
+	assert.NotContains(t, plain(view), "Phase 2: API")
 	assert.NotContains(t, plain(view), "▸ [ ]", "the plan is read-only and has no cursor")
 	assert.Contains(t, view, "Preset")
 	assert.Contains(t, view, "careful")
@@ -502,26 +502,26 @@ func TestRoleFormLaunchpadLayout(t *testing.T) {
 	})
 	require.True(t, form.planning)
 
-	view := plain(form.View(100))
+	view := plain(form.View(130))
 
 	assert.Contains(t, view, "Implement  rate-limit-api")
 	assert.Contains(t, view, "Preset")
 	assert.Contains(t, view, "Worker")
 	assert.Contains(t, view, "Reviewers")
 	assert.Contains(t, view, "Cadence")
-	assert.Contains(t, view, "Next up")
-	assert.Contains(t, view, "Phase 1: Storage")
-	assert.Contains(t, view, "Store the row")
+	assert.NotContains(t, view, "Next up", "a fresh launchpad shows no raw task excerpt")
+	assert.NotContains(t, view, "Store the row")
 	assert.NotContains(t, view, "1. Phases", "the Launchpad has no master pane")
 	assert.NotContains(t, view, "2. Run Assignment", "the Launchpad has no detail pane")
 
-	// The header rule spans the capped reading width, not the terminal width.
+	// The header rule spans the widened reading width, not the old 88-column
+	// prose cap.
 	lines := strings.Split(view, "\n")
 	require.GreaterOrEqual(t, len(lines), 2)
-	assert.Equal(t, 88, ansi.StringWidth(lines[1]), "the header rule caps single-column layouts")
+	assert.Equal(t, 130, ansi.StringWidth(lines[1]), "the header rule uses the launchpad width")
 
 	for line := range strings.SplitSeq(view, "\n") {
-		assert.LessOrEqual(t, ansi.StringWidth(line), 100, "no line may overflow terminal width: %q", line)
+		assert.LessOrEqual(t, ansi.StringWidth(line), 130, "no line may overflow terminal width: %q", line)
 	}
 }
 
@@ -541,13 +541,122 @@ func TestRoleFormLaunchpadNarrow(t *testing.T) {
 	assert.Contains(t, view, "Implement")
 	assert.Contains(t, view, "Worker")
 	assert.Contains(t, view, "Reviewers")
-	assert.Contains(t, view, "Next up")
-	assert.Contains(t, view, "Store the row")
+	assert.NotContains(t, view, "Next up")
+	assert.NotContains(t, view, "Store the row")
 
 	// No line exceeds the narrowed terminal.
 	for line := range strings.SplitSeq(view, "\n") {
 		assert.LessOrEqual(t, ansi.StringWidth(line), 70, "no line may overflow 70 columns")
 	}
+}
+
+func TestRoleFormLaunchpadModelNamesAcrossWidths(t *testing.T) {
+	t.Parallel()
+	worker := orchestrate.Role{
+		Harness: "opencode",
+		Model:   "accounts/fireworks/models/deepseek-v4p1-flash-1017",
+	}
+	reviewer := orchestrate.Role{
+		Harness: "claude",
+		Model:   "accounts/opencode/models/a-very-long-reviewer-model-name",
+	}
+	form := runScopeForm(t, worker, []orchestrate.Role{reviewer})
+	form.opts.change = "launchpad-start-screen-redesign"
+
+	for _, width := range []int{130, 100, 72} {
+		view := plain(form.View(width))
+		assert.Contains(t, view, "Worker", "at %d columns", width)
+		assert.Contains(t, view, "Reviewers", "at %d columns", width)
+		assert.Contains(t, view, "deepseek-v4p1-flash-1017", "the worker model is not clipped at %d", width)
+		assert.Contains(t, view, "a-very-long-reviewer-model-name", "the reviewer model is not clipped at %d", width)
+
+		lines := strings.Split(view, "\n")
+		require.GreaterOrEqual(t, len(lines), 2)
+		assert.Equal(t, width, ansi.StringWidth(lines[1]), "the header rule uses the launchpad width at %d", width)
+		for line := range strings.SplitSeq(view, "\n") {
+			assert.LessOrEqual(t, ansi.StringWidth(line), width,
+				"no line may overflow %d columns: %q", width, line)
+		}
+	}
+
+	for _, width := range []int{130, 100} {
+		assert.Contains(t, plain(form.View(width)), "launchpad-start-screen-redesign",
+			"the change slug stays whole at %d columns", width)
+	}
+}
+
+func TestRoleFormLaunchpadNarrowDropsSecondaryMetadata(t *testing.T) {
+	t.Parallel()
+	roles := testRoles()
+	plan := testFinalStartPlan(t, roles, nil)
+	idx := plan.Initial
+	plan.Choices[idx].Pair = &orchestrate.PairRecord{
+		Name:      "deep",
+		Worker:    roles.Worker,
+		Reviewers: append([]orchestrate.Role(nil), roles.Reviewers...),
+		Source:    orchestrate.PairSourceHistory,
+		Reason:    "cheapest worker over the high floor",
+	}
+	brief := rosterBrief()
+	brief.Ratings = change.Ratings{Complexity: change.LevelMedium, Risk: change.LevelMedium}
+	form := newRoleForm(formOptions{
+		catalog: testCatalog(),
+		change:  "rate-limit-api",
+		mode:    "careful",
+		start:   plan,
+		brief:   brief,
+	})
+
+	wide := plain(form.View(130))
+	assert.Contains(t, wide, "Pair: deep · used")
+	assert.Contains(t, wide, "cheapest worker over the high floor")
+	assert.Contains(t, wide, "c:med")
+	assert.Contains(t, wide, "r:med")
+
+	narrow := plain(form.View(72))
+	assert.Contains(t, narrow, "Pair: deep · used", "the preset source badge survives")
+	assert.NotContains(t, narrow, "cheapest worker over the high floor", "the pair reason yields to model names")
+	assert.NotContains(t, narrow, "c:med", "ratings yield to the header's slug and phase counts")
+	assert.NotContains(t, narrow, "r:med")
+	for line := range strings.SplitSeq(narrow, "\n") {
+		assert.LessOrEqual(t, ansi.StringWidth(line), 72, "no line may overflow 72 columns: %q", line)
+	}
+}
+
+func TestRoleFormBoundaryUsesWideLaunchpadWidth(t *testing.T) {
+	t.Parallel()
+	worker := orchestrate.Role{
+		Harness: "opencode",
+		Model:   "accounts/fireworks/models/deepseek-v4p1-flash-1017",
+	}
+	reviewer := orchestrate.Role{
+		Harness: "claude",
+		Model:   "accounts/opencode/models/claude-sonnet-5-5",
+	}
+	form := newRoleForm(formOptions{
+		catalog: testCatalog(),
+		initial: orchestrate.Roles{
+			Worker:    worker,
+			Reviewers: []orchestrate.Role{reviewer},
+			Cadence:   config.CadencePhase,
+			MaxRounds: 3,
+		},
+		change: "launchpad-start-screen-redesign",
+		mode:   "careful",
+	})
+
+	view := plain(form.View(130))
+	assert.Contains(t, view, "Agents")
+	assert.Contains(t, view, "deepseek-v4p1-flash-1017")
+	assert.Contains(t, view, "claude-sonnet-5-5")
+	assert.Contains(t, view, "launchpad-start-screen-redesign")
+	for line := range strings.SplitSeq(view, "\n") {
+		assert.LessOrEqual(t, ansi.StringWidth(line), 130, "no line may overflow 130 columns: %q", line)
+	}
+	rule := dashboardRow(view, func(line string) bool {
+		return ansi.StringWidth(line) == 130 && strings.Contains(line, "─")
+	})
+	assert.NotEmpty(t, rule, "the boundary header rule spans the widened reading width")
 }
 
 func TestRoleFormSingleSessionSpansFullWidth(t *testing.T) {
@@ -1332,7 +1441,7 @@ func TestRoleFormPhaseCustomizerTable(t *testing.T) {
 	assert.Equal(t, scopeRun, form.scope, "esc returns to the run, not the last row")
 	assert.Equal(t, 0, form.phase, "esc restores the change's current phase")
 	launchpad := plain(form.View(100))
-	assert.Contains(t, launchpad, "Next up")
+	assert.NotContains(t, launchpad, "Next up", "fresh runs show no raw task excerpt")
 	assert.Contains(t, launchpad, "Cadence", "the run-wide cadence row returns")
 
 	form.Update(press('w', "w"))
@@ -6900,9 +7009,12 @@ func TestRoleFormPairStartsOnEnter(t *testing.T) {
 	require.Equal(t, scopeRun, form.scope, "the pair still opens on the run controls")
 	header := plain(form.renderHeader(160))
 	assert.Contains(t, header, "Pair: deep · used")
-	assert.Contains(t, header, "build claude · sonnet")
-	assert.Contains(t, header, "review claude · opus")
+	assert.NotContains(t, header, "build claude · sonnet", "the Worker row already names the model")
+	assert.NotContains(t, header, "review claude · opus", "the Reviewers row already names the model")
 	assert.Contains(t, header, "cheapest worker over the high floor")
+	view := plain(form.View(130))
+	assert.Contains(t, view, "claude · sonnet", "the Worker row shows the pair's build model")
+	assert.Contains(t, view, "claude · opus", "the Reviewers row shows the pair's review model")
 	assert.Contains(t, plain(form.startHints(200)), "enter  Start")
 
 	form.Update(enter())
@@ -7322,7 +7434,7 @@ func TestRoleFormOnePhaseKeepsRunControlsWithoutAllRow(t *testing.T) {
 	assert.NotContains(t, view, "All phases")
 	assert.Contains(t, view, "Worker")
 	assert.Contains(t, view, "current phase")
-	assert.Contains(t, view, "Next up")
+	assert.NotContains(t, view, "Next up", "fresh runs show no raw task excerpt")
 }
 
 func TestRoleFormRunScopeNarrowLayout(t *testing.T) {

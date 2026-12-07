@@ -143,7 +143,7 @@ selection and frame tests)
 - [x] Fix `loadRun`, `launchpadRoles`, and `launchpadReviewerValue` in `internal/tui/form.go` so `Pair` presets and
       mixed-cadence runs always display the real resolved worker and reviewer models (never `none` or `no review` when
       reviewers exist), with tests covering pair selection, mixed cadences, and `Selection` output.
-- [ ] Relax `viewLaunchpad` and `viewBoundary` width caps (up to 140 columns with graceful narrow fallback) so slugs and
+- [x] Relax `viewLaunchpad` and `viewBoundary` width caps (up to 140 columns with graceful narrow fallback) so slugs and
       full model names render without truncation, and drop the redundant pair summary duplication and fresh-run
       `Next up` raw task text, with multi-width frame tests.
 

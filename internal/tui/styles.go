@@ -95,6 +95,15 @@ const contentMaxWidth = 88
 // more room than a single prose column.
 const wideContentMaxWidth = 96
 
+// launchpadMaxWidth is the wide reading ceiling for the start screen. It is
+// wider than a prose column so the change slug, full model names, and phase
+// schedule columns stay intact on standard and wide terminals.
+const launchpadMaxWidth = 140
+
+// narrowLaunchpadWidth is the width below which the start screen drops
+// secondary metadata (ratings and pair reasons) before shortening model names.
+const narrowLaunchpadWidth = 80
+
 // contentWidth caps a single-column layout at maxWidth and falls back to the
 // terminal width when the terminal is narrower than the cap. A zero or negative
 // maxWidth means the default reading width.
