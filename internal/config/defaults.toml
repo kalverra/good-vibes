@@ -1116,6 +1116,14 @@ own_map = true
 # dropped, so a skill file contributes its body only. Review-stage lenses follow in the same `.Context` block; keep their
 # guidance short because it copies into every reviewer prompt.
 #
+# The repo's own `REVIEW.md` files refine the standards. The root one joins the stable block after the configured files
+# and before the lenses. A nested file applies to its folder and everything below it, so a task, phase, or final review
+# carries only the files that cover a changed path; the handoff review selects by the phase's changed files. Files come
+# from the run base, not the worktree, so a worker cannot change the rules it is reviewed against; a file the change adds
+# or edits takes effect after it lands. The selected files are written to `rules.md` beside the diff packet and inlined in
+# `.Rules` under 24 KiB; above that the prompt lists them and points at the file. A file over 200 lines still applies and
+# adds a warning to the run report.
+#
 # Lists replace the layer below unless they name `@inherit`. `@inherit` stands for the list the layer below resolved, so a
 # user config can extend the built-in standards and a project file can extend the user list:
 #
@@ -1144,22 +1152,24 @@ own_map = true
 #
 # To replace the prompt text, point `implement.prompts.reviewer`, `implement.prompts.handoff_reviewer`, or
 # `implement.prompts.final_reviewer` at a template. `implement.prompts.final_worker` replaces the final fix prompt.
-# Reviewer templates receive the prompt fields plus `.Context`, the resolved review standards; the task-review template
-# also receives `.Scope`, which is `task` or `phase`. The task, phase, and final reviewer templates receive `.Diff`: the
-# packet `Dir`, `SourcePath`, `GeneratedPath`, and `IndexPath`, the saved `PromptPath`, and the prompt's `Index`, `More`,
-# `Files`, and `Generated` values. `Index` stops at 250 lines and `More` counts the rest; `GeneratedPath` is empty when no
-# file is generated. A template that reads `.Diff` as patch text, or still uses `.DiffStat`, `.DiffPath`, or `.LargeDiff`,
-# fails to render. The final reviewer template also receives `.DocsMap`, the docs map scanned from the run worktree,
-# `.TouchedDocs`, the docs paths the run diff changed, and `.ImpactDocs`, the docs whose `covers` entries the diff touched
-# without editing the doc. `.DocsMap` is empty on a resumed turn or a failed scan, so render it conditionally.
-# `.TouchedDocs` and `.ImpactDocs` are set on every turn, but the embedded default renders none of them; the docs pass
-# owns that judgment. A custom template opts into doc verdicts by rendering `.ImpactDocs`: each listed doc then needs a
-# `## Docs checked` line, and a `stale` one becomes a `[Docs]` issue. A listed doc left without a readable line is
-# re-asked once in the reviewer's own session with the embedded, non-configurable `final-reviewer-docs` prompt. A template
-# that never renders the list keeps working, and its docs are not judged. An override must render `{{.Context}}` when the
-# review standards or a review-stage lens are set; the error names whichever one is missing. Otherwise the run stops at
-# start. Templates no longer receive `.Mode`; remove it from a custom template or rendering fails. An override that drops
-# the verdict instructions makes reviewers write no usable verdict, which sends the work back to the worker.
+# Reviewer templates receive the prompt fields plus `.Context`, the resolved review standards, and `.Rules`, the nested
+# `REVIEW.md` files that cover the changed paths; the task-review template also receives `.Scope`, which is `task` or
+# `phase`. The task, phase, and final reviewer templates receive `.Diff`: the packet `Dir`, `SourcePath`, `GeneratedPath`,
+# and `IndexPath`, the saved `PromptPath`, and the prompt's `Index`, `More`, `Files`, and `Generated` values. `Index`
+# stops at 250 lines and `More` counts the rest; `GeneratedPath` is empty when no file is generated. A template that reads
+# `.Diff` as patch text, or still uses `.DiffStat`, `.DiffPath`, or `.LargeDiff`, fails to render. The final reviewer
+# template also receives `.DocsMap`, the docs map scanned from the run worktree, `.TouchedDocs`, the docs paths the run
+# diff changed, and `.ImpactDocs`, the docs whose `covers` entries the diff touched without editing the doc. `.DocsMap` is
+# empty on a resumed turn or a failed scan, so render it conditionally. `.TouchedDocs` and `.ImpactDocs` are set on every
+# turn, but the embedded default renders none of them; the docs pass owns that judgment. A custom template opts into doc
+# verdicts by rendering `.ImpactDocs`: each listed doc then needs a `## Docs checked` line, and a `stale` one becomes a
+# `[Docs]` issue. A listed doc left without a readable line is re-asked once in the reviewer's own session with the
+# embedded, non-configurable `final-reviewer-docs` prompt. A template that never renders the list keeps working, and its
+# docs are not judged. An override must render `{{.Context}}` when the review standards or a review-stage lens are set,
+# and `{{.Rules}}` when the run base holds a nested `REVIEW.md`; the error names whichever one is missing. Otherwise the
+# run stops at start. Templates no longer receive `.Mode`; remove it from a custom template or rendering fails. An
+# override that drops the verdict instructions makes reviewers write no usable verdict, which sends the work back to the
+# worker.
 #
 # `implement.ui` chooses what the terminal shows: `auto` uses the live dashboard on a terminal and plain output otherwise,
 # `dashboard` forces the live view, and `plain` streams runner lines and harness output. `--ui` overrides it for one run.

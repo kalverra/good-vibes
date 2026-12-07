@@ -1,0 +1,89 @@
+package orchestrate
+
+import (
+	"fmt"
+	"path/filepath"
+	"strings"
+
+	"github.com/kalverra/good-vibes/internal/fsx"
+	"github.com/kalverra/good-vibes/internal/review"
+)
+
+// rulesInlineLimit caps the REVIEW.md text inlined in a reviewer prompt, in
+// bytes. A larger set lists the files and points at rules.md instead.
+const rulesInlineLimit = 24 * 1024
+
+// loadReviewStack returns the review standards for the run's current base. It
+// reloads when a base sync moved the base, so the final review reads the rules
+// that landed on the base branch, not the ones the run started with. A repo or
+// base that is missing falls back to the stack loaded at start.
+func (l *lane) loadReviewStack() (review.Stack, error) {
+	rev := ""
+	if l.r.run != nil {
+		rev = l.r.run.Base
+	}
+	if l.reviewStackSet && l.reviewStackRev == rev {
+		return l.reviewStack, nil
+	}
+	if l.r.repo == nil || strings.TrimSpace(rev) == "" {
+		return l.r.prompts.stack, nil
+	}
+	stack, err := review.Load(l.r.opts.ProjectDir, l.r.policy.ReviewContext, nil, l.r.repo, rev)
+	if err != nil {
+		return review.Stack{}, err
+	}
+	for _, warning := range stack.Warnings {
+		l.r.report("warning: %s", warning)
+	}
+	l.reviewStack = stack
+	l.reviewStackRev = rev
+	l.reviewStackSet = true
+	return stack, nil
+}
+
+// reviewContext is the run-constant standards text for a reviewer prompt: the
+// configured stack plus the root REVIEW.md, then the review-stage lens guidance.
+func (l *lane) reviewContext() (string, error) {
+	stack, err := l.loadReviewStack()
+	if err != nil {
+		return "", err
+	}
+	context := stack.Stable()
+	if guidance := l.r.prompts.lensGuidance; guidance != "" {
+		if context != "" {
+			context += "\n\n"
+		}
+		context += guidance
+	}
+	return context, nil
+}
+
+// reviewRules writes the nested REVIEW.md files that apply to paths into
+// dir/rules.md and returns the .Rules block. It inlines the bodies under
+// rulesInlineLimit; otherwise it lists the files and points at the saved file.
+// An empty selection returns an empty block.
+func (l *lane) reviewRules(paths []string, dir string) (string, error) {
+	stack, err := l.loadReviewStack()
+	if err != nil {
+		return "", err
+	}
+	scoped := stack.Scoped(paths)
+	if len(scoped) == 0 {
+		return "", nil
+	}
+	block := review.RulesBlock(scoped)
+	rulesPath := filepath.Join(dir, "rules.md")
+	if err := fsx.WriteFile(rulesPath, []byte(block+"\n")); err != nil {
+		return "", fmt.Errorf("write review rules: %w", err)
+	}
+	if len(block) <= rulesInlineLimit {
+		return block, nil
+	}
+	var b strings.Builder
+	b.WriteString("These `REVIEW.md` files apply to the changed paths:\n\n")
+	for _, source := range scoped {
+		fmt.Fprintf(&b, "- %s\n", source.Label)
+	}
+	fmt.Fprintf(&b, "\nRead every one in %s.\n", rulesPath)
+	return b.String(), nil
+}

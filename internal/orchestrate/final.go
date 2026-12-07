@@ -257,13 +257,14 @@ func findingTexts(findings []GateFinding) []string {
 
 // finalReviewerSystem renders the run-constant system text for one final
 // reviewer. It names only fields that never change between rounds, so every turn
-// of the agent reads the same bytes and keeps the harness's cached prefix.
-func (l *lane) finalReviewerSystem(number int, role Role) (string, error) {
+// of the agent reads the same bytes and keeps the harness's cached prefix. The
+// caller passes the context resolved for the run's current base.
+func (l *lane) finalReviewerSystem(number int, role Role, context string) (string, error) {
 	return renderPrompt(l.r.prompts.finalReviewerSystem, finalReviewerPrompt{
 		Slug:     l.r.opts.Slug,
 		Reviewer: role.String(),
 		Number:   number,
-		Context:  l.r.prompts.context,
+		Context:  context,
 	})
 }
 
@@ -600,7 +601,7 @@ func (l *lane) finalFollowUpContext(state *GateState, review int) (finalFollowUp
 	if err != nil {
 		return finalFollowUp{}, err
 	}
-	fixPacket, fixLayout, err := l.writeDiffPacket(fixDiff, fmt.Sprintf("final-r%d-fix", review))
+	fixPacket, fixLayout, _, err := l.writeDiffPacket(fixDiff, fmt.Sprintf("final-r%d-fix", review))
 	if err != nil {
 		return finalFollowUp{}, err
 	}
@@ -647,13 +648,17 @@ func (l *lane) finalReview(
 		return nil, nil, err
 	}
 	stem := fmt.Sprintf("final-r%d", review)
-	packet, layout, err := l.writeDiffPacket(diff, stem)
+	packet, layout, rules, err := l.writeDiffPacket(diff, stem)
 	if err != nil {
 		return nil, nil, err
 	}
 	view := diffViewFor(packet, layout)
 
 	design, _, err := l.readDesign()
+	if err != nil {
+		return nil, nil, err
+	}
+	context, err := l.reviewContext()
 	if err != nil {
 		return nil, nil, err
 	}
@@ -686,10 +691,10 @@ func (l *lane) finalReview(
 			// Final reviewers judge the change against the proposal's goals,
 			// so they get it even though the design is present.
 			docs.Proposal = proposalBody
-			reviewContext = l.r.prompts.context
+			reviewContext = context
 			reviewDocsMap = docsMap
 		}
-		system, err := l.finalReviewerSystem(i+1, role)
+		system, err := l.finalReviewerSystem(i+1, role, context)
 		if err != nil {
 			return nil, nil, l.recorder().Stop(err.Error())
 		}
@@ -702,6 +707,7 @@ func (l *lane) finalReview(
 			DesignPath:    design.Path,
 			Handoffs:      docs.Handoff,
 			Context:       reviewContext,
+			Rules:         rules,
 			FollowUp:      followUp,
 			DocsMap:       reviewDocsMap,
 			TouchedDocs:   touchedDocs,
@@ -1027,7 +1033,11 @@ func (l *lane) reaskDocVerdicts(
 			i+1,
 			len(missing),
 		)
-		system, err := l.finalReviewerSystem(i+1, role)
+		context, err := l.reviewContext()
+		if err != nil {
+			return nil, err
+		}
+		system, err := l.finalReviewerSystem(i+1, role, context)
 		if err != nil {
 			return nil, err
 		}

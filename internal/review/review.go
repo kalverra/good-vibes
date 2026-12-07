@@ -6,10 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/kalverra/good-vibes/internal/frontmatter"
+	"github.com/kalverra/good-vibes/internal/gitx"
 	"github.com/kalverra/good-vibes/internal/templates"
 )
 
@@ -20,12 +23,21 @@ const (
 	Inherit = "@inherit"
 )
 
+// ReviewFileName is the repo standards file that applies to its folder and every
+// folder below it.
+const ReviewFileName = "REVIEW.md"
+
+// ReviewFileLineLimit is the line count above which Load warns that a REVIEW.md
+// file is long. The file still applies.
+const ReviewFileLineLimit = 200
+
 // Source is one layer of the review standards stack and where it came from.
 type Source struct {
 	// Label names the source in a prompt or report. A configured file keeps
 	// the entry the person wrote.
 	Label string
-	// Origin names where the source came from, such as "embedded" or "config".
+	// Origin names where the source came from, such as "embedded", a config
+	// layer, or the base revision a REVIEW.md file was read at.
 	Origin string
 	// Body is the source text, trimmed, with front matter dropped.
 	Body string
@@ -40,6 +52,9 @@ type Stack struct {
 	Root *Source
 	// Nested are every other REVIEW.md, sorted by folder depth then path.
 	Nested []Source
+	// Warnings names REVIEW.md files over ReviewFileLineLimit. They still
+	// apply.
+	Warnings []string
 }
 
 // Builtin returns the embedded standards body. The embed is fixed at build
@@ -52,13 +67,15 @@ func Builtin() string {
 	return strings.TrimSpace(string(content))
 }
 
-// Load resolves each configured entry into the standards stack. Default names
-// the built-in standards, a relative path resolves from the project root, and
-// ~/ means the home folder. YAML front matter is dropped and an empty body is
-// skipped, so a skill file contributes its text only.
-func Load(projectDir string, entries []string) (Stack, error) {
+// Load resolves each configured entry into the standards stack, then reads the
+// repo's REVIEW.md files at rev. Default names the built-in standards, a
+// relative path resolves from the project root, and ~/ means the home folder.
+// YAML front matter is dropped and an empty body is skipped, so a skill file
+// contributes its text only. A nil repo or an empty rev leaves the repo files
+// out.
+func Load(projectDir string, entries, origins []string, repo *gitx.Repo, rev string) (Stack, error) {
 	stack := Stack{Standards: make([]Source, 0, len(entries))}
-	for _, raw := range entries {
+	for i, raw := range entries {
 		entry := strings.TrimSpace(raw)
 		switch {
 		case entry == "":
@@ -81,12 +98,130 @@ func Load(projectDir string, entries []string) (Stack, error) {
 			}
 			stack.Standards = append(stack.Standards, Source{
 				Label:  entry,
-				Origin: "config",
+				Origin: entryOrigin(origins, i),
 				Body:   body,
 			})
 		}
 	}
+	if repo == nil || strings.TrimSpace(rev) == "" {
+		return stack, nil
+	}
+	if err := loadRepoFiles(&stack, repo, rev); err != nil {
+		return Stack{}, err
+	}
 	return stack, nil
+}
+
+// entryOrigin returns the layer that named one configured entry, or "config"
+// when the caller supplied no per-entry origins.
+func entryOrigin(origins []string, index int) string {
+	if index < len(origins) {
+		if origin := strings.TrimSpace(origins[index]); origin != "" {
+			return origin
+		}
+	}
+	return "config"
+}
+
+// loadRepoFiles reads REVIEW.md at the root and every nested one at rev. The
+// root goes to Root; the rest sort by folder depth then path. A long file adds a
+// warning and still applies.
+func loadRepoFiles(stack *Stack, repo *gitx.Repo, rev string) error {
+	files := repo.FilesAt(rev)
+	paths, err := files.List("")
+	if err != nil {
+		return fmt.Errorf("list %s files at %s: %w", ReviewFileName, rev, err)
+	}
+	for _, name := range paths {
+		base := path.Base(name)
+		if base != ReviewFileName {
+			continue
+		}
+		content, ok, err := files.ReadFile(name)
+		if err != nil {
+			return fmt.Errorf("read %s at %s: %w", name, rev, err)
+		}
+		if !ok {
+			continue
+		}
+		body := strings.TrimSpace(string(content))
+		if body == "" {
+			continue
+		}
+		source := Source{
+			Label:  filepath.ToSlash(name),
+			Origin: rev,
+			Body:   body,
+		}
+		if filepath.ToSlash(name) == ReviewFileName {
+			stack.Root = &source
+		} else {
+			stack.Nested = append(stack.Nested, source)
+		}
+		if lines := countLines(body); lines > ReviewFileLineLimit {
+			stack.Warnings = append(stack.Warnings, fmt.Sprintf(
+				"%s has %d lines; reviewers still apply it (over %d)",
+				source.Label, lines, ReviewFileLineLimit,
+			))
+		}
+	}
+	slices.SortFunc(stack.Nested, func(a, b Source) int {
+		if depth := pathDepth(a.Label) - pathDepth(b.Label); depth != 0 {
+			return depth
+		}
+		return strings.Compare(a.Label, b.Label)
+	})
+	return nil
+}
+
+// countLines counts the lines in a non-empty body.
+func countLines(body string) int {
+	if strings.TrimSpace(body) == "" {
+		return 0
+	}
+	return strings.Count(body, "\n") + 1
+}
+
+// pathDepth is how many folders a repo path sits under the root.
+func pathDepth(name string) int {
+	return strings.Count(filepath.ToSlash(name), "/")
+}
+
+// Scoped returns the nested REVIEW.md files whose folder holds one of paths.
+// The root file stays out: Stable already carries it. A source keeps the order
+// it loaded in, root to deepest.
+func (s Stack) Scoped(paths []string) []Source {
+	if len(s.Nested) == 0 || len(paths) == 0 {
+		return nil
+	}
+	scoped := make([]Source, 0, len(s.Nested))
+	for _, source := range s.Nested {
+		dir := path.Dir(filepath.ToSlash(source.Label))
+		if dir == "." {
+			dir = ""
+		}
+		for _, changed := range paths {
+			changed = filepath.ToSlash(changed)
+			if dir == "" || changed == dir || strings.HasPrefix(changed, dir+"/") {
+				scoped = append(scoped, source)
+				break
+			}
+		}
+	}
+	return scoped
+}
+
+// RulesBlock renders sources as one Markdown block, each headed by its repo
+// path, so a reviewer can tell which file a rule comes from.
+func RulesBlock(sources []Source) string {
+	var b strings.Builder
+	for i, source := range sources {
+		if i > 0 {
+			b.WriteString("\n\n")
+		}
+		fmt.Fprintf(&b, "### %s\n\n%s", source.Label, strings.TrimSpace(source.Body))
+	}
+	return b.String()
 }
 
 // Stable returns the standards that stay the same for a whole run: the

@@ -552,11 +552,6 @@ func (r *runner) setup(ctx context.Context, repo *gitx.Repo, resume bool, initia
 	r.applyHoldConfig(cfg)
 	r.applyRetryConfig(cfg)
 	r.maxDuration = parseDuration(cfg.Implement.MaxRunDuration)
-	prompts, err := loadReviewPrompts(cfg, r.policy, r.opts.ProjectDir)
-	if err != nil {
-		return err
-	}
-	r.prompts = prompts
 
 	if resume {
 		if r.run.Worktree == "" || r.run.Branch == "" || r.run.Base == "" {
@@ -622,6 +617,20 @@ func (r *runner) setup(ctx context.Context, repo *gitx.Repo, resume bool, initia
 			return fmt.Errorf("record change copy: %w", err)
 		}
 		r.run.ChangeCopy = copied
+	}
+
+	prompts, err := loadReviewPrompts(cfg, r.policy, r.opts.ProjectDir, repo, r.run.Base)
+	if err != nil {
+		return err
+	}
+	r.prompts = prompts
+	for _, warning := range prompts.stack.Warnings {
+		r.report("warning: %s", warning)
+	}
+	if r.seq != nil {
+		r.seq.reviewStack = prompts.stack
+		r.seq.reviewStackRev = prompts.stackRev
+		r.seq.reviewStackSet = true
 	}
 
 	todo, err := r.setupChange(cfg, resume)

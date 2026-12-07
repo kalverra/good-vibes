@@ -270,7 +270,7 @@ and the rules must reach resumed turns while the standards stay fresh-only)
 Risk: medium (a wrong selection or a worktree read silently changes what reviewers apply; fixture repos with nested
 files and a base sync cover it, but real runs show the review effect)
 
-- [ ] Read `REVIEW.md` files at the run's base: list and read them in `review.Load` with `gitx` (cache per base commit),
+- [x] Read `REVIEW.md` files at the run's base: list and read them in `review.Load` with `gitx` (cache per base commit),
       add the root file to `Stable()`, add `Scoped(paths)`, write the selected files to `rules.md` in each packet,
       render them as `.Rules` on every task, phase, handoff, and final reviewer turn (inline under 24 KiB, otherwise a
       list and the file path), extend the override guard to `.Rules`, and warn on a file over 200 lines. Describe

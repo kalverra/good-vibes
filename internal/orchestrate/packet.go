@@ -17,9 +17,11 @@ import (
 const diffIndexPromptLimit = 250
 
 // writeDiffPacket parses one diff, classifies its files, and writes the packet
-// under the run folder at diffs/<stem>/. A git attribute read that fails costs
-// one warning, not the review: the other classification rules still apply.
-func (l *lane) writeDiffPacket(diff, stem string) (diffpacket.Packet, diffpacket.Layout, error) {
+// under the run folder at diffs/<stem>/. It also writes the REVIEW.md files that
+// apply to the changed paths as rules.md and returns the .Rules block. A git
+// attribute read that fails costs one warning, not the review: the other
+// classification rules still apply.
+func (l *lane) writeDiffPacket(diff, stem string) (diffpacket.Packet, diffpacket.Layout, string, error) {
 	packet := diffpacket.Parse(diff)
 	attributes, err := l.worktree.Attributes(packet.Paths(), gitx.GeneratedAttributes)
 	if err != nil {
@@ -48,9 +50,13 @@ func (l *lane) writeDiffPacket(diff, stem string) (diffpacket.Packet, diffpacket
 	dir := l.runFile(filepath.Join("diffs", stem))
 	layout, err := packet.Write(dir)
 	if err != nil {
-		return diffpacket.Packet{}, diffpacket.Layout{}, fmt.Errorf("write diff packet: %w", err)
+		return diffpacket.Packet{}, diffpacket.Layout{}, "", fmt.Errorf("write diff packet: %w", err)
 	}
-	return packet, layout, nil
+	rules, err := l.reviewRules(packet.Paths(), layout.Dir)
+	if err != nil {
+		return diffpacket.Packet{}, diffpacket.Layout{}, "", err
+	}
+	return packet, layout, rules, nil
 }
 
 // diffView is what a reviewer prompt carries about the diff packet: a short

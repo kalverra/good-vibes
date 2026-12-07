@@ -175,15 +175,18 @@ by key.
 flowchart LR
   CFG[config: lenses with title, guidance, stages] --> LENS["lens: Load -> Set<br/>Sections, Unfilled, ReviewGuidance"]
   FILE[repo guidance file] --> LENS
-  STD["review: Load -> Stack<br/>Builtin, Stable"] -->|"what standards do reviewers get?"| REVIEW
+  BASE[run base commit] --> STD["review: Load -> Stack<br/>Builtin, configured files, root REVIEW.md, Stable"]
+  STD -->|"what standards do reviewers get?"| REVIEW
   LENS -->|"what sections does this stage add?"| SCAFFOLD[scaffold: a ## section with the guidance in a comment]
   LENS -->|"is each lens section filled?"| CHECK[check: status gate, then a finding per gap]
-  LENS -->|"what guidance do reviewers get?"| REVIEW[reviewer, handoff-reviewer, final-reviewer: review standards,<br/>then a Lens block in Context; final-docs: the embedded doc rules]
+  LENS -->|"what guidance do reviewers get?"| REVIEW[reviewer, handoff-reviewer, final-reviewer:<br/>stable standards and root REVIEW.md, then a Lens block in Context;<br/>nested REVIEW.md in Rules on every turn; final-docs: the embedded doc rules]
 ```
 
-The review standards are the built-in coding-standards document, or the files `implement.review_context` names, and a
-lens adds its guidance after them. A lens feeds the scaffold, `check`, and every code reviewer; the docs pass carries
-its own doc rules. No lenses leaves all three unchanged.
+The stable review standards are the built-in coding-standards document, or the files `implement.review_context` names,
+plus the root `REVIEW.md` read at the run base, and a lens adds its guidance after them. A nested `REVIEW.md` covers the
+changed paths under its folder and travels in `.Rules` on every reviewer turn, still read from the base. A lens feeds
+the scaffold, `check`, and every code reviewer; the docs pass carries its own doc rules. No lenses leaves all three
+unchanged.
 
 ### Harness adapters
 

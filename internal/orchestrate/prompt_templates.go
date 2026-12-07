@@ -8,6 +8,7 @@ import (
 	"text/template"
 
 	"github.com/kalverra/good-vibes/internal/config"
+	"github.com/kalverra/good-vibes/internal/gitx"
 	"github.com/kalverra/good-vibes/internal/lens"
 	"github.com/kalverra/good-vibes/internal/review"
 )
@@ -60,6 +61,12 @@ type promptSet struct {
 	// configurable: it is a mechanical follow-up to the final review.
 	finalReviewerDocs *template.Template
 	context           string
+	// stack is the resolved review standards the context came from. The lane
+	// reloads it when a base sync moves the run base.
+	stack    review.Stack
+	stackRev string
+	// lensGuidance is the review-stage lens text that follows the standards.
+	lensGuidance string
 	// finalDocsAsked is true when the final reviewer template renders
 	// .ImpactDocs, so the reviewer is held to a verdict for every listed doc.
 	finalDocsAsked bool
@@ -69,18 +76,25 @@ type promptSet struct {
 // parses the reviewer and integration prompt templates. The policy supplies the
 // run's prompts and review context, so a resume keeps what it saved. An override
 // must render .Context when either source is set, so configured guidance is
-// never silently dropped.
-func loadReviewPrompts(cfg config.Config, policy Policy, projectDir string) (promptSet, error) {
+// never silently dropped, and .Rules when the base holds a nested REVIEW.md.
+func loadReviewPrompts(
+	cfg config.Config,
+	policy Policy,
+	projectDir string,
+	repo *gitx.Repo,
+	rev string,
+) (promptSet, error) {
 	lenses, err := lens.Load(projectDir, cfg)
 	if err != nil {
 		return promptSet{}, err
 	}
-	stack, err := review.Load(projectDir, policy.ReviewContext)
+	stack, err := review.Load(projectDir, policy.ReviewContext, nil, repo, rev)
 	if err != nil {
 		return promptSet{}, err
 	}
+	guidance := lenses.ReviewGuidance()
 	context := stack.Stable()
-	if guidance := lenses.ReviewGuidance(); guidance != "" {
+	if guidance != "" {
 		if context != "" {
 			context += "\n\n"
 		}
@@ -98,6 +112,9 @@ func loadReviewPrompts(cfg config.Config, policy Policy, projectDir string) (pro
 	if context != "" && !strings.Contains(reviewerSource, ".Context") {
 		return promptSet{}, reviewContextError("implement.prompts.reviewer", policy, lenses)
 	}
+	if rulesError := reviewRulesError("implement.prompts.reviewer", reviewerSource, stack); rulesError != nil {
+		return promptSet{}, rulesError
+	}
 
 	handoff, handoffSource, err := loadPromptTemplate(
 		handoffReviewerTemplate,
@@ -109,6 +126,9 @@ func loadReviewPrompts(cfg config.Config, policy Policy, projectDir string) (pro
 	}
 	if context != "" && !strings.Contains(handoffSource, ".Context") {
 		return promptSet{}, reviewContextError("implement.prompts.handoff_reviewer", policy, lenses)
+	}
+	if rulesError := reviewRulesError("implement.prompts.handoff_reviewer", handoffSource, stack); rulesError != nil {
+		return promptSet{}, rulesError
 	}
 
 	integration, _, err := loadPromptTemplate(integrationTemplate, "", projectDir)
@@ -132,6 +152,11 @@ func loadReviewPrompts(cfg config.Config, policy Policy, projectDir string) (pro
 	)
 	if err != nil {
 		return promptSet{}, fmt.Errorf("implement.prompts.final_reviewer: %w", err)
+	}
+	if rulesError := reviewRulesError(
+		"implement.prompts.final_reviewer", finalReviewerSource, stack,
+	); rulesError != nil {
+		return promptSet{}, rulesError
 	}
 	// The review standards live in the run-constant system text, so a turn
 	// override never drops them.
@@ -176,8 +201,23 @@ func loadReviewPrompts(cfg config.Config, policy Policy, projectDir string) (pro
 		finalReviewerDocs:   finalReviewerDocs,
 		closeout:            closeout,
 		context:             context,
+		stack:               stack,
+		stackRev:            rev,
+		lensGuidance:        guidance,
 		finalDocsAsked:      strings.Contains(finalReviewerSource, ".ImpactDocs"),
 	}, nil
+}
+
+// reviewRulesError names a nested REVIEW.md file when an override cannot render
+// .Rules, so the rules are never silently dropped.
+func reviewRulesError(label, source string, stack review.Stack) error {
+	if len(stack.Nested) == 0 || strings.Contains(source, ".Rules") {
+		return nil
+	}
+	return fmt.Errorf(
+		"%s does not use .Rules; add {{.Rules}} to render %s",
+		label, stack.Nested[0].Label,
+	)
 }
 
 // reviewContextError names the settings that feed an override's missing

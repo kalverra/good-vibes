@@ -169,19 +169,25 @@ func (r *runner) setupResync(repo *gitx.Repo) error {
 	r.applyHoldConfig(cfg)
 	r.applyRetryConfig(cfg)
 	r.maxDuration = parseDuration(cfg.Implement.MaxRunDuration)
-	prompts, err := loadReviewPrompts(cfg, r.policy, r.opts.ProjectDir)
-	if err != nil {
-		return err
-	}
-	r.prompts = prompts
 
 	worktree, err := repo.EnsureWorktree(r.run.Worktree, r.run.Branch, r.run.Base)
 	if err != nil {
 		return err
 	}
+	prompts, err := loadReviewPrompts(cfg, r.policy, r.opts.ProjectDir, repo, r.run.Base)
+	if err != nil {
+		return err
+	}
+	r.prompts = prompts
+	for _, warning := range prompts.stack.Warnings {
+		r.report("warning: %s", warning)
+	}
 	r.repo = repo
 	r.worktree = worktree
 	r.seq = newRunLane(r, worktree, change.NewStore(filepath.Join(worktree.Dir, cfg.Change.Dir)))
+	r.seq.reviewStack = prompts.stack
+	r.seq.reviewStackRev = prompts.stackRev
+	r.seq.reviewStackSet = true
 	r.seq.roles = r.resyncRoles()
 	if err := r.prepareWorktree(worktree); err != nil {
 		return err

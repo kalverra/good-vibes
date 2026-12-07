@@ -332,14 +332,11 @@ func (f RevFiles) ReadFile(rel string) ([]byte, bool, error) {
 // project-relative slash paths. A folder missing from the revision lists
 // nothing.
 func (f RevFiles) List(dirRel string) ([]string, error) {
-	prefix, err := f.repo.projectPrefix()
-	if err != nil {
-		return nil, err
-	}
-	// A pathspec is relative to the project directory, so ask for the
-	// project-relative folder and let --full-name report repo-root paths.
+	// git reports paths relative to the working directory unless --full-name
+	// is set, so running in the project directory gives project-relative paths
+	// without a second call to find the project prefix.
 	spec := strings.Trim(dirRel, "/")
-	args := []string{"ls-tree", "-r", "--name-only", "--full-name", f.rev}
+	args := []string{"ls-tree", "-r", "--name-only", f.rev}
 	if spec != "" {
 		args = append(args, "--", spec)
 	}
@@ -352,9 +349,7 @@ func (f RevFiles) List(dirRel string) ([]string, error) {
 		if line == "" {
 			continue
 		}
-		if rel, ok := trimPrefix(prefix, line); ok {
-			files = append(files, rel)
-		}
+		files = append(files, line)
 	}
 	sort.Strings(files)
 	return files, nil

@@ -1,6 +1,8 @@
 package orchestrate
 
 import (
+	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -12,11 +14,12 @@ import (
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/docs"
 	"github.com/kalverra/good-vibes/internal/fsx"
+	"github.com/kalverra/good-vibes/internal/gitx"
 )
 
 // loadConfigPrompts loads prompts for a config with no saved run settings.
 func loadConfigPrompts(cfg config.Config, projectDir string) (promptSet, error) {
-	return loadReviewPrompts(cfg, PolicyFor(nil, cfg), projectDir)
+	return loadReviewPrompts(cfg, PolicyFor(nil, cfg), projectDir, nil, "")
 }
 
 func TestLoadReviewPromptsReadsContext(t *testing.T) {
@@ -1056,4 +1059,101 @@ func TestDefaultFinalWorkerTemplatePutsStaticSectionsFirst(t *testing.T) {
 	assert.Less(t, sections["design"], sections["handoffs"])
 	assert.Less(t, sections["handoffs"], sections["problem"])
 	assert.Less(t, sections["problem"], sections["note"], "the note path comes last")
+}
+
+// promptReviewRepo commits files into a fresh repo and returns it with its head.
+func promptReviewRepo(t *testing.T, files map[string]string) (*gitx.Repo, string) {
+	t.Helper()
+	dir := t.TempDir()
+	git := func(args ...string) {
+		//nolint:gosec // test helper with fixed arguments
+		cmd := exec.CommandContext(t.Context(), "git", args...)
+		cmd.Dir = dir
+		out, err := cmd.CombinedOutput()
+		require.NoError(t, err, string(out))
+	}
+	git("init", "-q")
+	git("config", "user.email", "test@example.com")
+	git("config", "user.name", "Test")
+	for name, content := range files {
+		require.NoError(t, os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o750))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600))
+	}
+	git("add", "-A")
+	git("-c", "commit.gpgsign=false", "commit", "-q", "-m", "fixture")
+	repo := gitx.New(dir)
+	head, err := repo.Head()
+	require.NoError(t, err)
+	return repo, head
+}
+
+// TestReviewPromptsReadRootReviewFile pins that the root REVIEW.md joins the
+// stable context for fresh sessions.
+func TestReviewPromptsReadRootReviewFile(t *testing.T) {
+	t.Parallel()
+	repo, head := promptReviewRepo(t, map[string]string{
+		"REVIEW.md": "Root rule.\n",
+	})
+	cfg := config.Config{Implement: config.ImplementConfig{ReviewContext: []string{"@default"}}}
+	prompts, err := loadReviewPrompts(cfg, PolicyFor(nil, cfg), t.TempDir(), repo, head)
+	require.NoError(t, err)
+	assert.True(t, strings.HasSuffix(prompts.context, "Root rule."),
+		"the root REVIEW.md follows the standards")
+	require.NotNil(t, prompts.stack.Root)
+	assert.Equal(t, head, prompts.stack.Root.Origin)
+}
+
+// TestReviewOverrideNeedsRulesWhenNestedReviewFileExists checks the guard: a
+// custom reviewer, handoff, or final template must render .Rules when the base
+// holds a nested REVIEW.md.
+func TestReviewOverrideNeedsRulesWhenNestedReviewFileExists(t *testing.T) {
+	t.Parallel()
+	repo, head := promptReviewRepo(t, map[string]string{
+		"internal/a/REVIEW.md": "A rule.\n",
+	})
+	dir := t.TempDir()
+	template := filepath.Join(dir, "custom.md")
+	require.NoError(t, fsx.WriteFile(template, []byte("{{.Context}}\n")))
+
+	cfg := config.Config{Implement: config.ImplementConfig{
+		ReviewContext: []string{"@default"},
+		Prompts:       config.PromptConfig{Reviewer: template},
+	}}
+	_, err := loadReviewPrompts(cfg, PolicyFor(nil, cfg), dir, repo, head)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "implement.prompts.reviewer")
+	assert.Contains(t, err.Error(), "internal/a/REVIEW.md")
+	assert.Contains(t, err.Error(), ".Rules")
+
+	require.NoError(t, fsx.WriteFile(template, []byte("{{.Context}}\n{{.Rules}}\n")))
+	_, err = loadReviewPrompts(cfg, PolicyFor(nil, cfg), dir, repo, head)
+	require.NoError(t, err, "a template that renders .Rules loads")
+}
+
+// TestReviewPromptRendersRules pins the turn section for nested REVIEW.md files.
+func TestReviewPromptRendersRules(t *testing.T) {
+	t.Parallel()
+	prompts, err := loadConfigPrompts(config.Config{
+		Implement: config.ImplementConfig{ReviewContext: []string{"@default"}},
+	}, t.TempDir())
+	require.NoError(t, err)
+
+	text, err := renderPrompt(prompts.reviewer, reviewerPrompt{
+		Slug:        "rate-limit-api",
+		Scope:       reviewScopeTask,
+		VerdictPath: "/tmp/review.md",
+		Rules:       "### internal/a/REVIEW.md\n\nA rule.",
+	})
+	require.NoError(t, err)
+	assert.Contains(t, text, "## Review files")
+	assert.Contains(t, text, "### internal/a/REVIEW.md")
+	assert.Contains(t, text, "A rule.")
+
+	final, err := renderPrompt(prompts.finalReviewer, finalReviewerPrompt{
+		Slug:        "rate-limit-api",
+		VerdictPath: "/tmp/final.md",
+		Rules:       "### internal/a/REVIEW.md\n\nA rule.",
+	})
+	require.NoError(t, err)
+	assert.Contains(t, final, "## Review files")
 }

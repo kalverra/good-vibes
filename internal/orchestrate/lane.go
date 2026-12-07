@@ -21,6 +21,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/harness"
 	"github.com/kalverra/good-vibes/internal/implement"
 	"github.com/kalverra/good-vibes/internal/markdown"
+	"github.com/kalverra/good-vibes/internal/review"
 	herdrrunner "github.com/kalverra/good-vibes/internal/runner"
 )
 
@@ -72,6 +73,11 @@ type lane struct {
 	lastVerify gate.Result
 	// active is the round loop currently running on this lane.
 	active *roundSpec
+	// reviewStack caches the review standards for reviewStackRev, so every
+	// review of one base commit reads the repo's REVIEW.md files once.
+	reviewStack    review.Stack
+	reviewStackRev string
+	reviewStackSet bool
 }
 
 // newRunLane builds the run's single lane on the run worktree.
@@ -84,6 +90,11 @@ func newRunLane(r *runner, worktree *gitx.Worktree, changes *change.Store) *lane
 		warmer:   r.opts.warmer,
 	}
 	l.rec = r.runRecorder()
+	if r.prompts.stackRev != "" && r.run != nil && r.prompts.stackRev == r.run.Base {
+		l.reviewStack = r.prompts.stack
+		l.reviewStackRev = r.prompts.stackRev
+		l.reviewStackSet = true
+	}
 	return l
 }
 
@@ -2139,11 +2150,15 @@ func (l *lane) review(
 		logStem = stem
 		kind = StepPhaseReview
 	}
-	packet, layout, err := l.writeDiffPacket(diff, stem)
+	packet, layout, rules, err := l.writeDiffPacket(diff, stem)
 	if err != nil {
 		return nil, err
 	}
 	view := diffViewFor(packet, layout)
+	context, err := l.reviewContext()
+	if err != nil {
+		return nil, err
+	}
 
 	design, _, err := l.readDesign()
 	if err != nil {
@@ -2161,7 +2176,7 @@ func (l *lane) review(
 		docs := l.promptDocs(adapter, sessionKey, design.Body, nil)
 		reviewContext := ""
 		if docs.Fresh {
-			reviewContext = l.r.prompts.context
+			reviewContext = context
 		}
 		prompt, err := renderPrompt(l.r.prompts.reviewer, reviewerPrompt{
 			Slug:        l.r.opts.Slug,
@@ -2176,6 +2191,7 @@ func (l *lane) review(
 			DesignPath:  design.Path,
 			VerdictPath: path,
 			Context:     reviewContext,
+			Rules:       rules,
 		})
 		if err != nil {
 			return nil, l.recorder().Stop(err.Error())
@@ -2221,6 +2237,17 @@ func (l *lane) reviewHandoff(
 	if err != nil {
 		return nil, err
 	}
+	context, err := l.reviewContext()
+	if err != nil {
+		return nil, err
+	}
+	rules, err := l.reviewRules(
+		l.changedSince(l.phaseStartBase(phase.Number)),
+		l.runFile(fmt.Sprintf("handoff-p%d", phase.Number)),
+	)
+	if err != nil {
+		return nil, err
+	}
 	turns := make([]reviewerTurn, 0, len(l.reviewerAdapters()))
 	for i, adapter := range l.reviewerAdapters() {
 		role := l.lineup().Reviewers[i]
@@ -2231,7 +2258,7 @@ func (l *lane) reviewHandoff(
 		docs := l.promptDocs(adapter, sessionKey, design.Body, nil)
 		reviewContext := ""
 		if docs.Fresh {
-			reviewContext = l.r.prompts.context
+			reviewContext = context
 		}
 		prompt, err := renderPrompt(l.r.prompts.handoff, handoffReviewPrompt{
 			Slug:        l.r.opts.Slug,
@@ -2244,6 +2271,7 @@ func (l *lane) reviewHandoff(
 			Handoff:     handoff,
 			VerdictPath: path,
 			Context:     reviewContext,
+			Rules:       rules,
 		})
 		if err != nil {
 			return nil, l.recorder().Stop(err.Error())

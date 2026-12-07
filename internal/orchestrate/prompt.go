@@ -608,6 +608,8 @@ type reviewerPrompt struct {
 	Scope string
 	// Context is the resolved review standards from config.
 	Context string
+	// Rules are the nested REVIEW.md files that cover the changed paths.
+	Rules string
 }
 
 // integrationPrompt is the context for a worker's integration turn. It fixes
@@ -784,6 +786,8 @@ type finalReviewerPrompt struct {
 	DesignPath string
 	Handoffs   string
 	Context    string
+	// Rules are the nested REVIEW.md files that cover the changed paths.
+	Rules string
 	// FollowUp is set from round 2 on, when the reviewer checks the last round's
 	// findings against a fix diff.
 	FollowUp finalFollowUp
@@ -894,4 +898,6 @@ type handoffReviewPrompt struct {
 	VerdictPath string
 	// Context is the resolved review standards from config.
 	Context string
+	// Rules are the nested REVIEW.md files that cover the changed paths.
+	Rules string
 }

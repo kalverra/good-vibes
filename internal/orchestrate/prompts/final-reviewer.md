@@ -26,6 +26,13 @@ The design lives at {{.DesignPath}}.
 ## Phase handoffs
 
 {{.Handoffs}}
+{{end}}{{if .Rules}}
+
+## Review files
+
+These `REVIEW.md` files apply to the changed paths. Follow them where they conflict with the standards.
+
+{{.Rules}}
 {{end}}
 {{if .FollowUp.Active}}
 
