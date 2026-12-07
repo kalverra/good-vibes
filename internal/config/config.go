@@ -1672,29 +1672,9 @@ func merge(sources []source, patterns []string) (merged, error) {
 				}
 				return merged{}, fmt.Errorf("%s: unknown setting %q", s.originFor(key), key)
 			}
-			value := s.values[key]
-			if inheritable(key) {
-				if key == "implement.review_context" {
-					resolved, entryOrigins, err := resolveReviewContext(
-						key,
-						value,
-						s,
-						inheritedReviewContext(result),
-					)
-					if err != nil {
-						return merged{}, err
-					}
-					if entryOrigins != nil {
-						value = resolved
-						result.listOrigins[key] = entryOrigins
-					}
-				} else if entries, ok := stringList(value); ok {
-					origin := reviewContextOrigin(s, key)
-					if err := validateReviewContextEntries(origin, key, entries, true); err != nil {
-						return merged{}, err
-					}
-					result.listOrigins[key] = listEntryOrigins(s, key, entries)
-				}
+			value, err := mergeReviewContext(&result, s, key, s.values[key])
+			if err != nil {
+				return merged{}, err
 			}
 			result.values[key] = value
 			result.origins[key] = s.originFor(key)
@@ -1703,10 +1683,41 @@ func merge(sources []source, patterns []string) (merged, error) {
 	return result, nil
 }
 
-// inheritable reports whether key is a list that may name @inherit: the plain
-// review_context or one profile's review_context.
-func inheritable(key string) bool {
-	return key == "implement.review_context" || isProfileReviewContext(key)
+// mergeReviewContext resolves one layer of a review_context list. The plain
+// list expands @inherit against the list resolved so far; a profile list keeps
+// its @inherit token until the profile overlays the plain list. Any other key
+// is returned unchanged.
+func mergeReviewContext(result *merged, s source, key string, value any) (any, error) {
+	switch {
+	case key == "implement.review_context":
+		resolved, entryOrigins, err := resolveReviewContext(
+			key,
+			value,
+			s,
+			inheritedReviewContext(*result),
+		)
+		if err != nil {
+			return nil, err
+		}
+		if entryOrigins == nil {
+			return value, nil
+		}
+		result.listOrigins[key] = entryOrigins
+		return resolved, nil
+	case isProfileReviewContext(key):
+		entries, ok := stringList(value)
+		if !ok {
+			return value, nil
+		}
+		origin := reviewContextOrigin(s, key)
+		if err := validateReviewContextEntries(origin, key, entries); err != nil {
+			return nil, err
+		}
+		result.listOrigins[key] = listEntryOrigins(s, key, entries)
+		return value, nil
+	default:
+		return value, nil
+	}
 }
 
 // isProfileReviewContext reports whether key is a profile's review_context.
@@ -1774,7 +1785,7 @@ func resolveReviewContext(
 		return nil, nil, nil
 	}
 	origin := s.originFor(key)
-	if err := validateReviewContextEntries(origin, key, entries, true); err != nil {
+	if err := validateReviewContextEntries(origin, key, entries); err != nil {
 		return nil, nil, err
 	}
 	entryOrigins := listEntryOrigins(s, key, entries)
@@ -1812,16 +1823,17 @@ func resolveReviewContext(
 }
 
 // validateReviewContextEntries rejects blank and repeated entries and an
-// unknown @ entry. A profile list may keep @inherit until its overlay.
-func validateReviewContextEntries(origin Origin, key string, entries []string, allowInherit bool) error {
+// unknown @ entry. Both the plain and a profile list may name @inherit: the
+// plain list expands it during merge, and a profile list keeps it until the
+// profile overlays the plain list.
+func validateReviewContextEntries(origin Origin, key string, entries []string) error {
 	seen := make(map[string]bool, len(entries))
 	for _, raw := range entries {
 		entry := strings.TrimSpace(raw)
 		switch {
 		case entry == "":
 			return fmt.Errorf("%s: %s must not contain an empty entry", origin, key)
-		case strings.HasPrefix(entry, "@") && entry != review.Default &&
-			(!allowInherit || entry != review.Inherit):
+		case strings.HasPrefix(entry, "@") && entry != review.Default && entry != review.Inherit:
 			return fmt.Errorf(
 				"%s: %s has unknown reserved entry %q; use @default, @inherit, or a file path",
 				origin,
@@ -2705,7 +2717,6 @@ func (c Config) validateProfiles() error {
 			Origin{Layer: LayerProfile, File: name},
 			"implement.profiles."+name+".review_context",
 			profile.ReviewContext,
-			true,
 		); err != nil {
 			return err
 		}
