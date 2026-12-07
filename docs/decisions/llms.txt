@@ -10,6 +10,6 @@
 - [Herdr](areas/herdr.txt): The Herdr app, its panel, agents, and the good-vibes mod. 11 live, 2 replaced.
 - [Orchestration](areas/orchestration.txt): The implement loop, its phases, lanes, teams, and guards. 27 live.
 - [Release](areas/release.txt): PRs, CI, hooks, releases, and site starters. 11 live.
-- [Review](areas/review.txt): Review cadence, reviewers, the final gate, checks, and ratings. 19 live.
+- [Review](areas/review.txt): Review cadence, reviewers, the final gate, checks, and ratings. 20 live.
 - [Runs](areas/runs.txt): Run state, resume, shipping, landing, and the worktree a run uses. 25 live.
 - [Tui](areas/tui.txt): The terminal views for watching and inspecting a run. 11 live, 1 replaced.
