@@ -18,6 +18,7 @@ import (
 	"reflect"
 	"regexp"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -2851,7 +2852,7 @@ func (c Config) validateFinalSettings() error {
 			return errors.New("implement.final.late_blocking must not list an empty category")
 		}
 	}
-	if err := validateEffortLevel("plan.advisor_effort", c.Plan.AdvisorEffort); err != nil {
+	if err := ValidateEffort("plan.advisor_effort", c.Plan.AdvisorEffort); err != nil {
 		return err
 	}
 	return validateFinalEffort("implement.final", c.Implement.Final.Effort)
@@ -2859,17 +2860,23 @@ func (c Config) validateFinalSettings() error {
 
 // validateFinalEffort checks the harness effort a final gate may ask for.
 func validateFinalEffort(prefix, effort string) error {
-	return validateEffortLevel(prefix+".effort", effort)
+	return ValidateEffort(prefix+".effort", effort)
 }
 
-// validateEffortLevel checks a harness effort setting under its full key name.
-func validateEffortLevel(key, effort string) error {
-	switch effort {
-	case "", "low", "medium", "high", "xhigh", "max":
+// EffortLevels are the reasoning levels an effort setting or role suffix may
+// name, from least to most effort. An empty effort means the harness default.
+var EffortLevels = []string{"low", "medium", "high", "xhigh", "max"}
+
+// ValidateEffort checks a harness effort setting under its full key name. An
+// empty effort is valid and means the harness default.
+func ValidateEffort(key, effort string) error {
+	if effort == "" {
 		return nil
-	default:
-		return fmt.Errorf("%s must be low, medium, high, xhigh, or max", key)
 	}
+	if slices.Contains(EffortLevels, effort) {
+		return nil
+	}
+	return fmt.Errorf("%s must be low, medium, high, xhigh, or max", key)
 }
 
 // validateRatingTables checks the pair, complexity, and risk tables, whose

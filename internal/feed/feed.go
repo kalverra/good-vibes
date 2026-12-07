@@ -404,6 +404,7 @@ type Role struct {
 	Role    string `json:"role"`
 	Harness string `json:"harness"`
 	Model   string `json:"model"`
+	Effort  string `json:"effort,omitempty"`
 	Team    string `json:"team"`
 	// Usage is this role's time, spend, and tokens: run-wide on Run.Roles and
 	// phase-scoped on Phase.Roles and Lane.Roles. It is null when the role has
@@ -964,6 +965,7 @@ func roleEntries(cfg config.Config, lineup orchestrate.Roles, team string) []Rol
 			Role:    "worker",
 			Harness: lineup.Worker.Harness,
 			Model:   modelName(cfg, lineup.Worker),
+			Effort:  lineup.Worker.Effort,
 			Team:    team,
 		})
 	}
@@ -981,6 +983,7 @@ func reviewerEntries(cfg config.Config, reviewers []orchestrate.Role, team strin
 			Role:    fmt.Sprintf("reviewer-%d", i+1),
 			Harness: reviewer.Harness,
 			Model:   modelName(cfg, reviewer),
+			Effort:  reviewer.Effort,
 			Team:    team,
 		})
 	}

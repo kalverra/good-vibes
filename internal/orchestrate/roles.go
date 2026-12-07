@@ -10,23 +10,31 @@ import (
 
 // Role is one harness and model choice. Tier names a model in the harness tier
 // map; Model names a harness model directly. Model wins when both are set.
+// Effort is the reasoning level the harness is asked for; empty uses the
+// harness default.
 type Role struct {
 	Harness string `json:"harness"`
 	Tier    string `json:"tier,omitempty"`
 	Model   string `json:"model,omitempty"`
+	Effort  string `json:"effort,omitempty"`
 }
 
 // String renders the role as a flag or config spells it. An exact model uses
-// "@" so it cannot be mistaken for a tier.
+// "@" so it cannot be mistaken for a tier. A non-empty effort follows a "#".
 func (r Role) String() string {
+	var base string
 	switch {
 	case r.Model != "":
-		return r.Harness + "@" + r.Model
+		base = r.Harness + "@" + r.Model
 	case r.Tier != "":
-		return r.Harness + ":" + r.Tier
+		base = r.Harness + ":" + r.Tier
 	default:
-		return r.Harness
+		base = r.Harness
 	}
+	if r.Effort != "" {
+		return base + "#" + r.Effort
+	}
+	return base
 }
 
 // IsZero reports whether the role names nothing.
@@ -254,11 +262,27 @@ func ParseRole(raw, defaultHarness string, known map[string]bool) (Role, error) 
 	return parseRole(raw, defaultHarness, known)
 }
 
-// parseRole reads a role value with the harness rules above.
+// parseRole reads a role value with the harness rules above. An optional
+// "#<effort>" suffix sets the reasoning level and is split before the model or
+// tier so its "#" never reaches the harness.
 func parseRole(raw, defaultHarness string, known map[string]bool) (Role, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return Role{}, errors.New("role is empty")
+	}
+	effort := ""
+	if left, right, ok := strings.Cut(raw, "#"); ok {
+		effort = strings.TrimSpace(right)
+		if effort == "" {
+			return Role{}, fmt.Errorf("role %q has no effort", raw)
+		}
+		if err := config.ValidateEffort(fmt.Sprintf("role %q effort", raw), effort); err != nil {
+			return Role{}, err
+		}
+		raw = strings.TrimSpace(left)
+		if raw == "" {
+			return Role{}, errors.New("role has no harness")
+		}
 	}
 	if left, right, ok := strings.Cut(raw, "@"); ok {
 		harness := strings.TrimSpace(left)
@@ -272,7 +296,7 @@ func parseRole(raw, defaultHarness string, known map[string]bool) (Role, error) 
 		if model == "" {
 			return Role{}, fmt.Errorf("role %q has no model", raw)
 		}
-		return Role{Harness: harness, Model: model}, nil
+		return Role{Harness: harness, Model: model, Effort: effort}, nil
 	}
 	if left, right, ok := strings.Cut(raw, ":"); ok {
 		harness := strings.TrimSpace(left)
@@ -286,13 +310,13 @@ func parseRole(raw, defaultHarness string, known map[string]bool) (Role, error) 
 		if tier == "" {
 			return Role{}, fmt.Errorf("role %q has no tier", raw)
 		}
-		return Role{Harness: harness, Tier: tier}, nil
+		return Role{Harness: harness, Tier: tier, Effort: effort}, nil
 	}
 	if known[raw] {
-		return Role{Harness: raw}, nil
+		return Role{Harness: raw, Effort: effort}, nil
 	}
 	if defaultHarness == "" {
 		return Role{}, errors.New("role has no harness")
 	}
-	return Role{Harness: defaultHarness, Tier: raw}, nil
+	return Role{Harness: defaultHarness, Tier: raw, Effort: effort}, nil
 }

@@ -1282,6 +1282,18 @@ func TestLoadRejectsUnknownFinalEffort(t *testing.T) {
 	assert.Contains(t, err.Error(), "implement.final.effort must be low, medium, high, xhigh, or max")
 }
 
+func TestValidateEffort(t *testing.T) {
+	t.Parallel()
+	assert.Equal(t, []string{"low", "medium", "high", "xhigh", "max"}, config.EffortLevels)
+	for _, level := range config.EffortLevels {
+		require.NoError(t, config.ValidateEffort("role effort", level))
+	}
+	require.NoError(t, config.ValidateEffort("role effort", ""), "empty means the harness default")
+	err := config.ValidateEffort("role effort", "extreme")
+	require.Error(t, err)
+	assert.Equal(t, "role effort must be low, medium, high, xhigh, or max", err.Error())
+}
+
 func TestLoadRejectsNegativeFinalMaxRounds(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

@@ -441,6 +441,42 @@ func TestBuildOneChangeAndBadSlug(t *testing.T) {
 	require.Error(t, err)
 }
 
+func TestBuildRoleEffort(t *testing.T) {
+	t.Parallel()
+	root, cfg := fixture(t)
+	store := orchestrate.NewStore(root)
+	run, err := store.Load("20261102-100000-running-change")
+	require.NoError(t, err)
+	run.Group = nil
+	run.Roles = &orchestrate.Roles{
+		Worker:    orchestrate.Role{Harness: "claude", Tier: "mid", Effort: "medium"},
+		Reviewers: []orchestrate.Role{{Harness: "opencode", Tier: "top", Effort: "high"}},
+		MaxRounds: 2,
+	}
+	require.NoError(t, store.Save(run))
+
+	document, err := feed.Build(cfg, root, "running-change")
+	require.NoError(t, err)
+	require.Len(t, document.Changes, 1)
+	wire := document.Changes[0].Run
+	require.NotNil(t, wire)
+
+	worker := roleByName(wire.Roles, "worker", "")
+	require.NotNil(t, worker)
+	assert.Equal(t, "medium", worker.Effort)
+	reviewer := roleByName(wire.Roles, "reviewer-1", "")
+	require.NotNil(t, reviewer)
+	assert.Equal(t, "high", reviewer.Effort)
+
+	encoded, err := json.Marshal(worker)
+	require.NoError(t, err)
+	assert.Contains(t, string(encoded), `"effort":"medium"`)
+
+	empty, err := json.Marshal(feed.Role{Role: "worker", Harness: "claude"})
+	require.NoError(t, err)
+	assert.NotContains(t, string(empty), `"effort"`, "an unset effort stays out of the feed")
+}
+
 func TestBuildVerifyBudget(t *testing.T) {
 	t.Parallel()
 

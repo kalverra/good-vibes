@@ -1,6 +1,7 @@
 package orchestrate_test
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -283,6 +284,40 @@ func TestParseRole(t *testing.T) {
 			want: orchestrate.Role{Harness: "opencode", Model: "anthropic/claude-sonnet-4.5"},
 		},
 		{
+			name: "bare harness effort",
+			raw:  "claude#medium",
+			want: orchestrate.Role{Harness: "claude", Effort: "medium"},
+		},
+		{
+			name: "tier and effort",
+			raw:  "claude:top#high",
+			want: orchestrate.Role{Harness: "claude", Tier: "top", Effort: "high"},
+		},
+		{
+			name: "model and effort",
+			raw:  "claude@claude-sonnet-5-5#low",
+			want: orchestrate.Role{Harness: "claude", Model: "claude-sonnet-5-5", Effort: "low"},
+		},
+		{
+			name: "provider model and effort",
+			raw:  "opencode@anthropic/claude-sonnet-5-5#xhigh",
+			want: orchestrate.Role{
+				Harness: "opencode",
+				Model:   "anthropic/claude-sonnet-5-5",
+				Effort:  "xhigh",
+			},
+		},
+		{
+			name: "bare tier and effort",
+			raw:  "top#max",
+			want: orchestrate.Role{Harness: "claude", Tier: "top", Effort: "max"},
+		},
+		{
+			name: "spaces around the effort",
+			raw:  " claude:top # high ",
+			want: orchestrate.Role{Harness: "claude", Tier: "top", Effort: "high"},
+		},
+		{
 			name:  "missing model",
 			raw:   "claude@",
 			error: "no model",
@@ -291,6 +326,21 @@ func TestParseRole(t *testing.T) {
 			name:  "missing tier",
 			raw:   "claude:",
 			error: "no tier",
+		},
+		{
+			name:  "missing effort",
+			raw:   "top#",
+			error: "no effort",
+		},
+		{
+			name:  "unknown effort",
+			raw:   "top#extreme",
+			error: "must be low, medium, high, xhigh, or max",
+		},
+		{
+			name:  "effort without a role",
+			raw:   "#high",
+			error: "no harness",
 		},
 	}
 
@@ -314,6 +364,52 @@ func TestRoleString(t *testing.T) {
 	assert.Equal(t, "claude", orchestrate.Role{Harness: "claude"}.String())
 	assert.Equal(t, "claude:top", orchestrate.Role{Harness: "claude", Tier: "top"}.String())
 	assert.Equal(t, "claude@opus", orchestrate.Role{Harness: "claude", Model: "opus"}.String())
+	assert.Equal(t, "claude#medium", orchestrate.Role{Harness: "claude", Effort: "medium"}.String())
+	assert.Equal(t, "claude:top#high", orchestrate.Role{Harness: "claude", Tier: "top", Effort: "high"}.String())
+	assert.Equal(t, "claude@opus#max", orchestrate.Role{Harness: "claude", Model: "opus", Effort: "max"}.String())
+}
+
+func TestRolesEqualConsidersEffort(t *testing.T) {
+	t.Parallel()
+	base := orchestrate.Roles{
+		Worker:    orchestrate.Role{Harness: "claude", Tier: "mid", Effort: "medium"},
+		Reviewers: []orchestrate.Role{{Harness: "claude", Tier: "top", Effort: "high"}},
+		MaxRounds: 3,
+	}
+
+	same := base
+	require.True(t, base.Equal(same))
+
+	workerEffort := base
+	workerEffort.Worker.Effort = "high"
+	assert.False(t, base.Equal(workerEffort))
+
+	reviewerEffort := base
+	reviewerEffort.Reviewers = []orchestrate.Role{{Harness: "claude", Tier: "top", Effort: "max"}}
+	assert.False(t, base.Equal(reviewerEffort))
+}
+
+func TestRoleJSONRoundTrip(t *testing.T) {
+	t.Parallel()
+	role := orchestrate.Role{Harness: "opencode", Model: "anthropic/claude-sonnet-5-5", Effort: "xhigh"}
+	data, err := json.Marshal(role)
+	require.NoError(t, err)
+	assert.Contains(t, string(data), `"effort":"xhigh"`)
+
+	var got orchestrate.Role
+	require.NoError(t, json.Unmarshal(data, &got))
+	assert.Equal(t, role, got)
+
+	var legacy orchestrate.Role
+	require.NoError(t, json.Unmarshal(
+		[]byte(`{"harness":"claude","tier":"top"}`), &legacy,
+	))
+	assert.Equal(t, orchestrate.Role{Harness: "claude", Tier: "top"}, legacy)
+	assert.Empty(t, legacy.Effort, "an old state file keeps the harness default")
+
+	empty, err := json.Marshal(orchestrate.Role{Harness: "claude"})
+	require.NoError(t, err)
+	assert.NotContains(t, string(empty), `"effort"`)
 }
 
 func TestRolesValidateDuplicates(t *testing.T) {
@@ -330,4 +426,16 @@ func TestRolesValidateDuplicates(t *testing.T) {
 
 	roles.Reviewers[1] = orchestrate.Role{Harness: "claude", Tier: "mid"}
 	require.NoError(t, roles.Validate())
+
+	// The same model at two efforts is two reviewers, while the same model and
+	// effort is one reviewer listed twice.
+	roles.Reviewers = []orchestrate.Role{
+		{Harness: "claude", Tier: "top", Effort: "medium"},
+		{Harness: "claude", Tier: "top", Effort: "max"},
+	}
+	require.NoError(t, roles.Validate())
+	roles.Reviewers[1].Effort = "medium"
+	err = roles.Validate()
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "two reviewers")
 }
