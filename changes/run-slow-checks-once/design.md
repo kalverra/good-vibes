@@ -286,7 +286,7 @@ transition, but real tool-cache behavior is only exercised by this repo's own ru
       Expand a `{run_cache}` placeholder in final verify env values to a folder under the run's state directory. Reword
       the final worker's verify hint, update the `fresh`/`-count=1` prose in `internal/config/defaults.toml` that feeds
       the config reference, and update the "Final gate" section of `docs/concepts/orchestrated-runs.md`.
-- [ ] Opt this repo in: in `good-vibes.toml`, give the final `race` check
+- [x] Opt this repo in: in `good-vibes.toml`, give the final `race` check
       `fresh = "go clean -testcache && go test -race ./..."`, give `docs-generated`, `docs-names`, and `docs-fences`
       `fresh` equal to their `run`, set `GOCACHE = "{run_cache}/go"` under `[implement.final.verify.env]`, and remove
       the `GOFLAGS = "-count=1"` pin and its comment, replacing it with one that explains the fresh-once rule and the

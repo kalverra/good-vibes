@@ -104,11 +104,12 @@ paths = ["docs/**/*.md", "changes/**/*.md", "good-vibes.toml"]
 max_fails = 0
 parallel = true
 
-# Go's cache can answer a final-gate run with a cached pass. -count=1 makes
-# go test rerun every test. This pin replaces an inherited GOFLAGS, so it
-# carries every flag the final gate needs.
+# The final gate proves each opted-in check fresh once per process, then trusts
+# the tool's cache. Scope Go's cache to this run so `go clean -testcache` clears
+# only the run's test results, and the race build stays warm across attempts and
+# a resume instead of paying one cold build every time.
 [implement.final.verify.env]
-GOFLAGS = "-count=1"
+GOCACHE = "{run_cache}/go"
 
 # Same reason as the per-turn gv-fix check: run the source, not an installed
 # binary that may predate this command. The final gate uses the full form, so a
@@ -123,6 +124,7 @@ paths = ["docs/**", "changes/**", "**/*.md", "rumdl.toml", "good-vibes.toml"]
 [[implement.final.verify.checks]]
 name = "race"
 run = "go test -race ./..."
+fresh = "go clean -testcache && go test -race ./..."
 paths = ["**/*.go", "go.mod", "go.sum"]
 
 # The reference docs are generated from the CLI tree, the TUI key maps, and the
@@ -131,6 +133,7 @@ paths = ["**/*.go", "go.mod", "go.sum"]
 [[implement.final.verify.checks]]
 name = "docs-generated"
 run = "go run ./cmd/good-vibes docs generate --check"
+fresh = "go run ./cmd/good-vibes docs generate --check"
 paths = [
   "docs/**/*.md",
   "internal/cli/**/*.go",
@@ -146,6 +149,7 @@ paths = [
 [[implement.final.verify.checks]]
 name = "docs-names"
 run = "go run ./cmd/good-vibes docs names"
+fresh = "go run ./cmd/good-vibes docs names"
 paths = [
   "docs/**/*.md",
   "internal/cli/**/*.go",
@@ -160,6 +164,7 @@ paths = [
 [[implement.final.verify.checks]]
 name = "docs-fences"
 run = "go run ./cmd/good-vibes docs fences"
+fresh = "go run ./cmd/good-vibes docs fences"
 paths = [
   "docs/**/*.md",
   "internal/cli/**/*.go",
