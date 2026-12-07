@@ -4,6 +4,7 @@
 
 ## Live
 
+- [A steady, safe release cadence](../release/release-cadence.md) (2026-12-07): Add a scheduled workflow that tags the next patch version weekly when there is something to release, and a manual dispatch for patch or minor releases.
 - [Report the real version from every install](../release/build-version.md) (2026-12-04): Keep the ldflags value when it is set.
 - [Build release notes from the ADRs](../release/release-notes-from-adrs.md) (2026-12-04): Add a release notes command that finds the ADRs added between two refs, using git rather than `closed` dates so a release holds exactly what its tag holds.
 - [Put PR body links first and keep them current](../release/pr-body-links-first.md) (2026-12-03): Lead the description with one compact line of Proposal, Design, and ADR links, then keep the existing Intent, Changes, Notes, and provenance layout.

@@ -29,6 +29,9 @@ type Data struct {
 	Type string
 	// Date is the creation date in docs.DateLayout form.
 	Date string
+	// MinVersion is the minor floor init writes as min_version. Empty leaves
+	// the commented example in the starter config.
+	MinVersion string
 	// DependsOn is the change slugs a proposal waits on. An empty list omits
 	// the depends_on key from the front matter.
 	DependsOn []string

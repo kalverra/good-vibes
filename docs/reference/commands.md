@@ -233,11 +233,12 @@ the plan without changing anything, or --yes to remove the matched files without
 .good-vibes/ after unregistering its worktrees, the managed user skill stubs, and the user config and cache folders,
 then prints the binary removal commands. Uninstall refuses while an orchestrated run is running.
 
-A path counts as managed when its bytes still match what init or update would write today: `good-vibes.toml`,
-`rumdl.toml`, a `REVIEW.md` that still holds the starter text, each high-level doc still holding its starter text, a
-repo skill that holds only its matching `SKILL.md`, a matching copied harness skill, a starter site file, and a
-`.gitkeep` holding one newline. Managed `AGENTS.md` and `CLAUDE.md` blocks are found by their markers, not by file name.
-An edited config or skill is listed as a question, and a high-level doc or site file with person text is kept and named.
+A path counts as managed when its bytes still match what init or update would write today: `good-vibes.toml` (it matches
+whatever its `min_version` line holds, set or commented), `rumdl.toml`, a `REVIEW.md` that still holds the starter text,
+each high-level doc still holding its starter text, a repo skill that holds only its matching `SKILL.md`, a matching
+copied harness skill, a starter site file, and a `.gitkeep` holding one newline. Managed `AGENTS.md` and `CLAUDE.md`
+blocks are found by their markers, not by file name. An edited config or skill is listed as a question, and a high-level
+doc or site file with person text is kept and named.
 
 `--all` extends the plan past the repo. It unregisters each stopped worktree under `.good-vibes/worktrees/` before
 deleting `.good-vibes/`, so git's worktree bookkeeping stays clean, and drops the now-empty ignore entry. It removes the

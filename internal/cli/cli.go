@@ -93,6 +93,10 @@ type App struct {
 	// CachePath overrides the discovery cache file. Empty uses the user cache
 	// directory. The pricing and quality caches live beside it.
 	CachePath string
+	// Latest fetches the newest good-vibes release tag for the upgrade notice.
+	// Nil uses the real GitHub read. Tests inject deterministic results and a
+	// call counter; a nil Environ still turns the notice off.
+	Latest func(context.Context) (string, error)
 }
 
 // command is the root command plus flag values shared by every subcommand.
@@ -100,6 +104,12 @@ type command struct {
 	app  App
 	dir  string
 	sets []string
+	// upgradeURL overrides the latest-release endpoint. It is a test seam; an
+	// empty value uses the GitHub API.
+	upgradeURL string
+	// notice carries the upgrade check from the pre-run hook to the post-run
+	// hook. Nil means the notice is off for this command.
+	notice *upgradeCheck
 }
 
 // New builds the root command.
@@ -157,6 +167,8 @@ good-vibes commit rate-limit-api --per task`,
 	root.SetOut(app.Stdout)
 	root.SetErr(app.Stderr)
 	root.Version = app.Version
+	root.PersistentPreRun = func(*cobra.Command, []string) { cmd.beginUpgradeNotice() }
+	root.PersistentPostRun = func(*cobra.Command, []string) { cmd.finishUpgradeNotice() }
 	root.PersistentFlags().StringVar(&cmd.dir, "dir", "",
 		"project directory (default: nearest good-vibes.toml up to the git root, else the current directory)")
 	root.PersistentFlags().StringArrayVar(&cmd.sets, "set", nil, "override a config setting as key=value (repeatable)")

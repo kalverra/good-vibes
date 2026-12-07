@@ -155,6 +155,18 @@ tag. A moved ADR is not new, because the range compares slugs, not added paths.
 
 _Avoid:_ changelog
 
+## Upgrade notice
+
+The once-a-day line a clean release build prints to stderr when a newer release exists:
+
+```text
+good-vibes v0.5.0 is out (you have v0.4.2). Upgrade, then run good-vibes update in each repo.
+```
+
+See [Upgrade](docs/guides/install.md#upgrade) for when it runs and how to turn it off.
+
+_Avoid:_ update nudge, version warning
+
 ## Area
 
 A declared topic that groups ADRs. A decision doc carries one in its `area` front matter, and a proposal picks it from

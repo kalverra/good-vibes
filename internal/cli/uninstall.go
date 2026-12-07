@@ -733,11 +733,15 @@ func planUserFolder(home, path, reason string, plan *uninstallPlan) {
 // never removed without a yes, because it may serve the project on its own.
 func planConfigFiles(dir string, plan *uninstallPlan) error {
 	for _, spec := range []struct {
-		path     string
-		template string
-		reason   string
+		path      string
+		template  string
+		reason    string
+		normalize func([]byte) []byte
 	}{
-		{path: config.ProjectFile, template: templates.TemplateConfig, reason: "matches the embedded config"},
+		{
+			path: config.ProjectFile, template: templates.TemplateConfig,
+			reason: "matches the embedded config", normalize: normalizeMinVersion,
+		},
 		{path: "rumdl.toml", template: templates.TemplateRumdl, reason: "matches the embedded rumdl config"},
 		{path: "REVIEW.md", template: templates.TemplateReview, reason: "matches the embedded review starter"},
 	} {
@@ -745,10 +749,11 @@ func planConfigFiles(dir string, plan *uninstallPlan) error {
 		if err != nil {
 			return err
 		}
-		item, ok, err := managedFileItem(
+		item, ok, err := managedFileItemWith(
 			dir,
 			spec.path,
 			want,
+			spec.normalize,
 			actionRemove,
 			actionAsk,
 			spec.reason,
@@ -1261,6 +1266,18 @@ func managedFileItem(
 	match, edit uninstallAction,
 	matchReason, editReason string,
 ) (uninstallItem, bool, error) {
+	return managedFileItemWith(dir, rel, want, nil, match, edit, matchReason, editReason)
+}
+
+// managedFileItemWith is managedFileItem with an optional normalize applied to
+// both sides before comparing. Init's config template uses it for min_version.
+func managedFileItemWith(
+	dir, rel string,
+	want []byte,
+	normalize func([]byte) []byte,
+	match, edit uninstallAction,
+	matchReason, editReason string,
+) (uninstallItem, bool, error) {
 	content, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(rel))) //nolint:gosec // project file
 	if errors.Is(err, fs.ErrNotExist) {
 		return uninstallItem{}, false, nil
@@ -1268,10 +1285,29 @@ func managedFileItem(
 	if err != nil {
 		return uninstallItem{}, false, fmt.Errorf("read %s: %w", rel, err)
 	}
+	if normalize != nil {
+		content = normalize(content)
+		want = normalize(want)
+	}
 	if bytes.Equal(content, want) {
 		return uninstallItem{Path: rel, Kind: kindFile, Action: match, Reason: matchReason}, true, nil
 	}
 	return uninstallItem{Path: rel, Kind: kindFile, Action: edit, Reason: editReason}, true, nil
+}
+
+// normalizeMinVersion blanks the min_version line so an untouched config
+// matches whichever release wrote it, including a commented pre-floor example.
+// A hand-raised floor alone does not make the config count as edited.
+func normalizeMinVersion(content []byte) []byte {
+	lines := bytes.Split(content, []byte("\n"))
+	for i, line := range lines {
+		trimmed := bytes.TrimSpace(line)
+		if bytes.HasPrefix(trimmed, []byte("min_version =")) ||
+			bytes.HasPrefix(trimmed, []byte("# min_version =")) {
+			lines[i] = []byte(`min_version = "<floor>"`)
+		}
+	}
+	return bytes.Join(lines, []byte("\n"))
 }
 
 // exists reports whether a repo-relative path is present.

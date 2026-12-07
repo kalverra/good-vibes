@@ -1,0 +1,146 @@
+name: cut-release
+
+# Cuts a release without a person tagging: the weekly schedule takes the next
+# patch, and a dispatch picks patch or minor and can preview the tag first.
+#
+# A tag pushed with GITHUB_TOKEN does not start other workflows, so this calls
+# release.yml through workflow_call instead of relying on the push: tags trigger.
+on:
+  schedule:
+    # Weekly, Tuesday 14:00 UTC.
+    - cron: "0 14 * * 2"
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Version part to bump
+        type: choice
+        options:
+          - patch
+          - minor
+        default: patch
+      dry_run:
+        description: Print the next tag without pushing it
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  actions: read
+
+# One cut at a time. A queued run waits rather than cancelling a cut mid-push.
+concurrency: release
+
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.push.outputs.tag }}
+    env:
+      # A scheduled run carries no inputs, so it cuts a patch.
+      BUMP: ${{ inputs.bump || 'patch' }}
+      DRY_RUN: ${{ inputs.dry_run }}
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v7
+        with:
+          ref: main
+          # Full history and tags: nexttag counts commits since the latest tag.
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Find the next tag
+        id: next
+        run: |
+          set -euo pipefail
+          tag="$(go run ./tools/nexttag --bump "$BUMP")"
+          if [ -z "$tag" ]; then
+            echo "HEAD already carries the latest release tag; nothing to release." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo "Next tag: \`$tag\` ($BUMP bump)" >> "$GITHUB_STEP_SUMMARY"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      # Gate on green CI for the exact commit this run would tag. A pending run
+      # counts as not green: the schedule waits a week, a dispatch fails loudly.
+      - name: Gate on CI
+        id: gate
+        if: steps.next.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          sha="$(git rev-parse HEAD)"
+          for workflow in test.yml lint.yml release-check.yml; do
+            state="$(gh run list --commit "$sha" --workflow "$workflow" --limit 1 \
+              --json status,conclusion \
+              --jq '.[0] | "\(.status // "missing")/\(.conclusion // "none")"')"
+            if [ "$state" = "completed/success" ]; then
+              continue
+            fi
+            message="CI is not green on $sha: $workflow is $state."
+            if [ "$EVENT" = "schedule" ]; then
+              {
+                echo "Skipped this week. $message"
+                echo "The next scheduled run tries again; dispatch cut-release by hand to cut sooner."
+              } >> "$GITHUB_STEP_SUMMARY"
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "::error::$message Re-run the cut once CI passes."
+            exit 1
+          done
+
+      # A patch cut must not carry a breaking change: the release would be
+      # labelled wrong. The notes for the range say when to dispatch a minor.
+      - name: Refuse a breaking patch
+        if: steps.next.outputs.tag != '' && steps.gate.outputs.skip != 'true' && env.BUMP == 'patch'
+        run: |
+          set -euo pipefail
+          # Before the first tag every ADR is in range, so the check has nothing
+          # to protect and the first release is always v0.1.0.
+          if [ -z "$(git tag --list 'v*' --merged HEAD)" ]; then
+            echo "First release: no earlier tag, so the breaking-change check is skipped." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          notes="$(go run ./cmd/good-vibes release notes --to HEAD)"
+          if grep -q '^## Breaking changes$' <<<"$notes"; then
+            echo "::error::This range holds a breaking change, which a patch cut must not ship. Dispatch cut-release with bump=minor."
+            exit 1
+          fi
+
+      - name: Push the tag
+        id: push
+        if: steps.next.outputs.tag != '' && steps.gate.outputs.skip != 'true' && env.DRY_RUN != 'true'
+        env:
+          TAG: ${{ steps.next.outputs.tag }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$TAG" -m "good-vibes $TAG"
+          git push origin "$TAG"
+          echo "Pushed \`$TAG\`." >> "$GITHUB_STEP_SUMMARY"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Preview the tag
+        if: steps.next.outputs.tag != '' && steps.gate.outputs.skip != 'true' && env.DRY_RUN == 'true'
+        env:
+          TAG: ${{ steps.next.outputs.tag }}
+        run: |
+          set -euo pipefail
+          echo "Dry run: would push \`$TAG\`; nothing was pushed." >> "$GITHUB_STEP_SUMMARY"
+
+  release:
+    needs: tag
+    if: needs.tag.outputs.tag != ''
+    uses: ./.github/workflows/release.yml
+    with:
+      tag: ${{ needs.tag.outputs.tag }}
+    secrets: inherit
+    permissions:
+      contents: write

@@ -1,9 +1,18 @@
 name: release
 
+# Two ways in: a person pushes a v* tag, or cut-release.yml calls this workflow
+# with the tag it just pushed. A tag pushed with GITHUB_TOKEN does not start a
+# push event, so the scheduled cut calls this workflow directly.
 on:
   push:
     tags:
       - "v*"
+  workflow_call:
+    inputs:
+      tag:
+        description: The release tag to build
+        required: true
+        type: string
 
 permissions:
   contents: write
@@ -17,6 +26,9 @@ jobs:
         with:
           # Full history and tags: the notes read the ADRs at the previous tag.
           fetch-depth: 0
+          # On workflow_call github.ref is the caller's ref (main), so use the
+          # tag input. A pushed tag falls back to its own ref.
+          ref: ${{ inputs.tag || github.ref }}
 
       - name: Set up Go
         uses: actions/setup-go@v7
@@ -26,7 +38,10 @@ jobs:
       # Run the binary from the tagged tree so the notes come from the code the
       # release ships. Write outside the repo: GoReleaser refuses a dirty tree.
       - name: Build release notes
-        run: go run ./cmd/good-vibes release notes --to "$GITHUB_REF_NAME" > "$RUNNER_TEMP/release-notes.md"
+        env:
+          # Pass through env so a tag name with shell syntax cannot reach the script.
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+        run: go run ./cmd/good-vibes release notes --to "$RELEASE_TAG" > "$RUNNER_TEMP/release-notes.md"
 
       - name: Run GoReleaser
         uses: goreleaser/goreleaser-action@v7
@@ -35,6 +50,9 @@ jobs:
           args: release --clean --release-notes=${{ runner.temp }}/release-notes.md
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # A called workflow keeps the checkout on the caller's ref; tell
+          # GoReleaser which tag this run publishes.
+          GORELEASER_CURRENT_TAG: ${{ inputs.tag || github.ref_name }}
           # Write access to kalverra/homebrew-tap. GITHUB_TOKEN cannot
           # publish to another repository.
           HOMEBREW_TAP_GITHUB_TOKEN: ${{ secrets.HOMEBREW_TAP_GITHUB_TOKEN }}

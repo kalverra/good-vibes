@@ -21,7 +21,8 @@ environment names, and profile rules.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `min_version` | `""` | Old binaries refuse to run when the project requires a newer version. |
+| `min_version` | `""` | Old binaries refuse to run when the project requires a newer version. init writes the current minor floor on a release build. |
+| `upgrade_notice` | `true` | Print a once-a-day line when a newer good-vibes release exists. It needs an interactive terminal and a clean release build. Turn it off by setting this to false, or by exporting GOOD_VIBES_UPGRADE_NOTICE=false. |
 | `default_harness` | `claude` | Harness started by `good-vibes implement` when no --harness flag is given. |
 | `change.dir` | `changes` | Folder that holds active changes, relative to the project root. |
 | `change.branch_prefix` | `""` | Branch prefix used for orchestrated runs. Empty means the branch is named after the change slug, for example "rate-limit-api". |
@@ -1087,6 +1088,11 @@ Project config can pin a minimum binary version:
 ```toml
 min_version = "0.2.0"
 ```
+
+`init` writes the key for you on a release build: it pins the current minor version, so a `v0.4.2` binary writes
+`min_version = "0.4.0"`. A teammate one patch behind still runs, and one on an older minor fails fast. A development
+build leaves the key commented out. A binary below the floor refuses to run with a message that names `good-vibes.toml`
+and says to upgrade good-vibes, then run `good-vibes update`.
 
 The guard compares the version the binary resolved at startup. A release build reports its tag, and an install or
 checkout build reports Go's module version: the tag, or a pseudo-version that carries the commit and sorts above the
