@@ -1,6 +1,6 @@
 ---
 slug: implement-dashboard-redesign
-status: designed
+status: implementing
 created: "2026-12-07"
 summary: Rebuild the live implement dashboard around stage progress, active component timers, visible review issues, and multi-level cost and time stats, adapting smoothly to terminal width while moving the Event Log behind a toggle.
 accepted_by:

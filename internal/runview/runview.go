@@ -86,6 +86,9 @@ type View struct {
 	Hold *Hold
 	// Review is the newest phase or task verdict in the run folder.
 	Review *Review
+	// OpenFindings are the newest active review round's findings, from every
+	// reviewer in that round. It is empty once the round approves.
+	OpenFindings []ReviewFinding
 	// Final is the final gate when the run saved a final lineup.
 	Final *FinalGate
 	// Usage is the run's active time, spend, and tokens.
@@ -434,6 +437,7 @@ func LoadAt(cfg config.Config, project, slug, runID string, now time.Time) (*Vie
 	}
 	view.Position = positionOf(policy, run, shown)
 	view.fill(policy, shown, reviews, runDir, now)
+	view.OpenFindings = openFindings(view, reviews)
 	return view, nil
 }
 

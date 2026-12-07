@@ -188,7 +188,7 @@ Complexity: low (extends existing verdict parsing in one package with clear patt
 
 Risk: low (additive read-model fields with direct unit test coverage and no wire-breaking changes to feed)
 
-- [ ] Extend `runview.Review` with `Findings []string` and `runview.View` with `OpenFindings []ReviewFinding` collected
+- [x] Extend `runview.Review` with `Findings []string` and `runview.View` with `OpenFindings []ReviewFinding` collected
       from the active phase or final gate's latest review round, clearing once approved, with unit tests in
       `internal/runview`.
 

@@ -23,10 +23,22 @@ type Review struct {
 	Intent string
 	// Good names patterns or decisions worth keeping.
 	Good []string
+	// Findings are the issues the worker must fix, as the reviewer wrote
+	// them, including any bracketed category.
+	Findings []string
 	// Issues counts the findings the worker must fix.
 	Issues int
 	// Broken is set when the file has no readable verdict.
 	Broken bool
+}
+
+// ReviewFinding is one open finding from the newest review round. The
+// dashboard shows the round's findings until the next round approves.
+type ReviewFinding struct {
+	// Reviewer names the role that raised the finding.
+	Reviewer string
+	// Text is the finding as the reviewer wrote it.
+	Text string
 }
 
 // reviewIndex is one read of a run folder, newest first. A view asks it for
@@ -96,15 +108,63 @@ func finalReviewRound(name string) int {
 
 // newest returns the name and path of the newest file that matches.
 func (i *reviewIndex) newest(match func(string) bool) (string, string) {
-	if i == nil {
+	file, ok := i.newestFile(match)
+	if !ok {
 		return "", ""
+	}
+	return file.name, file.path
+}
+
+// newestFile returns the newest file that matches.
+func (i *reviewIndex) newestFile(match func(string) bool) (reviewFile, bool) {
+	if i == nil {
+		return reviewFile{}, false
 	}
 	for _, file := range i.files {
 		if match(file.name) {
-			return file.name, file.path
+			return file, true
 		}
 	}
-	return "", ""
+	return reviewFile{}, false
+}
+
+// roundVerdicts parses every verdict in the newest review turn that matches.
+// Reviewers in one turn share a stem and differ only in their trailing number,
+// so review-t3-a1-1.md and review-t3-a1-2.md are the same round. Reading the
+// whole stem keeps an approving reviewer from hiding another reviewer's
+// findings.
+func (i *reviewIndex) roundVerdicts(match func(string) bool) []*Review {
+	newest, ok := i.newestFile(match)
+	if !ok {
+		return nil
+	}
+	stem := verdictStem(newest.name)
+	reviews := make([]*Review, 0, 2)
+	for _, file := range i.files {
+		if !match(file.name) || verdictStem(file.name) != stem {
+			continue
+		}
+		if review := parseReview(file.name, file.path); review != nil {
+			reviews = append(reviews, review)
+		}
+	}
+	return reviews
+}
+
+// verdictStem names the review turn a verdict file belongs to. A filename ends
+// with its reviewer number, so the stem drops that trailing number:
+// review-t3-a1-2.md belongs to review-t3-a1. A name without a trailing number
+// is its own stem.
+func verdictStem(name string) string {
+	stem := strings.TrimSuffix(name, ".md")
+	prefix, number, ok := strings.CutLast(stem, "-")
+	if !ok {
+		return stem
+	}
+	if _, err := strconv.Atoi(number); err != nil {
+		return stem
+	}
+	return prefix
 }
 
 // review parses the newest reviewer verdict in the run folder.
@@ -120,12 +180,15 @@ func (i *reviewIndex) review() *Review {
 // A doc re-ask file, final-review-r<k>-<n>-docs.md, is not a verdict and never
 // counts as one.
 func (i *reviewIndex) finalReview() *Review {
-	name, path := i.newest(func(name string) bool {
-		return strings.HasPrefix(name, "final-review-") &&
-			strings.HasSuffix(name, ".md") &&
-			!strings.HasSuffix(name, "-docs.md")
-	})
+	name, path := i.newest(finalVerdict)
 	return parseReview(name, path)
+}
+
+// finalVerdict matches whole-change final verdict files.
+func finalVerdict(name string) bool {
+	return strings.HasPrefix(name, "final-review-") &&
+		strings.HasSuffix(name, ".md") &&
+		!strings.HasSuffix(name, "-docs.md")
 }
 
 // laneReview parses the newest review or handoff verdict for one phase.
@@ -153,6 +216,12 @@ func (i *reviewIndex) phaseReview(phase int, tasks []int) *Review {
 	if phase <= 0 {
 		return nil
 	}
+	name, path := i.newest(phaseVerdict(phase, tasks))
+	return parseReview(name, path)
+}
+
+// phaseVerdict matches the verdict files that belong to one phase.
+func phaseVerdict(phase int, tasks []int) func(string) bool {
 	prefixes := []string{
 		fmt.Sprintf("review-p%d-", phase),
 		fmt.Sprintf("handoff-p%d-", phase),
@@ -160,7 +229,7 @@ func (i *reviewIndex) phaseReview(phase int, tasks []int) *Review {
 	for _, task := range tasks {
 		prefixes = append(prefixes, fmt.Sprintf("review-t%d-", task))
 	}
-	name, path := i.newest(func(name string) bool {
+	return func(name string) bool {
 		if !strings.HasSuffix(name, ".md") {
 			return false
 		}
@@ -170,8 +239,7 @@ func (i *reviewIndex) phaseReview(phase int, tasks []int) *Review {
 			}
 		}
 		return false
-	})
-	return parseReview(name, path)
+	}
 }
 
 // parseReview reads one verdict file. A missing file has no review, and an
@@ -191,6 +259,7 @@ func parseReview(name, path string) *Review {
 	review.Approved = verdict.Approved
 	review.Intent = verdict.Intent
 	review.Good = verdict.Good
+	review.Findings = verdict.Issues
 	review.Issues = len(verdict.Issues)
 	return review
 }
@@ -201,4 +270,44 @@ func verdictWord(verdict orchestrate.Verdict) string {
 		return "approve"
 	}
 	return "changes"
+}
+
+// openFindings returns the open findings of the newest active review round. A
+// started final gate answers first; otherwise the first active phase with open
+// findings answers. A round whose verdicts all approve leaves the list empty,
+// so a section that renders it disappears once the review passes.
+func openFindings(view *View, reviews *reviewIndex) []ReviewFinding {
+	if view.Run == nil || view.Run.Status == orchestrate.Done {
+		return nil
+	}
+	if view.Final != nil && view.Final.Stage != "" && view.Final.State != TaskDone {
+		if findings := findingsIn(reviews.roundVerdicts(finalVerdict)); len(findings) > 0 {
+			return findings
+		}
+	}
+	for _, phase := range view.Phases {
+		if phase.State != PhaseActive {
+			continue
+		}
+		tasks := make([]int, 0, len(phase.Tasks))
+		for _, task := range phase.Tasks {
+			tasks = append(tasks, task.Number)
+		}
+		if findings := findingsIn(reviews.roundVerdicts(phaseVerdict(phase.Number, tasks))); len(findings) > 0 {
+			return findings
+		}
+	}
+	return nil
+}
+
+// findingsIn flattens one review round's verdicts into findings. A broken
+// verdict carries no text, and a clean round returns nothing.
+func findingsIn(reviews []*Review) []ReviewFinding {
+	findings := make([]ReviewFinding, 0)
+	for _, review := range reviews {
+		for _, text := range review.Findings {
+			findings = append(findings, ReviewFinding{Reviewer: review.Reviewer, Text: text})
+		}
+	}
+	return findings
 }

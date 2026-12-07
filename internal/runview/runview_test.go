@@ -1,6 +1,7 @@
 package runview
 
 import (
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -154,6 +155,9 @@ func TestLoadParallelFixture(t *testing.T) {
 	assert.Equal(t, "handoff-p3-r1-1.md", second.Review.File)
 	assert.Equal(t, "The API needs a test before the handoff.", second.Review.Intent)
 	assert.Equal(t, []string{"Keeps the handler small."}, second.Review.Good)
+	assert.Equal(t, []string{
+		"[Tests] internal/api/route.go:42 — The route has no test. Fix: add a table test.",
+	}, second.Review.Findings)
 	assert.Equal(t, 1, second.Review.Issues)
 
 	assert.Equal(t, 2, view.Position.Phase)
@@ -255,6 +259,107 @@ func TestFinalReviewBreaksTieByRound(t *testing.T) {
 	require.NotNil(t, review)
 	assert.Equal(t, "final-review-r10-1.md", review.File,
 		"the parsed round, not the name's string order, breaks the tie")
+}
+
+// writeVerdict writes a reviewer verdict with a fixed modification time, so a
+// test controls which file the run folder calls newest.
+func writeVerdict(t *testing.T, dir, name, verdict, reviewer string, at time.Time, issues ...string) {
+	t.Helper()
+	var body strings.Builder
+	fmt.Fprintf(&body,
+		"---\nverdict: %s\nreviewer: %s\n---\n\n# Review\n\n## Intent\n\nA verdict for the test.\n",
+		verdict, reviewer)
+	if len(issues) > 0 {
+		body.WriteString("\n## Bad\n\n")
+		for _, issue := range issues {
+			fmt.Fprintf(&body, "- %s\n", issue)
+		}
+	}
+	path := filepath.Join(dir, name)
+	require.NoError(t, fsx.WriteFile(path, []byte(body.String())))
+	require.NoError(t, os.Chtimes(path, at, at))
+}
+
+func TestOpenFindingsSingleReviewer(t *testing.T) {
+	t.Parallel()
+	root, cfg := fixture(t)
+	dir := filepath.Join(root, ".good-vibes", "runs", fixtureRunID)
+	at := time.Date(2026, 11, 4, 13, 0, 0, 0, time.UTC)
+
+	writeVerdict(t, dir, "review-t3-a2-1.md", "changes", "claude:top", at,
+		"[Correctness] internal/store/store.go:41 — The read path skips the index.")
+
+	view, err := Load(cfg, root, fixtureSlug, fixtureRunID)
+	require.NoError(t, err)
+	assert.Equal(t, []ReviewFinding{{
+		Reviewer: "claude:top",
+		Text:     "[Correctness] internal/store/store.go:41 — The read path skips the index.",
+	}}, view.OpenFindings)
+
+	writeVerdict(t, dir, "review-t3-a3-1.md", "approve", "claude:top", at.Add(time.Minute))
+	view, err = Load(cfg, root, fixtureSlug, fixtureRunID)
+	require.NoError(t, err)
+	assert.Empty(t, view.OpenFindings, "an approving round clears the findings")
+}
+
+func TestOpenFindingsKeepsEveryReviewer(t *testing.T) {
+	t.Parallel()
+	root, cfg := fixture(t)
+	dir := filepath.Join(root, ".good-vibes", "runs", fixtureRunID)
+	at := time.Date(2026, 11, 4, 13, 0, 0, 0, time.UTC)
+
+	// Reviewer 1 rejects and reviewer 2 approves later in the same round. The
+	// approval must not hide reviewer 1's findings.
+	writeVerdict(t, dir, "review-t3-a2-1.md", "changes", "claude:top", at,
+		"[Correctness] internal/store/store.go:41 — The read path skips the index.",
+		"[Tests] internal/store/store_test.go:12 — The new path has no test.")
+	writeVerdict(t, dir, "review-t3-a2-2.md", "approve", "opencode", at.Add(time.Second))
+
+	view, err := Load(cfg, root, fixtureSlug, fixtureRunID)
+	require.NoError(t, err)
+	require.Len(t, view.OpenFindings, 2)
+	assert.Equal(t, "claude:top", view.OpenFindings[0].Reviewer)
+	assert.Equal(t, "claude:top", view.OpenFindings[1].Reviewer)
+	assert.Equal(t,
+		"[Tests] internal/store/store_test.go:12 — The new path has no test.",
+		view.OpenFindings[1].Text)
+
+	// A fresh round where every reviewer approves clears them.
+	writeVerdict(t, dir, "review-t3-a3-1.md", "approve", "claude:top", at.Add(2*time.Second))
+	writeVerdict(t, dir, "review-t3-a3-2.md", "approve", "opencode", at.Add(3*time.Second))
+	view, err = Load(cfg, root, fixtureSlug, fixtureRunID)
+	require.NoError(t, err)
+	assert.Empty(t, view.OpenFindings)
+}
+
+func TestOpenFindingsFinalGate(t *testing.T) {
+	t.Parallel()
+	root, cfg := fixtureWithRun(t, func(run *orchestrate.Run) {
+		run.Final = &orchestrate.FinalLineup{
+			Worker:    orchestrate.Role{Harness: "claude"},
+			Reviewers: []orchestrate.Role{{Harness: "opencode", Tier: "top"}},
+		}
+		run.Gate = &orchestrate.GateState{Stage: orchestrate.GateStageReview}
+	})
+	dir := filepath.Join(root, ".good-vibes", "runs", fixtureRunID)
+	at := time.Date(2026, 11, 4, 13, 0, 0, 0, time.UTC)
+
+	writeVerdict(t, dir, "final-review-r1-1.md", "changes", "opencode", at,
+		"[Docs] docs/guides/store.md — The guide no longer matches the store.")
+	writeVerdict(t, dir, "final-review-r1-2.md", "approve", "claude", at.Add(time.Second))
+
+	view, err := Load(cfg, root, fixtureSlug, fixtureRunID)
+	require.NoError(t, err)
+	assert.Equal(t, []ReviewFinding{{
+		Reviewer: "opencode",
+		Text:     "[Docs] docs/guides/store.md — The guide no longer matches the store.",
+	}}, view.OpenFindings)
+
+	writeVerdict(t, dir, "final-review-r2-1.md", "approve", "opencode", at.Add(2*time.Second))
+	writeVerdict(t, dir, "final-review-r2-2.md", "approve", "claude", at.Add(3*time.Second))
+	view, err = Load(cfg, root, fixtureSlug, fixtureRunID)
+	require.NoError(t, err)
+	assert.Empty(t, view.OpenFindings, "the approving final round clears the findings")
 }
 
 func TestLaneApprovedTaskCountsOnce(t *testing.T) {
