@@ -297,7 +297,7 @@ env, config, and version)
 Risk: medium (it runs on every interactive command, and a bug could slow or clutter output, though httptest and injected
 clocks cover the decisions)
 
-- [ ] Add `internal/upgrade` with the cached latest-release read, the once-a-day refresh and notice rules, and their
+- [x] Add `internal/upgrade` with the cached latest-release read, the once-a-day refresh and notice rules, and their
   tests.
 - [ ] Add the `upgrade_notice` config key, `App.Latest`, and the root pre-run and post-run hooks with the eligibility
   rules and bounded wait, with CLI tests for each silent case.
