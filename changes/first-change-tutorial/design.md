@@ -1,5 +1,18 @@
 # Design: A ten-minute first change
 
+## Key decisions
+
+**Approach:** Add `tutorial` as a default doc type and write one tutorial in `docs/tutorials/`, then reorder the README
+into an inverted pyramid that leads to it. Filing the walk as a guide would leave the Diátaxis claim false, and a
+repo-only type would deny every adopting repo the fourth kind.
+
+**Touches:** `internal/config/defaults.toml`, a new doc template, init, lint, index, the Hugo order lists, the prose
+type lists, `docs/tutorials/first-change.md`, `docs/guides/getting-started.md`, and `README.md`. Existing doc types and
+commands must not change.
+
+**Done when:** A person in a scratch repo follows the tutorial verbatim in trial mode and ends with a written ADR and
+only their own edits in `git status`, in about ten minutes.
+
 ## Context
 
 The reader-facing entry points today are `README.md`, `docs/guides/install.md`, and `docs/guides/getting-started.md`.

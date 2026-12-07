@@ -23,7 +23,7 @@ import (
 )
 
 const (
-	validDesign = "# Design: Demo\n\n## Context\n\nA.\n\n## Approach\n\nB.\n\n## Verification\n\nV.\n\n## Risks\n\nC.\n\n" +
+	validDesign = "# Design: Demo\n\n## Key decisions\n\nD.\n\n## Context\n\nA.\n\n## Approach\n\nB.\n\n## Verification\n\nV.\n\n## Risks\n\nC.\n\n" +
 		"## TODO\n\n### Phase 1: One\n- [ ] task\n- [ ] Docs: none (n/a)\n"
 	// scaffoldedProposal is the template's shape: every section holds only its
 	// guidance comment.
@@ -31,9 +31,10 @@ const (
 		"## Context\n\n<!-- What happens today? -->\n\n" +
 		"## Goals and non-goals\n\n<!-- Why solve it now? -->\n\n" +
 		"## Decision\n\n<!-- How and why? -->\n"
-	// scaffoldedDesign is the template's shape: four comment-only sections and
-	// the starter phase and task.
+	// scaffoldedDesign is the template's shape: comment-only sections and the
+	// starter phase and task.
 	scaffoldedDesign = "# Design: Demo\n\n" +
+		"## Key decisions\n\n<!-- Approach: What approach? -->\n\n" +
 		"## Context\n\n<!-- Codebase context. -->\n\n" +
 		"## Approach\n\n<!-- How it works. -->\n\n" +
 		"## Verification\n\n<!-- How it is proven. -->\n\n" +
@@ -240,6 +241,7 @@ func TestChangeReportsScaffoldedDesign(t *testing.T) {
 
 	got := messages(check.Change(c, config.Config{}, noDependencies(c), lens.New()))
 	assert.Equal(t, []string{
+		`unfilled: "## Key decisions" holds only its guidance comment`,
 		`unfilled: "## Context" holds only its guidance comment`,
 		`unfilled: "## Approach" holds only its guidance comment`,
 		`unfilled: "## Verification" holds only its guidance comment`,
@@ -267,7 +269,7 @@ func TestChangeBadProposalRatings(t *testing.T) {
 
 func TestChangeDesignLevelRatingsRejected(t *testing.T) {
 	t.Parallel()
-	design := "# Design: Demo\n\n## Context\n\nA.\n\n## Approach\n\nB.\n\n## Verification\n\nV.\n\n" +
+	design := "# Design: Demo\n\n## Key decisions\n\nD.\n\n## Context\n\nA.\n\n## Approach\n\nB.\n\n## Verification\n\nV.\n\n" +
 		"## Risks\n\nC.\n\n## TODO\n\nComplexity: medium (overall)\nRisk: high (overall)\n\n" +
 		"### Phase 1: One\n- [ ] task\n- [ ] Docs: none (n/a)\n"
 	c := newChange(t, proposal("proposed", ""), design)
@@ -285,7 +287,7 @@ func TestChangeDesignLevelRatingsRejected(t *testing.T) {
 
 func TestChangeBadPhaseRatings(t *testing.T) {
 	t.Parallel()
-	design := "# Design: Demo\n\n## Context\n\nA.\n\n## Approach\n\nB.\n\n## Verification\n\nV.\n\n" +
+	design := "# Design: Demo\n\n## Key decisions\n\nD.\n\n## Context\n\nA.\n\n## Approach\n\nB.\n\n## Verification\n\nV.\n\n" +
 		"## Risks\n\nC.\n\n## TODO\n\n### Phase 1: One\nComplexity: extreme (too much)\nRisk: EPIC (also too much)\n" +
 		"- [ ] task\n- [ ] Docs: none (n/a)\n"
 	c := newChange(t, proposal("proposed", ""), design)
@@ -305,7 +307,7 @@ func TestChangeBadPhaseRatings(t *testing.T) {
 func TestChangeValidRatingsPass(t *testing.T) {
 	t.Parallel()
 	prop := proposal("designed", "complexity: LOW\nrisk: Medium\n")
-	design := "# Design: Demo\n\n## Context\n\nA.\n\n## Approach\n\nB.\n\n## Verification\n\nV.\n\n" +
+	design := "# Design: Demo\n\n## Key decisions\n\nD.\n\n## Context\n\nA.\n\n## Approach\n\nB.\n\n## Verification\n\nV.\n\n" +
 		"## Risks\n\nC.\n\n## TODO\n\n### Phase 1: One\nComplexity: medium (reason)\nRisk: high (reason)\n" +
 		"- [ ] task\n- [ ] Docs: none (n/a)\n"
 	c := newChange(t, prop, design)
@@ -338,7 +340,7 @@ func TestChangeDesignMissingSection(t *testing.T) {
 
 func TestChangeDesignTodoProblems(t *testing.T) {
 	t.Parallel()
-	design := "# Design\n\n## Context\n\nA.\n\n## Approach\n\nB.\n\n## Verification\n\nV.\n\n" +
+	design := "# Design\n\n## Key decisions\n\nD.\n\n## Context\n\nA.\n\n## Approach\n\nB.\n\n## Verification\n\nV.\n\n" +
 		"## Risks\n\nC.\n\n## TODO\n\n### Phase 1: Empty\n"
 	c := newChange(t, proposal("proposed", ""), design)
 
@@ -1284,7 +1286,7 @@ func TestCheckRejectsUnknownAmends(t *testing.T) {
 
 func TestChangeDesignReviewsValidation(t *testing.T) {
 	t.Parallel()
-	base := "# Design: Demo\n\n## Context\n\nA.\n\n## Approach\n\nB.\n\n## Verification\n\nV.\n\n## Risks\n\nC.\n\n"
+	base := "# Design: Demo\n\n## Key decisions\n\nD.\n\n## Context\n\nA.\n\n## Approach\n\nB.\n\n## Verification\n\nV.\n\n## Risks\n\nC.\n\n"
 	doneTodo := "## TODO\n\n### Phase 1: One\n- [x] task\n- [x] Docs: none (n/a)\n"
 	openTodo := "## TODO\n\n### Phase 1: One\n- [ ] task\n- [ ] Docs: none (n/a)\n"
 

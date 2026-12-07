@@ -1015,7 +1015,7 @@ func TestDesignConfirmRefusesUnfilledDesign(t *testing.T) {
 	require.Error(t, err)
 	assert.Equal(t,
 		"changes/rate-limit-api/design.md is not filled in: "+
-			"Context, Approach, Verification, Risks; TODO still holds the starter phase",
+			"Key decisions, Context, Approach, Verification, Risks; TODO still holds the starter phase",
 		err.Error())
 
 	proposal, err := change.LoadProposal(h.path("changes/rate-limit-api/proposal.md"))
@@ -2089,7 +2089,8 @@ func TestFullLifecycle(t *testing.T) {
 	h.mustRun("design", "rate-limit-api")
 
 	require.NoError(t, fsx.WriteFile(h.path("changes/rate-limit-api/design.md"), []byte(
-		"# Design: Rate limit the API\n\n## Context\n\nA.\n\n## Approach\n\nB.\n\n## Verification\n\nV.\n\n## Risks\n\nC.\n\n"+
+		"# Design: Rate limit the API\n\n## Key decisions\n\nD.\n\n## Context\n\nA.\n\n"+
+			"## Approach\n\nB.\n\n## Verification\n\nV.\n\n## Risks\n\nC.\n\n"+
 			"## TODO\n\n### Phase 1: Storage\n\n- [ ] Add the migration\n- [ ] Docs: update docs/reference/schema.md\n",
 	)))
 

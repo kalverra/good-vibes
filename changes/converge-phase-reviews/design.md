@@ -1,5 +1,17 @@
 # Design: Converge task and phase reviews across rounds and resumes
 
+## Key decisions
+
+**Approach:** Reuse the final gate's follow-up machinery — saved review state keyed by a git tree, a shared follow-up
+prompt block, and one findings splitter — for task and phase reviews. A separate phase-only path would drift from the
+gate, while reusing `implement.final.*` would tie the two budgets together.
+
+**Touches:** `internal/orchestrate` state, lane review, prompts, policy, closeout, and summary, plus config defaults.
+The final gate's behavior, existing saved `state.json` files, and the cache-friendly prompt order must not change.
+
+**Done when:** A task or phase review that rejects once and then resumes in a fresh session still gets round 1's
+findings and fix diff, and past `blocking_after` only the late-blocking categories keep the review open.
+
 ## Context
 
 `converge-review-loop` introduced two mechanisms for the final gate in `internal/orchestrate`:

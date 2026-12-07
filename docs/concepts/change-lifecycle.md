@@ -98,9 +98,12 @@ list, and the rules check and implement enforce on them.
    when there is a link. It refuses a proposal whose Context, Goals and non-goals, or Decision still holds only the
    template comment, or whose proposal lens section is empty. With `flow.require_accept` on, `design` and `implement`
    refuse an unaccepted change.
-3. **Design.** `good-vibes design <slug>` writes the template. Run it again once the design sections hold prose and the
-   TODO section has real phases to move the status to `designed`. It refuses to advance while a proposal or design core
-   section is empty, a design lens section has no prose, or TODO still holds the starter phase, and names each one.
+3. **Design.** `good-vibes design <slug>` writes the template. Its first section, Key decisions, asks a person what
+   approach they chose and what it rules out, which parts of the system it touches and what must not change, and how we
+   will know it works beyond the tests; an agent fills it only when it is empty. Run it again once the design sections
+   hold prose and the TODO section has real phases to move the status to `designed`. It refuses to advance while a
+   proposal or design core section is empty, a design lens section has no prose, or TODO still holds the starter phase,
+   and names each one.
 4. **Implement.** `good-vibes implement <slug>` starts one harness session for the next phase. The prompt carries the
    proposal, the design, the latest handoff, and that phase's tasks. Manual runs work the phases in order and edit only
    the docs a task names. Orchestrated runs work in a linked worktree and leave hidden checkpoints; see

@@ -1,5 +1,19 @@
 # Design: A steady, safe release cadence
 
+## Key decisions
+
+**Approach:** Add a PR-time release config check, a scheduled and dispatchable cut workflow that calls the existing
+release workflow, a tested `tools/nexttag`, a breaking-change policy, `min_version` written from the real version by
+`init`, and a cached upgrade notice. Calling `release.yml` directly beats a personal access token or a copied release
+step, and needs no second secret.
+
+**Touches:** `.github/workflows`, `.goreleaser.yaml`, a new `tools/nexttag`, version checks in `internal/config`, the
+config template, a new `internal/upgrade` package, `cli` hooks, and the release runbook. The existing tag-push release
+path and every command's output must keep working.
+
+**Done when:** A `dry_run` dispatch prints the next tag and pushes nothing, the first real cut publishes a release with
+ADR notes and a cask commit, and a range holding a breaking ADR refuses a scheduled patch cut.
+
 ## Context
 
 Release plumbing today:

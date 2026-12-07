@@ -46,6 +46,8 @@ flowchart TD
   CLI --> CLOSING[closing: close checks, ADR, close state]
   CLI --> PUB[publish: push, PR, stack,<br/>and forge links: repo URL, permalinks]
   TPL[templates: embedded files and skills] --> CLI
+  INT[interview: plain questions and answer fills] --> CLI
+  INT --> TPL
   CHECK --> DOCS[docs: tree, lint, index, and the ADR record]
   CHECK --> GENR[docs/generated: marked regions]
   FIX --> DOCS
@@ -102,6 +104,8 @@ flowchart LR
   DS --> CHECK2[check]
   DS --> LENS[lens: repo guidance]
   DS --> CLI2[cli, orchestrate]
+  DS --> INT2[interview: plain questions and answer fills]
+  INT2 --> CLI2
   CFG --> CLI2
   CFG --> LENS
   LENS --> CLI2
@@ -116,8 +120,8 @@ flowchart LR
 ```
 
 `runview` assembles the one read model every view and the feed render, including the resolved blocker; an older run
-keeps the stop-reason fallback. `docshape` names the flow's headings and one hint rule; config, docs, change, check,
-lens, and orchestrate share it.
+keeps the stop-reason fallback. `docshape` names the flow's headings and one hint rule. `interview` holds the plain
+questions the scaffold and the guided flow ask, and turns an answer into document text; `templates` renders its hints.
 
 ## Invariants
 

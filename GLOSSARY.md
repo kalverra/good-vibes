@@ -26,6 +26,15 @@ _Avoid:_ ticket, issue, item
 
 `design.md`. Says how the change works. Its `## TODO` section is the plan a run follows.
 
+## Key decisions
+
+The first section of `design.md`, holding the choices a person makes before an agent plans the work: the approach and
+what it ruled out, the parts of the system it touches and what must not change, and how we will know it works beyond the
+tests. People write it; an agent fills it only when it is empty, and says so. `check` reports an empty one as an
+`unfilled` error like any other required section.
+
+_Avoid:_ assumptions, design notes
+
 ## Planner
 
 The agent that writes a proposal or design. A planner reads the high-level docs, concepts, reference docs, and ADRs, and

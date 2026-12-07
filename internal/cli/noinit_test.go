@@ -16,6 +16,10 @@ import (
 // noInitDesign is a complete design for the no-init loop test.
 const noInitDesign = `# Design: Rate limit the API
 
+## Key decisions
+
+D.
+
 ## Context
 
 Clients hammer the API.

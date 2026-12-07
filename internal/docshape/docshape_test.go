@@ -27,6 +27,7 @@ func TestSectionLists(t *testing.T) {
 			name: "design",
 			got:  docshape.DesignSections,
 			want: []string{
+				docshape.KeyDecisions,
 				docshape.Context,
 				docshape.Approach,
 				docshape.Verification,

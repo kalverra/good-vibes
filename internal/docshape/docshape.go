@@ -68,7 +68,7 @@ func ProposalSections() []string {
 
 // DesignSections returns the sections every design must have, in order.
 func DesignSections() []string {
-	return []string{Context, Approach, Verification, Risks, TODO}
+	return []string{KeyDecisions, Context, Approach, Verification, Risks, TODO}
 }
 
 // CloseoutSections returns the sections every close-out must have, in order.

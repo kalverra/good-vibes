@@ -1,5 +1,18 @@
 # Design: Try good-vibes without committing anything
 
+## Key decisions
+
+**Approach:** Keep the trial folder under `.good-vibes/trial/`, redirect `ChangesDir` and `DecisionsDir` there in trial
+mode, keep a run's own copy in its worktree, and strip only private paths when replaying the branch. Putting it under
+`.git/` would break agent sandboxes, and pointing `change.dir` at it would lose ticks on a reset.
+
+**Touches:** The path methods in `internal/config`, `orchestrate`, `gitx` tree replay, `closing`, `cli` (`trial`,
+`propose`, `status`, `done`, `pr-body`), and the skills. The tracked layout and runs with trial off must behave exactly
+as today.
+
+**Done when:** With trial on, a full run lands code only, `git status` in the main checkout stays clean, and `promote`
+moves the change and its ADR into the tracked layout so `check` passes.
+
 ## Context
 
 Two config methods decide where the flow's files live, and nearly every reader goes through them:

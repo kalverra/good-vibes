@@ -1,5 +1,19 @@
 # Design: Let people write the proposal and the design's key decisions
 
+## Key decisions
+
+**Approach:** A guided interview writes each answer straight into the change file, and a new `consult` command runs a
+strong model in an interactive session on one bounded question, writing notes under `changes/<slug>/consults/`. The
+alternative, keeping the template-plus-skill flow, leaves the person to write inside an agent session and never returns
+control cleanly.
+
+**Touches:** New `interview` and `consult` packages, `docshape`'s design sections, `tui`, `cli`'s `propose` and
+`design`, the skills, and a `[plan]` config table. The binary's ownership of ticks and records, the proposal section
+names, and the rule that a person alone accepts must not change.
+
+**Done when:** A person writes one real proposal end to end in a plain terminal with one consult and one critique in
+under 15 minutes, and the filled proposal passes `check` and `accept`.
+
 ## Context
 
 Today `propose` and `design` only scaffold a file. All the writing happens elsewhere, almost always in an agent session.
@@ -270,7 +284,7 @@ repos see new findings)
       ratings rubric) out of the template and into `gv-propose` and `gv-design`. Update the golden files. Fix the stale
       "Why, Problem, and Decision" text in `propose --help`. Update the change-lifecycle concept and
       `docs/reference/change-files.md` for the new hint wording.
-- [ ] Add `docshape.KeyDecisions` as the first entry in `DesignSections`, and scaffold it in `design.md`. Add a filled
+- [x] Add `docshape.KeyDecisions` as the first entry in `DesignSections`, and scaffold it in `design.md`. Add a filled
       Key decisions section to each active design under `changes/`. Add the `Key decisions` term to `GLOSSARY.md`,
       document the section in the change-lifecycle concept and the change-files reference, and add `interview` to the
       code map in `ARCHITECTURE.md`.

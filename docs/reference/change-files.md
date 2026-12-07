@@ -189,6 +189,29 @@ Both axes use `low`, `medium`, or `high`. `complexity` rates agent failure modes
 `implement.risk` can pick reviewers, review cadence, and final-gate overrides. The `gv-propose` skill asks for a
 one-sentence reason per axis in Decision. Leave either key out to leave that axis unrated.
 
+## Design sections
+
+Every design opens with `## Key decisions`, then `## Context`, `## Approach`, `## Verification`, and `## Risks`, and
+ends with `## TODO`. Each section except TODO needs text outside its guidance comment; `good-vibes check` reports an
+`unfilled` error naming any that still holds only the comment, and a missing section is a separate `missing` finding.
+
+`## Key decisions` holds the choices a person makes before an agent plans the work. The template's comment asks three
+questions, and the guided flow writes one paragraph per answer:
+
+```markdown
+## Key decisions
+
+**Approach:** A token bucket keyed by client id, because a fixed window lets bursts through at the boundary.
+
+**Touches:** The API middleware and the config; the response shape stays the same.
+
+**Done when:** A noisy client is throttled while its neighbor stays under the limit.
+```
+
+The labels are a convention for the guided flow, not a grammar rule: any prose in the section, with or without labels,
+counts as filled. An agent fills the section only when it is empty and says so in its reply. A design-stage
+[lens](config.md#lenses) adds its section after `## Risks` and before `## TODO`, as described above.
+
 ## Design TODO
 
 `design.md` ends with a `## TODO` section. Every `###` heading in it starts a phase, and every task line is a checkbox

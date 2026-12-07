@@ -44,7 +44,7 @@ func TestDesignUnfilledSectionsFromTemplate(t *testing.T) {
 	design := &change.Design{Body: string(content)}
 
 	assert.Equal(t,
-		[]string{docshape.Context, docshape.Approach, docshape.Verification, docshape.Risks},
+		[]string{docshape.KeyDecisions, docshape.Context, docshape.Approach, docshape.Verification, docshape.Risks},
 		design.UnfilledSections(),
 		"the TODO is left to StarterTodo")
 }
