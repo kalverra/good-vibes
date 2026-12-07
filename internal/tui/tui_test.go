@@ -5693,6 +5693,20 @@ func TestDashboardLogToggleClosesOnEscape(t *testing.T) {
 	assert.Equal(t, viewOverview, model.view)
 }
 
+func TestDashboardHostedLogToggleClosesOnEscape(t *testing.T) {
+	t.Parallel()
+	model := statsTestModel(120, 30)
+	require.True(t, model.opts.HostedAgents)
+
+	model.Update(press('l', "l"))
+	require.True(t, model.logPane)
+	assert.Contains(t, plain(model.render()), "── Event Log")
+
+	model.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+	assert.False(t, model.logPane, "esc closes the hosted Event Log")
+	assert.NotContains(t, plain(model.render()), "── Event Log")
+}
+
 func TestDashboardLogPaneFitsAt80x24(t *testing.T) {
 	t.Parallel()
 	model := newDashModel(DashboardOptions{

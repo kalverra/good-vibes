@@ -675,12 +675,12 @@ panes carry the live output, so the dashboard gives its whole width to run statu
 hotkey. A headless run, including one inside the desktop app, and a Herdr run in the multiplexer keep the two-column
 layout and the inspector.
 
-In the hosted dashboard only `l`, `q`, and `ctrl+c` do anything; the other keys neither change the view nor print an
-attach error, because Herdr owns native agent navigation. `l` swaps the status view for the full Event Log and stays
-available on a compact terminal. Completion still holds the frame until a key is pressed. A blocked run's footer shows
-the role, question, remedy, next step, and resume command; `a` still attaches, and the dashboard never moves focus or
-resumes on its own. A live hold's footer shows its heading and next step instead of a resume command, and an expired
-hold falls back to the stopped wording. See [Run state](run-state.md#holding-in-place).
+In the hosted dashboard only `l`, `esc`, `q`, and `ctrl+c` do anything; the other keys neither change the view nor print
+an attach error, because Herdr owns native agent navigation. `l` swaps the status view for the full Event Log and stays
+available on a compact terminal, and `esc` closes the log again. Completion still holds the frame until a key is
+pressed. A blocked run's footer shows the role, question, remedy, next step, and resume command; `a` still attaches, and
+the dashboard never moves focus or resumes on its own. A live hold's footer shows its heading and next step instead of a
+resume command, and an expired hold falls back to the stopped wording. See [Run state](run-state.md#holding-in-place).
 
 Below 80 columns or 20 lines the dashboard drops the side-by-side splits and stacks its sections in a single column so
 nothing clips. Outside hosted mode that column is the plan, the compact `COMPONENTS` table, the top `REVIEW ISSUES`, the

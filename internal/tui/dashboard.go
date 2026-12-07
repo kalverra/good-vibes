@@ -631,6 +631,8 @@ func (m *dashModel) handleKey(key string) (tea.Model, tea.Cmd) {
 			return m, tea.Quit
 		case "l":
 			m.toggleLog()
+		case "esc":
+			m.logPane = false
 		}
 		return m, nil
 	}

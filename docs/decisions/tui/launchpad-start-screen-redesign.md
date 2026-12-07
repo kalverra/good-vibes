@@ -150,8 +150,8 @@ flowchart TB
 - **Easier:** decide whether to resume. Completed phases show status, duration, and spend, with run totals and a single
   resume pointer above the plan.
 - **Easier:** read long change slugs and full friendly model names on standard and wide terminals.
-- **Harder:** the start screen now has a height budget. A new header, control, or footer line needs its reserve constant
-  and comment updated, and the fold tests assert the frame still fits the window.
+- **Harder:** the start screen now has a height budget. A new header, control, or footer line needs its reserve
+  constant and comment updated, and the fold tests assert the frame still fits the window.
 - **Harder:** `renderLaunchpadPlan` and its helpers are the largest new surface in `internal/tui/form.go`, so layout
   changes carry more test burden than before.
 - **Revisit:** the fixed chrome reserve and the single-reader-list summary are approximations that hold for today's
@@ -161,8 +161,8 @@ flowchart TB
 
 - **Fix only the `none` bug and leave the schedule behind `p`.** Rejected: `Cadence: custom` still would not say which
   phases review per phase or at the gate, so the main ambiguity would survive.
-- **Summarize cadence in text, such as `1 final, 2 per phase`.** Rejected: a count does not name the phases, the worker
-  models, or the reviewer models. The inline table answers all three in one glance.
+- **Summarize cadence in text, such as `1 final, 2 per phase`.** Rejected: a count does not name the phases, the
+  worker models, or the reviewer models. The inline table answers all three in one glance.
 - **Show raw model IDs instead of friendly names.** Rejected: friendly names scan better, and the 140-column ceiling
   lets them fit without truncation.
 - **Resolve roles for display only.** Rejected during implementation: a phase entry with an empty worker would fail
@@ -178,17 +178,17 @@ flowchart TB
   means committing a pair writes its worker and reviewers into partial phase entries. `resolveLineup` fills from the
   pair before normalization runs.
 - The design named `runview.Load` and `runview.Build`; only `Load` exists, so the resume preview uses `Load`.
-- A resumed run whose saved view cannot be read falls back to cursor-based markers: the screen still opens, but shows no
-  phase durations or spend. Only run task counts come from the brief.
+- A resumed run whose saved view cannot be read falls back to cursor-based markers: the screen still opens, but shows
+  no phase durations or spend. Only run task counts come from the brief.
 - The plan budget reserves a fixed set of chrome lines. An unusually tall header, such as many pair warnings on a short
   terminal, can still push the footer off screen.
-- When phases truly use different reviewer lists, the summary row shows the first non-empty list plus an override count.
-  The inline schedule shows each phase's own review timing.
+- When phases truly use different reviewer lists, the summary row shows the first non-empty list plus an override
+  count. The inline schedule shows each phase's own review timing.
 - Rounding is deliberate: "active time" and phase durations use whole minutes (`42m`), not the dashboard's `42m0s`.
 - Narrow terminals keep working below 80 columns by dropping ratings and the pair reason before shortening model names.
   Other prose screens keep the 88-column cap and the Phase Customizer keeps 96.
-- The pair style fallback is display-only. A saved phase with an empty worker and no pair still fails `Roles.Validate`
-  on submit, which is pre-existing behavior.
+- The pair style fallback is display-only. A saved phase with an empty worker and no pair still fails `Roles.Validate` on
+  submit, which is pre-existing behavior.
 
 ## Follow-ups
 

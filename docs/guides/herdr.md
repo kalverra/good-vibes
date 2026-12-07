@@ -456,12 +456,12 @@ runner beside it, the dashboard is status-only, because the slot panes carry the
 active lanes, the `COMPONENTS` table (agent rows, then a verify row with failure tails while a check runs or fails), any
 open `REVIEW ISSUES`, and the Cost & Stats band. Tool labels stay muted so failures and passes stand out. It draws no
 Live Inspector, Focus Mode minimap, pin star, or numeric hotkey. `l` swaps the status view for the full Event Log and
-back, `q` or Ctrl-C stops the run, and the other dashboard keys do nothing because Herdr owns native agent navigation.
-On a narrow terminal the same status stacks as the compact plan, lanes, the `COMPONENTS` table, top review issues, and a
-one-line cost summary; the Event Log is behind `l` there too. A headless run inside the app, and a Herdr run in the
-multiplexer, keep the full dashboard with its Live Inspector. The start screen still runs first so you can pick agents.
-Pass `--ui plain` or set `implement.ui = "plain"` when you want a short log of phase, task, verify, and review lines
-instead.
+back, `esc` closes the log again, `q` or Ctrl-C stops the run, and the other dashboard keys do nothing because Herdr
+owns native agent navigation. On a narrow terminal the same status stacks as the compact plan, lanes, the `COMPONENTS`
+table, top review issues, and a one-line cost summary; the Event Log is behind `l` there too. A headless run inside the
+app, and a Herdr run in the multiplexer, keep the full dashboard with its Live Inspector. The start screen still runs
+first so you can pick agents. Pass `--ui plain` or set `implement.ui = "plain"` when you want a short log of phase,
+task, verify, and review lines instead.
 
 In the multiplexer, panes split in the configured direction. A profile with a worker and three reviewers makes small
 panes; rearrange them as you like, or use `herdr_split = "down"` to stack them instead.

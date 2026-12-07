@@ -9,7 +9,8 @@ type KeyHelp struct {
 }
 
 // DashboardKeys lists the keys the live dashboard accepts outside the hosted
-// Herdr layout. The hosted layout keeps only the Event Log toggle and quit.
+// Herdr layout. The hosted layout keeps only the Event Log toggle, its escape,
+// and quit.
 var DashboardKeys = []KeyHelp{
 	{"v", "Toggles Overview Mode and Focus Mode"},
 	{

@@ -221,3 +221,7 @@ model-frame tests)
 - [x] Move the Event Log behind the `l` toggle (updating `DashboardKeys` in `internal/tui/keys.go` and footer hints),
       keep warnings/holds visible on the main view, and update the **Hosted dashboard** entry in `GLOSSARY.md` and
       `docs/guides/herdr.md`.
+
+## Reviews
+
+- [x] Final review: claude@claude-sonnet-5-5
