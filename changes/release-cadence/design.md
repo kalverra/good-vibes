@@ -254,7 +254,7 @@ Complexity: low (one workflow file and a runbook edit that follow existing workf
 
 Risk: low (the check only reads the config and builds locally, and actionlint plus the PR's own run verify it)
 
-- [ ] Add `.github/workflows/release-check.yml` that runs `goreleaser check` and `goreleaser build --snapshot --clean`
+- [x] Add `.github/workflows/release-check.yml` that runs `goreleaser check` and `goreleaser build --snapshot --clean`
       on every pull request and push to `main`, and update `docs/runbooks/release.md` to say CI now runs step 1 and to
       add `covers` for `.goreleaser.yaml` and `.github/workflows`.
 

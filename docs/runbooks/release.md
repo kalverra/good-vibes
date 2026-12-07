@@ -4,6 +4,9 @@ title: Release
 type: runbook
 summary: Cut a tagged release that publishes binaries, checksums, and the Homebrew cask.
 tags: [release]
+covers:
+  - .goreleaser.yaml
+  - .github/workflows
 ---
 
 # Release
@@ -22,7 +25,8 @@ Publish one version of good-vibes: GitHub release archives, `checksums.txt`, and
 
 ## Steps
 
-1. Check the release config and try a local build:
+1. Check the release config and try a local build. CI runs both commands in `release-check.yml` on every pull request
+   and every push to `main`, so a broken config fails before it merges. Run them locally while editing:
 
    ```sh
    goreleaser check
