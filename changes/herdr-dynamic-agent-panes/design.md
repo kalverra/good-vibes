@@ -197,5 +197,5 @@ behavior is only partially covered by fake-host tests)
       pane on activation, closes it when a turn settles cleanly, keeps it open when `statusBlocked` is returned, and
       closes it once `Answered` settles cleanly, plus call `Grid.Close` on clean run finish in `internal/orchestrate`,
       with tests.
-- [ ] Update `docs/guides/herdr.md` to document dynamic open-on-active / close-on-inactive agent panes (replacing the
+- [x] Update `docs/guides/herdr.md` to document dynamic open-on-active / close-on-inactive agent panes (replacing the
       static placeholder-slot wall description) and verify `good-vibes docs lint`.
