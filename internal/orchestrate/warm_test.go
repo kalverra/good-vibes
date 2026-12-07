@@ -128,9 +128,10 @@ Limits can be too tight.
 
 // warmCall is one role the lane asked the warmer to start.
 type warmCall struct {
-	role  string
-	model string
-	dir   string
+	role   string
+	model  string
+	effort string
+	dir    string
 }
 
 // fakeWarmer records the lane's warm-ahead calls and its closes.
@@ -143,7 +144,9 @@ type fakeWarmer struct {
 func (f *fakeWarmer) Warm(_ context.Context, role string, _ harness.Adapter, req harness.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.calls = append(f.calls, warmCall{role: role, model: req.Model, dir: req.Dir})
+	f.calls = append(f.calls, warmCall{
+		role: role, model: req.Model, effort: req.Effort, dir: req.Dir,
+	})
 }
 
 func (f *fakeWarmer) Close(context.Context) error {
@@ -226,6 +229,28 @@ func TestWarmAheadNextTaskInPhase(t *testing.T) {
 	assert.Empty(t, warm.callsFor("worker-p2"), "a one-phase run warms no second phase")
 	assert.NotEmpty(t, warm.callsFor("reviewer-1-p1"), "task cadence warms the reviewer")
 	assert.Contains(t, workerCalls[0].dir, ".good-vibes/worktrees", "the spare starts in the run worktree")
+}
+
+func TestWarmAheadCarriesRoleEffort(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProjectWithDesign(t, warmOnePhaseTwoTaskDesign)
+	cfg.Implement.Worker = "fake#medium"
+	cfg.Implement.Reviewers = []string{"fake#high"}
+	fake := &fakeHarness{}
+	warm := &fakeWarmer{}
+
+	run, err := startWarmRun(context.Background(), t, dir, cfg, fake, nil, warm)
+	require.NoError(t, err)
+	require.Equal(t, orchestrate.Done, run.Status)
+
+	workerCalls := warm.callsFor("worker-p1")
+	require.Len(t, workerCalls, 1)
+	assert.Equal(t, "medium", workerCalls[0].effort, "the spare matches the worker role's effort")
+	reviewerCalls := warm.callsFor("reviewer-1-p1")
+	require.NotEmpty(t, reviewerCalls)
+	for _, call := range reviewerCalls {
+		assert.Equal(t, "high", call.effort, "the spare matches the reviewer role's effort")
+	}
 }
 
 func TestWarmAheadNextPhaseRosterAtLastTask(t *testing.T) {

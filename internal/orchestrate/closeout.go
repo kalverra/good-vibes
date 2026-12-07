@@ -203,6 +203,7 @@ func (r *runner) closeoutAttempt(
 		agent:      0,
 		adapter:    l.workerAdapter(),
 		prompt:     prompt,
+		effort:     roleEffort(l.lineup().Worker, ""),
 		step:       harness.Step{Kind: StepCloseout},
 		sessionKey: "worker",
 		logName:    logName,

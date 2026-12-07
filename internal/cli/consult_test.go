@@ -75,6 +75,61 @@ func TestConsultWritesNumberedNotes(t *testing.T) {
 	assert.Equal(t, "high", fake.req.Effort, "plan.advisor_effort reaches the session")
 }
 
+func TestConsultRoleEffortBeatsConfiguredFallback(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.mustRun("propose", "rate-limit-api", "--no-prompt")
+	fillProposal(t, h, "rate-limit-api")
+	require.NoError(t, fsx.WriteFile(h.path("good-vibes.toml"), []byte(`
+[plan]
+advisor = "claude#medium"
+advisor_effort = "low"
+`)))
+	fake := &fakeAdapter{onRun: writeConsultNotes}
+	h.adapter = fake
+
+	h.mustRun("consult", "rate-limit-api", "Which limit?")
+
+	assert.Equal(t, "medium", fake.req.Effort, "the advisor role's effort beats plan.advisor_effort")
+}
+
+func TestConsultEffortFlagBeatsRoleEffort(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.mustRun("propose", "rate-limit-api", "--no-prompt")
+	fillProposal(t, h, "rate-limit-api")
+	require.NoError(t, fsx.WriteFile(h.path("good-vibes.toml"), []byte(`
+[plan]
+advisor = "claude#medium"
+`)))
+	fake := &fakeAdapter{onRun: writeConsultNotes}
+	h.adapter = fake
+
+	h.mustRun("consult", "rate-limit-api", "Which limit?", "--effort", "high")
+
+	assert.Equal(t, "high", fake.req.Effort, "--effort beats the advisor role's effort")
+}
+
+func TestConsultCriticRoleEffort(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.mustRun("propose", "rate-limit-api", "--no-prompt")
+	fillProposal(t, h, "rate-limit-api")
+	require.NoError(t, fsx.WriteFile(h.path("good-vibes.toml"), []byte(`
+[plan]
+critic = "claude#max"
+`)))
+	fake := &fakeAdapter{onRun: writeConsultNotes}
+	h.adapter = fake
+
+	h.mustRun("consult", "rate-limit-api", "What is missing?", "--critique")
+
+	assert.Equal(t, "max", fake.req.Effort, "the critic role's effort reaches the session")
+}
+
 func TestConsultWarnsAboutStrayEdits(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

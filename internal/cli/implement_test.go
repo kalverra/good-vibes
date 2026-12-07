@@ -300,6 +300,87 @@ func TestImplementLaunchesHarness(t *testing.T) {
 	assert.Equal(t, change.StatusImplementing, proposal.Meta.Status)
 }
 
+func TestImplementSingleEffortFlagReachesSession(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+	fake := &fakeAdapter{}
+	h.adapter = fake
+
+	h.mustRun("implement", "rate-limit-api", "--effort", "max")
+
+	assert.Equal(t, "max", fake.req.Effort)
+}
+
+func TestImplementSingleUsesRoleEffort(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+	h.preview = func(context.Context, tui.PickOptions) (*tui.Selection, error) {
+		return &tui.Selection{
+			Style: tui.StyleSingle,
+			Roles: orchestrate.Roles{
+				Worker:    orchestrate.Role{Harness: "claude", Effort: "medium"},
+				MaxRounds: 1,
+			},
+		}, nil
+	}
+	fake := &fakeAdapter{}
+	h.adapter = fake
+
+	h.mustRun("implement", "rate-limit-api")
+
+	assert.Equal(t, "medium", fake.req.Effort, "the worker role's effort reaches a single session")
+}
+
+func TestImplementEffortFlagWinsOverRoleEffort(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+	h.preview = func(context.Context, tui.PickOptions) (*tui.Selection, error) {
+		return &tui.Selection{
+			Style: tui.StyleSingle,
+			Roles: orchestrate.Roles{
+				Worker:    orchestrate.Role{Harness: "claude", Effort: "medium"},
+				MaxRounds: 1,
+			},
+		}, nil
+	}
+	fake := &fakeAdapter{}
+	h.adapter = fake
+
+	h.mustRun("implement", "rate-limit-api", "--effort", "high")
+
+	assert.Equal(t, "high", fake.req.Effort)
+}
+
+func TestImplementEffortFlagRejectedForRun(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+
+	err := h.run("implement", "rate-limit-api", "--style", "orchestrated", "--effort", "high", "--print")
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "put #<effort> on --worker and --reviewer")
+}
+
+func TestImplementEffortValidatesLevel(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+
+	err := h.run("implement", "rate-limit-api", "--effort", "extreme")
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "--effort must be low, medium, high, xhigh, or max")
+}
+
 func TestImplementPreCheckFailureLeavesChangeDesigned(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

@@ -189,7 +189,8 @@ func (c *command) runConsult(
 	return notesRel, nil
 }
 
-// consultRole resolves the configured role and effort, letting the flags win.
+// consultRole resolves the configured role and effort. The --effort flag wins,
+// then the role's own #<effort>, then plan.advisor_effort for the advisor.
 func consultRole(cfg config.Config, opts consultOptions) (orchestrate.Role, string, error) {
 	raw, key := cfg.Plan.Advisor, "plan.advisor"
 	effort := cfg.Plan.AdvisorEffort
@@ -207,13 +208,14 @@ func consultRole(cfg config.Config, opts consultOptions) (orchestrate.Role, stri
 	if err != nil {
 		return orchestrate.Role{}, "", fmt.Errorf("%s: %w", key, err)
 	}
+	if role.Effort != "" {
+		effort = role.Effort
+	}
 	if strings.TrimSpace(opts.effort) != "" {
 		effort = strings.TrimSpace(opts.effort)
 	}
-	switch effort {
-	case "", "low", "medium", "high", "xhigh", "max":
-	default:
-		return orchestrate.Role{}, "", errors.New("--effort must be low, medium, high, xhigh, or max")
+	if err := config.ValidateEffort("--effort", effort); err != nil {
+		return orchestrate.Role{}, "", err
 	}
 	return role, effort, nil
 }

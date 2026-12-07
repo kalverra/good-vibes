@@ -1594,12 +1594,14 @@ func (l *lane) workerAttempt(
 	if err := l.checkEnvironment(ctx); err != nil {
 		return err
 	}
+	worker := l.lineup().Worker
 	_, err := l.takeTurn(ctx, turnSpec{
 		role:       "worker",
-		spec:       l.lineup().Worker,
+		spec:       worker,
 		agent:      0,
 		adapter:    l.workerAdapter(),
 		prompt:     prompt,
+		effort:     roleEffort(worker, ""),
 		step:       step,
 		sessionKey: "worker",
 		logName:    logName,
@@ -2233,6 +2235,7 @@ func (l *lane) review(
 			spec:              role,
 			adapter:           adapter,
 			prompt:            prompt,
+			effort:            roleEffort(role, ""),
 			step:              turnStep,
 			sessionKey:        sessionKey,
 			logName:           fmt.Sprintf("%s-%d.log", logStem, i+1),
@@ -2308,6 +2311,7 @@ func (l *lane) reviewHandoff(
 			spec:    role,
 			adapter: adapter,
 			prompt:  prompt,
+			effort:  roleEffort(role, ""),
 			step: harness.Step{
 				Kind:   StepHandoffReview,
 				Phase:  phase.Number,

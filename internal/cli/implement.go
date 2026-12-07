@@ -35,6 +35,7 @@ type implementFlags struct {
 	worker         string
 	reviewers      []string
 	noReviewers    bool
+	effort         string
 	maxRounds      int
 	maxRoundsSet   bool
 	teams          int
@@ -49,6 +50,11 @@ type implementFlags struct {
 	// profileSource names where the chosen profile came from, for --print.
 	profileSource string
 }
+
+// orchestratedEffortError says how to ask for effort in a run, where each role
+// carries its own level.
+const orchestratedEffortError = "--effort applies to a single session; " +
+	"put #<effort> on --worker and --reviewer for an orchestrated run"
 
 func (c *command) implementCmd() *cobra.Command {
 	var flags implementFlags
@@ -115,6 +121,9 @@ good-vibes implement rate-limit-api --style orchestrated --print`,
 			}
 			if flags.print {
 				if flags.resume || loaded.Config.Implement.Style == config.StyleOrchestrated {
+					if flags.effort != "" {
+						return errors.New(orchestratedEffortError)
+					}
 					return c.printRunPlan(loaded, dir, slug, flags)
 				}
 				return c.printPrompt(store, loaded.Config, dir, slug, flags)
@@ -123,6 +132,9 @@ good-vibes implement rate-limit-api --style orchestrated --print`,
 				return err
 			}
 			if flags.resume {
+				if flags.effort != "" {
+					return errors.New(orchestratedEffortError)
+				}
 				c.maybeOfferHerdrSetup(&loaded.Config)
 				selection, err := c.chooseResume(cmd.Context(), loaded.Config, dir, slug, store, flags)
 				if err != nil {
@@ -160,7 +172,10 @@ good-vibes implement rate-limit-api --style orchestrated --print`,
 				return err
 			}
 			if selection.Style == tui.StyleSingle {
-				return c.runSingle(cmd.Context(), store, loaded.Config, dir, slug, selection.Roles.Worker)
+				return c.runSingle(cmd.Context(), store, loaded.Config, dir, slug, selection.Roles.Worker, flags.effort)
+			}
+			if flags.effort != "" {
+				return errors.New(orchestratedEffortError)
 			}
 			if selection.Profile != "" {
 				// A profile entry reloads config with that profile so its run
@@ -208,6 +223,12 @@ good-vibes implement rate-limit-api --style orchestrated --print`,
 		"reviewer agent (repeatable): harness, harness:tier, or harness@model",
 	)
 	cmd.Flags().BoolVar(&flags.noReviewers, "no-reviewers", false, "run without reviewers")
+	cmd.Flags().StringVar(
+		&flags.effort,
+		"effort",
+		"",
+		"single-session reasoning level: low, medium, high, xhigh, or max",
+	)
 	cmd.Flags().IntVar(
 		&flags.maxRounds,
 		"max-rounds",
@@ -305,6 +326,10 @@ func (f implementFlags) resumeMaxRounds() int {
 func validateImplementFlags(cmd *cobra.Command, f *implementFlags) error {
 	f.maxRoundsSet = cmd.Flags().Changed("max-rounds")
 	f.teamsSet = cmd.Flags().Changed("teams")
+	f.effort = strings.TrimSpace(f.effort)
+	if err := config.ValidateEffort("--effort", f.effort); err != nil {
+		return err
+	}
 	if f.teamsSet && f.teams < 1 {
 		return errors.New("--teams must be at least 1")
 	}
@@ -747,13 +772,15 @@ func privateExcludeEntries(root, dir string) ([]string, error) {
 	return []string{prefix + "/.good-vibes/", prefix + "/good-vibes.local.toml"}, nil
 }
 
-// runSingle starts one interactive harness session.
+// runSingle starts one interactive harness session. The effort flag wins over
+// the role's own effort; an empty result uses the harness default.
 func (c *command) runSingle(
 	ctx context.Context,
 	store *change.Store,
 	cfg config.Config,
 	dir, slug string,
 	role orchestrate.Role,
+	effort string,
 ) error {
 	c.ensurePrivatePaths(dir)
 	plan, err := implement.Prepare(store, cfg, slug, role.Harness)
@@ -775,12 +802,16 @@ func (c *command) runSingle(
 		return err
 	}
 	writef(c.app.Stdout, "implementing %s: %s with %s\n", plan.Change.Slug, plan.Phase.Name, plan.Harness)
+	if effort == "" {
+		effort = role.Effort
+	}
 	result, err := adapter.Run(ctx, harness.Request{
 		Dir:         dir,
 		Prompt:      plan.Prompt,
 		Mode:        harness.Interactive,
 		Permissions: harness.Edit,
 		Model:       role.ModelFor(harnessOptions(cfg, plan.Harness).Tiers),
+		Effort:      effort,
 		Stdin:       c.app.Stdin,
 		Stdout:      c.app.Stdout,
 		Stderr:      c.app.Stderr,

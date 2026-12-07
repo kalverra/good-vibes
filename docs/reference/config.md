@@ -34,7 +34,7 @@ environment names, and profile rules.
 | `publish.base` | `""` | Default trunk branch for pull requests. Empty auto-detects the remote default branch. |
 | `plan.advisor` | `claude:top` | Role that answers `good-vibes consult`: harness, harness:tier, or harness@model. A bare tier uses default_harness. |
 | `plan.critic` | `claude:fast` | Role that critiques a proposal for `good-vibes consult --critique`. |
-| `plan.advisor_effort` | `high` | Reasoning level the advisor asks for: low, medium, high, xhigh, or max. Empty uses the harness default, and --effort overrides it for one session. |
+| `plan.advisor_effort` | `high` | Fallback reasoning level the advisor asks for when its role names no `#<effort>`: low, medium, high, xhigh, or max. Empty uses the harness default, and --effort overrides it for one session. |
 | `docs.root` | `docs` | Root folder for living documentation, relative to the project root. |
 | `docs.nav` | `""` | Optional generated site nav file, relative to the project root. Empty means `docs index` writes llms.txt only. |
 | `docs.lint.existing` | `warn` | off, warn, or error. Existing docs get a lighter check than changed ones. |
@@ -85,8 +85,8 @@ environment names, and profile rules.
 | `harness.<name>.ignore` | `[]` | Model ids hidden from the picker and `models` |
 | `implement.style` | `session` | session starts one interactive harness. orchestrated starts the worker and reviewer loop in a worktree. |
 | `implement.profile` | `""` | Profile names a saved set of run settings from [implement.profiles]. Empty uses the plain defaults below. |
-| `implement.worker` | `mid` | Worker role: harness, harness:tier, harness@model, or a bare tier on default_harness. |
-| `implement.reviewers` | `["top"]` | Reviewer roles. A bare tier uses the worker's harness. An empty list means verify only, with no review. |
+| `implement.worker` | `mid` | Worker role: harness, harness:tier, harness@model, or a bare tier on default_harness. Add #low, #medium, #high, #xhigh, or #max for its effort. |
+| `implement.reviewers` | `["top"]` | Reviewer roles. A bare tier uses the worker's harness. Add #<effort> to a role for its own level. An empty list means verify only, with no review. |
 | `implement.max_rounds` | `3` | Attempts at one task or phase before the run stops. |
 | `implement.permissions` | `edit` | edit or yolo. yolo skips the harness's permission checks; opt in deliberately. |
 | `implement.reviewer_session` | `task` | task keeps reviewer sessions for one task; phase keeps them for a whole phase. |
@@ -115,13 +115,13 @@ environment names, and profile rules.
 | `implement.final.verify.parallel` | `true` | Run independent reading checks at the same time. |
 | `implement.final.verify.auto_fix` | `true` | Run the built-in gv-fix check in the final gate. It also requires implement.verify.auto_fix, so one key turns the step off for both gates. |
 | `implement.final.verify.env.<name>` | `{}` | Extra environment variables for the final gate only; a pin replaces an inherited value |
-| `implement.final.worker` | `""` | Final worker role: harness, harness:tier, harness@model, or a bare tier on default_harness. Empty inherits the last phase's worker. |
-| `implement.final.reviewers` | `[]` | Final reviewer roles. A bare tier uses the final worker's harness. Empty falls back to the run's pair or reviewers when a phase uses change cadence. |
+| `implement.final.worker` | `""` | Final worker role: harness, harness:tier, harness@model, or a bare tier on default_harness. Add #<effort> for its level. Empty inherits the last phase's worker. |
+| `implement.final.reviewers` | `[]` | Final reviewer roles. A bare tier uses the final worker's harness. Add #<effort> to a role to override effort. Empty falls back to the run's pair or reviewers when a phase uses change cadence. |
 | `implement.final.docs_pass` | `true` | Run one docs-only review turn after the code reviewers. It judges the docs whose coverage the run diff touched. False leaves doc verdicts to a custom final reviewer template that renders .ImpactDocs. |
 | `implement.final.max_rounds` | `0` | Fix rounds in the final gate before the run stops. Zero inherits implement.max_rounds. |
 | `implement.final.blocking_after` | `2` | The last review round in which every finding blocks. After it, only findings whose category is in late_blocking keep the gate open; the rest become follow-ups for the close-out. A finding without a readable category always blocks, so a parse miss costs a round rather than a lost bug. |
 | `implement.final.late_blocking` | `["Correctness", "Docs"]` | Finding categories that still block after blocking_after. The categories are the bracketed labels a verdict puts first, such as "Correctness" or "Docs". |
-| `implement.final.effort` | `high` | Reasoning effort for the final reviewers: low, medium, high, xhigh, or max. Claude maps it to --effort; other harnesses ignore it. |
+| `implement.final.effort` | `high` | Fallback reasoning effort for final reviewers whose role names no `#<effort>`: low, medium, high, xhigh, or max. Claude passes it as --effort, an OpenCode batch turn adds it to --model as a variant, and the generic template expands {effort}; Antigravity uses its model slug. |
 | `implement.final.ship` | `["ask"]` | What happens when an approved run ends: an ordered recipe of ask, sign, merge, checkout, push, or pr. ask opens the landing screen and must be alone. sign replays the branch signed and comes first. merge fast-forwards the base branch in the main checkout, checkout switches to the run branch, push pushes the base branch after merge, and pr pushes the run branch and opens or updates its pull request. An empty recipe keeps the branch. |
 | `implement.closeout.enabled` | `true` | Write closeout.md in the change folder after the final gate approves. |
 | `implement.closeout.worker` | `""` | Role that writes it: harness, harness:tier, or harness@model. Empty uses the final gate's worker. |
@@ -598,8 +598,9 @@ Each round writes its own packet and saves the prompt beside the verdict; see
 From the second round, the gate diffs from the tree the last review judged and writes a `final-r<k>-fix` packet. The
 prompt names the last findings and verdict files and asks the reviewer to confirm each fix, review the fix in full, and
 raise a new issue in untouched code only when it is a Correctness bug. The full-change packet stays available for
-reference. `final.effort` sets the reasoning level the review turns request; Claude maps it to `--effort` and other
-harnesses ignore it.
+reference. `final.effort` sets the fallback reasoning level the review turns request when a role names no `#<effort>`;
+Claude maps it to `--effort`, an OpenCode batch turn adds it to `--model` as a variant, the generic template expands
+`{effort}`, and Antigravity uses its model slug.
 
 Findings block through `final.blocking_after` (default `2`). In a later round only a category in `final.late_blocking`
 (default `["Correctness", "Docs"]`) keeps the gate open; every other finding moves to the gate's `FollowUps` and the

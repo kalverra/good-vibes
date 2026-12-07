@@ -234,7 +234,7 @@ and round-trips while real OpenCode and Claude CLI behavior has partial coverage
       `--model <model>#<effort>` (resolving `OpencodeDefaultModel` when `Model` is empty and warning when unavailable or
       interactive), add `{effort}` to `generic`, keep Claude's `--effort`, and keep `agy` ignoring separate effort, with
       adapter unit tests.
-- [ ] Wire `Role.Effort` through every orchestrated turn builder (worker, task/phase reviewers, final worker, final
+- [x] Wire `Role.Effort` through every orchestrated turn builder (worker, task/phase reviewers, final worker, final
       reviewers and docs pass with `implement.final.effort` fallback, close-out, and `warmRole`), add `--effort` for
       single-session `good-vibes implement`, honor `Role.Effort` precedence in `good-vibes consult`, add orchestrator
       and CLI tests, and update `internal/config/defaults.toml` comments and `docs/concepts/implement-sessions.md` for

@@ -43,13 +43,13 @@ checks, a `⛔` line shows the remedy, and a `checks from` line names where the 
 
 Below the header, the Launchpad shows the run-wide controls once. `Preset` cycles the start styles, profiles, and
 resolved pairs with `←/→` and notes where a profile came from. `Worker` and `Reviewers` name the run-wide lineup and
-open the Model Picker with `w` and `r`; when the saved phases differ, the row adds an override count. `Cadence` cycles
-`final gate only`, `every phase`, and `every task` with `c`, and names `custom` when the saved phases disagree. `Teams`
-appears only when a phase in a parallel group is still ahead and changes with `t` or `+/-`. On a resume, a `Resume at`
-line names the phase, task, and round (or the final gate's stage), and a `Progress` line adds spent, active time, and
-task counts; the schedule shows each started phase's task count, duration, and spend in place of its ratings, while a
-queued phase keeps its ratings. A fresh run shows no raw task excerpt. A change-cadence run defers review to the final
-gate, so its reviewer row names the gate instead of reviewers that never run.
+open the Model Picker with `w` and `r`; a role may add an #effort suffix, and the row names an override count when saved
+phases differ. `Cadence` cycles `final gate only`, `every phase`, and `every task` with `c`, and names `custom` when the
+saved phases disagree. `Teams` appears only when a phase in a parallel group is still ahead and changes with `t` or
+`+/-`. On a resume, a `Resume at` line names the phase, task, and round (or the final gate's stage), and a `Progress`
+line adds spent, active time, and task counts; the schedule shows each started phase's task count, duration, and spend
+in place of its ratings, while a queued phase keeps its ratings. A fresh run shows no raw task excerpt. A change-cadence
+run defers review to the final gate, so its reviewer row names the gate instead of reviewers that never run.
 
 The Phase Customizer (`p`) replaces the Launchpad with a single aligned table: #, PHASE, RISK, BUILD, and REVIEW. A cell
 that matches the run baseline reads `default`; a per-phase override is accented and marked `*`. A two-line note below
@@ -140,12 +140,12 @@ one `good-vibes docs impact` pass in a session.
 
 ## Harness adapters
 
-`internal/harness` hides how a harness takes a prompt. An adapter receives the project directory, the prompt, the mode,
-a model, a session id, the permission level, run-constant system text, a reasoning effort, and the terminal streams,
-then blocks until the session ends. Claude passes the system text as --append-system-prompt with
---exclude-dynamic-system-prompt-sections, and the effort as --effort. OpenCode, Antigravity, and generic prepend the
-system text to a fresh session's first prompt and ignore effort. [Orchestrated runs](orchestrated-runs.md) owns the
-system-text rules.
+`internal/harness` hides how a harness takes a prompt. An adapter receives the directory, prompt, mode, model, session
+id, permissions, system text, effort, and streams, then blocks until the session ends. Claude passes system text with
+--append-system-prompt and effort as --effort. OpenCode batch appends effort to --model as a variant and warns
+interactively; the generic template expands the effort placeholder, and Antigravity uses effort-encoded model slugs. All
+but Claude prepend system text to a fresh session's first prompt; [orchestrated runs](orchestrated-runs.md) owns those
+rules.
 
 The default `implement` flow uses interactive mode: Claude Code runs `claude <prompt>` and the terminal stays attached.
 Batch mode runs one turn and exits, which is what orchestrated runs need. `claude -p` is print mode; the default flow
@@ -173,8 +173,8 @@ default. A read-only role stops with a clear error, because an interactive sessi
 write tools; run that role headless with `implement.runner = "headless"`, which uses `opencode run`, or give it Claude
 or Antigravity. Batch mode passes both flags as before.
 
-The generic adapter runs `harness.generic.command`, an argv template with `{prompt}`, `{dir}`, `{model}`, `{session}`,
-`{permissions}`, and `{mode}`. It is the escape hatch for a harness good-vibes does not know.
+The generic adapter runs `harness.generic.command`, an argv template with `{prompt}`, `{dir}`, `{model}`, `{effort}`,
+`{session}`, `{permissions}`, and `{mode}`. It is the escape hatch for a harness good-vibes does not know.
 
 ### Folder access
 

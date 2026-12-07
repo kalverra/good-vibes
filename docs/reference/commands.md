@@ -616,7 +616,7 @@ good-vibes guide configure
 
 ### `good-vibes implement`
 
-`good-vibes implement <slug> [--accept-findings] [--harness <name>] [--max-rounds <n>] [--no-pick] [--no-reviewers] [--pair <name>] [--pick-phases] [--print] [--profile <name>] [--resume] [--reviewer <name>] [--run <name>] [--style <name>] [--teams <n>] [--ui <name>] [--worker <name>]`
+`good-vibes implement <slug> [--accept-findings] [--effort <name>] [--harness <name>] [--max-rounds <n>] [--no-pick] [--no-reviewers] [--pair <name>] [--pick-phases] [--print] [--profile <name>] [--resume] [--reviewer <name>] [--run <name>] [--style <name>] [--teams <n>] [--ui <name>] [--worker <name>]`
 
 On a terminal, opens the single-column Launchpad first: the run preset, the run-wide worker and reviewers, the cadence,
 any team count, and the next phase and task. Choose one interactive session or an orchestrated run; each profile and
@@ -665,12 +665,14 @@ picker, resume, and dismissal behavior.
 
 `--profile` selects a saved set of run settings, and `--max-rounds` overrides the round limit for one run (also on
 `--resume` / `--run`). `--teams` sets how many phases of a parallel group run at once for one run. `--worker` and
-`--reviewer` take `harness`, `harness:tier`, or `harness@model` and prefill every phase; either flag also removes the
-single-session option, and `--no-reviewers` runs verify only and clears the final reviewers too. `--pair <name>` starts
-from a named pair in `implement.pairs`, setting the worker and reviewers for every phase; it implies an orchestrated run
-and cannot be combined with `--worker`, `--reviewer`, or `--no-reviewers`. A profile can name a pair instead, and the
-change's rating maps to one through `implement.rating_pairs`. Agent flags, `--profile`, `--pair`, `--max-rounds`, and
-`--teams` imply an orchestrated run, so combining them with `--style session` is an error.
+`--reviewer` take `harness`, `harness:tier`, or `harness@model`, with an optional `#<effort>` suffix, and prefill every
+phase; either flag also removes the single-session option, and `--no-reviewers` runs verify only and clears the final
+reviewers too. `--effort` sets the reasoning level for a single session and is an error on an orchestrated run, which
+takes effort per role. `--pair <name>` starts from a named pair in `implement.pairs`, setting the worker and reviewers
+for every phase; it implies an orchestrated run and cannot be combined with `--worker`, `--reviewer`, or
+`--no-reviewers`. A profile can name a pair instead, and the change's rating maps to one through
+`implement.rating_pairs`. Agent flags, `--profile`, `--pair`, `--max-rounds`, and `--teams` imply an orchestrated run,
+so combining them with `--style session` is an error.
 
 `--print` resolves the run settings and prints the pair and its source when one applies, the roles, roster with each
 phase's badge, cadence, and prefilling profile, the final gate and where its reviewers came from, UI, rounds, team count

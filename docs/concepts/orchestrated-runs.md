@@ -42,7 +42,8 @@ flowchart LR
 
 On a terminal, `implement` opens a start screen. It shows the run style, each phase's review cadence, and the lineup the
 run will use. A **pair** names a worker and its reviewers for the whole run, a profile is a named set of run settings,
-and a role is a harness, a harness tier, or an exact model. `--worker`, `--reviewer`, `--no-reviewers`, `--profile`,
+and a role is a harness, a harness tier, or an exact model, with an optional `#<effort>` suffix such as
+`claude:top#high`. A role without one uses the harness default. `--worker`, `--reviewer`, `--no-reviewers`, `--profile`,
 `--max-rounds`, and `--no-pick` set the same choices from the command line. The screen, pair ranking, cadence rules, and
 every key live in [the configuration reference](../reference/config.md#orchestrated-runs). A run saves its roster and
 final lineup, so a resume uses them even after config changes.
@@ -226,10 +227,11 @@ The first review round reads the whole change. After it, the gate saves the tree
 later round gets those findings and verdict files plus a `final-r<k>-fix` packet from the saved tree to the current
 tree. It confirms each finding is fixed, reviews the fix in full, and raises a new issue in code the fix does not touch
 only when that issue is a Correctness bug; the full-change packet stays beside it for reference. The final reviewers ask
-the harness for `implement.final.effort` (default `high`), which Claude maps to --effort. Other harnesses ignore it.
-When the change has a `high` pair rating and `implement.final.worker` is unset, the gate's worker is suggested from the
-first phase's first reviewer, and the start screen marks it `suggested · high-rated change`; a risk `final.worker`
-overlay or a person's edit wins.
+the harness for their role's `#<effort>`, or `implement.final.effort` (default `high`) when the role names none. Claude
+passes it as --effort, an OpenCode batch turn adds it to `--model` as a variant, and the generic template expands
+`{effort}`; Antigravity uses its effort-encoded model slug. When the change has a `high` pair rating and
+`implement.final.worker` is unset, the gate's worker is suggested from the first phase's first reviewer, and the start
+screen marks it `suggested · high-rated change`; a risk `final.worker` overlay or a person's edit wins.
 
 After the code reviewers, one **docs pass** judges every doc on the impact list or touched by the diff. It runs on its
 own agent, with reviewer 1's harness and model, so alternating with the code reviewer never stops either conversation. A

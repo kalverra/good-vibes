@@ -1574,6 +1574,50 @@ Add per-key limits.
 	assert.Equal(t, []string{"jira:PLAT-123", "linear:ENG-7"}, resumed.Tickets)
 }
 
+func TestRunRoleEffortsReachEveryTurn(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	cfg.Implement.Worker = "fake#medium"
+	cfg.Implement.Reviewers = []string{"fake#high"}
+	cfg.Implement.Final.Reviewers = []string{"fake#max"}
+	cfg.Implement.Final.Effort = "low"
+	fake := &fakeHarness{}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	require.NotEmpty(t, fake.workerRequests)
+	for _, request := range fake.workerRequests {
+		assert.Equal(t, "medium", request.Effort, "worker turns use the worker role's effort")
+	}
+	require.NotEmpty(t, fake.reviewerRequests)
+	for _, request := range fake.reviewerRequests {
+		want := "high"
+		if request.Step.Kind == orchestrate.StepFinalReview {
+			want = "max"
+		}
+		assert.Equal(t, want, request.Effort,
+			"the %s turn uses its own role's effort", request.Step.Kind)
+	}
+}
+
+func TestRunFinalReviewerEffortFallsBackToFinalEffort(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	cfg.Implement.Final.Reviewers = []string{"fake"}
+	cfg.Implement.Final.Effort = "low"
+	fake := &fakeHarness{}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+	assert.Equal(t, "low", finalGateRequest(fake).Effort,
+		"a final reviewer with no role effort uses implement.final.effort")
+}
+
 func TestRunFinalReviewApprovesWholeChange(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProject(t)
@@ -3277,6 +3321,7 @@ func TestRunFinalGatePickerResumeMidStage(t *testing.T) {
 		pick       func(orchestrate.Roles) *orchestrate.Roles
 		wantFresh  bool
 		wantWorker string
+		wantEffort string
 	}{
 		{
 			name: "unchanged worker keeps its session",
@@ -3290,6 +3335,15 @@ func TestRunFinalGatePickerResumeMidStage(t *testing.T) {
 			},
 			wantFresh:  true,
 			wantWorker: "fresh-final-worker",
+		},
+		{
+			name: "changed worker effort starts fresh",
+			pick: func(roles orchestrate.Roles) *orchestrate.Roles {
+				roles.Worker.Effort = "high"
+				return &roles
+			},
+			wantFresh:  true,
+			wantEffort: "high",
 		},
 	}
 	for _, tt := range tests {
@@ -3353,6 +3407,7 @@ func TestRunFinalGatePickerResumeMidStage(t *testing.T) {
 			if tt.wantFresh {
 				assert.Empty(t, fix.Session, "a changed worker starts a fresh conversation")
 				assert.Equal(t, tt.wantWorker, fix.Model)
+				assert.Equal(t, tt.wantEffort, fix.Effort, "the fix turn uses the picked worker's effort")
 			} else {
 				assert.Equal(t, session, fix.Session, "an unchanged worker keeps its conversation")
 			}

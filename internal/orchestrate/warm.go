@@ -111,6 +111,7 @@ func (l *lane) warmRole(ctx context.Context, role Role, name string) {
 	l.warmer.Warm(ctx, name, adapter, harness.Request{
 		Dir:         l.worktree.Dir,
 		Model:       modelFor(l.r.opts.Config, role),
+		Effort:      role.Effort,
 		Permissions: l.workerPermissions(),
 		Role:        name,
 	})

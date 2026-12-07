@@ -824,15 +824,30 @@ func (l *lane) answerTurn(ctx context.Context, spec turnSpec) (harness.Result, e
 	return l.harnessCall(ctx, spec, l.turnRequest(spec), holder.Answered)
 }
 
-// turnRequest builds the harness request for one role turn.
+// roleEffort returns the role's own effort, or the fallback when it names none.
+// Final reviewers pass implement.final.effort as the fallback; every other
+// turn passes "". An empty result means the harness default.
+func roleEffort(role Role, fallback string) string {
+	if role.Effort != "" {
+		return role.Effort
+	}
+	return fallback
+}
+
+// turnRequest builds the harness request for one role turn. A turn with no
+// effort of its own uses the role's effort.
 func (l *lane) turnRequest(spec turnSpec) harness.Request {
+	effort := spec.effort
+	if effort == "" {
+		effort = spec.spec.Effort
+	}
 	return harness.Request{
 		Dir:           l.worktree.Dir,
 		Prompt:        spec.prompt,
 		System:        spec.system,
 		Mode:          harness.Batch,
 		Model:         modelFor(l.r.opts.Config, spec.spec),
-		Effort:        spec.effort,
+		Effort:        effort,
 		Session:       l.cur().Sessions[spec.sessionKey],
 		Permissions:   l.workerPermissions(),
 		Role:          spec.role,

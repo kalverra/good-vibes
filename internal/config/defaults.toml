@@ -48,8 +48,9 @@ base = ""
 advisor = "claude:top"
 # Role that critiques a proposal for `good-vibes consult --critique`.
 critic = "claude:fast"
-# Reasoning level the advisor asks for: low, medium, high, xhigh, or max.
-# Empty uses the harness default, and --effort overrides it for one session.
+# Fallback reasoning level the advisor asks for when its role names no
+# #<effort>: low, medium, high, xhigh, or max. Empty uses the harness default,
+# and --effort overrides it for one session.
 advisor_effort = "high"
 
 [implement]
@@ -80,10 +81,14 @@ profile = ""
 # Pair a run starts from, by name. A profile may set it.
 pair = ""
 # Worker role: harness, harness:tier, harness@model, or a bare tier on
-# default_harness.
+# default_harness. Add #low, #medium, #high, #xhigh, or #max for the harness
+# effort. Claude passes it as --effort, an OpenCode batch turn adds it to
+# --model as a variant, and the generic template expands {effort}. Antigravity
+# encodes effort in its model slug, so it ignores the suffix.
 worker = "mid"
-# Reviewer roles. A bare tier uses the worker's harness. An empty list means
-# verify only, with no review.
+# Reviewer roles. A bare tier uses the worker's harness. Add #<effort> to a
+# role to give it its own reasoning level, so two reviewers may share a model
+# at different efforts. An empty list means verify only, with no review.
 reviewers = ["top"]
 # Attempts at one task or phase before the run stops.
 max_rounds = 3
@@ -283,10 +288,12 @@ defer_limit = 2
 # paths = ["**/*.go", "go.mod"]
 
 # Final worker role: harness, harness:tier, harness@model, or a bare tier on
-# default_harness. Empty inherits the last phase's worker.
+# default_harness. Add #<effort> for its reasoning level. Empty inherits the
+# last phase's worker.
 worker = ""
-# Final reviewer roles. A bare tier uses the final worker's harness. Empty falls
-# back to the run's pair or reviewers when a phase uses change cadence.
+# Final reviewer roles. A bare tier uses the final worker's harness. Add
+# #<effort> to a role to override effort below. Empty falls back to the run's
+# pair or reviewers when a phase uses change cadence.
 reviewers = []
 # Run one docs-only review turn after the code reviewers. It judges the docs
 # whose coverage the run diff touched. False leaves doc verdicts to a custom
@@ -303,8 +310,10 @@ blocking_after = 2
 # Finding categories that still block after blocking_after. The categories are
 # the bracketed labels a verdict puts first, such as "Correctness" or "Docs".
 late_blocking = ["Correctness", "Docs"]
-# Reasoning effort for the final reviewers: low, medium, high, xhigh, or max.
-# Claude maps it to --effort; other harnesses ignore it.
+# Fallback reasoning effort for final reviewers whose role names no #<effort>:
+# low, medium, high, xhigh, or max. Claude passes it as --effort, an OpenCode
+# batch turn adds it to --model as a variant, and the generic template expands
+# {effort}. Antigravity ignores it and uses its model slug.
 effort = "high"
 # What happens when an approved run ends: an ordered recipe of ask, sign, merge,
 # checkout, push, or pr. ask opens the landing screen and must be alone. sign
