@@ -484,9 +484,11 @@ func TestRoleFormHeaderResumeAndOmissions(t *testing.T) {
 
 	plainHeader := plain(form.renderHeader(100))
 	assert.Contains(t, plainHeader, "Resume  rate-limit-api")
-	assert.Contains(t, plainHeader, "Resume: run 20261102-120000-abcd · phase 2 task 1 · round 1")
-	assert.Contains(t, plainHeader, "Stopped: max rounds (3) reached")
+	assert.NotContains(t, plainHeader, "Resume: run", "the body owns the concise resume line")
 	assert.NotContains(t, plainHeader, "◂", "a resume fixes the run's lineup")
+	assert.Contains(t, plain(form.View(100)), "Resume at")
+	assert.Contains(t, plain(form.View(100)), "Phase 2 · task 1 · round 1")
+	assert.Contains(t, plain(form.View(100)), "stopped: max rounds (3) reached")
 	// No parallel groups in brief, so Teams is omitted.
 	assert.NotContains(t, plain(form.View(100)), "Teams")
 }
@@ -773,6 +775,68 @@ func TestRoleFormLaunchpadPlanFoldsLongPlans(t *testing.T) {
 	}
 }
 
+func TestRoleFormLaunchpadPlanFoldsFinishedResumePhases(t *testing.T) {
+	t.Parallel()
+	worker := orchestrate.Role{
+		Harness: "opencode",
+		Model:   "accounts/fireworks/models/deepseek-v4p1-flash-1017",
+	}
+	reviewer := orchestrate.Role{
+		Harness: "claude",
+		Model:   "accounts/opencode/models/claude-sonnet-5-5",
+	}
+	const count = 12
+	phases := make([]change.Phase, count)
+	roster := make([]orchestrate.PhaseLineup, count)
+	saved := make([]runview.Phase, count)
+	for i := range phases {
+		number := i + 1
+		phases[i] = change.Phase{
+			Name:   fmt.Sprintf("Phase %d: Task %d", number, number),
+			Number: number,
+			Tasks:  []change.Task{{Text: fmt.Sprintf("Do task %d", number), Line: number}},
+		}
+		cadence := config.CadencePhase
+		if number == 1 {
+			// A change-cadence phase gives the plan a final gate to keep visible.
+			cadence = config.CadenceChange
+		}
+		roster[i] = orchestrate.PhaseLineup{
+			Phase: number, PhaseName: phases[i].Name, Worker: worker,
+			Reviewers: []orchestrate.Role{reviewer}, Cadence: cadence,
+		}
+		state := runview.PhaseDone
+		switch {
+		case number == 9:
+			state = runview.PhaseActive
+		case number > 9:
+			state = runview.PhaseQueued
+		}
+		usage := orchestrate.Usage{}
+		if state == runview.PhaseDone {
+			usage = viewUsage(6*time.Minute, 0.20)
+		}
+		saved[i] = viewPhase(number, phases[i].Name, state, usage, openTask("Do task"))
+	}
+	form := planScheduleForm(t, phases, roster)
+	form.opts.resume = &ResumeInfo{
+		ID: "20261207-160721-launchpad-start-screen-redesign", Phase: 9, Task: 1, Round: 1,
+		DocsPass: true, View: viewOf(saved...),
+	}
+	form.Update(tea.WindowSizeMsg{Width: 130, Height: 20})
+
+	view := plain(form.View(130))
+	assert.Contains(t, view, "↑ 8 earlier phases", "finished phases fold behind one count")
+	assert.Contains(t, dashboardLine(view, "P9 "), "▸", "the phase a resume continues stays visible")
+	assert.Contains(t, view, "Final gate", "the final gate stays visible")
+	assert.Empty(t, dashboardLine(view, "P1 "), "the first finished phase folds away")
+	assert.NotContains(t, view, "P10", "a queued phase past the budget folds too")
+	assert.Contains(t, view, "+3 more (press p for all)")
+	for line := range strings.SplitSeq(view, "\n") {
+		assert.LessOrEqual(t, ansi.StringWidth(line), 130, "no line may overflow: %q", line)
+	}
+}
+
 func TestRoleFormLaunchpadPlanMarksResumePosition(t *testing.T) {
 	t.Parallel()
 	worker := orchestrate.Role{
@@ -828,6 +892,97 @@ func TestRoleFormLaunchpadPlanMarksResumePosition(t *testing.T) {
 	assert.Contains(t, view, "○", "queued phases stay quiet")
 	assert.Contains(t, view, "FG")
 	assert.Contains(t, view, "docs", "a resumed gate still names the docs pass")
+}
+
+func TestRoleFormResumeLaunchpadShowsProgress(t *testing.T) {
+	t.Parallel()
+	worker := orchestrate.Role{
+		Harness: "opencode",
+		Model:   "accounts/fireworks/models/deepseek-v4p1-flash-1017",
+	}
+	reviewer := orchestrate.Role{
+		Harness: "claude",
+		Model:   "accounts/opencode/models/claude-sonnet-5-5",
+	}
+	phases := planSchedulePhases()
+	roster := []orchestrate.PhaseLineup{
+		{
+			Phase: 1, PhaseName: phases[0].Name, Worker: worker,
+			Reviewers: []orchestrate.Role{reviewer}, Cadence: config.CadenceChange,
+		},
+		{
+			Phase: 2, PhaseName: phases[1].Name, Worker: worker,
+			Reviewers: []orchestrate.Role{reviewer}, Cadence: config.CadencePhase,
+		},
+		{
+			Phase: 3, PhaseName: phases[2].Name, Worker: worker,
+			Reviewers: []orchestrate.Role{reviewer}, Cadence: config.CadenceTask,
+		},
+	}
+	roles := orchestrate.Roles{
+		Worker: worker, Reviewers: []orchestrate.Role{reviewer}, MaxRounds: 3,
+	}
+	plan := &orchestrate.ResumePlan{
+		RunID:  "20261207-160721-launchpad-start-screen-redesign",
+		Roles:  roles,
+		Roster: roster,
+		Final: &orchestrate.FinalLineup{
+			Worker: worker, Reviewers: []orchestrate.Role{reviewer}, MaxRounds: 3,
+		},
+	}
+	view := viewOf(
+		viewPhase(1, phases[0].Name, runview.PhaseDone, viewUsage(18*time.Minute, 0.62),
+			doneTask("Parse findings", 9*time.Minute, 0.31, true),
+			doneTask("Show findings", 9*time.Minute, 0.31, true),
+		),
+		viewPhase(2, phases[1].Name, runview.PhaseActive, viewUsage(4*time.Minute, 0.15),
+			openTask("Stage the bar"),
+		),
+		viewPhase(3, phases[2].Name, runview.PhaseQueued, orchestrate.Usage{},
+			openTask("Show costs"),
+		),
+	)
+	view.Usage = viewUsage(42*time.Minute, 1.24)
+	form := newRoleForm(formOptions{
+		catalog: testCatalog(),
+		change:  "launchpad-start-screen-redesign",
+		mode:    "careful",
+		start: &orchestrate.StartPlan{Choices: []orchestrate.StartChoice{{
+			Style: StyleOrchestrated, Label: "resume", Roles: roles,
+		}}},
+		brief: planScheduleBrief(phases),
+		plan:  plan,
+		resume: &ResumeInfo{
+			ID: plan.RunID, Phase: 2, Task: 1, Round: 1, DocsPass: true,
+			StopReason: "max rounds (3) reached", View: view,
+		},
+	})
+	require.True(t, form.planning)
+
+	rendered := plain(form.View(130))
+	for _, want := range []string{
+		"Resume at", "Phase 2: Stage bar and active components", "task 1 · round 1",
+		"stopped: max rounds (3) reached",
+		"Spent $1.24", "42m active", "2/4 tasks",
+		"2/2", "18m", "$0.62",
+	} {
+		assert.Contains(t, rendered, want)
+	}
+	assert.NotContains(t, rendered, "Next up", "a resume shows the plan and its progress, not a raw task excerpt")
+
+	phase1 := dashboardLine(rendered, "P1")
+	assert.Contains(t, phase1, "✓", "a finished phase carries a check")
+	assert.Contains(t, phase1, "2/2")
+	phase2 := dashboardLine(rendered, "P2")
+	assert.Contains(t, phase2, "▸", "the phase a resume continues is marked")
+	assert.Contains(t, phase2, "0/1", "an active phase shows its progress")
+
+	for _, width := range []int{130, 100, 72} {
+		for line := range strings.SplitSeq(plain(form.View(width)), "\n") {
+			assert.LessOrEqual(t, ansi.StringWidth(line), width,
+				"no line may overflow %d columns: %q", width, line)
+		}
+	}
 }
 
 func TestRoleFormBoundaryUsesWideLaunchpadWidth(t *testing.T) {
@@ -2744,12 +2899,9 @@ func TestRoleFormShowsResumeInfo(t *testing.T) {
 
 	view := plain(form.View(100))
 	assert.Contains(t, view, "Resume")
-	assert.Contains(t, view, "run 20261102-120000-abcd")
-	assert.Contains(t, view, "phase 2 task 1")
-	assert.Contains(t, view, "round 1")
-	assert.Contains(t, view, "Stopped")
-	assert.Contains(t, view, "max rounds (3) reached")
-	assert.Contains(t, view, "Resume")
+	assert.Contains(t, view, "Resume at")
+	assert.Contains(t, view, "Phase 2: API · task 1 · round 1")
+	assert.Contains(t, view, "stopped: max rounds (3) reached")
 	assert.Contains(t, view, "esc cancel")
 	assert.NotContains(t, view, "←/→ change mode", "a resume fixes the run's lineup")
 }
@@ -2805,12 +2957,14 @@ func TestRoleFormResumeFinalGateStage(t *testing.T) {
 	assert.Equal(t, scopeFinal, form.scope)
 
 	wide := plain(form.View(140))
-	assert.Contains(t, wide, "run run-1 · final gate · round 3")
-	assert.NotContains(t, wide, "phase 2 task 1")
+	assert.Contains(t, wide, "Resume at")
+	assert.Contains(t, wide, "final gate · round 3")
+	assert.NotContains(t, wide, "Phase 2: API · task 1")
 
 	narrow := plain(form.View(70))
-	assert.Contains(t, narrow, "run run-1 · final gate · round 3")
-	assert.NotContains(t, narrow, "phase 2 task 1")
+	assert.Contains(t, narrow, "Resume at")
+	assert.Contains(t, narrow, "final gate · round 3")
+	assert.NotContains(t, narrow, "Phase 2: API · task 1")
 
 	// A customizer round trip keeps a gate resume on the gate.
 	form.Update(press('p', "p"))
@@ -2852,8 +3006,9 @@ func TestRoleFormResumeIntegrationStage(t *testing.T) {
 	})
 
 	view := plain(form.View(120))
-	assert.Contains(t, view, "run run-1 · integration · round 2")
-	assert.NotContains(t, view, "phase 1 task 1")
+	assert.Contains(t, view, "Resume at")
+	assert.Contains(t, view, "integration · round 2")
+	assert.NotContains(t, view, "Phase 1: Storage · task 1")
 }
 
 func TestRoleFormCustomModel(t *testing.T) {

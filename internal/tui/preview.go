@@ -3,6 +3,7 @@ package tui
 import (
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
+	"github.com/kalverra/good-vibes/internal/runview"
 )
 
 // Run styles the start screen offers.
@@ -56,4 +57,8 @@ type ResumeInfo struct {
 	StopReason string
 	// DocsPass reports whether the resume's final gate runs the docs review.
 	DocsPass bool
+	// View is the loaded run a resume continues: completed phase outcomes,
+	// durations, spend, and run totals. It is nil when the run could not be
+	// read, and the start screen falls back to the saved position.
+	View *runview.View
 }

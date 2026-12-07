@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
@@ -17,6 +18,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/implement"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
 	"github.com/kalverra/good-vibes/internal/quality"
+	"github.com/kalverra/good-vibes/internal/runview"
 )
 
 // formOptions configures one agent picker.
@@ -1102,17 +1104,15 @@ func (f *roleForm) viewLaunchpad(width int) string {
 	b.WriteString("\n\n")
 	b.WriteString(f.renderLaunchpadControls(content))
 	b.WriteByte('\n')
+	if progress := f.renderResumeProgress(content); progress != "" {
+		b.WriteByte('\n')
+		b.WriteString(progress)
+		b.WriteByte('\n')
+	}
 	if plan := f.renderLaunchpadPlan(content); plan != "" {
 		b.WriteByte('\n')
 		b.WriteString(plan)
 		b.WriteByte('\n')
-	}
-	if f.opts.resume != nil {
-		if next := f.renderNextUp(content); next != "" {
-			b.WriteByte('\n')
-			b.WriteString(next)
-			b.WriteByte('\n')
-		}
 	}
 	if f.errMsg != "" {
 		b.WriteString("\n")
@@ -2181,9 +2181,44 @@ func (f *roleForm) renderLaunchpadPlan(width int) string {
 		lines[i] = renderLaunchpadPlanRow(row, widths, width)
 	}
 	if budget := f.launchpadPlanBudget(); budget > 0 && len(lines) > budget {
-		lines = foldLaunchpadPlan(lines, budget, f.final != nil)
+		if done := f.completedPhaseCount(); done > 0 {
+			lines = foldResumeLaunchpadPlan(lines, budget, done, f.final != nil)
+		} else {
+			lines = foldLaunchpadPlan(lines, budget, f.final != nil)
+		}
 	}
 	return strings.Join(lines, "\n")
+}
+
+// completedPhaseCount is how many leading phases a resumed run already
+// finished. Folding those first keeps the phase the resume continues on screen.
+func (f *roleForm) completedPhaseCount() int {
+	resume := f.opts.resume
+	if resume == nil {
+		return 0
+	}
+	if view := f.resumeView(); view != nil {
+		done := 0
+		for _, phase := range f.phases {
+			saved := viewPhaseByNumber(view, phase.Number)
+			if saved == nil || saved.State != runview.PhaseDone {
+				break
+			}
+			done++
+		}
+		return done
+	}
+	if resume.Stage != "" {
+		return len(f.phases)
+	}
+	done := 0
+	for _, phase := range f.phases {
+		if phase.Number >= resume.Phase {
+			break
+		}
+		done++
+	}
+	return done
 }
 
 // launchpadPlanRows builds one row per phase and the final gate. The rows read
@@ -2222,8 +2257,14 @@ func (f *roleForm) launchpadPhaseLineup(phase change.Phase) orchestrate.PhaseLin
 }
 
 // launchpadPlanMarker marks a phase's resume state. A fresh run has no marker,
-// so the schedule reads as a plan rather than a progress table.
+// so the schedule reads as a plan rather than a progress table. A loaded run
+// view is the truth; the saved position only fills in when it is unavailable.
 func (f *roleForm) launchpadPlanMarker(phase change.Phase) string {
+	if view := f.resumeView(); view != nil {
+		if saved := viewPhaseByNumber(view, phase.Number); saved != nil {
+			return launchpadStateMarker(saved.State)
+		}
+	}
 	resume := f.opts.resume
 	if resume == nil {
 		return "  "
@@ -2237,9 +2278,31 @@ func (f *roleForm) launchpadPlanMarker(phase change.Phase) string {
 	return subtleStyle.Render("○ ")
 }
 
+// launchpadStateMarker words a saved phase state as a resume marker.
+func launchpadStateMarker(state runview.PhaseState) string {
+	switch state {
+	case runview.PhaseDone:
+		return okStyle.Render("✓ ")
+	case runview.PhaseActive:
+		return selectedStyle.Render("▸ ")
+	default:
+		return subtleStyle.Render("○ ")
+	}
+}
+
 // launchpadFinalMarker marks the final gate on a resume. It is active while a
 // run is stopped in the gate and done once the run moves past it.
 func (f *roleForm) launchpadFinalMarker() string {
+	if view := f.resumeView(); view != nil && view.Final != nil {
+		switch view.Final.State {
+		case runview.TaskDone:
+			return okStyle.Render("✓ ")
+		case runview.TaskWorking, runview.TaskReview:
+			return selectedStyle.Render("▸ ")
+		default:
+			return subtleStyle.Render("○ ")
+		}
+	}
 	resume := f.opts.resume
 	switch {
 	case resume == nil:
@@ -2312,9 +2375,17 @@ func (f *roleForm) launchpadReviewerNames(roles []orchestrate.Role) string {
 	return strings.Join(parts, subtleStyle.Render(" + "))
 }
 
-// launchpadPhaseMeta is the phase's ratings and task progress. A narrow screen
+// launchpadPhaseMeta is the phase's ratings and task progress. A resumed run
+// replaces that with what the phase already spent and finished. A narrow screen
 // drops this column before it shortens a model name.
 func (f *roleForm) launchpadPhaseMeta(phase change.Phase) string {
+	if view := f.resumeView(); view != nil {
+		if saved := viewPhaseByNumber(view, phase.Number); saved != nil {
+			if result := resumePhaseMeta(saved); result != "" {
+				return result
+			}
+		}
+	}
 	var parts []string
 	if badges := ratingBadges(phase.Ratings()); badges != "" {
 		parts = append(parts, badges)
@@ -2324,6 +2395,51 @@ func (f *roleForm) launchpadPhaseMeta(phase change.Phase) string {
 		parts = append(parts, subtleStyle.Render(fmt.Sprintf("%d/%d", done, total)))
 	}
 	return strings.Join(parts, subtleStyle.Render(" · "))
+}
+
+// resumePhaseMeta words a resumed phase's finished tasks, active time, and
+// spend. An untouched phase has no result and keeps its ratings instead.
+func resumePhaseMeta(phase *runview.Phase) string {
+	var parts []string
+	if phase.TasksTotal > 0 {
+		parts = append(parts, fmt.Sprintf("%d/%d", phase.TasksDone, phase.TasksTotal))
+	}
+	if phase.Usage.DurationMS > 0 {
+		parts = append(parts, resumeDuration(time.Duration(phase.Usage.DurationMS)*time.Millisecond))
+	}
+	if phase.Usage.HasCost {
+		parts = append(parts, formatPlanCost(phase.Usage.CostUSD))
+	}
+	return strings.Join(parts, subtleStyle.Render(" · "))
+}
+
+// resumeDuration drops a zero-seconds tail so a whole-minute phase reads "18m"
+// rather than "18m0s".
+func resumeDuration(d time.Duration) string {
+	d = max(d, 0).Round(time.Second)
+	if d >= time.Minute && d < time.Hour && d%time.Minute == 0 {
+		return fmt.Sprintf("%dm", int(d/time.Minute))
+	}
+	return formatPlanDuration(d)
+}
+
+// resumeView is the loaded run a resume continues, or nil for a fresh run or a
+// run that could not be read.
+func (f *roleForm) resumeView() *runview.View {
+	if f.opts.resume == nil {
+		return nil
+	}
+	return f.opts.resume.View
+}
+
+// viewPhaseByNumber finds a saved phase in a loaded run.
+func viewPhaseByNumber(view *runview.View, number int) *runview.Phase {
+	for i := range view.Phases {
+		if view.Phases[i].Number == number {
+			return &view.Phases[i]
+		}
+	}
+	return nil
 }
 
 // launchpadReviewTiming says where a phase's review happens and with which
@@ -2515,6 +2631,46 @@ func foldLaunchpadPlan(lines []string, budget int, hasFinal bool) []string {
 	return append(out, launchpadPlanMore(len(lines)-visible))
 }
 
+// foldResumeLaunchpadPlan makes room by folding finished phases first, so the
+// phase a resume continues and the final gate stay visible on a long plan.
+func foldResumeLaunchpadPlan(lines []string, budget, done int, hasFinal bool) []string {
+	if budget <= 0 || len(lines) <= budget {
+		return lines
+	}
+	finalLine := ""
+	head := lines
+	if hasFinal && len(lines) > 1 {
+		finalLine = lines[len(lines)-1]
+		head = lines[:len(lines)-1]
+	}
+	done = min(done, len(head))
+	if done <= 0 {
+		return foldLaunchpadPlan(lines, budget, hasFinal)
+	}
+	tail := head[done:]
+	out := []string{subtleStyle.Render(fmt.Sprintf("  ↑ %d earlier phases", done))}
+	reserve := len(out)
+	if finalLine != "" {
+		reserve++
+	}
+	visible := len(tail)
+	if reserve+visible > budget {
+		visible = max(budget-reserve-1, 0)
+	}
+	visible = min(visible, len(tail))
+	out = append(out, tail[:visible]...)
+	if hidden := len(tail) - visible; hidden > 0 {
+		out = append(out, launchpadPlanMore(hidden))
+	}
+	if finalLine != "" {
+		out = append(out, finalLine)
+	}
+	if len(out) > budget {
+		return foldLaunchpadPlan(lines, budget, hasFinal)
+	}
+	return out
+}
+
 // launchpadPlanMore is the folded-plan summary line.
 func launchpadPlanMore(hidden int) string {
 	return subtleStyle.Render(fmt.Sprintf("  +%d more (press p for all)", hidden))
@@ -2602,24 +2758,91 @@ func padRight(text string, width int) string {
 	return text
 }
 
-// renderNextUp shows the current phase and its first open task in two lines.
-func (f *roleForm) renderNextUp(width int) string {
-	phase := f.currentPhase()
-	if phase.Number == 0 && phase.Name == "" {
+// renderResumeProgress says where a resumed run stopped and what it has spent.
+// A fresh run has no resume, so it draws nothing.
+func (f *roleForm) renderResumeProgress(width int) string {
+	resume := f.opts.resume
+	if resume == nil {
 		return ""
 	}
-	done, total := phaseCounts(phase)
-	label := labelStyle.Render(padRight("Next up", launchpadLabelWidth))
-	line := label + "  " + valueStyle.Render(PhaseLabel(phase.Number, phase.Name)) +
-		subtleStyle.Render(fmt.Sprintf(" · %d/%d tasks", done, total))
-	lines := []string{fit(line, width)}
-	indent := strings.Repeat(" ", launchpadLabelWidth+2)
-	if text := taskText(phase.Tasks, f.nextTaskLine(phase)); text != "" {
-		lines = append(lines, indent+selectedStyle.Render("[ ] "+fit(text, max(width-launchpadLabelWidth-2, 8))))
-	} else if total > 0 {
-		lines = append(lines, indent+okStyle.Render("all tasks done"))
+	at := labelStyle.Render(padRight("Resume at", launchpadLabelWidth)) + "  " +
+		valueStyle.Render(f.resumeAtLabel())
+	if resume.StopReason != "" {
+		at += subtleStyle.Render(" · stopped: " + resume.StopReason)
+	}
+	lines := []string{fit(at, width)}
+	if totals := f.resumeTotals(); totals != "" {
+		line := labelStyle.Render(padRight("Progress", launchpadLabelWidth)) + "  " +
+			subtleStyle.Render(totals)
+		lines = append(lines, fit(line, width))
 	}
 	return strings.Join(lines, "\n")
+}
+
+// resumeAtLabel names the phase, task, and round a resume continues, or the
+// final gate's stage. It reads the saved run view for names when present.
+func (f *roleForm) resumeAtLabel() string {
+	resume := f.opts.resume
+	if resume == nil {
+		return ""
+	}
+	if resume.Stage != "" {
+		label := resume.Stage
+		if resume.Stage == StageFinalGate {
+			if view := f.resumeView(); view != nil && view.Final != nil && view.Final.Stage != "" {
+				label += " · " + view.Final.Stage
+			}
+		}
+		return fmt.Sprintf("%s · round %d", label, resume.Round)
+	}
+	return fmt.Sprintf(
+		"%s · task %d · round %d",
+		PhaseLabel(resume.Phase, f.resumePhaseName(resume.Phase)),
+		resume.Task,
+		resume.Round,
+	)
+}
+
+// resumePhaseName finds a phase's design name for the resume line.
+func (f *roleForm) resumePhaseName(number int) string {
+	if f.opts.brief == nil {
+		return ""
+	}
+	for _, phase := range f.opts.brief.Phases {
+		if phase.Number == number {
+			return phase.Name
+		}
+	}
+	if f.opts.brief.Phase.Number == number {
+		return f.opts.brief.Phase.Name
+	}
+	return ""
+}
+
+// resumeTotals words the run's active time, spend, and task progress. It falls
+// back to the brief's counts when the run view is unavailable.
+func (f *roleForm) resumeTotals() string {
+	resume := f.opts.resume
+	if resume == nil {
+		return ""
+	}
+	var parts []string
+	if view := f.resumeView(); view != nil {
+		if view.Usage.HasCost {
+			parts = append(parts, "Spent "+formatPlanCost(view.Usage.CostUSD))
+		}
+		if view.Usage.DurationMS > 0 {
+			elapsed := time.Duration(view.Usage.DurationMS) * time.Millisecond
+			parts = append(parts, resumeDuration(elapsed)+" active")
+		}
+		if view.TasksTotal > 0 {
+			parts = append(parts, fmt.Sprintf("%d/%d tasks", view.TasksDone, view.TasksTotal))
+		}
+	}
+	if len(parts) == 0 && f.opts.brief != nil {
+		parts = append(parts, fmt.Sprintf("%d/%d tasks", f.opts.brief.Done, f.opts.brief.Total))
+	}
+	return strings.Join(parts, " · ")
 }
 
 // taskText returns the text of the task at line, or "" when it is missing.
@@ -2826,11 +3049,19 @@ func (f *roleForm) renderHeader(width int) string {
 	}
 	lines := []string{renderHeaderBar(title, strings.Join(meta, " · "), width)}
 
-	if f.opts.resume != nil {
+	// The Launchpad body owns the concise resume line, so the header only
+	// repeats the saved position inside the Phase Customizer.
+	if f.opts.resume != nil && f.customizer {
 		resume := f.opts.resume
-		lines = append(lines, labelStyle.Render("Resume: ")+subtleStyle.Render(resumeSummary(resume)))
+		lines = append(lines, fit(
+			labelStyle.Render("Resume: ")+subtleStyle.Render(resumeSummary(resume)),
+			width,
+		))
 		if resume.StopReason != "" {
-			lines = append(lines, labelStyle.Render("Stopped: ")+subtleStyle.Render(resume.StopReason))
+			lines = append(lines, fit(
+				labelStyle.Render("Stopped: ")+subtleStyle.Render(resume.StopReason),
+				width,
+			))
 		}
 	}
 	if pair := f.pairLine(width); pair != "" {

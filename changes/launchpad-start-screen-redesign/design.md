@@ -157,7 +157,7 @@ Risk: medium (touches CLI resume preview wiring and start-screen height budgets,
 - [x] Add `renderLaunchpadPlan` in `internal/tui/form.go` showing every phase's worker model, review timing (`final
       gate`, `per phase`, `per task`), reviewer model, and an explicit Final Gate row, with height-budget folding for
       long plans and frame tests.
-- [ ] Pass `runview.View` through `tui.ResumeInfo` in `internal/cli/implement.go`, render completed phases with status,
+- [x] Pass `runview.View` through `tui.ResumeInfo` in `internal/cli/implement.go`, render completed phases with status,
       duration, and cost plus run totals and a concise resume-at line on resumed Launchpads, and add CLI and TUI resume
       tests.
 

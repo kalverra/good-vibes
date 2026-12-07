@@ -549,6 +549,12 @@ func (c *command) chooseResume(
 		brief.Focus(run.Phase, run.Task)
 	}
 	catalog, refresh := c.catalogFor(cfg)
+	// A read failure only costs the screen its progress columns, so the resume
+	// still opens with the saved position.
+	view, viewErr := runview.Load(cfg, dir, slug, run.ID)
+	if viewErr != nil {
+		view = nil
+	}
 	return c.openPreview(ctx, tui.PickOptions{
 		Catalog: catalog,
 		Refresh: refresh,
@@ -573,6 +579,7 @@ func (c *command) chooseResume(
 			Stage:      pos.Stage,
 			StopReason: run.StopReason,
 			DocsPass:   cfg.Implement.Final.DocsPass,
+			View:       view,
 		},
 		Stdin:  c.app.Stdin,
 		Stdout: c.app.Stdout,
