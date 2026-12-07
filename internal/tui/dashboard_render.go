@@ -14,6 +14,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/harness"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
+	"github.com/kalverra/good-vibes/internal/pricing"
 	"github.com/kalverra/good-vibes/internal/runview"
 )
 
@@ -86,9 +87,9 @@ func (m *dashModel) renderHosted(width int) string {
 	height := m.overviewBodyHeightWith(header, footer)
 	body := ""
 	switch {
-	case m.logPane:
-		// The Event Log takes the whole body, so a long run gets full width and
-		// height above the footer instead of a narrow tail.
+	case m.logPane || m.statsPane:
+		// The Event Log or full Stats view takes the whole body, so a long run
+		// gets full width and height above the footer.
 		body = m.renderMasterPane(width, height)
 	case width >= hostedWideWidth && m.hasStats():
 		// The Stage bar spans the frame; the status and stats columns share
@@ -189,6 +190,17 @@ func (m *dashModel) renderStatusPane(width, height int, withStats, withStage boo
 			return stage + "\n" + log
 		}
 	}
+	if m.statsPane {
+		stats := m.renderStats(width, height-stageLines)
+		switch {
+		case stage == "":
+			return stats
+		case stats == "":
+			return stage
+		default:
+			return stage + "\n" + stats
+		}
+	}
 	height -= stageLines
 
 	plan := m.renderPlan(width)
@@ -234,9 +246,15 @@ func (m *dashModel) renderStatusPane(width, height int, withStats, withStage boo
 		plan = windowPlanLines(plan, planBudget)
 	}
 
+	// NOW summarizes the active agent or verify check in a fixed snapshot
+	// without a scrolling log. It yields to failing checks, open findings, and
+	// the plan on short terminals.
+	nowBlock := m.renderNow(width, min(remaining, nowBlockRowCap))
+	remaining -= lineCount(nowBlock)
+
 	// Cost & Stats has the lowest priority of the status sections, so it spends
-	// whatever the plan and lanes left behind. Its own renderer sheds the model,
-	// stage, and role tables in that order when the budget is tight.
+	// whatever the plan and lanes left behind. Its own renderer sheds tables
+	// cleanly when the budget is tight.
 	stats := ""
 	if withStats {
 		stats = m.renderStats(width, remaining)
@@ -252,6 +270,9 @@ func (m *dashModel) renderStatusPane(width, height int, withStats, withStage boo
 	}
 	if lanes != "" {
 		sections = append(sections, lanes)
+	}
+	if nowBlock != "" {
+		sections = append(sections, nowBlock)
 	}
 	if agents != "" {
 		sections = append(sections, agents)
@@ -357,14 +378,20 @@ func (m *dashModel) renderCompact(width int) string {
 	header := m.renderHeader(width)
 	footer := strings.TrimRight(m.renderFooter(width), "\n")
 
-	if m.logPane {
+	if m.logPane || m.statsPane {
 		blocks := []string{header}
 		if stage := m.renderStageBlock(width); stage != "" {
 			blocks = append(blocks, stage)
 		}
 		height := m.overviewBodyHeightWith(strings.Join(blocks, "\n"), footer)
-		if log := m.renderLogBody(width, height); log != "" {
-			blocks = append(blocks, log)
+		var body string
+		if m.logPane {
+			body = m.renderLogBody(width, height)
+		} else {
+			body = m.renderStats(width, height)
+		}
+		if body != "" {
+			blocks = append(blocks, body)
 		}
 		if footer != "" {
 			blocks = append(blocks, footer)
@@ -580,11 +607,180 @@ func (m *dashModel) focusBodyHeight() int {
 	return max(m.height-5, 6)
 }
 
-// renderStats draws the Cost & Stats band: run totals, the token split, and up
-// to three tables. It spends the row budget in priority order, always keeping
-// the totals and token split, then By Role, By Stage, and By Model. A section
-// that does not fit whole is dropped instead of clipped, so the band never
-// hides a total behind a partial table.
+// nowBlockRowCap bounds the NOW snapshot on the primary status pane.
+const nowBlockRowCap = 5
+
+// renderNow draws a fixed, non-scrolling snapshot of what is happening right
+// now: the active agent's current action and elapsed time, tool mix, edited
+// file count, and review state. It returns "" when idle or when rows < 2.
+func (m *dashModel) renderNow(width, rows int) string {
+	if rows < 2 || m.finished || m.stopped {
+		return ""
+	}
+	if m.stage == stageVerify {
+		return m.renderNowVerify(width, rows)
+	}
+	idx := m.focusIndex()
+	if idx < 0 || idx >= len(m.agents) {
+		return ""
+	}
+	agent := m.agents[idx]
+	if agent.state != orchestrate.AgentWorking &&
+		agent.activity.tools == 0 &&
+		agent.doing == "" &&
+		m.stage != stageReview {
+		return ""
+	}
+	subject := agentLabel(agent)
+	if model := m.agentRosterModel(agent); model != "" {
+		subject += " · " + model
+	}
+	lines := []string{activityDivider("NOW", subject, width)}
+
+	if action := m.nowActionText(agent); action != "" {
+		lines = append(lines, nowFieldLine("Action", action, width))
+	}
+	if activity := nowActivityText(agent.activity); activity != "" {
+		lines = append(lines, nowFieldLine("Activity", activity, width))
+	}
+	if touched := len(agent.activity.editedFiles); touched > 0 {
+		noun := "files"
+		if touched == 1 {
+			noun = "file"
+		}
+		lines = append(lines, nowFieldLine("Touched", fmt.Sprintf("%d %s edited", touched, noun), width))
+	}
+	if review := m.nowReviewText(); review != "" {
+		lines = append(lines, nowFieldLine("Review", review, width))
+	}
+	if len(lines) <= 1 {
+		return ""
+	}
+	if len(lines) > rows {
+		lines = lines[:rows]
+	}
+	return strings.Join(lines, "\n")
+}
+
+// renderNowVerify summarizes the active verification pass for the NOW block.
+func (m *dashModel) renderNowVerify(width, rows int) string {
+	checks := m.activeChecks()
+	lines := []string{activityDivider("NOW", "verify", width)}
+	running := ""
+	passed, failed := 0, 0
+	for _, check := range checks {
+		switch check.State {
+		case orchestrate.CheckRunning:
+			if running == "" {
+				running = check.Name
+				if timing := verifyCheckTiming(check, m.now()); timing != "" {
+					running += " (" + timing + ")"
+				}
+			}
+		case orchestrate.CheckPassed, orchestrate.CheckSkipped:
+			passed++
+		case orchestrate.CheckFailed:
+			failed++
+		}
+	}
+	if running != "" {
+		lines = append(lines, nowFieldLine("Action", "running "+running, width))
+	} else {
+		lines = append(lines, nowFieldLine("Action", "running verify checks", width))
+	}
+	if len(checks) > 0 {
+		summary := fmt.Sprintf("%d/%d checks passed", passed, len(checks))
+		if failed > 0 {
+			summary = fmt.Sprintf("%d failed · %s", failed, summary)
+		}
+		lines = append(lines, nowFieldLine("Progress", summary, width))
+	}
+	if len(lines) > rows {
+		lines = lines[:rows]
+	}
+	return strings.Join(lines, "\n")
+}
+
+// nowActionText formats the active agent's current action and how long it has
+// been running.
+func (m *dashModel) nowActionText(agent agentCard) string {
+	text := agent.activity.action
+	if text == "" {
+		text = agent.doing
+	}
+	if text == "" {
+		if agent.state == orchestrate.AgentWorking {
+			return "thinking…"
+		}
+		return ""
+	}
+	if agent.state == orchestrate.AgentWorking && !agent.activity.actionAt.IsZero() {
+		if elapsed := m.now().Sub(agent.activity.actionAt); elapsed >= time.Second {
+			text += " (" + formatPlanDuration(elapsed) + ")"
+		}
+	}
+	return text
+}
+
+// nowActivityText summarizes turn and tool counts for the active task.
+func nowActivityText(act agentActivity) string {
+	var parts []string
+	if act.turns > 0 {
+		parts = append(parts, fmt.Sprintf("turn %d", act.turns))
+	}
+	if act.tools > 0 {
+		noun := "tools"
+		if act.tools == 1 {
+			noun = "tool"
+		}
+		mix := make([]string, 0, 3)
+		if act.edits > 0 {
+			mix = append(mix, fmt.Sprintf("%d edit", act.edits))
+		}
+		if act.cmds > 0 {
+			mix = append(mix, fmt.Sprintf("%d cmd", act.cmds))
+		}
+		if act.reads > 0 {
+			mix = append(mix, fmt.Sprintf("%d read", act.reads))
+		}
+		toolText := fmt.Sprintf("%d %s", act.tools, noun)
+		if len(mix) > 0 {
+			toolText += " (" + strings.Join(mix, " · ") + ")"
+		}
+		parts = append(parts, toolText)
+	}
+	return strings.Join(parts, " · ")
+}
+
+// nowReviewText summarizes the current task's review status.
+func (m *dashModel) nowReviewText() string {
+	findings := m.reviewFindings()
+	if len(findings) > 0 {
+		if m.round > 0 {
+			return fmt.Sprintf("%s (round %d)", issueCount(len(findings)), m.round)
+		}
+		return issueCount(len(findings))
+	}
+	if m.stage == stageReview {
+		return "reviewing changes…"
+	}
+	if m.changesRequested && m.round > 1 {
+		return fmt.Sprintf("fixing feedback (round %d)", m.round)
+	}
+	return ""
+}
+
+// nowFieldLine renders one aligned label/value row inside the NOW block.
+func nowFieldLine(label, value string, width int) string {
+	prefix := "  " + subtleStyle.Render(padRight(label, 9)) + " "
+	room := max(width-lipgloss.Width(prefix), 8)
+	return prefix + fit(value, room)
+}
+
+// renderStats draws the Cost & Stats band: run totals, the token/cost
+// breakdown, and optional per-phase, per-role, per-stage, and per-model
+// tables. A section that does not fit whole is dropped instead of clipped, so
+// the band never hides a total behind a partial table.
 func (m *dashModel) renderStats(width, rows int) string {
 	if rows <= 0 || !m.hasStats() {
 		return ""
@@ -593,23 +789,36 @@ func (m *dashModel) renderStats(width, rows int) string {
 	header := activityDivider("COST & STATS", "", width)
 	totals := planLine(
 		valueStyle.Render(m.statsCost(usage)),
-		subtleStyle.Render(m.statsDuration(usage)),
+		subtleStyle.Render(m.statsClockSummary(usage)),
 		width,
 	)
-	tokens := subtleStyle.Render(fit(statsTokenLine(usage), width))
+	tokenTable := m.statsTokenTable(width)
 
-	required := []string{header, totals, tokens}
-	if len(required) > rows {
-		required = []string{totals, tokens}
-	}
-	if len(required) > rows {
-		required = []string{totals}
-	}
-	if len(required) > rows {
-		return ""
+	// When the full token breakdown table fits alongside header and totals,
+	// use it directly instead of repeating the compact one-line token summary.
+	var required []string
+	var startTables []string
+	if len(tokenTable) > 0 && 2+len(tokenTable) <= rows {
+		required = []string{header, totals}
+		startTables = tokenTable
+	} else {
+		tokens := subtleStyle.Render(fit(statsTokenLine(usage), width))
+		required = []string{header, totals, tokens}
+		if len(required) > rows {
+			required = []string{totals, tokens}
+		}
+		if len(required) > rows {
+			required = []string{totals}
+		}
+		if len(required) > rows {
+			return ""
+		}
 	}
 
 	lines := append([]string{}, required...)
+	if len(startTables) > 0 {
+		lines = append(lines, startTables...)
+	}
 	for _, table := range m.statsTables(width) {
 		if len(lines)+len(table) > rows {
 			break
@@ -642,6 +851,18 @@ func (m *dashModel) statsDuration(usage orchestrate.Usage) string {
 	return formatPlanDuration(duration)
 }
 
+// statsClockSummary labels the billed duration and, when a task is live, its
+// active elapsed time so the stats clock never looks out of sync with the HUD.
+func (m *dashModel) statsClockSummary(usage orchestrate.Usage) string {
+	billed := m.statsDuration(usage)
+	if !m.finished && !m.stopped {
+		if live, ok := m.taskElapsed(); ok && live > 0 && usage.DurationMS > 0 {
+			return fmt.Sprintf("billed %s · live %s", billed, formatPlanDuration(live))
+		}
+	}
+	return billed
+}
+
 // statsTokenLine names the token kinds and the cache hit rate on one line.
 func statsTokenLine(usage orchestrate.Usage) string {
 	hit := ""
@@ -653,10 +874,121 @@ func statsTokenLine(usage orchestrate.Usage) string {
 		formatTokens(usage.OutputTokens))
 }
 
-// statsTables builds the optional breakdown tables in shedding order: By Role,
-// then By Stage, then By Model.
+// tokenCostSplit holds per-bucket estimated token costs and cache savings.
+type tokenCostSplit struct {
+	input  float64
+	cached float64
+	output float64
+	saved  float64
+	priced bool
+}
+
+// estimateTokenCosts splits spend across fresh input, cached input, and output
+// tokens using the price catalog. When every model with tokens has a published
+// price and total spend is known, the buckets are scaled to sum to CostUSD.
+func (m *dashModel) estimateTokenCosts(usage orchestrate.Usage) tokenCostSplit {
+	prices := m.opts.Catalog.Prices()
+	if prices == nil || len(usage.Models) == 0 {
+		return tokenCostSplit{}
+	}
+	var split tokenCostSplit
+	for name, mu := range usage.Models {
+		if mu.TotalTokens() == 0 {
+			continue
+		}
+		price, ok := prices.Price("", name)
+		if !ok {
+			return tokenCostSplit{}
+		}
+		addTokenCost(&split, mu, price)
+	}
+	estTotal := split.input + split.cached + split.output
+	if estTotal <= 0 {
+		return tokenCostSplit{}
+	}
+	if usage.HasCost && usage.CostUSD > 0 {
+		scale := usage.CostUSD / estTotal
+		split.input *= scale
+		split.cached *= scale
+		split.output *= scale
+	}
+	split.priced = true
+	return split
+}
+
+func addTokenCost(split *tokenCostSplit, u orchestrate.Usage, p pricing.Price) {
+	fresh := u.FreshInput()
+	readRate := p.CacheRead
+	if readRate == 0 {
+		readRate = p.Input
+	}
+	writeRate := p.CacheWrite
+	if writeRate == 0 {
+		writeRate = p.Input
+	}
+	split.input += float64(fresh) * p.Input / 1_000_000
+	split.cached += (float64(u.CacheReadTokens)*readRate + float64(u.CacheWriteTokens)*writeRate) / 1_000_000
+	split.output += float64(u.OutputTokens) * p.Output / 1_000_000
+	if p.Input > readRate && u.CacheReadTokens > 0 {
+		split.saved += float64(u.CacheReadTokens) * (p.Input - readRate) / 1_000_000
+	}
+}
+
+// statsTokenTable breaks tokens into Input (fresh), Cached, and Output rows
+// with shares, per-bucket costs, cost bars, and estimated cache savings.
+func (m *dashModel) statsTokenTable(width int) []string {
+	usage := m.runView.Usage
+	if usage.InputTokens == 0 && usage.OutputTokens == 0 {
+		return nil
+	}
+	split := m.estimateTokenCosts(usage)
+	fresh := usage.FreshInput()
+	cached := usage.CacheReadTokens + usage.CacheWriteTokens
+	out := usage.OutputTokens
+	totalTok := max(fresh+cached+out, 1)
+
+	freshInShare := "—"
+	cachedInShare := "—"
+	if usage.InputTokens > 0 {
+		freshInShare = fmt.Sprintf("%.0f%%", float64(fresh)/float64(usage.InputTokens)*100)
+		cachedInShare = fmt.Sprintf("%.0f%%", float64(cached)/float64(usage.InputTokens)*100)
+	}
+
+	costTotal := split.input + split.cached + split.output
+	row := func(label string, count int, share string, cost float64) string {
+		left := fmt.Sprintf("  %-6s  %5s", label, formatTokens(count))
+		var right string
+		if split.priced && costTotal > 0 {
+			right = fmt.Sprintf("%4s  %6s  %s", share, formatPlanCost(cost), shareBar(cost/costTotal, costBarCells))
+		} else {
+			right = fmt.Sprintf("%4s  %s", share, shareBar(float64(count)/float64(totalTok), costBarCells))
+		}
+		return planLine(valueStyle.Render(left), subtleStyle.Render(right), width)
+	}
+
+	lines := []string{
+		subtleStyle.Render(fit("Tokens & Cost", width)),
+		row("Input", fresh, freshInShare, split.input),
+		row("Cached", cached, cachedInShare, split.cached),
+		row("Output", out, "—", split.output),
+	}
+	if rate, ok := usage.CacheHitRate(); ok {
+		summary := fmt.Sprintf("  cache hit %.0f%%", rate*100)
+		if split.priced && split.saved >= 0.005 {
+			summary += " · est. saved ~" + formatPlanCost(split.saved)
+		}
+		lines = append(lines, subtleStyle.Render(fit(summary, width)))
+	}
+	return lines
+}
+
+// statsTables builds the optional breakdown tables in shedding order: By Phase,
+// By Role, By Stage, then By Model.
 func (m *dashModel) statsTables(width int) [][]string {
-	tables := make([][]string, 0, 3)
+	tables := make([][]string, 0, 4)
+	if phases := m.statsPhaseTable(width); len(phases) > 0 {
+		tables = append(tables, phases)
+	}
 	if roles := m.statsRoleTable(width); len(roles) > 0 {
 		tables = append(tables, roles)
 	}
@@ -669,7 +1001,81 @@ func (m *dashModel) statsTables(width int) [][]string {
 	return tables
 }
 
-// statsRoleTable lists each role's active time, spend, and cost share.
+// statsPhaseTable lists timing, spend, and a relative cost bar for each phase
+// and the final gate. Long runs of unstarted phases fold into one row.
+func (m *dashModel) statsPhaseTable(width int) []string {
+	if m.runView == nil || len(m.runView.Phases) == 0 {
+		return nil
+	}
+	phases := m.runView.Phases
+	hasPhaseUsage := false
+	for _, p := range phases {
+		if !p.Usage.Empty() {
+			hasPhaseUsage = true
+			break
+		}
+	}
+	if !hasPhaseUsage {
+		return nil
+	}
+	totalCost := m.runView.Usage.CostUSD
+	if !m.runView.Usage.HasCost || totalCost <= 0 {
+		totalCost = 0
+		for _, p := range phases {
+			if p.Usage.HasCost {
+				totalCost += p.Usage.CostUSD
+			}
+		}
+	}
+	foldQueued := len(phases) > 5
+	lines := []string{subtleStyle.Render(fit("By Phase", width))}
+	for i := 0; i < len(phases); {
+		p := phases[i]
+		if foldQueued && p.State == runview.PhaseQueued && p.Usage.Empty() {
+			end := i
+			for end < len(phases) && phases[end].State == runview.PhaseQueued && phases[end].Usage.Empty() {
+				end++
+			}
+			if end-i >= 2 {
+				span := fmt.Sprintf("P%d–P%d", phases[i].Number, phases[end-1].Number)
+				right := subtleStyle.Render(fmt.Sprintf("%6s  %6s  %s", "—", "—", shareBar(0, costBarCells)))
+				lines = append(lines, planLine("  "+subtleStyle.Render(span), right, width))
+				i = end
+				continue
+			}
+		}
+		label := fmt.Sprintf("P%d", p.Number)
+		if name := phaseShortName(p); name != "" {
+			label += " " + name
+		}
+		dur := "—"
+		if p.Usage.DurationMS > 0 {
+			dur = formatPlanDuration(time.Duration(p.Usage.DurationMS) * time.Millisecond)
+		}
+		cost := "—"
+		var share float64
+		if p.Usage.HasCost {
+			cost = formatPlanCost(p.Usage.CostUSD)
+			if totalCost > 0 {
+				share = p.Usage.CostUSD / totalCost
+			}
+		}
+		right := subtleStyle.Render(fmt.Sprintf("%6s  %6s  %s", dur, cost, shareBar(share, costBarCells)))
+		nameStyle := subtleStyle
+		if p.State == runview.PhaseActive || p.State == runview.PhaseDone || !p.Usage.Empty() {
+			nameStyle = valueStyle
+		}
+		lines = append(lines, planLine("  "+nameStyle.Render(label), right, width))
+		i++
+	}
+	if m.runView.Final != nil {
+		right := subtleStyle.Render(fmt.Sprintf("%6s  %6s  %s", "—", "—", shareBar(0, costBarCells)))
+		lines = append(lines, planLine("  "+subtleStyle.Render("Final gate"), right, width))
+	}
+	return lines
+}
+
+// statsRoleTable lists each role's active time, spend, share, and cost bar.
 func (m *dashModel) statsRoleTable(width int) []string {
 	usage := m.runView.Usage
 	shares := usage.RoleShares()
@@ -692,11 +1098,13 @@ func (m *dashModel) statsRoleTable(width int) []string {
 		duration := formatPlanDuration(time.Duration(role.DurationMS) * time.Millisecond)
 		cost := "$—"
 		share := "—"
+		var costShare float64
 		if role.HasCost {
 			cost = formatPlanCost(role.CostUSD)
-			share = fmt.Sprintf("%.0f%%", shares[name].Cost*100)
+			costShare = shares[name].Cost
+			share = fmt.Sprintf("%.0f%%", costShare*100)
 		}
-		right := subtleStyle.Render(duration + "  " + cost + "  " + share)
+		right := subtleStyle.Render(duration + "  " + cost + "  " + share + "  " + shareBar(costShare, costBarCells))
 		lines = append(lines, planLine("  "+valueStyle.Render(name), right, width))
 	}
 	return lines
@@ -734,33 +1142,59 @@ func (m *dashModel) statsStageTable(width int) []string {
 	}
 	lines := []string{subtleStyle.Render(fit("By Stage", width))}
 	for _, bucket := range ledger.Buckets {
+		label := statsStageLabel(bucket.Label)
 		right := subtleStyle.Render(
 			formatPlanDuration(time.Duration(bucket.DurationMS)*time.Millisecond) +
 				fmt.Sprintf("  %.0f%%  ", bucket.Share*100) +
 				timeShareBar(bucket.Share),
 		)
-		lines = append(lines, planLine("  "+valueStyle.Render(bucket.Label), right, width))
+		lines = append(lines, planLine("  "+valueStyle.Render(label), right, width))
 	}
 	return lines
 }
 
-// statsModelTable lists each model's tokens and spend, highest spend first.
+// statsStageLabel normalizes ledger labels to match the dashboard stage bar.
+func statsStageLabel(label string) string {
+	if label == "Gate checks" {
+		return "Verify checks"
+	}
+	return label
+}
+
+// statsModelTable lists each model's tokens, spend, and cost bar, highest spend
+// first, using the catalog's human-readable name when available.
 func (m *dashModel) statsModelTable(width int) []string {
 	models := m.runView.Usage.ModelsByCost()
 	if len(models) == 0 {
 		return nil
 	}
+	totalCost := m.runView.Usage.CostUSD
 	lines := []string{subtleStyle.Render(fit("By Model", width))}
 	for _, model := range models {
 		cost := "$—"
+		var costShare float64
 		if model.Usage.HasCost {
 			cost = formatPlanCost(model.Usage.CostUSD)
+			if totalCost > 0 {
+				costShare = model.Usage.CostUSD / totalCost
+			}
 		}
-		right := subtleStyle.Render(formatTokens(model.Usage.TotalTokens()) + "  " + cost)
-		name := parseModelID(model.Model).plain()
+		right := subtleStyle.Render(
+			formatTokens(model.Usage.TotalTokens()) + "  " + cost + "  " + shareBar(costShare, costBarCells),
+		)
+		name := m.statsModelName(model.Model)
 		lines = append(lines, planLine("  "+valueStyle.Render(name), right, width))
 	}
 	return lines
+}
+
+// statsModelName resolves a usage model id to its friendly catalog name,
+// falling back to the cleaned provider/model id.
+func (m *dashModel) statsModelName(model string) string {
+	if name := m.opts.Catalog.NameFor("", model); name != "" {
+		return name
+	}
+	return parseModelID(model).plain()
 }
 
 // renderCompactStats draws the compact frame's one-line Cost & Stats summary.
@@ -780,15 +1214,22 @@ func (m *dashModel) renderCompactStats(width int) string {
 	return subtleStyle.Render(fit(strings.Join(parts, " · "), width))
 }
 
-// timeBarCells is how many cells a time-ledger share bar spans.
-const timeBarCells = 10
+// timeBarCells and costBarCells set the widths of share progress bars.
+const (
+	timeBarCells = 10
+	costBarCells = 8
+)
 
-// timeShareBar renders a bucket's share as a ten-cell bar. A share over one
-// fills the bar, so a rounded bucket never draws past its column.
+// timeShareBar renders a bucket's share as a ten-cell bar.
 func timeShareBar(share float64) string {
-	filled := int(max(share, 0)*timeBarCells + 0.5)
-	filled = min(max(filled, 0), timeBarCells)
-	return strings.Repeat("█", filled) + strings.Repeat("░", timeBarCells-filled)
+	return shareBar(share, timeBarCells)
+}
+
+// shareBar renders a 0..1 share as a fixed-cell progress bar.
+func shareBar(share float64, cells int) string {
+	filled := int(max(share, 0)*float64(cells) + 0.5)
+	filled = min(max(filled, 0), cells)
+	return strings.Repeat("█", filled) + strings.Repeat("░", cells-filled)
 }
 
 // joinPanes pads two blocks to the same height and joins them with a rule.
@@ -1077,7 +1518,7 @@ func (m *dashModel) renderPhaseRow(phase runview.Phase, current bool, width int)
 	switch {
 	case current:
 		return planLine(
-			labelStyle.Render("▸ ")+activeTextStyle.Render(title),
+			labelStyle.Render("▾ ")+activeTextStyle.Render(title),
 			subtleStyle.Render(m.phaseCluster(phase, true)),
 			width,
 		)
@@ -1562,7 +2003,7 @@ func (m *dashModel) renderFinalGate(width int) string {
 
 	parts := make([]string, 0, len(gate.Reviewers)+2)
 	for _, reviewer := range gate.Reviewers {
-		parts = append(parts, reviewer.String())
+		parts = append(parts, m.roleDisplayName(reviewer))
 	}
 	if len(parts) > 0 {
 		switch gate.ReviewersFrom {
@@ -1576,7 +2017,10 @@ func (m *dashModel) renderFinalGate(width int) string {
 		parts = append(parts, "review "+gate.Review.Verdict)
 	}
 
-	suffix := "  " + stageLabel
+	suffix := ""
+	if active || gate.Stage == orchestrate.GateStageApproved {
+		suffix = "  " + stageLabel
+	}
 	if len(parts) > 0 {
 		suffix += "  " + strings.Join(parts, " · ")
 	}
@@ -1587,7 +2031,7 @@ func (m *dashModel) renderFinalGate(width int) string {
 		return planLine(left, right, width)
 	}
 	if !active {
-		left := "▸ Final gate" + suffix
+		left := "○ Final gate" + suffix
 		right := planTrailingCluster("", taskStatusCell("○ waiting"))
 		return subtleStyle.Render(planLine(left, right, width))
 	}
@@ -1789,7 +2233,7 @@ func planCostDur(cost string, hasCost bool, dur string, hasDur bool) string {
 	if hasDur {
 		durText = dur
 	}
-	return fmt.Sprintf("%*s │ %*s", planCostWidth, costText, planDurWidth, durText)
+	return fmt.Sprintf("%*s · %*s", planCostWidth, costText, planDurWidth, durText)
 }
 
 // planTrailingCluster joins the cost/duration cell and status cell with a fixed gap.
@@ -2417,18 +2861,24 @@ func agentIndexColumn(agent agentCard, hosted bool) string {
 
 // agentRosterModel resolves an agent's model name for the roster row.
 func (m *dashModel) agentRosterModel(agent agentCard) string {
-	model := m.opts.Catalog.ModelFor(agent.role)
+	return m.roleDisplayName(agent.role)
+}
+
+// roleDisplayName resolves one role's model to a human-readable display name,
+// keeping agent rows and Final gate reviewers in one consistent format.
+func (m *dashModel) roleDisplayName(role orchestrate.Role) string {
+	model := m.opts.Catalog.ModelFor(role)
 	if model == "" {
 		switch {
-		case agent.role.Model != "":
-			model = agent.role.Model
-		case agent.role.Tier != "":
-			model = agent.role.Tier
+		case role.Model != "":
+			model = role.Model
+		case role.Tier != "":
+			model = role.Tier
 		default:
-			return RoleLabel(agent.role)
+			return RoleLabel(role)
 		}
 	}
-	if name := m.opts.Catalog.NameFor(agent.role.Harness, model); name != "" {
+	if name := m.opts.Catalog.NameFor(role.Harness, model); name != "" {
 		return name
 	}
 	return parseModelID(model).plain()
@@ -2518,13 +2968,23 @@ func (m *dashModel) renderVerifyComponent(width, roleWidth int) (string, []strin
 			passed++
 		}
 	}
+	stale := m.stage == stageWorker && !m.checksLive && m.verify == ""
+	checkDetail := ""
 	if total > 0 {
-		detail = fmt.Sprintf("%d/%d checks", passed, total)
+		prefix := ""
+		if stale {
+			prefix = "last: "
+		}
+		detail = fmt.Sprintf("%s%d/%d checks", prefix, passed, total)
 		if line := orchestrate.CheckLine(checks, m.now()); line != "" {
-			detail += " · " + line
+			checkDetail = line
 		}
 		if log := verifyLogName(checks); log != "" {
-			detail += " · " + log
+			if checkDetail != "" {
+				checkDetail += " · " + log
+			} else {
+				detail += " · " + log
+			}
 		}
 	}
 	if m.verifyFails > 0 {
@@ -2534,10 +2994,20 @@ func (m *dashModel) renderVerifyComponent(width, roleWidth int) (string, []strin
 		}
 		detail += " · " + budget
 	}
-	left := stripGutter("─ ") + padRight("verify", roleWidth) + "  " + detail
-	row := planLine(left, style.Render(m.verifyStatusText(status)), width)
-
+	right := style.Render(m.verifyStatusText(status))
+	baseLeft := stripGutter("─ ") + padRight("verify", roleWidth) + "  " + detail
 	var tail []string
+	if checkDetail != "" {
+		inline := baseLeft + " · " + checkDetail
+		if lipgloss.Width(inline)+2+lipgloss.Width(right) <= width {
+			baseLeft = inline
+		} else {
+			indent := strings.Repeat(" ", stripGutterWidth)
+			tail = append(tail, subtleStyle.Render(fit(indent+checkDetail, width)))
+		}
+	}
+	row := planLine(baseLeft, right, width)
+
 	for _, check := range checks {
 		if check.State == orchestrate.CheckFailed {
 			tail = append(tail, renderVerifyTail(check.Tail, width)...)
@@ -2754,7 +3224,7 @@ func (m *dashModel) verdictLine(agent agentCard) string {
 	if agent.index <= 0 {
 		return ""
 	}
-	findings := subtleStyle.Render(fmt.Sprintf("%d Issues", agent.issues))
+	findings := subtleStyle.Render(issueCount(agent.issues))
 	pills := m.verdictPills(agent)
 	if pills == "" {
 		return findings
@@ -3340,6 +3810,9 @@ func (m *dashModel) renderFooter(width int) string {
 		hints = append(hints, KeyHelp{Key: "ctrl+c", Action: "quit"})
 		if m.opts.HostedAgents {
 			// Herdr's native panes own attach, pinning, focus, and scrolling.
+			if m.hasStats() {
+				hints = append(hints, m.statsHint())
+			}
 			if !m.compactViewport() || m.logPane {
 				hints = append(hints, m.logHint())
 			}
@@ -3356,6 +3829,9 @@ func (m *dashModel) renderFooter(width int) string {
 				)
 			} else {
 				hints = append(hints, KeyHelp{Key: "v", Action: "focus"})
+				if m.hasStats() {
+					hints = append(hints, m.statsHint())
+				}
 				if !m.compactViewport() || m.logPane {
 					hints = append(hints, m.logHint())
 				}
@@ -3401,6 +3877,14 @@ func (m *dashModel) logHint() KeyHelp {
 		return KeyHelp{Key: "l", Action: "status"}
 	}
 	return KeyHelp{Key: "l", Action: "log"}
+}
+
+// statsHint names the Cost & Stats toggle for the footer.
+func (m *dashModel) statsHint() KeyHelp {
+	if m.statsPane {
+		return KeyHelp{Key: "s", Action: "status"}
+	}
+	return KeyHelp{Key: "s", Action: "stats"}
 }
 
 // recoveryLines draws the blocked role, question, remedy, and resume command

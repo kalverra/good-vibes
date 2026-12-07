@@ -18,6 +18,11 @@ var DashboardKeys = []KeyHelp{
 		"Swaps the primary status view for the full Event Log and back; " +
 			"ignored in Focus Mode",
 	},
+	{
+		"s",
+		"Swaps the primary status view for the full Cost & Stats breakdown and back; " +
+			"ignored in Focus Mode",
+	},
 	{"1-9", "Pins that agent to the Live Inspector and marks it `[PINNED]` without leaving Overview Mode"},
 	{"f", "Resumes auto-follow (`★ following`) and returns the pane to the newest line"},
 	{"esc", "Returns to Overview Mode, closes the Event Log, and resumes auto-follow"},

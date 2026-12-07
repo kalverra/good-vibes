@@ -215,6 +215,21 @@ type agentCard struct {
 	// throughput keeps a rolling window of output-token speeds for the roster
 	// row's sparkline.
 	throughput throughputTracker
+	// activity summarizes the agent's current-task tool calls for the NOW block.
+	activity agentActivity
+}
+
+// agentActivity tracks an agent's current-task action and tool mix without
+// retaining a scrolling log.
+type agentActivity struct {
+	action      string
+	actionAt    time.Time
+	turns       int
+	tools       int
+	edits       int
+	cmds        int
+	reads       int
+	editedFiles map[string]struct{}
 }
 
 // activityLine is one line in the activity feed. count collapses consecutive
@@ -431,9 +446,11 @@ type dashModel struct {
 	view         viewMode
 	focusedAgent int
 	autoFollow   bool
-	// logPane swaps the primary status body for the full Event Log. The status
-	// sections return when the key is pressed again or the overview resets it.
+	// logPane swaps the primary status body for the full Event Log, and
+	// statsPane swaps it for the full Cost & Stats breakdown. They are mutually
+	// exclusive; esc or returning to overview clears both.
 	logPane    bool
+	statsPane  bool
 	inspectors map[int]*agentInspector
 
 	stage     stage
@@ -631,8 +648,11 @@ func (m *dashModel) handleKey(key string) (tea.Model, tea.Cmd) {
 			return m, tea.Quit
 		case "l":
 			m.toggleLog()
+		case "s":
+			m.toggleStats()
 		case "esc":
 			m.logPane = false
+			m.statsPane = false
 		}
 		return m, nil
 	}
@@ -648,10 +668,13 @@ func (m *dashModel) handleKey(key string) (tea.Model, tea.Cmd) {
 		m.toggleView()
 	case key == "l":
 		m.toggleLog()
+	case key == "s":
+		m.toggleStats()
 	case key == "f":
 		m.resumeFollow()
 	case key == "esc":
 		m.logPane = false
+		m.statsPane = false
 		m.view = viewOverview
 		m.resumeFollow()
 	case key == "j" || key == "down":
@@ -767,6 +790,7 @@ func (m *dashModel) toggleView() {
 		return
 	}
 	m.logPane = false
+	m.statsPane = false
 	m.view = viewFocus
 }
 
@@ -777,6 +801,21 @@ func (m *dashModel) toggleLog() {
 		return
 	}
 	m.logPane = !m.logPane
+	if m.logPane {
+		m.statsPane = false
+	}
+}
+
+// toggleStats swaps the primary status body for the full Cost & Stats
+// breakdown when usage is present. Focus Mode has no room for it.
+func (m *dashModel) toggleStats() {
+	if m.view != viewOverview || !m.hasStats() {
+		return
+	}
+	m.statsPane = !m.statsPane
+	if m.statsPane {
+		m.logPane = false
+	}
 }
 
 // resumeFollow points the inspector back at the active agent and returns its

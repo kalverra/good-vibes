@@ -3295,7 +3295,7 @@ func TestDashboardShowsRatingBadges(t *testing.T) {
 	rendered := plain(model.render())
 	assert.Contains(t, rendered, "Implement  rate-limit-api  c:high r:high",
 		"the dashboard header shows the change complexity and risk badges")
-	assert.Contains(t, rendered, "▸ P1  Storage", "the active phase row names its number and title")
+	assert.Contains(t, rendered, "▾ P1  Storage", "the active phase row names its number and title")
 	assert.Contains(t, rendered, "P2  API", "queued phase rows name their number and title")
 	assert.Contains(t, rendered, "c:med r:high",
 		"queued phase rows show their complexity and risk badges")
@@ -3598,7 +3598,7 @@ func TestDashboardRendersPhasePlanWithTotals(t *testing.T) {
 	assert.Contains(t, rendered, "✓ P1  Storage")
 	assert.Contains(t, rendered, "$0.24")
 	assert.Contains(t, rendered, "10m2s")
-	assert.Contains(t, rendered, "▸ P2  API")
+	assert.Contains(t, rendered, "▾ P2  API")
 	assert.Contains(t, rendered, "Task 2/3", "the stage bar carries the task position")
 	assert.Contains(t, rendered, "Read the reader")
 	assert.Contains(t, rendered, "working")
@@ -3722,7 +3722,7 @@ func TestDashboardPlanWindowsLongRuns(t *testing.T) {
 	rendered := plain(model.render())
 	assert.Contains(t, rendered, "P1–P4")
 	assert.Contains(t, rendered, "4 phases · 48 tasks", "queued phases before the run fold into one row")
-	assert.Contains(t, rendered, "▸ P5")
+	assert.Contains(t, rendered, "▾ P5")
 	assert.Contains(t, rendered, "10. Task 5.10", "the plan shows the active task")
 	assert.Contains(t, rendered, "P6–P10")
 	assert.Contains(t, rendered, "5 phases · 60 tasks", "queued phases after the run fold into one row")
@@ -4230,7 +4230,7 @@ func TestDashboardPlanMarksPhasesFromViewState(t *testing.T) {
 	rendered := strings.Join(lines, "\n")
 	assert.Contains(t, dashboardLine(rendered, "P3  Export"), "✓",
 		"a done phase wins even when a later event names an earlier phase")
-	assert.Contains(t, dashboardLine(rendered, "P2  Store"), "▸")
+	assert.Contains(t, dashboardLine(rendered, "P2  Store"), "▾")
 	assert.NotContains(t, dashboardLine(rendered, "P2  Store"), "✓",
 		"an active phase stays open in the view's state")
 	assert.Contains(t, dashboardLine(rendered, "P1  Storage"), "✓")
@@ -4308,7 +4308,7 @@ func TestDashboardAgreesWithRunView(t *testing.T) {
 		time.Duration(view.Phases[1].Usage.DurationMS)*time.Millisecond,
 	))
 	assert.Contains(t, dashboardLine(rendered, "P1  Setup"), "✓")
-	assert.Contains(t, dashboardLine(rendered, "P2  Store"), "▸")
+	assert.Contains(t, dashboardLine(rendered, "P2  Store"), "▾")
 	phase3 := dashboardLine(rendered, "P3  API")
 	assert.Contains(t, phase3, "1 task")
 	assert.NotContains(t, phase3, "✓", "a queued phase stays untouched")
@@ -4357,7 +4357,7 @@ func TestDashboardPipelineShowsReviewerLoopback(t *testing.T) {
 	view := plain(model.render())
 	assert.Contains(t, view, "Round 2/3")
 	assert.Contains(t, view, "✗ changes · 3 issues", "the reviewer row carries the loopback")
-	assert.Contains(t, view, "[✗] 3 Issues")
+	assert.Contains(t, view, "[✗] 3 issues")
 	assert.Contains(t, view, "Review ✗", "the stage bar shows the loopback")
 	assert.Contains(t, view, "Fix ", "the stage bar moves the loop to Fix")
 	assert.Contains(t, view, "(Round 2: Fixing)", "the worker card names the fix round")
@@ -5846,7 +5846,7 @@ func TestDashboardStatsTimeBlock(t *testing.T) {
 		{label: "Worker model", duration: "6m0s", share: "38%", bar: "████░░░░░░"},
 		{label: "Worker commands", duration: "3m0s", share: "19%", bar: "██░░░░░░░░"},
 		{label: "Worker other", duration: "1m0s", share: "6%", bar: "█░░░░░░░░░"},
-		{label: "Gate checks", duration: "2m0s", share: "12%", bar: "█░░░░░░░░░"},
+		{label: "Verify checks", duration: "2m0s", share: "12%", bar: "█░░░░░░░░░"},
 		{label: "Review", duration: "2m0s", share: "12%", bar: "█░░░░░░░░░"},
 		{label: "Other", duration: "2m0s", share: "12%", bar: "█░░░░░░░░░"},
 	}
@@ -8730,18 +8730,18 @@ func TestDashboardPlanRemoves100ColumnCapAndAlignsColumns(t *testing.T) {
 	lanes140 := plain(model.renderLanes(140))
 	assert.Equal(t, 140, ansi.StringWidth(dashboardLine(lanes140, "lane 1")))
 
-	// Cost/duration │ separator aligns vertically across phases, the active
+	// Cost/duration · separator aligns vertically across phases, the active
 	// task, and the Final Gate.
-	pipeCol := func(sub string) int {
+	dotCol := func(sub string) int {
 		line := dashboardLine(plan140, sub)
-		idx := strings.Index(line, "│")
-		require.NotEqual(t, -1, idx, "expected │ in line %q", line)
+		idx := strings.LastIndex(line, " · ")
+		require.NotEqual(t, -1, idx, "expected · in line %q", line)
 		return ansi.StringWidth(line[:idx])
 	}
-	p1Col := pipeCol("P1  Foundation")
-	p2Col := pipeCol("P2  Rendering")
-	t2Col := pipeCol("2. Active task")
-	gateCol := pipeCol("Final gate")
+	p1Col := dotCol("P1  Foundation")
+	p2Col := dotCol("P2  Rendering")
+	t2Col := dotCol("2. Active task")
+	gateCol := dotCol("Final gate")
 	assert.Equal(t, p1Col, p2Col)
 	assert.Equal(t, p1Col, t2Col)
 	assert.Equal(t, p1Col, gateCol)
@@ -8826,7 +8826,8 @@ func TestDashboardFinalGateExpandsActiveStages(t *testing.T) {
 			Reviewers: []orchestrate.Role{{Harness: "opencode", Tier: "top"}},
 		}).renderFinalGate(120))
 		assert.Equal(t, 1, strings.Count(idle, "\n")+1)
-		assert.Contains(t, idle, "Final gate  (waiting)")
+		assert.Contains(t, idle, "○ Final gate")
+		assert.NotContains(t, idle, "(waiting)", "waiting is shown once in the status column")
 		assert.Contains(t, idle, "○ waiting")
 		assert.NotContains(t, idle, "└─")
 
@@ -8859,7 +8860,7 @@ func TestDashboardFinalGateExpandsActiveStages(t *testing.T) {
 		lines := strings.Split(rendered, "\n")
 		require.Len(t, lines, 2)
 		assert.Contains(t, lines[0], "▸ Final gate  (verify Round 1/3)")
-		assert.Contains(t, lines[0], "$0.15 │     18s")
+		assert.Contains(t, lines[0], "$0.15 ·     18s")
 		assert.Contains(t, lines[0], "verify")
 		assert.Contains(t, lines[1], "└─")
 		assert.Contains(t, lines[1], "worker · claude")
@@ -9545,7 +9546,7 @@ func TestDashboardSemanticColorHierarchy(t *testing.T) {
 	assert.NotContains(t, donePhaseLine, okStyle.Render("P1  Setup"))
 
 	activePhaseLine := m.renderPhaseRow(activePhase, true, 90)
-	assert.Contains(t, activePhaseLine, labelStyle.Render("▸ "))
+	assert.Contains(t, activePhaseLine, labelStyle.Render("▾ "))
 	assert.Contains(t, activePhaseLine, activeTextStyle.Render("P2  Execution"))
 
 	doneTaskLine := m.renderDoneTaskFold(activePhase, 2)
@@ -9998,7 +9999,7 @@ func TestDashboardPlanFoldsConsecutivePhasesAndTasks(t *testing.T) {
 
 	rendered := plain(model.renderPlan(120))
 	assert.Contains(t, rendered, "✓ P1–P3  (6 tasks)", "done phases fold into one row")
-	assert.Contains(t, rendered, "▸ P4  Work 4")
+	assert.Contains(t, rendered, "▾ P4  Work 4")
 	assert.Contains(t, rendered, "✓ 1–2 done", "done tasks fold into one quiet line")
 	assert.Contains(t, rendered, "3. Third task", "only the active task keeps a numbered row")
 	assert.Contains(t, rendered, "○ P5–P7", "queued phases fold into one row")
@@ -10117,7 +10118,11 @@ func TestDashboardStatsTotalsRolesStageAndModels(t *testing.T) {
 	assert.Contains(t, stats, "COST & STATS")
 	assert.Contains(t, stats, "$0.42")
 	assert.Contains(t, stats, "16m0s", "the totals carry the run's active duration")
-	assert.Contains(t, stats, "new 55k · cached 940k (94%) · out 12k")
+	assert.Contains(t, stats, "Tokens & Cost")
+	assert.Contains(t, stats, "55k")
+	assert.Contains(t, stats, "945k")
+	assert.Contains(t, stats, "12k")
+	assert.Contains(t, stats, "cache hit 94%")
 
 	assert.Contains(t, stats, "By Role")
 	role := dashboardLine(stats, "worker")
@@ -10125,6 +10130,7 @@ func TestDashboardStatsTotalsRolesStageAndModels(t *testing.T) {
 	assert.Contains(t, role, "10m0s")
 	assert.Contains(t, role, "$0.30")
 	assert.Contains(t, role, "71%", "the worker's share of spend")
+	assert.Contains(t, role, "█", "the role row carries a cost bar")
 	reviewer := dashboardLine(stats, "reviewer-1")
 	require.NotEmpty(t, reviewer)
 	assert.Contains(t, reviewer, "29%")
@@ -10135,7 +10141,7 @@ func TestDashboardStatsTotalsRolesStageAndModels(t *testing.T) {
 	assert.Contains(t, stats, "Worker model")
 	assert.Contains(t, stats, "6m0s")
 	assert.Contains(t, stats, "38%")
-	assert.Contains(t, stats, "Gate checks")
+	assert.Contains(t, stats, "Verify checks")
 	assert.Contains(t, stats, "Review")
 
 	assert.Contains(t, stats, "By Model")
@@ -10160,19 +10166,17 @@ func TestDashboardStatsShedsTablesUnderTightBudgets(t *testing.T) {
 		"a tiny budget spends its rows on the totals instead of the header")
 	assert.Contains(t, plain(model.renderStats(60, 2)), "$0.42")
 
-	roles := plain(model.renderStats(60, 6))
+	roles := plain(model.renderStats(60, 10))
+	assert.Contains(t, roles, "Tokens & Cost")
 	assert.Contains(t, roles, "By Role")
 	assert.Contains(t, roles, "reviewer-1")
 	assert.NotContains(t, roles, "By Stage", "the stage table waits for more room")
 
-	padded := plain(model.renderStats(60, 9))
-	assert.NotContains(t, padded, "By Model", "the model table sheds before the stage table")
-
-	stage := plain(model.renderStats(60, 13))
+	stage := plain(model.renderStats(60, 17))
 	assert.Contains(t, stage, "By Stage")
-	assert.NotContains(t, stage, "By Model")
+	assert.NotContains(t, stage, "By Model", "the model table sheds before the stage table")
 
-	full := plain(model.renderStats(60, 16))
+	full := plain(model.renderStats(60, 21))
 	assert.Contains(t, full, "By Stage")
 	assert.Contains(t, full, "By Model")
 }
@@ -10259,8 +10263,8 @@ func TestDashboardResponsiveHostedLayouts(t *testing.T) {
 		assert.NotContains(t, statsLine, "│", "no column divider in the medium layout")
 
 		assert.Contains(t, view, "Phase 1: Storage")
+		assert.Contains(t, view, "Tokens & Cost")
 		assert.Contains(t, view, "By Role")
-		assert.Contains(t, view, "By Model")
 		assert.NotContains(t, view, "Live Inspector")
 
 		lines := strings.Split(view, "\n")
@@ -10322,4 +10326,185 @@ func TestDashboardOverviewStatsBand(t *testing.T) {
 	for _, line := range lines {
 		assert.LessOrEqual(t, ansi.StringWidth(line), 120)
 	}
+}
+
+func TestDashboardNowBlockShowsActionActivityTouchedAndVerify(t *testing.T) {
+	t.Parallel()
+	start := time.Date(2026, 12, 7, 14, 0, 0, 0, time.UTC)
+	clock := start
+	roles := testRoles()
+	model := newDashModel(DashboardOptions{
+		Catalog:      testCatalog(),
+		Change:       "human-led-planning",
+		Profile:      "careful",
+		Roles:        roles,
+		MaxRounds:    3,
+		HostedAgents: true,
+		Now:          func() time.Time { return clock },
+	})
+	model.width = 120
+	model.height = 40
+	model.apply(orchestrate.Event{Kind: orchestrate.EventTaskStarted, Phase: 1, Task: 2, Roles: roles})
+	model.apply(orchestrate.Event{Kind: orchestrate.EventWorkerStarted, Agent: 0, AgentRole: roles.Worker})
+	model.apply(orchestrate.Event{
+		Kind:      orchestrate.EventLog,
+		Agent:     0,
+		AgentRole: roles.Worker,
+		Note:      harness.NoteAction,
+		Log:       "edit internal/docshape/sections.go",
+		At:        clock,
+	})
+	model.apply(orchestrate.Event{
+		Kind:      orchestrate.EventLog,
+		Agent:     0,
+		AgentRole: roles.Worker,
+		Note:      harness.NoteAction,
+		Log:       "read internal/docshape/template.go",
+		At:        clock,
+	})
+	model.apply(orchestrate.Event{
+		Kind:      orchestrate.EventLog,
+		Agent:     0,
+		AgentRole: roles.Worker,
+		Note:      harness.NoteAction,
+		Log:       "run go test ./internal/docshape/...",
+		At:        clock,
+	})
+	clock = clock.Add(14 * time.Second)
+
+	nowBlock := plain(model.renderNow(70, 5))
+	assert.Contains(t, nowBlock, "── NOW")
+	assert.Contains(t, nowBlock, "Action")
+	assert.Contains(t, nowBlock, "run go test ./internal/docshape/... (14s)")
+	assert.Contains(t, nowBlock, "Activity")
+	assert.Contains(t, nowBlock, "turn 1 · 3 tools (1 edit · 1 cmd · 1 read)")
+	assert.Contains(t, nowBlock, "Touched")
+	assert.Contains(t, nowBlock, "1 file edited")
+
+	// Verify stage swaps NOW to the running check and pass count.
+	model.apply(orchestrate.Event{Kind: orchestrate.EventVerifyStarted})
+	model.apply(orchestrate.Event{
+		Kind: orchestrate.EventCheck,
+		Checks: []orchestrate.CheckState{
+			{Name: "lint", State: orchestrate.CheckPassed},
+			{
+				Name:      "test",
+				State:     orchestrate.CheckRunning,
+				StartedAt: clock.Add(-5 * time.Second).Format(time.RFC3339),
+			},
+		},
+	})
+	verifyNow := plain(model.renderNow(70, 5))
+	assert.Contains(t, verifyNow, "verify")
+	assert.Contains(t, verifyNow, "running test")
+	assert.Contains(t, verifyNow, "1/2 checks passed")
+}
+
+func TestDashboardStatsTokenCostBreakdownAndCacheSavings(t *testing.T) {
+	t.Parallel()
+	prices := pricing.New(map[string]map[string]pricing.Price{
+		"anthropic": {
+			"claude-sonnet-4-5": {Input: 3.0, Output: 15.0, CacheRead: 0.30, CacheWrite: 3.75},
+		},
+	})
+	model := statsTestModel(140, 40)
+	model.opts.Catalog = model.opts.Catalog.WithPrices(prices)
+	model.runView.Usage = orchestrate.Usage{
+		DurationMS:      int64((9*time.Minute + 42*time.Second) / time.Millisecond),
+		InputTokens:     1_000_000,
+		CacheReadTokens: 900_000,
+		OutputTokens:    20_000,
+		CostUSD:         0.87,
+		HasCost:         true,
+		Models: map[string]orchestrate.Usage{
+			"anthropic/claude-sonnet-4-5": {
+				InputTokens:     1_000_000,
+				CacheReadTokens: 900_000,
+				OutputTokens:    20_000,
+				CostUSD:         0.87,
+				HasCost:         true,
+			},
+		},
+	}
+
+	stats := plain(model.renderStats(60, 40))
+	assert.Contains(t, stats, "Tokens & Cost")
+	inputLine := dashboardLine(stats, "Input")
+	cachedLine := dashboardLine(stats, "Cached")
+	outputLine := dashboardLine(stats, "Output")
+	assert.Contains(t, inputLine, "$0.30")
+	assert.Contains(t, cachedLine, "$0.27")
+	assert.Contains(t, outputLine, "$0.30")
+	assert.Contains(t, stats, "cache hit 90% · est. saved ~$2.43")
+}
+
+func TestDashboardStatsByPhaseAndCostBars(t *testing.T) {
+	t.Parallel()
+	model := statsTestModel(140, 40)
+	model.runView.Phases = []runview.Phase{
+		viewPhase(1, "Phase 1: Storage", runview.PhaseDone, viewUsage(6*time.Minute, 0.30),
+			doneTask("Table", 6*time.Minute, 0.30, true),
+		),
+		viewPhase(2, "Phase 2: API", runview.PhaseActive, viewUsage(2*time.Minute, 0.12),
+			openTask("Handler"),
+		),
+		viewPhase(3, "Phase 3: Docs", runview.PhaseQueued, orchestrate.Usage{},
+			openTask("Guide"),
+		),
+	}
+	model.runView.Final = &runview.FinalGate{}
+
+	stats := plain(model.renderStats(60, 40))
+	assert.Contains(t, stats, "By Phase")
+	p1 := dashboardLine(stats, "P1 Storage")
+	p2 := dashboardLine(stats, "P2 API")
+	assert.Contains(t, p1, "6m0s")
+	assert.Contains(t, p1, "$0.30")
+	assert.Contains(t, p1, "█")
+	assert.Contains(t, p2, "2m0s")
+	assert.Contains(t, p2, "$0.12")
+	assert.Contains(t, stats, "P3 Docs")
+	assert.Contains(t, stats, "Final gate")
+}
+
+func TestDashboardStatsToggleKeyInHostedAndCompact(t *testing.T) {
+	t.Parallel()
+	model := statsTestModel(72, 18)
+	require.True(t, model.compactViewport())
+
+	_, _ = model.handleKey("s")
+	require.True(t, model.statsPane, "s opens the full stats view")
+	view := plain(model.render())
+	assert.Contains(t, view, "COST & STATS")
+	assert.Contains(t, view, "s status", "footer flips to return to status")
+
+	_, _ = model.handleKey("l")
+	assert.True(t, model.logPane)
+	assert.False(t, model.statsPane, "opening log clears statsPane")
+
+	_, _ = model.handleKey("s")
+	assert.True(t, model.statsPane)
+	assert.False(t, model.logPane, "opening stats clears logPane")
+
+	_, _ = model.handleKey("esc")
+	assert.False(t, model.statsPane, "esc closes statsPane")
+}
+
+func TestDashboardVerifyMarksStaleChecksAndWrapsLongLine(t *testing.T) {
+	t.Parallel()
+	model := hostedTestModel(100, 30)
+	model.stage = stageWorker
+	model.verify = ""
+	model.checksLive = false
+	model.checks = []orchestrate.CheckState{
+		{Name: "gv-fix", State: orchestrate.CheckPassed},
+		{Name: "lint", State: orchestrate.CheckPassed, DurationMS: 1000},
+		{Name: "markdown", State: orchestrate.CheckPassed},
+		{Name: "test", State: orchestrate.CheckPassed, DurationMS: 111_000},
+	}
+
+	row, tail := model.renderVerifyComponent(60, 10)
+	assert.Contains(t, plain(row), "last: 4/4 checks", "stale checks from an earlier task are labeled")
+	require.NotEmpty(t, tail, "a long check list wraps onto a continuation line instead of truncating")
+	assert.Contains(t, plain(tail[0]), "test")
 }

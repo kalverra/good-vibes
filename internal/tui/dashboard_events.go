@@ -41,6 +41,7 @@ func (m *dashModel) apply(event orchestrate.Event) {
 		}
 		if !event.AgentRole.IsZero() {
 			m.setDoing(event.Agent, event.Note, event.Log)
+			m.recordAgentAction(event)
 			m.recordInspectorLog(event)
 		}
 	}
@@ -549,6 +550,9 @@ func (m *dashModel) setAgent(index int, state orchestrate.AgentState, detail str
 		case orchestrate.AgentWorking:
 			m.agents[i].started = m.now()
 			m.agents[i].doing = ""
+			m.agents[i].activity.turns++
+			m.agents[i].activity.action = ""
+			m.agents[i].activity.actionAt = time.Time{}
 			// A fresh turn seeds the throughput window so the first usage
 			// report already has a baseline.
 			m.agents[i].throughput.add(m.now(), m.agents[i].usage.OutputTokens)
@@ -578,6 +582,57 @@ func (m *dashModel) setDoing(index int, note harness.NoteKind, text string) {
 			return
 		}
 	}
+}
+
+// recordAgentAction folds one NoteAction into the agent's current-task tool
+// counts and latest action timestamp for the NOW status block.
+func (m *dashModel) recordAgentAction(event orchestrate.Event) {
+	if event.Note != harness.NoteAction {
+		return
+	}
+	text := strings.TrimSpace(event.Log)
+	if text == "" {
+		return
+	}
+	at := event.At
+	if at.IsZero() {
+		at = m.now()
+	}
+	verb, arg := splitVerb(text)
+	lowerVerb := strings.ToLower(verb)
+	for i := range m.agents {
+		if m.agents[i].index != event.Agent {
+			continue
+		}
+		act := &m.agents[i].activity
+		act.action = text
+		act.actionAt = at
+		act.tools++
+		switch lowerVerb {
+		case "edit", "write", "patch", "create", "delete", "rm", "mv", "rename", "apply":
+			act.edits++
+			if file := firstActionPath(arg); file != "" {
+				if act.editedFiles == nil {
+					act.editedFiles = make(map[string]struct{})
+				}
+				act.editedFiles[file] = struct{}{}
+			}
+		case "run", "bash", "sh", "exec", "cmd", "shell", "test":
+			act.cmds++
+		case "read", "view", "open", "grep", "rg", "search", "find", "glob", "ls", "list":
+			act.reads++
+		}
+		return
+	}
+}
+
+// firstActionPath extracts the leading path token from an edit/write argument.
+func firstActionPath(arg string) string {
+	fields := strings.Fields(arg)
+	if len(fields) == 0 {
+		return ""
+	}
+	return strings.Trim(fields[0], "`'\",:")
 }
 
 // setIssues records a reviewer's issue count.
@@ -629,6 +684,7 @@ func (m *dashModel) resetAgents() {
 		m.agents[i].started = time.Time{}
 		m.agents[i].finished = time.Time{}
 		m.agents[i].issues = 0
+		m.agents[i].activity = agentActivity{}
 	}
 }
 
