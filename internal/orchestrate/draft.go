@@ -23,21 +23,22 @@ type DraftResult struct {
 // StartChoice and the phases ahead; a resume preview makes one from a
 // ResumePlan and the phases ahead.
 type Draft struct {
-	choice             StartChoice
-	plan               *ResumePlan
-	fromResume         bool
-	maxRounds          int
-	phases             []change.Phase
-	planning           bool
-	roles              Roles
-	roster             []PhaseLineup
-	pair               *PairRecord
-	pairRating         string
-	final              *FinalLineup
-	finalWorkerEdited  bool
-	finalWorkerFromRun bool
-	finalErr           error
-	teams              int
+	choice               StartChoice
+	plan                 *ResumePlan
+	fromResume           bool
+	maxRounds            int
+	phases               []change.Phase
+	planning             bool
+	roles                Roles
+	roster               []PhaseLineup
+	pair                 *PairRecord
+	pairRating           string
+	final                *FinalLineup
+	finalWorkerEdited    bool
+	finalMaxRoundsEdited bool
+	finalWorkerFromRun   bool
+	finalErr             error
+	teams                int
 }
 
 // NewDraft builds an editable draft from a start choice and the phases ahead.
@@ -252,6 +253,44 @@ func (d *Draft) SetTeams(n int) {
 // MaxRounds returns the run's round budget.
 func (d *Draft) MaxRounds() int {
 	return d.maxRounds
+}
+
+// SetMaxRounds sets the run's round budget (at least 1). When the final gate
+// has not been given its own round budget, it tracks the run's budget.
+func (d *Draft) SetMaxRounds(n int) {
+	if n < 1 {
+		n = 1
+	}
+	prev := d.maxRounds
+	d.maxRounds = n
+	d.roles.MaxRounds = n
+	if d.final != nil && !d.finalMaxRoundsEdited && (d.final.MaxRounds < 1 || d.final.MaxRounds == prev) {
+		d.final.MaxRounds = n
+	}
+}
+
+// FinalMaxRounds returns the final gate's round budget, falling back to the
+// run's budget, or zero when the gate is off.
+func (d *Draft) FinalMaxRounds() int {
+	if d.final == nil {
+		return 0
+	}
+	if d.final.MaxRounds > 0 {
+		return d.final.MaxRounds
+	}
+	return d.maxRounds
+}
+
+// SetFinalMaxRounds sets the final gate's round budget (at least 1).
+func (d *Draft) SetFinalMaxRounds(n int) {
+	if d.final == nil {
+		return
+	}
+	if n < 1 {
+		n = 1
+	}
+	d.final.MaxRounds = n
+	d.finalMaxRoundsEdited = true
 }
 
 // Roster returns a copy of the per-phase lineups, or nil when not planning per
@@ -485,6 +524,8 @@ func (d *Draft) recomputeFinalAfterEdit(runEdit bool) {
 			final.MaxRounds = d.final.MaxRounds
 			final.WorkerSource = ""
 			final.WorkerReason = ""
+		} else if d.finalMaxRoundsEdited {
+			final.MaxRounds = d.final.MaxRounds
 		}
 	}
 	d.final = &final

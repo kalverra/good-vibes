@@ -76,7 +76,7 @@ worker = "mid"
 # verify only, with no review.
 reviewers = ["top"]
 # Attempts at one task or phase before the run stops.
-max_rounds = 2
+max_rounds = 3
 # edit or yolo. yolo skips the harness's permission checks; opt in deliberately.
 permissions = "edit"
 # task keeps reviewer sessions for one task; phase keeps them for a whole phase.
@@ -693,14 +693,14 @@ own_map = true
 # `implement.style` picks how `implement` starts. `session` opens one interactive harness. `orchestrated` starts the
 # worker and reviewer loop in a worktree. No profile is needed: the plain settings work on their own.
 #
-# The plain defaults use a `mid` worker, one `top` reviewer, two rounds, and one review after the last phase:
+# The plain defaults use a `mid` worker, one `top` reviewer, three rounds, and one review after the last phase:
 #
 # ```toml
 # [implement]
 # style = "orchestrated"
 # worker = "mid"
 # reviewers = ["top"]
-# max_rounds = 2
+# max_rounds = 3
 # review_cadence = "change"
 # ```
 #

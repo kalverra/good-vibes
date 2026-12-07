@@ -68,7 +68,7 @@ func TestLoadDefaults(t *testing.T) {
 	assert.Empty(t, got.Config.Implement.Profile)
 	assert.Equal(t, "mid", got.Config.Implement.Worker)
 	assert.Equal(t, []string{"top"}, got.Config.Implement.Reviewers)
-	assert.Equal(t, 2, got.Config.Implement.MaxRounds)
+	assert.Equal(t, 3, got.Config.Implement.MaxRounds)
 	assert.Equal(t, config.CommitCheckpoint, got.Config.Implement.Commit)
 	assert.Equal(t, "task", got.Config.Implement.ReviewerSession)
 	assert.Equal(t, config.CadenceChange, got.Config.Implement.ReviewCadence)

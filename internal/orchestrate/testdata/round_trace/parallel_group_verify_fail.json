@@ -982,7 +982,7 @@
     "phase 2 reviewer: fake:top",
     "phase 2 worker: fake:mid",
     "reviewer: fake:top",
-    "run 20261028-120000-rate-limit-api: careful on rate-limit-api (1 reviewers, max 2 rounds)",
+    "run 20261028-120000-rate-limit-api: careful on rate-limit-api (1 reviewers, max 3 rounds)",
     "task 1, round 1: First task",
     "task 2, round 1: Second task",
     "warning: no model mapped for tier \"mid\" on fake; using the harness default",

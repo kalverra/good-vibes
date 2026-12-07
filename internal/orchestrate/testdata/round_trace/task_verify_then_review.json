@@ -654,7 +654,7 @@
     "warning: no model mapped for tier \"top\" on fake; using the harness default",
     "reviewer: fake:top",
     "worktree \u003cdir\u003e/.good-vibes/worktrees/rate-limit-api on rate-limit-api from \u003csha\u003e",
-    "run 20261028-120000-rate-limit-api: careful on rate-limit-api (1 reviewers, max 2 rounds)",
+    "run 20261028-120000-rate-limit-api: careful on rate-limit-api (1 reviewers, max 3 rounds)",
     "task 1, round 1: First task",
     "verify failed: check-1",
     "task 1, round 1: First task",

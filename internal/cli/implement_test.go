@@ -570,7 +570,7 @@ func TestImplementResumePreviewFallsBackFromWorkerWithoutHarness(t *testing.T) {
 	require.NotNil(t, seen.Plan)
 	assert.Equal(t, "claude", seen.Plan.Roles.Worker.Harness,
 		"a saved worker with no harness falls back to config")
-	assert.Equal(t, 2, seen.Plan.Roles.MaxRounds, "the config budget replaces the unusable saved lineup")
+	assert.Equal(t, 3, seen.Plan.Roles.MaxRounds, "the config budget replaces the unusable saved lineup")
 }
 
 func TestImplementResumePreviewInheritsLastPhaseWorker(t *testing.T) {
@@ -995,7 +995,7 @@ func TestImplementPrintOrchestrated(t *testing.T) {
 	assert.Contains(t, out, "roster 1")
 	assert.Contains(t, out, "Phase 1: Storage · worker claude:mid; final review")
 	assert.Contains(t, out, "final gate · worker claude:mid; reviewers claude:top (from run)")
-	assert.Contains(t, out, "max rounds 2")
+	assert.Contains(t, out, "max rounds 3")
 	assert.Contains(t, out, "tasks 0/2")
 	assert.Contains(t, out, "next Phase 1: Storage: Add the rate_limits table")
 	assert.NoDirExists(t, h.path(".good-vibes", "runs"))
@@ -2770,7 +2770,7 @@ func TestImplementPrintPickedRoles(t *testing.T) {
 	assert.Contains(t, out, "worker claude@claude-opus-4-1")
 	assert.Contains(t, out, "reviewer 1 opencode@anthropic/claude-sonnet-4.5")
 	assert.Contains(t, out, "ui plain")
-	assert.Contains(t, out, "max rounds 2")
+	assert.Contains(t, out, "max rounds 3")
 }
 
 func TestImplementPrintWithoutReviewers(t *testing.T) {

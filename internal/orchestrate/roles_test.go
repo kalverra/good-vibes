@@ -34,7 +34,7 @@ func TestResolveRolesDefaults(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, orchestrate.Role{Harness: "claude", Tier: "mid"}, roles.Worker)
 	assert.Equal(t, []orchestrate.Role{{Harness: "claude", Tier: "top"}}, roles.Reviewers)
-	assert.Equal(t, 2, roles.MaxRounds)
+	assert.Equal(t, 3, roles.MaxRounds)
 	assert.Equal(t, config.CadenceChange, roles.Cadence, "the run setting is the default cadence")
 }
 

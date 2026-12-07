@@ -881,3 +881,31 @@ func TestDraftRunEditKeepsPairRatingFromPlainOrchestrated(t *testing.T) {
 	assert.Equal(t, "high", got.Pair.Rating, "history needs the rating to offer the edit again")
 	assert.Equal(t, PairSourceEdited, got.Pair.Source)
 }
+
+func TestDraftSetMaxRoundsAndFinalMaxRounds(t *testing.T) {
+	t.Parallel()
+
+	worker := Role{Harness: "claude", Model: "w"}
+	reviewer := Role{Harness: "claude", Model: "r"}
+	choice := StartChoice{
+		Style: StyleOrchestrated,
+		Roles: Roles{Worker: worker, Reviewers: []Role{reviewer}, MaxRounds: 3},
+		Final: &FinalLineup{Worker: worker, Reviewers: []Role{reviewer}, MaxRounds: 3},
+	}
+
+	d := NewDraft(choice, testDraftPhases())
+	d.SetMaxRounds(5)
+	assert.Equal(t, 5, d.MaxRounds())
+	assert.Equal(t, 5, d.FinalMaxRounds(), "final gate tracks run rounds when not separately set")
+
+	d.SetFinalMaxRounds(7)
+	assert.Equal(t, 7, d.FinalMaxRounds())
+	d.SetMaxRounds(4)
+	assert.Equal(t, 7, d.FinalMaxRounds(), "explicit final gate rounds survive run-wide round edits")
+
+	got, err := d.Result(1)
+	require.NoError(t, err)
+	assert.Equal(t, 4, got.Roles.MaxRounds)
+	require.NotNil(t, got.Final)
+	assert.Equal(t, 7, got.Final.MaxRounds)
+}

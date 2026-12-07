@@ -470,6 +470,42 @@ func (f *roleForm) changeTeams(delta int) {
 	f.errMsg = ""
 }
 
+const maxRoundsCycleLimit = 10
+
+// displayMaxRounds returns the round budget shown on the Launchpad. On the
+// final gate scope it shows the gate's budget; elsewhere it shows the run's.
+func (f *roleForm) displayMaxRounds() int {
+	if f.scope == scopeFinal && f.draft != nil && f.draft.Final() != nil {
+		return f.draft.FinalMaxRounds()
+	}
+	return f.currentMaxRounds()
+}
+
+// changeMaxRounds raises or lowers the round budget on the Launchpad. Raising
+// past maxRoundsCycleLimit wraps back to one, while lowering stops at one.
+func (f *roleForm) changeMaxRounds(delta int) {
+	if f.single() || f.draft == nil {
+		return
+	}
+	cur := max(f.displayMaxRounds(), 1)
+	next := cur + delta
+	if delta > 0 && next > maxRoundsCycleLimit {
+		next = 1
+	}
+	if next < 1 {
+		next = 1
+	}
+	if f.scope == scopeFinal && f.draft.Final() != nil {
+		f.draft.SetFinalMaxRounds(next)
+		f.syncFinalRoles()
+	} else {
+		f.draft.SetMaxRounds(next)
+		f.roles.MaxRounds = f.draft.MaxRounds()
+		f.syncFinalRoles()
+	}
+	f.errMsg = ""
+}
+
 // selectionTeams is the count a finished screen returns to the run.
 func (f *roleForm) selectionTeams() int {
 	if len(f.startChoices()) == 0 || f.single() {
@@ -760,6 +796,10 @@ func (f *roleForm) handleLaunchpadKey(key tea.KeyPressMsg) {
 		}
 	case "c":
 		f.cycleRunCadence()
+	case "m":
+		f.changeMaxRounds(1)
+	case "M", "shift+m":
+		f.changeMaxRounds(-1)
 	case "t", "+", "=", "shift+=", "equal", "plus":
 		f.changeTeams(1)
 	case "-", "shift+-", "minus":
@@ -1959,6 +1999,17 @@ func (f *roleForm) renderLaunchpadControls(width int) string {
 				width,
 			))
 		}
+		roundsNote := ""
+		if f.scope == scopeFinal {
+			roundsNote = "final gate"
+		}
+		lines = append(lines, renderOptionRow(
+			"Rounds",
+			valueStyle.Render(strconv.Itoa(f.displayMaxRounds())),
+			roundsNote,
+			"m",
+			width,
+		))
 	}
 	if f.showTeams() {
 		lines = append(lines, renderOptionRow(
@@ -2203,6 +2254,7 @@ func (f *roleForm) startHints(width int) string {
 		if f.scope != scopeFinal {
 			pairs = append(pairs, KeyHelp{Key: "c", Action: "cadence"})
 		}
+		pairs = append(pairs, KeyHelp{Key: "m", Action: "rounds"})
 	}
 	if f.showTeams() {
 		pairs = append(pairs, KeyHelp{Key: "t", Action: "teams"})
@@ -2251,7 +2303,7 @@ func (f *roleForm) renderHeader(width int) string {
 		}
 	}
 	if !f.single() {
-		if rounds := f.currentMaxRounds(); rounds > 0 {
+		if rounds := f.displayMaxRounds(); rounds > 0 {
 			meta = append(meta, fmt.Sprintf("max %d rounds", rounds))
 		}
 	}

@@ -84,7 +84,7 @@ environment names, and profile rules.
 | `implement.profile` | `""` | Profile names a saved set of run settings from [implement.profiles]. Empty uses the plain defaults below. |
 | `implement.worker` | `mid` | Worker role: harness, harness:tier, harness@model, or a bare tier on default_harness. |
 | `implement.reviewers` | `["top"]` | Reviewer roles. A bare tier uses the worker's harness. An empty list means verify only, with no review. |
-| `implement.max_rounds` | `2` | Attempts at one task or phase before the run stops. |
+| `implement.max_rounds` | `3` | Attempts at one task or phase before the run stops. |
 | `implement.permissions` | `edit` | edit or yolo. yolo skips the harness's permission checks; opt in deliberately. |
 | `implement.reviewer_session` | `task` | task keeps reviewer sessions for one task; phase keeps them for a whole phase. |
 | `implement.review_cadence` | `change` | change reviews once after the last phase against the whole change diff; phase reviews at each phase boundary; task reviews after every task. |
@@ -266,14 +266,14 @@ keep them read-only and fast, because no sandbox or changed-file guard applies.
 `implement.style` picks how `implement` starts. `session` opens one interactive harness. `orchestrated` starts the
 worker and reviewer loop in a worktree. No profile is needed: the plain settings work on their own.
 
-The plain defaults use a `mid` worker, one `top` reviewer, two rounds, and one review after the last phase:
+The plain defaults use a `mid` worker, one `top` reviewer, three rounds, and one review after the last phase:
 
 ```toml
 [implement]
 style = "orchestrated"
 worker = "mid"
 reviewers = ["top"]
-max_rounds = 2
+max_rounds = 3
 review_cadence = "change"
 ```
 

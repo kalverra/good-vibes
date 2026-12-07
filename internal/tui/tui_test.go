@@ -8826,3 +8826,67 @@ func TestRoleFormApplyCatalogSyncsDraftAndPreservesProfile(t *testing.T) {
 	assert.Equal(t, orchestrate.Role{Harness: "codex"}, sel.Roster[0].Worker)
 	assert.Equal(t, "fast", sel.Roster[0].Profile, "background discovery keeps prefilled phase profile")
 }
+
+func TestRoleFormLaunchpadEditsMaxRoundsOnImplement(t *testing.T) {
+	t.Parallel()
+	start := groupedStart(1)
+	form := newRoleForm(formOptions{
+		catalog: testCatalog(),
+		change:  "rate-limit-api",
+		start:   start,
+		brief:   groupedBrief(),
+	})
+	view := plain(form.View(120))
+	assert.Contains(t, view, "Rounds")
+	assert.Contains(t, view, "m rounds")
+
+	model := &pickerModel{form: form, width: 120}
+	model.Update(press('m', "m"))
+	model.Update(press('m', "m"))
+	model.Update(press('M', "M"))
+	assert.Contains(t, plain(form.View(120)), "max 4 rounds")
+
+	model.Update(press('s', "s"))
+	require.NotNil(t, model.result)
+	assert.Equal(t, 4, model.result.Roles.MaxRounds)
+}
+
+func TestRoleFormLaunchpadEditsMaxRoundsOnResume(t *testing.T) {
+	t.Parallel()
+	start := &orchestrate.StartPlan{Choices: groupedStart(1).Choices[2:]}
+	roles := testRoles()
+	roles.MaxRounds = 3
+	final := &orchestrate.FinalLineup{
+		Worker:    roles.Worker,
+		Reviewers: roles.Reviewers,
+		MaxRounds: 3,
+	}
+	plan := &orchestrate.ResumePlan{
+		RunID: "run-1",
+		Roles: roles,
+		Final: final,
+		Teams: 1,
+	}
+	form := newRoleForm(formOptions{
+		catalog: testCatalog(),
+		change:  "rate-limit-api",
+		mode:    "orchestrated",
+		start:   start,
+		brief:   groupedBrief(),
+		resume:  &ResumeInfo{ID: "run-1", Stage: StageFinalGate},
+		plan:    plan,
+	})
+	assert.Equal(t, scopeFinal, form.scope)
+	view := plain(form.View(120))
+	assert.Contains(t, view, "Rounds")
+	assert.Contains(t, view, "final gate")
+
+	model := &pickerModel{form: form, width: 120}
+	model.Update(press('m', "m"))
+	model.Update(press('m', "m"))
+	model.Update(press('s', "s"))
+	require.NotNil(t, model.result)
+	require.NotNil(t, model.result.Plan)
+	require.NotNil(t, model.result.Plan.Final)
+	assert.Equal(t, 5, model.result.Plan.Final.MaxRounds, "resuming at the final gate updates its round budget")
+}

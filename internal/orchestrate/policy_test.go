@@ -13,8 +13,8 @@ import (
 // config.
 func configPolicy() orchestrate.Policy {
 	return orchestrate.Policy{
-		MaxRounds:          2,
-		FinalMaxRounds:     2,
+		MaxRounds:          3,
+		FinalMaxRounds:     3,
 		MaxVerifyFails:     5,
 		Cadence:            config.CadenceChange,
 		ReviewerSession:    "task",
@@ -249,8 +249,8 @@ func TestPolicyForRoundBudgets(t *testing.T) {
 	}{
 		{
 			name:      "no run uses config",
-			want:      2,
-			wantFinal: 2,
+			want:      3,
+			wantFinal: 3,
 		},
 		{
 			name:      "saved roles budget wins",
