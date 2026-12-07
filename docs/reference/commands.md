@@ -661,17 +661,19 @@ findings to the close-out's follow-ups and approves the gate without another rev
 optional `--run <id>`. The stop reason names the same command, and the Herdr panel offers **Accept findings** beside
 **Resume**.
 
-The live dashboard opens in Overview Mode with a two-column layout: the left pane holds the execution plan, the `AGENTS`
-strip (one line per worker and reviewer, then a verify row with failure tails and a gate row), and the Event Log; the
-right pane gives the Live Inspector the full body height. Tool labels stay muted so failures and passes stand out. Focus
-Mode collapses the plan into a Pipeline Minimap and widens the Live Inspector to 70% with full verdict breakdowns. The
-inspector follows the working agent until you pin one. The footer lists keys as plain muted hints.
+The live dashboard opens in Overview Mode with a two-column layout: the left pane holds the execution plan, the
+`COMPONENTS` table (one line per worker and reviewer, then a verify row with failure tails), any open `REVIEW ISSUES`,
+and the Event Log; the right pane gives the Live Inspector the full body height. Tool labels stay muted so failures and
+passes stand out. Focus Mode collapses the plan into a Pipeline Minimap and widens the Live Inspector to 70% with full
+verdict breakdowns. The inspector follows the working agent until you pin one. The footer lists keys as plain muted
+hints.
 
 Inside the Herdr desktop app with `implement.runner = "herdr"`, the live dashboard is status-only instead. Native agent
-panes carry the live output, so the dashboard gives its whole width to run status: the plan, active lanes, the `AGENTS`
-strip (agent rows, a verify row with failure tails while a check runs or fails, and a gate row), and the Event Log or
-Usage. It never draws a Live Inspector, Focus Mode minimap, pin star, or numeric hotkey. A headless run, including one
-inside the desktop app, and a Herdr run in the multiplexer keep the two-column layout and the inspector.
+panes carry the live output, so the dashboard gives its whole width to run status: the plan, active lanes, the
+`COMPONENTS` table (agent rows, then a verify row with failure tails while a check runs or fails), any open
+`REVIEW ISSUES`, and the Event Log or Usage. It never draws a Live Inspector, Focus Mode minimap, pin star, or numeric
+hotkey. A headless run, including one inside the desktop app, and a Herdr run in the multiplexer keep the two-column
+layout and the inspector.
 
 In the hosted dashboard only `u`, `q`, and `ctrl+c` do anything; the other keys neither change the view nor print an
 attach error, because Herdr owns native agent navigation. `u` still swaps Event Log and Usage and hides on a compact
@@ -681,9 +683,10 @@ live hold's footer shows its heading and next step instead of a resume command, 
 stopped wording. See [Run state](run-state.md#holding-in-place).
 
 Below 80 columns or 20 lines the dashboard drops the side-by-side splits and stacks its sections in a single column so
-nothing clips. Outside hosted mode that column is the plan, the compact `AGENTS` strip, Event Log, and Live Inspector.
-The hosted column is the compact plan, lanes, the same `AGENTS` strip, and an activity-only drawer. The `u` key and its
-footer hint are hidden in either compact layout, and Focus Mode has no usage pane either.
+nothing clips. Outside hosted mode that column is the plan, the compact `COMPONENTS` table, the top `REVIEW ISSUES`,
+Event Log, and Live Inspector. The hosted column is the compact plan, lanes, the same `COMPONENTS` table, top review
+issues, and an activity-only drawer. The `u` key and its footer hint are hidden in either compact layout, and Focus Mode
+has no usage pane either.
 
 `implement.runner` chooses where turns run: headless child processes, or interactive agents in Herdr panes. In the
 desktop app the agents share the run terminal's own tab in placeholder slot panes, and the dashboard beside them is

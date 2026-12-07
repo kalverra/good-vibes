@@ -250,13 +250,14 @@ func dashboardRow(view string, match func(string) bool) string {
 	return ""
 }
 
-// verifyStripRow returns the AGENTS strip's verify row, matched on its role word
+// verifyStripRow returns the COMPONENTS strip's verify row, matched on its role word
 // so the test does not depend on the gutter's spacing.
 func verifyStripRow(view string) string {
 	return dashboardRow(plain(view), func(line string) bool { return stripRowHasRole(line, "verify") })
 }
 
-// gateStripRow returns the AGENTS strip's gate row.
+// gateStripRow returns the components table's old gate row. It is kept only so
+// the removal test can assert the duplicate row is gone.
 func gateStripRow(view string) string {
 	return dashboardRow(plain(view), func(line string) bool { return stripRowHasRole(line, "gate") })
 }
@@ -3251,7 +3252,7 @@ func TestDashboardRendersRunningAgents(t *testing.T) {
 	assert.Contains(t, view, "rate-limit-api")
 	assert.Contains(t, view, "Storage")
 	assert.Contains(t, view, "Add the rate_limits table")
-	assert.Contains(t, view, "AGENTS")
+	assert.Contains(t, view, "COMPONENTS")
 	assert.Contains(t, view, "worker")
 	assert.Contains(t, view, "sonnet")
 	assert.Contains(t, view, "reviewer 1")
@@ -4349,7 +4350,7 @@ func TestDashboardPipelineShowsReviewerLoopback(t *testing.T) {
 
 	view := plain(model.render())
 	assert.Contains(t, view, "Round 2/3")
-	assert.Contains(t, view, "↺ changes requested")
+	assert.Contains(t, view, "✗ changes · 3 issues", "the reviewer row carries the loopback")
 	assert.Contains(t, view, "[✗] 3 Issues")
 	assert.Contains(t, view, "Review ✗", "the stage bar shows the loopback")
 	assert.Contains(t, view, "Fix ", "the stage bar moves the loop to Fix")
@@ -4612,12 +4613,12 @@ func TestDashboardCompactViewportFallsBackToSingleColumn(t *testing.T) {
 	for line := range strings.SplitSeq(view, "\n") {
 		assert.LessOrEqual(t, ansi.StringWidth(line), 70, "no line may run past the terminal")
 	}
-	assert.Contains(t, view, "AGENTS", "the compact roster keeps the strip header")
+	assert.Contains(t, view, "COMPONENTS", "the compact components table keeps its header")
 	assert.NotEmpty(t, dashboardRow(view, func(line string) bool {
 		return strings.Contains(line, " worker ")
-	}), "the compact strip lists each agent")
-	assert.NotEmpty(t, verifyStripRow(view), "the compact strip keeps the verify row")
-	assert.NotEmpty(t, gateStripRow(view), "the compact strip keeps the consensus row")
+	}), "the compact table lists each agent")
+	assert.NotEmpty(t, verifyStripRow(view), "the compact table keeps the verify row")
+	assert.Empty(t, gateStripRow(view), "the duplicate gate row is gone")
 	assert.NotContains(t, view, "╭", "the compact layout drops the boxed card row")
 	assert.Contains(t, view, "Phase 1: Storage")
 	assert.Contains(t, view, "task 1")
@@ -4803,9 +4804,9 @@ func TestDashboardHostedStatusOnlyLayouts(t *testing.T) {
 			assert.Contains(t, view, "Event Log")
 			assert.NotEmpty(t, dashboardRow(view, func(line string) bool {
 				return strings.Contains(line, " worker ")
-			}), "the hosted strip keeps the worker row")
-			assert.NotEmpty(t, verifyStripRow(view), "the hosted strip keeps the verify row")
-			assert.NotEmpty(t, gateStripRow(view), "the hosted strip keeps the consensus row")
+			}), "the hosted table keeps the worker row")
+			assert.NotEmpty(t, verifyStripRow(view), "the hosted table keeps the verify row")
+			assert.Empty(t, gateStripRow(view), "the duplicate gate row is gone")
 			assert.NotContains(t, view, "★", "hosted strips drop pin stars")
 			assert.NotContains(t, view, "[1] worker", "hosted strips drop numeric hotkeys")
 			if size.compact {
@@ -4894,18 +4895,16 @@ func TestDashboardHostedInlineVerification(t *testing.T) {
 				}
 				return -1
 			}
-			agents := lineIndex(func(line string) bool { return strings.Contains(line, "── AGENTS") })
+			components := lineIndex(func(line string) bool { return strings.Contains(line, "── COMPONENTS") })
 			verify := lineIndex(func(line string) bool { return stripRowHasRole(line, "verify") })
-			gate := lineIndex(func(line string) bool { return stripRowHasRole(line, "gate") })
 			eventLog := lineIndex(func(line string) bool { return strings.Contains(line, "── Event Log") })
-			require.NotEqual(t, -1, agents, "the AGENTS header anchors the strip")
-			require.NotEqual(t, -1, verify, "the verify row anchors the strip")
-			require.NotEqual(t, -1, gate, "the gate row anchors the strip")
+			require.NotEqual(t, -1, components, "the COMPONENTS header anchors the table")
+			require.NotEqual(t, -1, verify, "the verify row anchors the table")
 			require.NotEqual(t, -1, eventLog)
 			assert.Contains(t, lines[verify], "fail", "the verify row carries the failure status")
-			assert.Less(t, agents, verify, "the AGENTS header sits above the verify row")
-			assert.Less(t, verify, gate, "the verify row sits above the consensus row")
-			assert.Less(t, gate, eventLog, "verification detail sits above the Event Log")
+			assert.Less(t, components, verify, "the COMPONENTS header sits above the verify row")
+			assert.Less(t, verify, eventLog, "verification detail sits above the Event Log")
+			assert.Empty(t, gateStripRow(view), "the duplicate gate row is gone")
 		})
 	}
 }
@@ -4943,7 +4942,7 @@ func TestDashboardVerifyFailureSurvivesTightRowBudget(t *testing.T) {
 			require.NotEmpty(t, verify, "the verify row survives a tight budget")
 			assert.Contains(t, verify, "fail", "the verify row carries the failure status")
 			assert.Contains(t, view, "--- FAIL: TestGate", "the first failure tail line survives")
-			assert.NotEmpty(t, gateStripRow(view), "the gate row survives a tight budget")
+			assert.Empty(t, gateStripRow(view), "the duplicate gate row is gone")
 		})
 	}
 }
@@ -4970,7 +4969,7 @@ func TestVerifyLogNamePrefersFailedCheck(t *testing.T) {
 	model := compactTestModel(140, 30)
 	model.apply(orchestrate.Event{Kind: orchestrate.EventVerifyStarted})
 	model.apply(orchestrate.Event{Kind: orchestrate.EventCheck, Checks: checks})
-	strip := plain(model.renderCompactAgents(140, -1))
+	strip := plain(model.renderCompactComponents(140, -1))
 	assert.Contains(t, strip, "test.log", "the verify row points at the failing check's log")
 	assert.NotContains(t, strip, "lint.log", "the verify row does not point at a passing check's log")
 }
@@ -5003,32 +5002,30 @@ func TestDashboardAgentStripRespectsRowBudget(t *testing.T) {
 	})
 
 	for _, limit := range []int{1, 2, 3, 4, 5} {
-		strip := plain(model.renderCompactAgents(140, limit))
+		strip := plain(model.renderCompactComponents(140, limit))
 		lines := strings.Split(strip, "\n")
 		assert.LessOrEqual(t, len(lines), limit, "limit %d must cap the strip", limit)
+		assert.NotEmpty(t, verifyStripRow(strip), "limit %d keeps verify", limit)
+		assert.Empty(t, gateStripRow(strip), "limit %d drops the duplicate gate row", limit)
 		if limit >= 2 {
-			assert.NotEmpty(t, verifyStripRow(strip), "limit %d keeps verify", limit)
-			assert.NotEmpty(t, gateStripRow(strip), "limit %d keeps the gate", limit)
-		}
-		if limit >= 3 {
 			assert.Contains(t, strip, "--- FAIL: TestGate", "limit %d keeps the failure tail", limit)
 		}
-		if limit <= 3 {
-			assert.NotContains(t, strip, "AGENTS", "limit %d drops the header before the tail", limit)
+		if limit <= 2 {
+			assert.NotContains(t, strip, "COMPONENTS", "limit %d drops the header before the tail", limit)
+		}
+		if limit >= 3 {
+			assert.Contains(t, strip, "COMPONENTS", "limit %d keeps the header", limit)
 		}
 		if limit >= 4 {
-			assert.Contains(t, strip, "AGENTS", "limit %d keeps the header", limit)
-		}
-		if limit == 5 {
-			assert.Contains(t, strip, "+4 more", "a tight budget folds the hidden agent rows")
+			assert.Contains(t, strip, "more", "a tight budget folds the hidden agent rows")
 		}
 	}
 
-	full := plain(model.renderCompactAgents(140, -1))
-	assert.Contains(t, full, "worker", "the unlimited strip keeps every agent")
+	full := plain(model.renderCompactComponents(140, -1))
+	assert.Contains(t, full, "worker", "the unlimited table keeps every agent")
 	assert.Contains(t, full, "reviewer")
 	assert.NotEmpty(t, verifyStripRow(full))
-	assert.NotEmpty(t, gateStripRow(full))
+	assert.Empty(t, gateStripRow(full))
 }
 
 func TestDashboardHostedKeysIgnoreInspectorControls(t *testing.T) {
@@ -5079,9 +5076,9 @@ func TestDashboardHostedKeysIgnoreInspectorControls(t *testing.T) {
 func TestDashboardHostedStripDropsInspectorDecoration(t *testing.T) {
 	t.Parallel()
 	model := hostedTestModel(140, 40)
-	worker := plain(model.renderAgents(96))
+	worker := plain(model.renderComponents(96))
 	assert.Contains(t, worker, "worker")
-	assert.Contains(t, worker, "AGENTS")
+	assert.Contains(t, worker, "COMPONENTS")
 	assert.NotContains(t, worker, "[1]")
 	assert.NotContains(t, worker, "★")
 
@@ -5238,7 +5235,7 @@ func TestDashboardKeyboardSwitchesViewsAndPinsInspector(t *testing.T) {
 	assert.Equal(t, 1, model.focusedAgent)
 	view := plain(model.render())
 	assert.Contains(t, view, "[PINNED]")
-	assert.Contains(t, plain(model.renderAgents(140)), "★",
+	assert.Contains(t, plain(model.renderComponents(140)), "★",
 		"the focused agent's roster row carries the pin badge")
 
 	model.Update(press('f', "f"))
@@ -5433,80 +5430,6 @@ func TestDashboardInspectorScrollsWithKeys(t *testing.T) {
 	assert.Equal(t, 0, model.inspector(0).scrollOffset, "scrolling stops at the live tail")
 }
 
-func TestDashboardGateConsensusStates(t *testing.T) {
-	t.Parallel()
-	roles := testRoles()
-	roles.Reviewers = []orchestrate.Role{
-		{Harness: "claude", Tier: "top"},
-		{Harness: "claude", Tier: "mid"},
-	}
-	newModel := func() *dashModel {
-		return newDashModel(DashboardOptions{
-			Catalog:   testCatalog(),
-			Change:    "rate-limit-api",
-			Profile:   "careful",
-			Roles:     roles,
-			MaxRounds: 3,
-			Now:       time.Now,
-		})
-	}
-
-	tests := []struct {
-		name    string
-		prepare func(*dashModel)
-		want    []string
-	}{
-		{
-			name:    "waiting",
-			prepare: func(model *dashModel) { model.stage = stageWorker },
-			want:    []string{"○ waiting", "0/2 approved"},
-		},
-		{
-			name: "reviewing",
-			prepare: func(model *dashModel) {
-				model.stage = stageReview
-				model.agents[1].state = orchestrate.AgentPassed
-				model.agents[2].state = orchestrate.AgentWorking
-			},
-			want: []string{"⏳ 1/2 Reviewing"},
-		},
-		{
-			name: "approved",
-			prepare: func(model *dashModel) {
-				model.stage = stageApproved
-				model.agents[1].state = orchestrate.AgentPassed
-				model.agents[2].state = orchestrate.AgentPassed
-			},
-			want: []string{"✓ 2/2 approved"},
-		},
-		{
-			name: "changes requested",
-			prepare: func(model *dashModel) {
-				model.stage = stageReview
-				model.changesRequested = true
-				model.agents[1].state = orchestrate.AgentFailed
-				model.agents[1].issues = 2
-				model.agents[2].state = orchestrate.AgentPassed
-			},
-			want: []string{"↺ changes requested", "2 issues"},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			model := newModel()
-			tt.prepare(model)
-
-			view := plain(model.renderGateStrip(44, 6))
-			assert.Contains(t, view, "gate")
-			for _, want := range tt.want {
-				assert.Contains(t, view, want)
-			}
-		})
-	}
-}
-
 func TestDashboardRosterStripShowsSparklineAndVerdicts(t *testing.T) {
 	t.Parallel()
 	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
@@ -5560,7 +5483,7 @@ func TestDashboardRosterStripShowsSparklineAndVerdicts(t *testing.T) {
 		Issues:    3,
 	})
 
-	strip := plain(model.renderAgents(140))
+	strip := plain(model.renderComponents(140))
 	var workerRow string
 	var reviewerRows []string
 	for line := range strings.SplitSeq(strip, "\n") {
@@ -5628,13 +5551,14 @@ func TestDashboardRosterStripShowsHotkeys(t *testing.T) {
 		HasCost:      true,
 	}
 
-	roster := plain(model.renderAgents(160))
+	roster := plain(model.renderComponents(160))
 	assert.Contains(t, roster, "1  worker", "the worker keeps its hotkey column")
 	assert.Contains(t, roster, "2  reviewer 1", "the reviewer keeps its hotkey column")
 	assert.Contains(t, roster, "reviewer 1")
-	assert.Contains(t, roster, "gate", "the strip keeps the consensus row")
+	assert.NotContains(t, roster, "gate", "the duplicate consensus row is gone")
+	assert.Contains(t, roster, "verify", "the components table ends with the verify row")
 	lines := strings.Split(roster, "\n")
-	assert.GreaterOrEqual(t, len(lines), 4, "the strip has a header, agents, and gate rows")
+	assert.GreaterOrEqual(t, len(lines), 4, "the table has a header, agents, and verify rows")
 }
 
 func TestDashboardAccumulatesUsagePerAgent(t *testing.T) {
@@ -8559,7 +8483,7 @@ func TestActiveChecksLiveRerunOverridesStaleFinalChecks(t *testing.T) {
 	// Starting a verify re-run clears stale checks in both strip and list views.
 	model.apply(orchestrate.Event{Kind: orchestrate.EventVerifyStarted})
 	assert.Empty(t, model.activeChecks())
-	assert.Contains(t, plain(model.renderAgents(80)), "no checks yet")
+	assert.Contains(t, plain(model.renderComponents(80)), "no checks yet")
 	listBeforeChecks := plain(strings.Join(model.verifyGateBlock(80), "\n"))
 	assert.Contains(t, listBeforeChecks, "● running")
 	assert.NotContains(t, listBeforeChecks, "verify-resync-a3.log")
@@ -8581,7 +8505,7 @@ func TestActiveChecksLiveRerunOverridesStaleFinalChecks(t *testing.T) {
 	feedDashboardView(model, staleView)
 	assert.Equal(t, liveChecks, model.activeChecks())
 
-	strip := plain(model.renderAgents(80))
+	strip := plain(model.renderComponents(80))
 	assert.Contains(t, strip, "running")
 	assert.Contains(t, strip, "gv-fix ● 2s")
 	assert.Contains(t, strip, "race ○")
@@ -8827,7 +8751,7 @@ func TestDashboardUnifiesCostPrecisionAcrossHeaderPlanAndRoster(t *testing.T) {
 
 	header := plain(model.renderHeader(120))
 	plan := plain(model.renderPlan(120))
-	roster := plain(model.renderAgents(120))
+	roster := plain(model.renderComponents(120))
 
 	assert.Contains(t, header, "$0.79")
 	assert.Contains(t, plan, "$0.79")
@@ -8965,7 +8889,7 @@ func TestDashboardVerifyStripStatesAndCheckRows(t *testing.T) {
 	t.Run("waiting with no checks", func(t *testing.T) {
 		t.Parallel()
 		m := newModel()
-		strip := plain(m.renderAgents(80))
+		strip := plain(m.renderComponents(80))
 		assert.Contains(t, strip, "verify")
 		assert.Contains(t, strip, "○ waiting")
 		assert.Contains(t, strip, "no checks yet")
@@ -8982,7 +8906,7 @@ func TestDashboardVerifyStripStatesAndCheckRows(t *testing.T) {
 			{Name: "vet", State: orchestrate.CheckPassed, Reused: true},
 			{Name: "build", State: orchestrate.CheckSkipped},
 		}
-		strip := plain(m.renderAgents(100))
+		strip := plain(m.renderComponents(100))
 		assert.Contains(t, strip, "running")
 		assert.Contains(t, strip, "3/4 checks")
 		assert.Contains(t, strip, "lint ✓ 1s")
@@ -9001,7 +8925,7 @@ func TestDashboardVerifyStripStatesAndCheckRows(t *testing.T) {
 			{Name: "vet", State: orchestrate.CheckPassed, Reused: true},
 			{Name: "test", State: orchestrate.CheckPassed, DurationMS: 4000},
 		}
-		strip := plain(m.renderAgents(100))
+		strip := plain(m.renderComponents(100))
 		assert.Contains(t, strip, "pass")
 		assert.Contains(t, strip, "3/3 checks")
 		assert.Contains(t, strip, "lint ✓ 1s")
@@ -9018,7 +8942,7 @@ func TestDashboardVerifyStripStatesAndCheckRows(t *testing.T) {
 		m.checks = []orchestrate.CheckState{
 			{Name: "test", State: orchestrate.CheckFailed, DurationMS: 2000, Tail: "--- FAIL: TestGate"},
 		}
-		strip := plain(m.renderAgents(100))
+		strip := plain(m.renderComponents(100))
 		assert.Contains(t, strip, "fail")
 		assert.Contains(t, strip, "0/1 checks")
 		assert.Contains(t, strip, "fails 2/3")
@@ -9044,7 +8968,7 @@ func TestDashboardRosterStripCarriesWorkerContext(t *testing.T) {
 	m.agents[0].detail = "implementing handler"
 	m.agents[0].doing = "editing internal/api/rate.go"
 
-	roster := plain(m.renderAgents(220))
+	roster := plain(m.renderComponents(220))
 	assert.Contains(t, roster, "Step: editing internal/api/rate.go")
 	assert.Contains(t, roster, "P2 T3 · round 1/3")
 
@@ -9052,7 +8976,7 @@ func TestDashboardRosterStripCarriesWorkerContext(t *testing.T) {
 	m.round = 2
 	m.changesRequested = true
 	m.agents[0].doing = ""
-	roster = plain(m.renderAgents(220))
+	roster = plain(m.renderComponents(220))
 	assert.Contains(t, roster, "implementing handler")
 	assert.Contains(t, roster, "P2 T3 · round 2/3 (fixing)")
 
@@ -9064,7 +8988,7 @@ func TestDashboardRosterStripCarriesWorkerContext(t *testing.T) {
 			MaxRounds: 2,
 		},
 	}
-	roster = plain(m.renderAgents(220))
+	roster = plain(m.renderComponents(220))
 	assert.Contains(t, roster, "Final gate · verify · round 1/2")
 }
 
@@ -9089,25 +9013,25 @@ func TestDashboardRosterStripResponsiveWidths(t *testing.T) {
 
 	t.Run("narrow width keeps one row per agent", func(t *testing.T) {
 		t.Parallel()
-		strip := m.renderAgents(40)
+		strip := m.renderComponents(40)
 		assertWidthFits(t, strip, 40)
 		out := plain(strip)
-		assert.Contains(t, out, "AGENTS")
+		assert.Contains(t, out, "COMPONENTS")
 		assert.Contains(t, out, "worker")
 		assert.Contains(t, out, "reviewer 1")
 		assert.Contains(t, out, "verify")
-		assert.Contains(t, out, "gate")
-		// Header, two agents, verify, and gate stay on their own rows.
-		assert.Len(t, strings.Split(out, "\n"), 5)
+		assert.NotContains(t, out, "gate")
+		// Header, two agents, and verify stay on their own rows.
+		assert.Len(t, strings.Split(out, "\n"), 4)
 	})
 
 	t.Run("medium and wide widths align the same rows", func(t *testing.T) {
 		t.Parallel()
 		for _, w := range []int{80, 140} {
-			strip := m.renderAgents(w)
+			strip := m.renderComponents(w)
 			assertWidthFits(t, strip, w)
 			out := plain(strip)
-			assert.Len(t, strings.Split(out, "\n"), 5, "width %d keeps one row per agent", w)
+			assert.Len(t, strings.Split(out, "\n"), 4, "width %d keeps one row per agent", w)
 			worker := dashboardLine(out, "worker")
 			reviewer := dashboardLine(out, "reviewer 1")
 			require.NotEmpty(t, worker)
@@ -9129,12 +9053,226 @@ func TestDashboardRosterStripResponsiveWidths(t *testing.T) {
 			MaxRounds: 3,
 			Now:       time.Now,
 		})
-		strip := m5.renderAgents(140)
+		strip := m5.renderComponents(140)
 		assertWidthFits(t, strip, 140)
 		out := plain(strip)
-		assert.Len(t, strings.Split(out, "\n"), 6, "header, three agents, verify, and gate")
-		assert.Contains(t, out, "gate")
+		assert.Len(t, strings.Split(out, "\n"), 5, "header, three agents, and verify")
+		assert.NotContains(t, out, "gate")
 	})
+}
+
+func TestDashboardComponentsRowsShowLiveStateAndDurations(t *testing.T) {
+	t.Parallel()
+	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	clock := start
+	roles := testRoles()
+	roles.Reviewers = []orchestrate.Role{
+		{Harness: "claude", Tier: "top"},
+		{Harness: "claude", Tier: "mid"},
+	}
+	model := newDashModel(DashboardOptions{
+		Catalog:   testCatalog(),
+		Change:    "rate-limit-api",
+		Profile:   "careful",
+		Roles:     roles,
+		MaxRounds: 3,
+		Now:       func() time.Time { return clock },
+	})
+	model.width = 140
+	model.height = 36
+	model.apply(orchestrate.Event{Kind: orchestrate.EventTaskStarted, Phase: 1, Task: 1, Round: 1})
+	model.apply(orchestrate.Event{Kind: orchestrate.EventWorkerStarted, Agent: 0, AgentRole: roles.Worker})
+	clock = start.Add(17 * time.Second)
+	model.apply(orchestrate.Event{Kind: orchestrate.EventReviewStarted, Agent: 1, AgentRole: roles.Reviewers[0]})
+	model.apply(orchestrate.Event{
+		Kind: orchestrate.EventReviewDone, Agent: 1, AgentRole: roles.Reviewers[0],
+		State: orchestrate.AgentFailed, Issues: 5,
+	})
+	model.apply(orchestrate.Event{
+		Kind: orchestrate.EventReviewDone, Agent: 2, AgentRole: roles.Reviewers[1],
+		State: orchestrate.AgentPassed,
+	})
+
+	strip := plain(model.renderComponents(140))
+	require.Contains(t, strip, "COMPONENTS", "the table names its section")
+	worker := dashboardLine(strip, "worker")
+	reviewer1 := dashboardLine(strip, "reviewer 1")
+	reviewer2 := dashboardLine(strip, "reviewer 2")
+	require.NotEmpty(t, worker)
+	require.NotEmpty(t, reviewer1)
+	require.NotEmpty(t, reviewer2)
+	assert.Contains(t, worker, "working 17s", "the worker row carries its live turn duration")
+	assert.Contains(t, reviewer1, "✗ changes · 5 issues", "the rejecting reviewer row carries its issue count")
+	assert.Contains(t, reviewer2, "✓ approved", "an approving reviewer reads approved")
+	assert.NotEmpty(t, verifyStripRow(strip), "the verify row stays in the table")
+	assert.Empty(t, gateStripRow(strip), "the duplicate gate row is gone")
+	assert.NotContains(t, strip, "Σ")
+}
+
+func TestDashboardVerifyRowShowsDurationAndFailureTail(t *testing.T) {
+	t.Parallel()
+	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	clock := start
+	model := newDashModel(DashboardOptions{
+		Catalog:   testCatalog(),
+		Change:    "rate-limit-api",
+		Profile:   "careful",
+		Roles:     testRoles(),
+		MaxRounds: 3,
+		Now:       func() time.Time { return clock },
+	})
+	model.width = 140
+	model.height = 36
+	model.apply(orchestrate.Event{Kind: orchestrate.EventTaskStarted, Phase: 1, Task: 1, Round: 1})
+	model.apply(orchestrate.Event{Kind: orchestrate.EventVerifyStarted})
+	clock = start.Add(42 * time.Second)
+	model.apply(orchestrate.Event{Kind: orchestrate.EventCheck, Checks: []orchestrate.CheckState{
+		{Name: "lint", State: orchestrate.CheckRunning, StartedAt: start.Format(time.RFC3339)},
+	}})
+
+	running := plain(model.renderComponents(140))
+	verify := verifyStripRow(running)
+	require.NotEmpty(t, verify)
+	assert.Contains(t, verify, "running 42s", "running verify shows its live elapsed time")
+	assert.Contains(t, verify, "lint", "the check pill stays in the verify row")
+
+	model.apply(orchestrate.Event{Kind: orchestrate.EventCheck, Checks: []orchestrate.CheckState{
+		{Name: "test", State: orchestrate.CheckFailed, DurationMS: 4200, Tail: "--- FAIL: TestGate\nbad row"},
+	}})
+	model.apply(orchestrate.Event{Kind: orchestrate.EventVerifyDone, Verify: "failed: test"})
+	failed := plain(model.renderComponents(140))
+	verify = verifyStripRow(failed)
+	require.NotEmpty(t, verify)
+	assert.Contains(t, verify, "fail 42s", "a finished verify keeps its total duration")
+
+	lines := strings.Split(failed, "\n")
+	verifyIndex := -1
+	for i, line := range lines {
+		if stripRowHasRole(line, "verify") {
+			verifyIndex = i
+			break
+		}
+	}
+	require.NotEqual(t, -1, verifyIndex)
+	require.Greater(t, len(lines), verifyIndex+1)
+	assert.Contains(t, lines[verifyIndex+1], "--- FAIL: TestGate", "the failure tail sits directly beneath verify")
+}
+
+func TestDashboardReviewIssuesRendersOpenFindings(t *testing.T) {
+	t.Parallel()
+	model := newDashModel(DashboardOptions{
+		Catalog:   testCatalog(),
+		Change:    "rate-limit-api",
+		Profile:   "careful",
+		Roles:     testRoles(),
+		MaxRounds: 3,
+		Now:       time.Now,
+	})
+	model.width = 140
+	model.height = 40
+	view := viewOf(viewPhase(1, "Phase 1: Storage", runview.PhaseActive, orchestrate.Usage{},
+		openTask("Add the rate_limits table")))
+	view.OpenFindings = []runview.ReviewFinding{
+		{Reviewer: "reviewer 1", Text: "[Correctness] Handle nil rows before indexing."},
+		{Reviewer: "reviewer 2", Text: "[Docs] Update the run-state reference."},
+	}
+	feedDashboardView(model, view)
+	model.changesRequested = true
+
+	rendered := plain(model.render())
+	assert.Contains(t, rendered, "REVIEW ISSUES (2)")
+	assert.Contains(t, rendered, "[Correctness]", "the bracketed category stays visible")
+	assert.Contains(t, rendered, "Handle nil rows before indexing.")
+	assert.Contains(t, rendered, "[Docs] Update the run-state reference.")
+	assert.Contains(t, rendered, "r1", "each finding names its reviewer")
+	assert.Contains(t, rendered, "r2")
+	assert.Empty(t, gateStripRow(rendered), "findings replace the old gate row")
+
+	lines := strings.Split(rendered, "\n")
+	componentIndex, issueIndex, logIndex := -1, -1, -1
+	for i, line := range lines {
+		switch {
+		case strings.Contains(line, "── COMPONENTS"):
+			componentIndex = i
+		case strings.Contains(line, "── REVIEW ISSUES"):
+			issueIndex = i
+		case strings.Contains(line, "── Event Log"):
+			logIndex = i
+		}
+	}
+	require.NotEqual(t, -1, componentIndex)
+	require.NotEqual(t, -1, issueIndex)
+	require.NotEqual(t, -1, logIndex)
+	assert.Less(t, componentIndex, issueIndex, "findings follow the components table")
+	assert.Less(t, issueIndex, logIndex, "findings stay above the Event Log")
+
+	capped := plain(model.renderReviewIssues(60, 1))
+	assert.Contains(t, capped, "+1 more", "a tight budget folds the hidden findings")
+
+	view.OpenFindings = nil
+	model.changesRequested = false
+	assert.NotContains(t, plain(model.render()), "REVIEW ISSUES", "the section disappears once the review approves")
+}
+
+func TestDashboardReviewIssuesFallsBackToLiveStream(t *testing.T) {
+	t.Parallel()
+	roles := testRoles()
+	model := newDashModel(DashboardOptions{
+		Catalog:   testCatalog(),
+		Change:    "rate-limit-api",
+		Profile:   "careful",
+		Roles:     roles,
+		MaxRounds: 3,
+		Now:       time.Now,
+	})
+	model.width = 120
+	model.height = 32
+	model.apply(orchestrate.Event{Kind: orchestrate.EventTaskStarted, Phase: 1, Task: 1, Round: 1})
+	model.apply(orchestrate.Event{Kind: orchestrate.EventReviewStarted, Agent: 1, AgentRole: roles.Reviewers[0]})
+	model.apply(orchestrate.Event{
+		Kind:       orchestrate.EventReviewDone,
+		Agent:      1,
+		AgentRole:  roles.Reviewers[0],
+		State:      orchestrate.AgentFailed,
+		Issues:     1,
+		IssueItems: []string{"[Docs] Update the guide."},
+	})
+
+	rendered := plain(model.render())
+	assert.Contains(t, rendered, "REVIEW ISSUES (1)", "the live verdict fills the section before the view reloads")
+	assert.Contains(t, rendered, "[Docs] Update the guide.")
+}
+
+func TestDashboardReviewIssuesFitViewports(t *testing.T) {
+	t.Parallel()
+	findings := make([]runview.ReviewFinding, 0, 8)
+	for i := range 8 {
+		findings = append(findings, runview.ReviewFinding{
+			Reviewer: fmt.Sprintf("reviewer %d", i%2+1),
+			Text:     fmt.Sprintf("[Correctness] Finding %d explains a real defect.", i+1),
+		})
+	}
+	for _, size := range []struct {
+		width, height int
+	}{
+		{width: 140, height: 40},
+		{width: 100, height: 30},
+		{width: 72, height: 18},
+	} {
+		t.Run(fmt.Sprintf("%dx%d", size.width, size.height), func(t *testing.T) {
+			t.Parallel()
+			model := hostedTestModel(size.width, size.height)
+			model.runView.OpenFindings = findings
+			rendered := plain(model.render())
+			assert.Contains(t, rendered, "REVIEW ISSUES", "open findings stay on the primary view")
+			lines := strings.Split(rendered, "\n")
+			assert.LessOrEqual(t, len(lines), size.height, "the frame fits the terminal height")
+			for _, line := range lines {
+				assert.LessOrEqual(t, ansi.StringWidth(line), size.width,
+					"no line may run past the terminal width")
+			}
+		})
+	}
 }
 
 func TestDashboardMasterDetailLayoutAndRowBudgeting(t *testing.T) {
@@ -9217,12 +9355,12 @@ func TestDashboardMasterDetailLayoutAndRowBudgeting(t *testing.T) {
 
 			assert.Contains(t, view, "2. ", "active task must stay visible")
 			assert.Contains(t, view, "Work ", "the Stage bar must stay visible")
-			assert.Contains(t, view, "AGENTS", "the roster strip must stay visible")
+			assert.Contains(t, view, "COMPONENTS", "the components table must stay visible")
 			assert.NotEmpty(t, dashboardRow(view, func(line string) bool {
 				return strings.Contains(line, " worker ")
-			}), "worker roster entry must stay visible")
+			}), "worker row must stay visible")
 			assert.NotEmpty(t, verifyStripRow(view), "verify row must stay visible")
-			assert.NotEmpty(t, gateStripRow(view), "consensus gate must stay visible")
+			assert.Empty(t, gateStripRow(view), "the duplicate gate row is gone")
 			assert.Contains(t, view, "── Event Log", "event log must not clip off the bottom")
 			assert.Contains(t, view, "edit")
 			assert.Contains(t, view, "internal/tui/")

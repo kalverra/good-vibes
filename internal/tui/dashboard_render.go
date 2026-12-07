@@ -58,10 +58,10 @@ func (m *dashModel) render() string {
 
 // renderHosted draws the status-only composition for a run whose agents live in
 // Herdr's native panes. The wide layout stacks the full-width plan, lanes, the
-// AGENTS strip (with its verify and gate rows), and the Event Log or Usage.
-// Compact terminals reduce the same sections to one column. Neither layout
-// draws a Live Inspector or a Focus Mode minimap. The column is capped so a
-// wide hosted pane keeps a readable line length.
+// COMPONENTS table, any open REVIEW ISSUES, and the Event Log or Usage. Compact
+// terminals reduce the same sections to one column. Neither layout draws a Live
+// Inspector or a Focus Mode minimap. The column is capped so a wide hosted pane
+// keeps a readable line length.
 func (m *dashModel) renderHosted(width int) string {
 	width = contentWidth(width, wideContentMaxWidth)
 	if m.compactViewport() {
@@ -109,9 +109,9 @@ func (m *dashModel) overviewBodyHeightWith(header, footer string) int {
 	return max(m.height-used, 6)
 }
 
-// renderMasterPane draws the Stage bar, Plan, active Lanes, the AGENTS strip,
-// and Event Log (or Usage), with explicit row budgets so the strip and Event
-// Log/Usage never clip off short terminals.
+// renderMasterPane draws the Stage bar, Plan, active Lanes, the COMPONENTS
+// table, open Review Issues, and Event Log (or Usage), with explicit row budgets
+// so the table and Event Log/Usage never clip off short terminals.
 func (m *dashModel) renderMasterPane(width, height int) string {
 	if height <= 0 {
 		return ""
@@ -125,7 +125,7 @@ func (m *dashModel) renderMasterPane(width, height int) string {
 	}
 	plan := m.renderPlan(width)
 	lanes := m.renderLanes(width)
-	agents := m.renderAgents(width)
+	agents := m.renderComponents(width)
 
 	planLines := lineCount(plan)
 	lanesLines := lineCount(lanes)
@@ -140,11 +140,11 @@ func (m *dashModel) renderMasterPane(width, height int) string {
 		minBottom = min(minBottom, height)
 	}
 
-	// Reserve the strip's fixed rows (header, verify row, failure tails, gate
-	// row) before the plan and lanes take space. A tight budget must never hide
-	// a failing check behind the plan.
+	// Reserve the components table's fixed rows (header, verify row, failure
+	// tails) before the plan and lanes take space. A tight budget must never
+	// hide a failing check behind the plan.
 	maxAgents := max(height-minBottom, 0)
-	stripFloor := min(m.agentStripMinRows(), maxAgents)
+	stripFloor := min(m.componentStripMinRows(), maxAgents)
 	availForAgents := max(height-minBottom-min(planLines, 5)-min(lanesLines, 2), stripFloor)
 	availForAgents = min(availForAgents, maxAgents)
 	if agentsLines > availForAgents && len(m.agents) > 0 {
@@ -152,11 +152,17 @@ func (m *dashModel) renderMasterPane(width, height int) string {
 		if limit < 1 && maxAgents > 0 {
 			limit = 1
 		}
-		agents = m.renderCompactAgents(width, limit)
+		agents = m.renderCompactComponents(width, limit)
 		agentsLines = lineCount(agents)
 	}
 
+	// Open review findings outrank the plan, lanes, and Event Log, so they take
+	// their rows first. The cap keeps a long review from crowding the frame.
 	remaining := max(height-agentsLines-minBottom, 0)
+	issues := m.reviewIssuesWithin(width, min(remaining, reviewIssueRowCap))
+	issuesLines := lineCount(issues)
+	remaining -= issuesLines
+
 	lanesBudget := min(lanesLines, remaining)
 	remaining -= lanesBudget
 	planBudget := min(planLines, remaining)
@@ -181,6 +187,9 @@ func (m *dashModel) renderMasterPane(width, height int) string {
 	}
 	if agents != "" {
 		sections = append(sections, agents)
+	}
+	if issues != "" {
+		sections = append(sections, issues)
 	}
 
 	gaps := len(sections)
@@ -299,8 +308,11 @@ func (m *dashModel) renderCompact(width int) string {
 			blocks = append(blocks, lanes)
 		}
 	}
-	if agents := m.renderCompactAgents(width, layout.agentLimit); agents != "" {
+	if agents := m.renderCompactComponents(width, layout.agentLimit); agents != "" {
 		blocks = append(blocks, agents)
+	}
+	if issues := m.reviewIssuesWithin(width, layout.issueBudget); issues != "" {
+		blocks = append(blocks, issues)
 	}
 	if drawer := m.renderCompactDrawer(width, layout.drawerRows); drawer != "" {
 		blocks = append(blocks, drawer)
@@ -364,7 +376,8 @@ func (m *dashModel) renderCompactPlan(width int) string {
 
 // renderCompactDrawer stacks Global Activity above the Live Inspector instead
 // of putting them side by side. Native hosted panes have no inspector, so they
-// draw the activity log alone; verification detail lives in the AGENTS strip.
+// draw the activity log alone; verification detail lives in the COMPONENTS
+// table.
 func (m *dashModel) renderCompactDrawer(width, budget int) string {
 	if budget < 2 {
 		return ""
@@ -394,26 +407,35 @@ func (m *dashModel) compactDrawerBudget() int {
 // agent rows the strip may draw, and how many rows the drawer gets. Rendering
 // and scrolling both read it so the clamp matches what the frame draws.
 type compactLayout struct {
-	showPlan   bool
-	showLanes  bool
-	agentLimit int
-	drawerRows int
+	showPlan    bool
+	showLanes   bool
+	agentLimit  int
+	issueBudget int
+	drawerRows  int
 }
 
 // compactLayout computes the compact frame's section and row budgets. It holds
-// back the roster's fixed rows before the plan and lanes spend the column, so a
-// failing verify tail stays visible on a short terminal.
+// back the components table's fixed rows before the plan and lanes spend the
+// column, so a failing verify tail stays visible on a short terminal.
 func (m *dashModel) compactLayout(width int) compactLayout {
 	layout := compactLayout{agentLimit: -1, drawerRows: m.compactDrawerBudget()}
 	if m.height <= 0 {
 		layout.showPlan = m.renderCompactPlan(width) != ""
 		layout.showLanes = m.renderLanes(width) != ""
+		layout.issueBudget = reviewIssueRowCap
 		return layout
 	}
 
 	remaining := max(m.height-lineCount(m.renderHeader(width))-lineCount(m.renderFooter(width)), 1)
 	remaining = max(remaining-lineCount(m.renderStageBlock(width)), 1)
-	stripFloor := min(m.agentStripMinRows(), max(remaining-2, 0))
+	if remaining > 3 {
+		budget := min(remaining-1, compactIssueRowCap)
+		if issues := m.reviewIssuesWithin(width, budget); issues != "" {
+			layout.issueBudget = budget
+			remaining -= lineCount(issues)
+		}
+	}
+	stripFloor := min(m.componentStripMinRows(), max(remaining-2, 0))
 	if remaining > 2 && remaining-2-1 >= stripFloor {
 		if m.renderCompactPlan(width) != "" {
 			layout.showPlan = true
@@ -428,7 +450,7 @@ func (m *dashModel) compactLayout(width int) compactLayout {
 		}
 	}
 	layout.agentLimit = max(remaining-2, stripFloor)
-	if agents := m.renderCompactAgents(width, layout.agentLimit); agents != "" {
+	if agents := m.renderCompactComponents(width, layout.agentLimit); agents != "" {
 		remaining -= lineCount(agents)
 	}
 	layout.drawerRows = min(m.compactDrawerBudget(), remaining)
@@ -922,6 +944,134 @@ func phaseShortName(phase runview.Phase) string {
 		return strings.TrimSpace(name[len(prefix):])
 	}
 	return name
+}
+
+// reviewIssueRowCap bounds the Review Issues section on the primary view. The
+// header, findings, and any "+K more" line share the budget.
+const reviewIssueRowCap = 7
+
+// compactIssueRowCap is the tighter Review Issues budget on a short terminal.
+const compactIssueRowCap = 4
+
+// reviewFindings returns the open findings to show. The loaded view carries the
+// parsed review round; before the first reload after a verdict, the live
+// inspector buffers supply the same text.
+func (m *dashModel) reviewFindings() []runview.ReviewFinding {
+	if m.runView != nil && len(m.runView.OpenFindings) > 0 {
+		return m.runView.OpenFindings
+	}
+	return m.liveReviewFindings()
+}
+
+// liveReviewFindings collects each reviewer's latest rejecting verdict from the
+// live event stream until a view reload replaces it with OpenFindings.
+func (m *dashModel) liveReviewFindings() []runview.ReviewFinding {
+	if !m.changesRequested {
+		return nil
+	}
+	findings := make([]runview.ReviewFinding, 0)
+	for _, agent := range m.agents[1:] {
+		buffer, ok := m.inspectors[agent.index]
+		if !ok || len(buffer.verdicts) == 0 {
+			continue
+		}
+		verdict := buffer.verdicts[len(buffer.verdicts)-1]
+		if verdict.approved {
+			continue
+		}
+		for _, item := range verdict.items {
+			findings = append(findings, runview.ReviewFinding{
+				Reviewer: agentLabel(agent),
+				Text:     item,
+			})
+		}
+	}
+	return findings
+}
+
+// renderReviewIssues draws the newest round's open findings under a REVIEW
+// ISSUES header. A limit below zero shows every finding; zero hides the section.
+// A positive limit caps finding rows and adds a quiet "+K more" line.
+func (m *dashModel) renderReviewIssues(width, limit int) string {
+	findings := m.reviewFindings()
+	if len(findings) == 0 || limit == 0 {
+		return ""
+	}
+	if limit < 0 || limit > len(findings) {
+		limit = len(findings)
+	}
+	lines := make([]string, 0, limit+2)
+	lines = append(lines, activityDivider(fmt.Sprintf("REVIEW ISSUES (%d)", len(findings)), "", width))
+	for _, finding := range findings[:limit] {
+		lines = append(lines, m.renderReviewFinding(finding, width))
+	}
+	if hidden := len(findings) - limit; hidden > 0 {
+		lines = append(lines, subtleStyle.Render(fit(fmt.Sprintf("  +%d more", hidden), width)))
+	}
+	return strings.Join(lines, "\n")
+}
+
+// reviewIssuesWithin renders the section only when it fits the row budget. It
+// tries fewer findings and then a "+K more" fold so the block never clips.
+func (m *dashModel) reviewIssuesWithin(width, rows int) string {
+	if rows <= 0 {
+		return ""
+	}
+	findings := m.reviewFindings()
+	for limit := min(len(findings), max(rows-1, 0)); limit >= 0; limit-- {
+		candidate := m.renderReviewIssues(width, limit)
+		if lineCount(candidate) <= rows {
+			return candidate
+		}
+	}
+	return ""
+}
+
+// renderReviewFinding draws one finding on a single line, highlighting its
+// bracketed category and naming the reviewer at the quiet right edge.
+func (m *dashModel) renderReviewFinding(finding runview.ReviewFinding, width int) string {
+	category, body := splitFindingCategory(finding.Text)
+	left := "  " + subtleStyle.Render("•") + " "
+	if category != "" {
+		left += labelStyle.Render(category) + " "
+	}
+	right := ""
+	if reviewer := reviewerShortLabel(finding.Reviewer); reviewer != "" {
+		right = subtleStyle.Render(reviewer)
+	}
+	room := width - lipgloss.Width(left) - lipgloss.Width(right) - 1
+	left += fitInlineStyled(body, max(room, 8), valueStyle)
+	return planLine(left, right, width)
+}
+
+// splitFindingCategory splits a leading bracketed category from the finding's
+// body. Text without a category is returned whole.
+func splitFindingCategory(text string) (string, string) {
+	text = strings.TrimSpace(text)
+	if !strings.HasPrefix(text, "[") {
+		return "", text
+	}
+	end := strings.Index(text, "]")
+	if end <= 1 {
+		return "", text
+	}
+	body := strings.TrimSpace(text[end+1:])
+	if body == "" {
+		return "", text
+	}
+	return text[:end+1], body
+}
+
+// reviewerShortLabel shortens a finding's reviewer role for the right edge.
+func reviewerShortLabel(reviewer string) string {
+	reviewer = strings.TrimSpace(reviewer)
+	if reviewer == "" {
+		return ""
+	}
+	if rest, ok := strings.CutPrefix(reviewer, "reviewer "); ok {
+		return "r" + rest
+	}
+	return reviewer
 }
 
 // stageBarNarrowWidth is the width below which the Stage bar drops the pipeline
@@ -1921,26 +2071,27 @@ func (m *dashModel) approvedState() chipState {
 	return chipPending
 }
 
-// renderAgents draws the roster as a one-line-per-row table under an AGENTS
-// header: each worker and reviewer, then the verify gate and consensus rows.
-func (m *dashModel) renderAgents(width int) string {
-	return m.renderAgentStrip(width, -1)
+// renderComponents draws the active worker, reviewer, and verify rows under a
+// COMPONENTS header. It replaces the old AGENTS strip and its duplicate Σ gate
+// row: round state lives on the Stage bar and open findings live in the Review
+// Issues section.
+func (m *dashModel) renderComponents(width int) string {
+	return m.renderComponentStrip(width, -1)
 }
 
-// renderCompactAgents draws the same strip with a row budget. A zero limit hides
-// the strip; a negative limit keeps every row.
-func (m *dashModel) renderCompactAgents(width, limit int) string {
+// renderCompactComponents draws the same table with a row budget. A zero limit
+// hides the table; a negative limit keeps every row.
+func (m *dashModel) renderCompactComponents(width, limit int) string {
 	if limit == 0 {
 		return ""
 	}
-	return m.renderAgentStrip(width, limit)
+	return m.renderComponentStrip(width, limit)
 }
 
-// renderAgentStrip assembles the roster rows and the gate rows. A tight limit
-// keeps the verify and gate rows last, dropping agent rows first, then the
-// AGENTS header, then failure tail lines, so a short terminal still reports a
-// failing gate.
-func (m *dashModel) renderAgentStrip(width, limit int) string {
+// renderComponentStrip assembles the component rows. A tight limit keeps the
+// verify row and failure tails, dropping agent rows first, then the COMPONENTS
+// header, so a short terminal still reports a failing gate.
+func (m *dashModel) renderComponentStrip(width, limit int) string {
 	if len(m.agents) == 0 {
 		return ""
 	}
@@ -1950,23 +2101,21 @@ func (m *dashModel) renderAgentStrip(width, limit int) string {
 	for i, agent := range m.agents {
 		agentRows = append(agentRows, m.renderAgentRow(agent, i == focused, roleWidth, modelWidth, width))
 	}
-	verifyRow, tail := m.renderVerifyStrip(width, roleWidth)
-	gateRow := m.renderGateStrip(width, roleWidth)
-	header := activityDivider("AGENTS", "", width)
+	verifyRow, tail := m.renderVerifyComponent(width, roleWidth)
+	header := activityDivider("COMPONENTS", "", width)
 
 	if limit <= 0 {
-		lines := make([]string, 0, 3+len(agentRows)+len(tail))
+		lines := make([]string, 0, 2+len(agentRows)+len(tail))
 		lines = append(lines, header)
 		lines = append(lines, agentRows...)
 		lines = append(lines, verifyRow)
 		lines = append(lines, tail...)
-		lines = append(lines, gateRow)
 		return strings.Join(lines, "\n")
 	}
 
-	fixed := 3 + len(tail) // header, verify, failure tail, gate
+	fixed := 2 + len(tail) // header, verify, failure tail
 	if limit < fixed {
-		return strings.Join(trimAgentStripFixed(header, verifyRow, tail, gateRow, limit), "\n")
+		return strings.Join(trimComponentStripFixed(header, verifyRow, tail, limit), "\n")
 	}
 
 	room := limit - fixed
@@ -1984,36 +2133,33 @@ func (m *dashModel) renderAgentStrip(width, limit int) string {
 	lines = append(lines, agentRows...)
 	lines = append(lines, verifyRow)
 	lines = append(lines, tail...)
-	lines = append(lines, gateRow)
 	return strings.Join(lines, "\n")
 }
 
-// trimAgentStripFixed keeps the verify and gate rows when the limit is tight,
-// then as many failure tail lines as fit, and adds the AGENTS header only when
-// room remains.
-func trimAgentStripFixed(header, verifyRow string, tail []string, gateRow string, limit int) []string {
-	k := min(len(tail), max(limit-2, 0))
-	lines := make([]string, 0, 3+k)
-	if limit-2 > len(tail) {
+// trimComponentStripFixed keeps the verify row and as many failure tail lines
+// as fit, adding the COMPONENTS header only when room remains.
+func trimComponentStripFixed(header, verifyRow string, tail []string, limit int) []string {
+	k := min(len(tail), max(limit-1, 0))
+	lines := make([]string, 0, 1+k)
+	if limit-1 > len(tail) {
 		lines = append(lines, header)
 	}
 	lines = append(lines, verifyRow)
 	lines = append(lines, tail[:k]...)
-	lines = append(lines, gateRow)
 	if len(lines) > limit {
 		lines = lines[:limit]
 	}
 	return lines
 }
 
-// agentStripMinRows is the roster's fixed row count: the AGENTS header, the
-// verify row, any failure tail lines, and the consensus gate row. The panes
+// componentStripMinRows is the components table's fixed row count: the
+// COMPONENTS header, the verify row, and any failure tail lines. The panes
 // reserve these rows before trimming the plan and lanes.
-func (m *dashModel) agentStripMinRows() int {
+func (m *dashModel) componentStripMinRows() int {
 	if len(m.agents) == 0 {
 		return 0
 	}
-	rows := 3 // header, verify, gate
+	rows := 2 // header, verify
 	for _, check := range m.activeChecks() {
 		if check.State == orchestrate.CheckFailed {
 			rows += len(verifyTailRows(check.Tail))
@@ -2022,7 +2168,7 @@ func (m *dashModel) agentStripMinRows() int {
 	return rows
 }
 
-// agentColumnWidths measures the role and model columns so every roster row
+// agentColumnWidths measures the role and model columns so every component row
 // lines up.
 func (m *dashModel) agentColumnWidths() (int, int) {
 	roleWidth, modelWidth := 0, 0
@@ -2033,7 +2179,7 @@ func (m *dashModel) agentColumnWidths() (int, int) {
 	return roleWidth, modelWidth
 }
 
-// renderAgentRow draws one agent as a single aligned row.
+// renderAgentRow draws one component as a single aligned row.
 func (m *dashModel) renderAgentRow(
 	agent agentCard,
 	focused bool,
@@ -2048,20 +2194,25 @@ func (m *dashModel) renderAgentRow(
 	if model := m.agentRosterModel(agent); model != "" {
 		left += "  " + padRight(model, modelWidth)
 	}
-	if detail := m.agentRosterDetail(agent); detail != "" {
-		left += "  " + detail
-	}
-	if focused && !m.autoFollow && !m.opts.HostedAgents {
-		left += " " + labelStyle.Render("★")
-	}
 	right := m.agentRosterStatus(agent)
 	if spark := agentSparkline(agent); spark != "" {
 		right = barStyle.Render(spark) + "  " + right
 	}
+	if detail := m.agentRosterDetail(agent); detail != "" {
+		// Keep the state and issue count on the right edge. Detail is the first
+		// thing to go when the row would otherwise clip the live status.
+		candidate := left + "  " + detail
+		if lipgloss.Width(candidate)+2+lipgloss.Width(right) <= width {
+			left = candidate
+		}
+	}
+	if focused && !m.autoFollow && !m.opts.HostedAgents {
+		left += " " + labelStyle.Render("★")
+	}
 	return planLine(left, right, width)
 }
 
-// stripGutterWidth is the shared left edge of every AGENTS strip row: the
+// stripGutterWidth is the shared left edge of every COMPONENTS table row: the
 // cursor marker plus the three-cell hotkey column.
 const stripGutterWidth = 5
 
@@ -2125,13 +2276,38 @@ func (m *dashModel) agentRosterDetail(agent agentCard) string {
 	return strings.Join(parts, "  ·  ")
 }
 
-// agentRosterStatus words an agent's live state for the row's right edge.
+// agentRosterStatus words a component's live state for the row's right edge.
 func (m *dashModel) agentRosterStatus(agent agentCard) string {
-	status := m.agentStatus(agent)
+	status := m.componentStatus(agent)
 	if agent.index > 0 && agent.issues > 0 {
 		status += subtleStyle.Render(fmt.Sprintf(" · %d issues", agent.issues))
 	}
 	return status
+}
+
+// componentStatus names an agent's live state and, while it works, its turn
+// duration. It keeps the components table to the words the design asks for.
+func (m *dashModel) componentStatus(agent agentCard) string {
+	switch agent.state {
+	case orchestrate.AgentWorking:
+		elapsed := max(m.now().Sub(agent.started), 0)
+		return selectedStyle.Render(spinnerFrame(m.frame)+" working") +
+			subtleStyle.Render(" "+formatPlanDuration(elapsed))
+	case orchestrate.AgentPassed:
+		if agent.index == 0 {
+			return okStyle.Render("✓ done")
+		}
+		return okStyle.Render("✓ approved")
+	case orchestrate.AgentFailed:
+		if agent.index == 0 {
+			return failStyle.Render("✗ failed")
+		}
+		return failStyle.Render("✗ changes")
+	case orchestrate.AgentBlocked:
+		return warnStyle.Render("! blocked · needs you")
+	default:
+		return subtleStyle.Render("○ idle")
+	}
 }
 
 // agentSparkline returns the throughput window's bar, or "" when the agent has
@@ -2143,9 +2319,10 @@ func agentSparkline(agent agentCard) string {
 	return agent.throughput.render()
 }
 
-// renderVerifyStrip draws the verify gate row and any failed-check tails that
-// belong directly beneath it.
-func (m *dashModel) renderVerifyStrip(width, roleWidth int) (string, []string) {
+// renderVerifyComponent draws the verify row and any failed-check tails that
+// belong directly beneath it. The right edge carries the live or completed
+// verification duration, so the total time survives the move to review.
+func (m *dashModel) renderVerifyComponent(width, roleWidth int) (string, []string) {
 	checks := m.activeChecks()
 	status, style := m.verifyStripState(checks)
 	detail := "no checks yet"
@@ -2174,7 +2351,7 @@ func (m *dashModel) renderVerifyStrip(width, roleWidth int) (string, []string) {
 		detail += " · " + budget
 	}
 	left := stripGutter("─ ") + padRight("verify", roleWidth) + "  " + detail
-	row := planLine(left, style.Render(status), width)
+	row := planLine(left, style.Render(m.verifyStatusText(status)), width)
 
 	var tail []string
 	for _, check := range checks {
@@ -2183,6 +2360,27 @@ func (m *dashModel) renderVerifyStrip(width, roleWidth int) (string, []string) {
 		}
 	}
 	return row, tail
+}
+
+// verifyStatusText words the verify row's state and appends its total duration.
+func (m *dashModel) verifyStatusText(status string) string {
+	elapsed, hasElapsed := m.verifyStageElapsed()
+	duration := ""
+	if hasElapsed {
+		duration = " " + formatPlanDuration(elapsed)
+	}
+	switch status {
+	case "running":
+		return spinnerFrame(m.frame) + " running" + duration
+	case "pass":
+		return "✓ pass" + duration
+	case "fail":
+		return "✗ fail" + duration
+	case "stopped":
+		return "✗ stopped" + duration
+	default:
+		return "○ waiting"
+	}
 }
 
 // verifyLogName picks the log path shown once per verify row so the compact
@@ -2212,25 +2410,7 @@ func firstCheckLog(checks []orchestrate.CheckState, state string) string {
 	return ""
 }
 
-// renderGateStrip draws reviewer convergence as the roster's last row.
-func (m *dashModel) renderGateStrip(width, roleWidth int) string {
-	summary := m.gateSummary()
-	status, style := m.gateState(summary)
-	detail := "no reviewers"
-	if summary.reviewers > 0 {
-		detail = fmt.Sprintf("%d/%d approved", summary.approved, summary.reviewers)
-	}
-	if summary.issues > 0 {
-		detail = fmt.Sprintf("%d issues · %s", summary.issues, detail)
-	}
-	if m.reworking() {
-		detail += fmt.Sprintf(" · loopback round %d", m.round)
-	}
-	left := stripGutter("Σ ") + padRight("gate", roleWidth) + "  " + detail
-	return planLine(left, style.Render(status), width)
-}
-
-// gateSummary is reviewer convergence for the Gate Consensus row.
+// gateSummary is reviewer convergence for the Focus Mode pipeline node.
 type gateSummary struct {
 	reviewers int
 	approved  int
@@ -2255,28 +2435,6 @@ func (m *dashModel) gateSummary() gateSummary {
 		}
 	}
 	return summary
-}
-
-// gateState names the consensus state and picks its style.
-func (m *dashModel) gateState(summary gateSummary) (string, lipgloss.Style) {
-	switch {
-	case m.stopped:
-		return "✗ stopped", failStyle
-	case summary.reviewers == 0:
-		if m.stage >= stageReview {
-			return "✓ no reviewers", okStyle
-		}
-		return "○ waiting", subtleStyle
-	case summary.failed > 0 || m.changesRequested:
-		return "↺ changes requested", warnStyle
-	case summary.approved == summary.reviewers:
-		return fmt.Sprintf("✓ %d/%d approved", summary.approved, summary.reviewers), okStyle
-	case summary.approved+summary.failed > 0 || summary.working > 0 || m.stage >= stageReview:
-		reviewed := summary.approved + summary.failed
-		return fmt.Sprintf("⏳ %d/%d Reviewing", reviewed, summary.reviewers), selectedStyle
-	default:
-		return "○ waiting", subtleStyle
-	}
 }
 
 // gateChipState maps reviewer convergence to a minimap node.
