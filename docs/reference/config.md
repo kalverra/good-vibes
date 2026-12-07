@@ -739,8 +739,9 @@ turn, but the embedded default renders none of them; the docs pass owns that jud
 verdicts by rendering `.ImpactDocs`: each listed doc then needs a `## Docs checked` line, and a `stale` one becomes a
 `[Docs]` issue. A listed doc left without a readable line is re-asked once in the reviewer's own session with the
 embedded, non-configurable `final-reviewer-docs` prompt. A template that never renders the list keeps working, and its
-docs are not judged. An override must render `{{.Context}}` when the review standards or a review-stage lens are set,
-and `{{.Rules}}` when the run base holds a nested `REVIEW.md`; the error names whichever one is missing. Otherwise the
+docs are not judged. An override must render `{{.Context}}` when the review standards, a review-stage lens, or a root
+`REVIEW.md` is set, and `{{.Rules}}` when the run base holds a nested `REVIEW.md`; the error names whichever one is
+missing. Both guards re-run after a base sync, so a `REVIEW.md` that lands on the base stops the run too. Otherwise the
 run stops at start. Templates no longer receive `.Mode`; remove it from a custom template or rendering fails. An
 override that drops the verdict instructions makes reviewers write no usable verdict, which sends the work back to the
 worker.

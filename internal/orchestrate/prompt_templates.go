@@ -64,10 +64,14 @@ type promptSet struct {
 	// reloads it when a base sync moves the run base.
 	stack    review.Stack
 	stackRev string
-	// ruleChecks records whether each configurable reviewer template uses
-	// .Rules, so a reload after a base sync can re-check the guard against the
-	// new base.
-	ruleChecks []ruleCheck
+	// contextChecks and ruleChecks record whether each configurable reviewer
+	// template uses .Context or .Rules, so a reload after a base sync can
+	// re-check both guards against the new base.
+	contextChecks []overrideCheck
+	ruleChecks    []overrideCheck
+	// remedy explains why .Context is required, so the guard names the same fix
+	// at load and after a reload.
+	remedy contextRemedy
 	// lensGuidance is the review-stage lens text that follows the standards.
 	lensGuidance string
 	// finalDocsAsked is true when the final reviewer template renders
@@ -181,26 +185,21 @@ func loadReviewPrompts(
 		closeout:            closeout,
 		stack:               stack,
 		stackRev:            rev,
-		ruleChecks: []ruleCheck{
+		contextChecks: []overrideCheck{
+			{"implement.prompts.reviewer", strings.Contains(reviewerSource, ".Context")},
+			{"implement.prompts.handoff_reviewer", strings.Contains(handoffSource, ".Context")},
+		},
+		ruleChecks: []overrideCheck{
 			{"implement.prompts.reviewer", strings.Contains(reviewerSource, ".Rules")},
 			{"implement.prompts.handoff_reviewer", strings.Contains(handoffSource, ".Rules")},
 			{"implement.prompts.final_reviewer", strings.Contains(finalReviewerSource, ".Rules")},
 		},
 		lensGuidance:   guidance,
 		finalDocsAsked: strings.Contains(finalReviewerSource, ".ImpactDocs"),
+		remedy:         contextRemedy{lenses: guidance != "", files: len(policy.ReviewContext) > 0},
 	}
-	if prompts.contextFor(stack) != "" {
-		for _, check := range []struct {
-			label  string
-			source string
-		}{
-			{"implement.prompts.reviewer", reviewerSource},
-			{"implement.prompts.handoff_reviewer", handoffSource},
-		} {
-			if !strings.Contains(check.source, ".Context") {
-				return promptSet{}, reviewContextError(check.label, policy, lenses)
-			}
-		}
+	if err := prompts.checkContext(stack); err != nil {
+		return promptSet{}, err
 	}
 	if err := prompts.checkRules(stack); err != nil {
 		return promptSet{}, err
@@ -208,11 +207,26 @@ func loadReviewPrompts(
 	return prompts, nil
 }
 
-// ruleCheck is one configurable reviewer template and whether its source
-// renders .Rules.
-type ruleCheck struct {
+// overrideCheck is one configurable reviewer template and whether its source
+// renders one guarded review input.
+type overrideCheck struct {
 	label   string
 	renders bool
+}
+
+// checkContext re-runs the .Context override guard against a newly loaded
+// stack, so a root REVIEW.md that landed on a synced base is never silently
+// dropped.
+func (p promptSet) checkContext(stack review.Stack) error {
+	if p.contextFor(stack) == "" {
+		return nil
+	}
+	for _, check := range p.contextChecks {
+		if !check.renders {
+			return contextError(check.label, p.remedy)
+		}
+	}
+	return nil
 }
 
 // checkRules re-runs the .Rules override guard against a newly loaded stack, so
@@ -238,24 +252,36 @@ func reviewRulesError(label string, renders bool, stack review.Stack) error {
 	)
 }
 
-// reviewContextError names the settings that feed an override's missing
-// .Context, so the fix is visible whether the context comes from files, lenses,
-// or both.
-func reviewContextError(label string, policy Policy, lenses lens.Set) error {
+// contextRemedy records why .Context is required: standards are set, review
+// lenses are set, or both. A root REVIEW.md alone sets neither.
+type contextRemedy struct {
+	lenses bool
+	files  bool
+}
+
+// contextError names the settings that feed an override's missing .Context, so
+// the fix is visible whether the context comes from files, lenses, or a root
+// REVIEW.md.
+func contextError(label string, remedy contextRemedy) error {
 	switch {
-	case lenses.ReviewGuidance() == "":
+	case remedy.lenses && remedy.files:
 		return fmt.Errorf(
-			"%s does not use .Context; add {{.Context}} or set implement.review_context = []",
+			"%s does not use .Context; add {{.Context}} or set implement.review_context = [] and remove the review lenses",
 			label,
 		)
-	case len(policy.ReviewContext) == 0:
+	case remedy.lenses:
 		return fmt.Errorf(
 			"%s does not use .Context; add {{.Context}} or remove the review lenses",
 			label,
 		)
+	case remedy.files:
+		return fmt.Errorf(
+			"%s does not use .Context; add {{.Context}} or set implement.review_context = []",
+			label,
+		)
 	default:
 		return fmt.Errorf(
-			"%s does not use .Context; add {{.Context}} or set implement.review_context = [] and remove the review lenses",
+			"%s does not use .Context; add {{.Context}} to render REVIEW.md",
 			label,
 		)
 	}

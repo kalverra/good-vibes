@@ -17,8 +17,8 @@ const rulesInlineLimit = 24 * 1024
 // returns the stack loaded at prompt load when the base has not moved, and
 // reloads after a base sync so the final review reads the rules that landed on
 // the base branch, not the ones the run started with. A reload re-checks the
-// .Rules override guard. A repo or base that is missing falls back to the stack
-// loaded at start.
+// .Context and .Rules override guards. A repo or base that is missing falls back
+// to the stack loaded at start.
 func (l *lane) loadReviewStack() (review.Stack, error) {
 	rev := ""
 	if l.r.run != nil {
@@ -36,6 +36,9 @@ func (l *lane) loadReviewStack() (review.Stack, error) {
 	}
 	for _, warning := range stack.Warnings {
 		l.r.report("warning: %s", warning)
+	}
+	if err := l.r.prompts.checkContext(stack); err != nil {
+		return review.Stack{}, err
 	}
 	if err := l.r.prompts.checkRules(stack); err != nil {
 		return review.Stack{}, err

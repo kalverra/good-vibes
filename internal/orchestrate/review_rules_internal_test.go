@@ -96,6 +96,70 @@ func TestReviewStackReloadChecksRulesGuard(t *testing.T) {
 	assert.Contains(t, err.Error(), ".Rules")
 }
 
+// TestReviewStackReloadChecksContextGuard pins the .Context guard after a base
+// sync: a custom template that loaded while the run had no standards fails once
+// a root REVIEW.md lands on the base, instead of silently dropping it.
+func TestReviewStackReloadChecksContextGuard(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		label  string
+		prompt func(string) config.PromptConfig
+	}{
+		{
+			name:   "reviewer",
+			label:  "implement.prompts.reviewer",
+			prompt: func(path string) config.PromptConfig { return config.PromptConfig{Reviewer: path} },
+		},
+		{
+			name:  "handoff reviewer",
+			label: "implement.prompts.handoff_reviewer",
+			prompt: func(path string) config.PromptConfig {
+				return config.PromptConfig{HandoffReviewer: path}
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			repo, first := promptReviewRepo(t, map[string]string{"main.go": "package main\n"})
+			dir := t.TempDir()
+			template := filepath.Join(dir, "override.md")
+			require.NoError(t, os.WriteFile(template, []byte("Review the diff.\n"), 0o600))
+			cfg := config.Config{Implement: config.ImplementConfig{
+				ReviewContext: []string{},
+				Prompts:       tc.prompt(template),
+			}}
+			policy := PolicyFor(nil, cfg)
+			prompts, err := loadReviewPrompts(cfg, policy, dir, repo, first)
+			require.NoError(t, err, "no standards at the start base")
+
+			require.NoError(t, os.WriteFile(
+				filepath.Join(repo.Dir, "REVIEW.md"),
+				[]byte("Root rule.\n"),
+				0o600,
+			))
+			turnGit(t, repo.Dir, "add", "-A")
+			turnGit(t, repo.Dir, "commit", "-q", "-m", "root review")
+			second := turnGit(t, repo.Dir, "rev-parse", "HEAD")
+
+			r := &runner{
+				run:     &Run{Base: second},
+				repo:    repo,
+				policy:  policy,
+				opts:    Options{ProjectDir: dir},
+				prompts: prompts,
+			}
+			l := &lane{r: r}
+
+			_, err = l.reviewContext()
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tc.label)
+			assert.Contains(t, err.Error(), ".Context")
+			assert.Contains(t, err.Error(), "REVIEW.md")
+		})
+	}
+}
+
 // TestTaskReviewSelectsRulesByDiff pins the task scope: the nested REVIEW.md
 // comes from the packet paths, and the body is the base text even when the
 // worker edited the file in the worktree.
