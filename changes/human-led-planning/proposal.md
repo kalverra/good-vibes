@@ -1,0 +1,183 @@
+---
+slug: human-led-planning
+status: designed
+created: "2026-12-07"
+summary: A person writes the proposal and the design's key decisions through a guided terminal flow, consulting a strong model on bounded questions, while agents shift from authors to advisors, critics, and expanders.
+accepted_by:
+    - Adam Hamrick
+accepted_at: "2026-12-07T16:41:25Z"
+area: changes
+amends:
+    - architecture
+    - glossary
+    - readme
+complexity: medium
+risk: medium
+---
+
+# Let people write the proposal and the design's key decisions
+
+## Context
+
+Agents write almost every proposal and design today. A person describes an idea, an agent explores the repo, and the
+agent writes the files. That was fine while AI budgets were loose. They are about to get tight, and planning is now the
+expensive part of the flow.
+
+From Nov 11 to Dec 7 in this repo, priced at API list rates:
+
+| Where | Cost |
+|---|---|
+| 93 orchestrated `implement` runs | $93, about $1 a run |
+| Claude Code planning sessions alone | about $171 |
+
+The Claude Code figure leaves out planning done in OpenCode and agy, so planning costs at least twice what implementing
+does. Inside those planning sessions, the agent spent most of the money reading, not writing:
+
+```mermaid
+pie showData
+  title Claude Code planning spend, Nov 11 to Dec 7 (USD)
+  "Loading context (cache writes)" : 72
+  "Re-reading context each turn (cache reads)" : 55
+  "Writing (output)" : 44
+```
+
+Explore subagents launched from those sessions cost $80, the largest single line. An agent that writes a proposal first
+has to rebuild what the person already knows: why the change matters, what's out of scope, and which direction they
+want. Then the person reads the draft, corrects it, and the agent re-reads everything to apply the fix.
+
+The flow also asks a lot of a person who wants to write the proposal themselves:
+
+- The template guidance is written for agents: terse HTML comments, "blast radius and automated verification coverage,"
+  and a Mermaid Before and After pair.
+- The front matter is a block of commented-out keys. `area` must name a declared area, and `complexity` and `risk` use a
+  rubric built around agent failure modes.
+- The rules that `check` and `accept` enforce live in a skill and a reference doc a person has no reason to read.
+- The design has no place for a person's decisions. `gv-design` makes the key choices and the mechanics in one pass, so
+  the person can only correct a finished draft.
+- A person who wants a strong model's help with exploration or a trade-off today opens a long, open-ended session. That
+  session explores, drafts, and redrafts, and it re-reads its whole context on every turn. Nothing scopes the session to
+  the question the person actually had.
+
+## Goals and non-goals
+
+**Why now:** AI budgets are being cut, and planning is the largest cost we control. The decisions in a proposal are the
+ones AGENTS.md already gives to people ("Humans decide WHAT"), so writing them is not extra work for the person. They
+make those decisions anyway; today they explain them to an agent instead of writing them down.
+
+**Goals:**
+
+- **Writing a proposal is easy and fast for a person.** Someone who has never read the docs can go from an idea to a
+  proposal `accept` takes in about 15 minutes, in a plain terminal or their editor.
+- **Plain questions, not agent rubrics.** Each section asks a question a person can answer from what they know, with a
+  short example. Diagrams are optional for people.
+- **Pick, don't type YAML.** Area, dependencies, tickets, and the docs a change amends are chosen from lists the binary
+  already knows. Ratings are optional in a proposal, because the design rates each phase.
+- **Stop and come back.** Answers land in the proposal as they are given. Running the flow again asks only what is still
+  empty.
+- **A strong model is one question away.** People often want a powerful model to explore the code, lay out options, and
+  weigh trade-offs before they choose a direction. That stays easy. The person asks one bounded question at a time, such
+  as "where would this hook in?" or "what are the options for X, and what does each cost?" The model starts from what
+  the person has already written. It returns findings and options, and the person makes the call and writes it down.
+- **Every harness works.** A consult runs in whatever the person uses (Claude Code, OpenCode, agy, or another), on
+  whatever model they pick.
+- **Agents critique, they don't rewrite.** An agent pass over a person's draft returns a short list of gaps and
+  questions, reads only the docs the draft points at, and runs on a cheap model.
+- **The design starts from the person's decisions.** The person writes the few choices that matter (the approach, the
+  seams, what must not change), and `gv-design` treats them as fixed while it writes the mechanics and the TODO.
+- **Planning costs less.** A human-led change costs much less in planning than today's agent-written ones, with no drop
+  in review findings or rework rounds in its runs.
+
+**Non-goals:**
+
+- Measuring planning cost across harnesses. That needs its own proposal; this one uses the numbers above as its
+  baseline.
+- Scaling review rounds or reviewers to change size, the other big lever from the same analysis.
+- Removing agent-written proposals. Agents keep the non-interactive path, and a person can still ask an agent to draft.
+- Changing `accept`, the status gates, or the TODO grammar.
+- A web or herdr-app form. The flow must work in a plain terminal first.
+
+## Decision
+
+A person authors the proposal and the design's key decisions. The binary guides them with questions. Agents move from
+author to three narrower jobs:
+
+- **Advisor.** When the person asks, a strong model explores and weighs trade-offs for one question.
+- **Critic.** A cheap model reviews the finished draft.
+- **Expander.** An agent turns the settled decisions into the design's mechanics and TODO.
+
+The strong model stays in the loop where judgment pays. It stops paying to rebuild the person's intent and to write
+prose the person then rewrites.
+
+### Before
+
+```mermaid
+flowchart LR
+  P[person] -->|describes an idea| A1[agent explores repo]
+  A1 -->|writes| PR[proposal.md]
+  P -->|corrects draft| PR
+  PR -->|accept| A2[agent explores repo again]
+  A2 -->|makes key choices and writes mechanics| DS[design.md]
+  P -->|corrects draft| DS
+```
+
+### After
+
+```mermaid
+flowchart LR
+  P[person] -->|answers guided questions| PR[proposal.md]
+  P -.->|"one bounded question + draft so far"| ADV["consult (new): strong model, any harness"]
+  ADV -.->|options, trade-offs, findings| NOTES["consult notes (new)"]
+  NOTES -.->|person decides| P
+  PR -.->|optional| CR["agent critique (new): gaps as questions, cheap model"]
+  CR -.->|questions| P
+  PR -->|accept| KD["key decisions in design.md (new): written by the person"]
+  KD -->|fixed input| A2[agent expands mechanics and TODO]
+  A2 -->|reads only named docs and paths| DS[design.md]
+```
+
+Six parts make this work:
+
+1. **A guided `propose`.** In a terminal, `propose` asks a few plain questions in order: what's wrong today, why now,
+   what done looks like, what's out of scope, and which direction and why not the obvious alternative. It writes each
+   answer into its section as it goes. Lists such as area and amended docs are picked, not typed. Any question can be
+   skipped or marked "consult", and a flag skips the questions for agents and scripts.
+2. **A template a person can read.** The sections keep their names, so `check`, `accept`, and the ADR work as before.
+   The guidance under each heading turns into the same plain question and a one-line example. Someone who opens the file
+   in an editor gets the same experience as the guided flow.
+3. **Consult.** Code builds the brief. The binary assembles one: the person's question, the answers they have written so
+   far, and the docs, ADRs, and code areas the change touches. Any harness can take the brief, whether the person pastes
+   it into a session or the binary launches one. The brief asks the model to explore and to come back with options,
+   trade-offs, and evidence. It must not write the proposal or design. Findings land as notes beside the change. The
+   person reads them, chooses, and writes the decision in their own words, and the alternatives they turned down are
+   already written for the ADR. One question per fresh session keeps each consult's context small. The person picks the
+   model and the effort level.
+4. **A critique mode for `gv-propose`.** Given a person's draft, the skill reports missing non-goals, vague success
+   criteria, and conflicts with ADRs it is pointed to. It asks questions and does not rewrite. On request, it adds the
+   diagrams, which is cheap once the prose exists.
+5. **A key decisions section in the design.** `design` scaffolds it first and asks for it the same way `propose` asks
+   its questions, with the same consult option for design trade-offs. `gv-design` reads it as settled and spends its
+   effort on file-level mechanics and phases.
+6. **Docs that describe the new split.** The architecture invariant, the glossary's Planner, and the README flow say a
+   person or an agent writes the prose, with the person writing the decisions.
+
+**Why this over the alternatives:**
+
+- *Cheaper planning models alone* cut the price per token but not the exploration. The agent still rebuilds the person's
+  intent from the repo, and a weaker model gives worse advice on exactly the trade-offs a person wants help with.
+- *Keeping today's open-ended sessions with a strong model* keeps the best advice but also the cost: one long session
+  that explores, drafts, and redrafts re-reads its whole context on every turn.
+- *A person writing free-form notes for an agent to convert* keeps both the read cost and the write cost, and the
+  person's reasoning still reaches the file second-hand.
+- *A person writing the whole design* spends their time on file paths and task lists, work agents do well and cheaply
+  once the decisions are fixed.
+- *A web or herdr-app form* is friendlier in some ways, but it breaks the plain-terminal rule and can come later on top
+  of the same questions.
+
+**Ratings:** `complexity` is medium because the change spans the propose and design commands, the template, two skills,
+and `check`'s view of a section, and it needs a resumable ask-and-write flow, but it touches no concurrency or git
+state. `risk` is medium because a mistake reaches only newly scaffolded files and agents keep their existing path, but
+the interactive prompts and the skills' new behavior are only partly covered by automated tests.
+
+**Amended docs:** `architecture` and `glossary` change because the invariant "agents write prose" and the Planner
+definition ("the agent that writes a proposal or design") become false. `readme` changes because its flow diagram and
+Propose section show an agent drafting the proposal.
