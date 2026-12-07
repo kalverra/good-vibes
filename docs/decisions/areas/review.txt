@@ -5,6 +5,7 @@
 ## Live
 
 - [Ship default review standards and read REVIEW.md files](../review/default-review-standards.md) (2026-12-07): Ship coding standards in the binary as every reviewer's default, let a user or project replace or extend them, and add the repo's root and nested REVIEW.md rules on top.
+- [Run each slow check once per real change](../review/run-slow-checks-once.md) (2026-12-07): Steer workers to run gate checks through the binary so the gate can reuse their passes, and let later final-gate attempts trust the test cache their own first fresh run filled.
 - [Review where the risk is, and make each final round build on the last](../review/converge-review-loop.md) (2026-12-06): Suggest each phase's review cadence from its ratings and the phase count, and make every final-gate round build on the one before it instead of starting over.
 - [Keep every review round's verdict](../review/keep-review-rounds.md) (2026-12-04): Every final and handoff review round keeps its own verdict file, so analysis sees the findings that forced a fix round, not only the approval that ended it.
 - [Find recurring review issues across runs](../review/review-analysis.md) (2026-11-25): The binary gathers the facts and the agent reasons over them.
