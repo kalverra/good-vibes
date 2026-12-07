@@ -263,6 +263,25 @@ func TestUpgradeNoticeEndToEnd(t *testing.T) {
 		assert.True(t, os.IsNotExist(err), "an off notice records nothing")
 	})
 
+	t.Run("the environment turns it off", func(t *testing.T) {
+		t.Parallel()
+		app, cachePath, _ := terminalApp(t)
+		app.Environ = []string{"GOOD_VIBES_UPGRADE_NOTICE=false"}
+		calls := 0
+		app.Latest = func(context.Context) (string, error) {
+			calls++
+			return "v0.5.0", nil
+		}
+		root := New(app)
+		root.SetArgs([]string{"config", "show"})
+
+		require.NoError(t, root.Execute())
+
+		assert.Zero(t, calls, "the env key reads no release")
+		_, err := os.Stat(cachePath)
+		assert.True(t, os.IsNotExist(err), "the env key records nothing")
+	})
+
 	t.Run("ineligible binaries start no read", func(t *testing.T) {
 		t.Parallel()
 		cases := map[string]func(*App){
