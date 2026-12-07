@@ -4,9 +4,9 @@
 
 ## Live
 
+- [Dynamically open and close Herdr agent panes as agents activate](../herdr/herdr-dynamic-agent-panes.md) (2026-12-07): Open native Herdr agent panes to the right of the run terminal only while agents are actively running, and close them when agents deactivate instead of keeping blank placeholder slots open.
 - [Pin mmdc for Herdr diagram rendering](../herdr/herdr-mmdc-path.md) (2026-11-17): Extend the existing installation-time binary pinning to mmdc.
 - [Use native Herdr agent panes for live inspection](../herdr/herdr-native-inspector.md) (2026-11-15): A run with one worker and one reviewer would look like this: Move the existing role-slot agent grid into the run's Herdr tab, beside the run terminal, and give the dashboard a Herdr-specific status-only composition.
-- [Show run agents in a steady grid, without the wall](../herdr/herdr-agent-grid.md) (2026-11-13): Show every run agent in a fixed slot in a small grid, keep placeholder terminals in the tab so a swap never closes it, and let the run terminal draw the dashboard.
 - [Record usage for Herdr-run agents](../herdr/herdr-runner-usage.md) (2026-11-06): Read usage from the harness's own session store after each turn.
 - [Human agent names for Herdr runs](../herdr/herdr-agent-names.md) (2026-11-04): Replace the `gv-<role>-<hash>` naming scheme with readable names shaped as `<change>-<role>-phase<phase>`.
 - [Consolidate the Herdr panel and add run, phase, and agent telemetry](../herdr/herdr-panel-consolidate.md) (2026-11-04): Unify the Herdr panel into one change-and-run view, and extend run state and the status feed with rolled-up timing, token, and cost telemetry at the run, phase, and agent levels.
@@ -18,5 +18,6 @@
 
 ## Replaced
 
+- [Show run agents in a steady grid, without the wall](../herdr/replaced/herdr-agent-grid.md) (2026-11-13): Show every run agent in a fixed slot in a small grid, keep placeholder terminals in the tab so a swap never closes it, and let the run terminal draw the dashboard. Replaced by [Dynamically open and close Herdr agent panes as agents activate](../herdr/herdr-dynamic-agent-panes.md).
 - [Live pipeline board for the running change](../herdr/replaced/herdr-board.md) (2026-11-07): Add a live pipeline board to the Herdr mod that shows the running change's phases, active work, and task checklist. Replaced by [Show live agents and validation in the run view](../tui/live-run-view.md).
 - [Integrate with the Herdr desktop app](../herdr/replaced/herdr-app.md) (2026-11-03): Make good-vibes report runs and start agents natively inside the Herdr desktop app. Replaced by [Fix Antigravity reviewer permission blocks and Herdr blocked sends](../agents/agy-reviewer-permissions.md).
