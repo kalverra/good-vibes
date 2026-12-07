@@ -471,10 +471,12 @@ good-vibes commit rate-limit-api --checkout
 
 ### `good-vibes design`
 
-`good-vibes design <slug>`
+`good-vibes design <slug> [--no-prompt]`
 
-With no design.md, writes the template. With a design.md, checks the TODO grammar and moves the status to designed. It
-refuses an unfilled proposal or design and names the sections to fill.
+With no design.md, writes the template. On a terminal it then asks the Key decisions questions and writes each answer
+before showing the next one. With a design.md, asks any Key decisions question still open, then checks the TODO grammar
+and moves the status to designed. It refuses an unfilled proposal or design and names the sections to fill.
+`--no-prompt` scaffolds or validates only, for scripts and agents.
 
 design refuses to move the status to `designed` while a proposal or design section is empty, a lens section has no
 prose, or `## TODO` holds the starter phase; the status stays put.
@@ -483,11 +485,14 @@ Once the TODO validates, design prints the suggested review cadence for each pha
 plan before settling the ratings and phase split.
 
 ```sh
-# Write design.md
+# Write design.md and answer the Key decisions questions
 good-vibes design rate-limit-api
 
 # Validate the TODO and mark the change designed
 good-vibes design rate-limit-api
+
+# Scaffold without the questions
+good-vibes design rate-limit-api --no-prompt
 ```
 
 ### `good-vibes done`

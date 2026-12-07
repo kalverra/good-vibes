@@ -303,7 +303,7 @@ tests, not a real terminal)
       `proposed` change, and honor `--no-prompt`. End with a next-step line naming `check`, `consult --critique`, and
       `accept`. Add `docs/guides/write-a-proposal.md` as the person's how-to (`good-vibes docs index` after) and point
       the getting-started guide at it.
-- [ ] Wire `design` to ask the Key decisions questions on first scaffold and before validation when they are pending,
+- [x] Wire `design` to ask the Key decisions questions on first scaffold and before validation when they are pending,
       with the same `--no-prompt` rule. Update the change-lifecycle steps for both commands.
 
 ### Phase 3: Consult and critique

@@ -531,6 +531,14 @@ func answerProposal(h *harness, asked *[]string) {
 	}
 }
 
+// answerDesign fills every guided design question through the injected form.
+func answerDesign(h *harness, asked *[]string) {
+	h.interview = func(_ context.Context, opts tui.QuestionOptions) (*tui.Answer, error) {
+		*asked = append(*asked, opts.Question.ID)
+		return &tui.Answer{Outcome: tui.AnswerSaved, Text: "Answer for " + opts.Question.ID}, nil
+	}
+}
+
 func TestProposeGuidedAnswers(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -1182,6 +1190,103 @@ stages = ["design"]
 	err := h.run("design", "rate-limit-api")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "Alpha design")
+}
+
+func TestDesignGuidedAnswersKeyDecisions(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.mustRun("propose", "rate-limit-api")
+	fillProposal(t, h, "rate-limit-api")
+	var asked []string
+	answerDesign(h, &asked)
+
+	out := h.mustRun("design", "rate-limit-api")
+
+	assert.Contains(t, out, "created changes/rate-limit-api/design.md")
+	assert.Contains(t, out, "Next: fill the remaining design sections")
+	assert.Equal(t, []string{"approach", "touches", "done-when"}, asked)
+
+	design, err := change.LoadDesign(h.path("changes/rate-limit-api/design.md"))
+	require.NoError(t, err)
+	assert.Contains(t, design.Body, "**Approach:** Answer for approach")
+	assert.Contains(t, design.Body, "**Touches:** Answer for touches")
+	assert.Contains(t, design.Body, "**Done when:** Answer for done-when")
+	assert.NotContains(t, design.Body, "What approach did you choose")
+
+	proposal, err := change.LoadProposal(h.path("changes/rate-limit-api/proposal.md"))
+	require.NoError(t, err)
+	assert.Equal(t, change.StatusProposed, proposal.Meta.Status, "scaffolding must not advance status")
+}
+
+func TestDesignNoPromptSkipsKeyDecisions(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("propose", "rate-limit-api")
+	fillProposal(t, h, "rate-limit-api")
+	var asked []string
+	answerDesign(h, &asked)
+
+	out := h.mustRun("design", "rate-limit-api", "--no-prompt")
+
+	assert.Contains(t, out, "created changes/rate-limit-api/design.md")
+	assert.Empty(t, asked, "--no-prompt leaves the questions to the caller")
+	assert.Contains(t, out, "Next: fill it in (good-vibes guide design)")
+}
+
+func TestDesignAsksPendingKeyDecisionsBeforeValidation(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.mustRun("propose", "rate-limit-api")
+	fillProposal(t, h, "rate-limit-api")
+	h.mustRun("design", "rate-limit-api", "--no-prompt")
+
+	design := strings.Join([]string{
+		"# Design: Rate limit the API",
+		"",
+		"## Key decisions",
+		"",
+		"**Approach:** A token bucket per client.",
+		"",
+		"**Touches:** The middleware; the response shape stays.",
+		"",
+		"## Context",
+		"",
+		"C.",
+		"",
+		"## Approach",
+		"",
+		"A.",
+		"",
+		"## Verification",
+		"",
+		"V.",
+		"",
+		"## Risks",
+		"",
+		"R.",
+		"",
+		"## TODO",
+		"",
+		"### Phase 1: Storage",
+		"",
+		"- [ ] Add the store",
+		"",
+	}, "\n")
+	require.NoError(t, fsx.WriteFile(h.path("changes/rate-limit-api/design.md"), []byte(design)))
+
+	var asked []string
+	answerDesign(h, &asked)
+
+	out := h.mustRun("design", "rate-limit-api")
+
+	assert.Equal(t, []string{"done-when"}, asked, "only the open label is asked")
+	assert.Contains(t, out, "rate-limit-api is designed")
+	designFile, err := os.ReadFile(h.path("changes/rate-limit-api/design.md"))
+	require.NoError(t, err)
+	assert.Contains(t, string(designFile), "**Done when:** Answer for done-when")
+	assert.Contains(t, string(designFile), "**Approach:** A token bucket per client.")
 }
 
 func TestProposeAndDesignScaffoldLenses(t *testing.T) {

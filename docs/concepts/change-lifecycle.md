@@ -90,20 +90,22 @@ list, and the rules check and implement enforce on them.
 
 ## Steps
 
-1. **Propose.** `good-vibes propose <slug>` writes the template. Each section's comment asks one plain question with a
-   short example; replace the comment with the answer to Context, Goals and non-goals, and Decision. `--depends-on`
-   records changes that must finish first, `--ticket` records tracker links, and `--amends` declares the high-level docs
-   the change may edit.
+1. **Propose.** `good-vibes propose <slug>` writes the template. On a terminal it then asks one plain question per
+   section, each with a short example, and writes the answer before showing the next question. Rerunning it on a
+   proposed change resumes the open questions, including the area, amends, and depends-on pickers; prose written by hand
+   counts as an answer. `--depends-on` records changes that must finish first, `--ticket` records tracker links, and
+   `--amends` declares the high-level docs the change may edit. `--no-prompt` scaffolds only, for scripts and agents.
 2. **Accept.** `good-vibes accept <slug> --by a,b [--in <url>]` records who agreed and when, plus where the review lives
    when there is a link. It refuses a proposal whose Context, Goals and non-goals, or Decision still holds only the
    template comment, or whose proposal lens section is empty. With `flow.require_accept` on, `design` and `implement`
    refuse an unaccepted change.
-3. **Design.** `good-vibes design <slug>` writes the template. Its first section, Key decisions, asks a person what
-   approach they chose and what it rules out, which parts of the system it touches and what must not change, and how we
-   will know it works beyond the tests; an agent fills it only when it is empty. Run it again once the design sections
-   hold prose and the TODO section has real phases to move the status to `designed`. It refuses to advance while a
-   proposal or design core section is empty, a design lens section has no prose, or TODO still holds the starter phase,
-   and names each one.
+3. **Design.** `good-vibes design <slug>` writes the template. On a terminal the first run then asks the Key decisions
+   questions and writes each answer: what approach a person chose and what it rules out, which parts of the system it
+   touches and what must not change, and how we will know it works beyond the tests. An agent fills the section only
+   when it is empty. Run it again once the design sections hold prose and the TODO section has real phases; it asks any
+   Key decisions question still open before it validates, then moves the status to `designed`. It refuses to advance
+   while a proposal or design core section is empty, a design lens section has no prose, or TODO still holds the starter
+   phase, and names each one. `--no-prompt` scaffolds or validates only, for scripts and agents.
 4. **Implement.** `good-vibes implement <slug>` starts one harness session for the next phase. The prompt carries the
    proposal, the design, the latest handoff, and that phase's tasks. Manual runs work the phases in order and edit only
    the docs a task names. Orchestrated runs work in a linked worktree and leave hidden checkpoints; see

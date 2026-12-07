@@ -387,6 +387,71 @@ func (c *command) writeProposalNextStep(slug string) {
 	)
 }
 
+// runDesignQuestions asks each open Key decisions question and writes every
+// answer before the next question shows. A design lens question follows the
+// three Key decisions ones in name order.
+func (c *command) runDesignQuestions(
+	ctx context.Context,
+	ch *change.Change,
+	lenses lens.Set,
+) error {
+	path := ch.DesignPath()
+	document, err := os.ReadFile(ch.DesignPath())
+	if err != nil {
+		return fmt.Errorf("read %s: %w", path, err)
+	}
+	pending := interview.Pending(string(document), interview.KeyDecisionQuestions(lenses))
+	if len(pending) == 0 {
+		return nil
+	}
+	for i, question := range pending {
+		answer, err := c.askQuestion(ctx, tui.QuestionOptions{
+			Title:    "Design " + ch.Slug,
+			Question: question,
+			Index:    i + 1,
+			Total:    len(pending),
+			Stdin:    c.app.Stdin,
+			Stdout:   c.app.Stdout,
+		})
+		if errors.Is(err, tui.ErrCanceled) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		switch answer.Outcome {
+		case tui.AnswerQuit:
+			return nil
+		case tui.AnswerSkipped:
+			continue
+		case tui.AnswerConsult:
+			// The consult command lands in a later phase of this change.
+			writef(c.app.Stdout, "consult is not available yet; %s stays open\n", question.Section)
+			continue
+		case tui.AnswerSaved:
+			updated, err := interview.Fill(string(document), question, answer.Text)
+			if err != nil {
+				return err
+			}
+			if err := fsx.WriteFile(path, []byte(updated)); err != nil {
+				return fmt.Errorf("write %s: %w", path, err)
+			}
+			document = []byte(updated)
+		}
+	}
+	return nil
+}
+
+// writeDesignNextStep names the commands a person runs after answering the Key
+// decisions questions.
+func (c *command) writeDesignNextStep(slug string) {
+	writef(c.app.Stdout,
+		"Next: fill the remaining design sections (good-vibes guide design), "+
+			"then run good-vibes design %s again\n",
+		slug,
+	)
+}
+
 // writeDeclaredAreas lists the declared ADR areas and their summaries after a
 // proposal is scaffolded, so its author can pick one with --area. It prints
 // nothing when --area already names a declared area, or when the project
@@ -535,19 +600,25 @@ func (c *command) printTicketContext(ctx context.Context, cfg config.Config, tic
 }
 
 func (c *command) designCmd() *cobra.Command {
+	var noPrompt bool
 	cmd := &cobra.Command{
 		Use:   "design <slug>",
 		Short: "Scaffold or validate a design",
-		Long: "With no design.md, writes the template. With a design.md, checks the TODO\n" +
-			"grammar and moves the status to designed. It refuses an unfilled proposal\n" +
-			"or design and names the sections to fill.",
-		Example: `# Write design.md
+		Long: "With no design.md, writes the template, then on a terminal asks the Key decisions\n" +
+			"questions and writes each answer before showing the next one. With a design.md, asks\n" +
+			"any Key decisions question still open, then checks the TODO grammar and moves the status\n" +
+			"to designed. It refuses an unfilled proposal or design and names the sections to fill.\n" +
+			"--no-prompt scaffolds or validates only, for scripts and agents.",
+		Example: `# Write design.md and answer the Key decisions questions
 good-vibes design rate-limit-api
 
 # Validate the TODO and mark the change designed
-good-vibes design rate-limit-api`,
+good-vibes design rate-limit-api
+
+# Scaffold without the questions
+good-vibes design rate-limit-api --no-prompt`,
 		Args: cobra.ExactArgs(1),
-		RunE: func(_ *cobra.Command, args []string) error {
+		RunE: func(cmdCobra *cobra.Command, args []string) error {
 			loaded, dir, err := c.load()
 			if err != nil {
 				return err
@@ -586,18 +657,26 @@ good-vibes design rate-limit-api`,
 					)
 				}
 			}
-			return c.writeOrConfirmDesign(ch, proposal, loaded.Config, dir)
+			return c.writeOrConfirmDesign(
+				cmdCobra.Context(), ch, proposal, loaded.Config, dir, c.guided(noPrompt),
+			)
 		},
 	}
+	cmd.Flags().BoolVar(&noPrompt, "no-prompt", false,
+		"scaffold or validate only; do not ask the Key decisions questions")
 	return cmd
 }
 
 // writeOrConfirmDesign scaffolds a missing design, or validates an existing one.
+// On a terminal the guided flow asks the open Key decisions questions first,
+// writing each answer before the next question shows.
 func (c *command) writeOrConfirmDesign(
+	ctx context.Context,
 	ch *change.Change,
 	proposal *change.Proposal,
 	cfg config.Config,
 	dir string,
+	guided bool,
 ) error {
 	path := ch.DesignPath()
 	_, err := os.Stat(path)
@@ -624,6 +703,13 @@ func (c *command) writeOrConfirmDesign(
 			return fmt.Errorf("write %s: %w", path, err)
 		}
 		writef(c.app.Stdout, "created %s\n", relative(dir, path))
+		if guided {
+			if err := c.runDesignQuestions(ctx, ch, lenses); err != nil {
+				return err
+			}
+			c.writeDesignNextStep(ch.Slug)
+			return nil
+		}
 		if !hasRepoSkill(dir, "design") {
 			writef(c.app.Stdout, "Next: fill it in (good-vibes guide design), then run design again\n")
 		}
@@ -632,6 +718,15 @@ func (c *command) writeOrConfirmDesign(
 		return fmt.Errorf("check %s: %w", path, err)
 	}
 
+	lenses, err := lens.Load(dir, cfg)
+	if err != nil {
+		return err
+	}
+	if guided {
+		if err := c.runDesignQuestions(ctx, ch, lenses); err != nil {
+			return err
+		}
+	}
 	design, err := change.LoadDesign(path)
 	if err != nil {
 		return err
@@ -656,10 +751,6 @@ func (c *command) writeOrConfirmDesign(
 		proposal.UnfilledSections(),
 		false,
 	); err != nil {
-		return err
-	}
-	lenses, err := lens.Load(dir, cfg)
-	if err != nil {
 		return err
 	}
 	sections := design.UnfilledSections()
