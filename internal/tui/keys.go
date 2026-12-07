@@ -9,17 +9,17 @@ type KeyHelp struct {
 }
 
 // DashboardKeys lists the keys the live dashboard accepts outside the hosted
-// Herdr layout. The hosted layout keeps only the usage toggle and quit.
+// Herdr layout. The hosted layout keeps only the Event Log toggle and quit.
 var DashboardKeys = []KeyHelp{
 	{"v", "Toggles Overview Mode and Focus Mode"},
 	{
-		"u",
-		"In Overview Mode, swaps the Event Log for the usage breakdown and back; " +
-			"ignored in compact layouts and Focus Mode",
+		"l",
+		"Swaps the primary status view for the full Event Log and back; " +
+			"ignored in Focus Mode",
 	},
 	{"1-9", "Pins that agent to the Live Inspector and marks it `[PINNED]` without leaving Overview Mode"},
 	{"f", "Resumes auto-follow (`★ following`) and returns the pane to the newest line"},
-	{"esc", "Returns to Overview Mode and resumes auto-follow"},
+	{"esc", "Returns to Overview Mode, closes the Event Log, and resumes auto-follow"},
 	{"j / Down", "Scrolls the Live Inspector toward newer output (in both Overview and Focus Mode)"},
 	{"k / Up", "Scrolls the Live Inspector toward older output (in both Overview and Focus Mode)"},
 	{"a", "Attaches to the focused agent's harness session when the runner offers one"},

@@ -3247,7 +3247,7 @@ func TestDashboardRendersRunningAgents(t *testing.T) {
 		Detail: "worker",
 	})
 
-	view := model.render()
+	view := plain(model.render())
 	assert.Contains(t, view, "Implement")
 	assert.Contains(t, view, "rate-limit-api")
 	assert.Contains(t, view, "Storage")
@@ -3256,10 +3256,14 @@ func TestDashboardRendersRunningAgents(t *testing.T) {
 	assert.Contains(t, view, "worker")
 	assert.Contains(t, view, "sonnet")
 	assert.Contains(t, view, "reviewer 1")
-	assert.Contains(t, view, "opus")
+	assert.Contains(t, view, "opus", "the reviewer keeps its model badge")
 	assert.Contains(t, view, "working")
-	assert.Contains(t, view, "Event Log")
-	assert.Contains(t, view, "opened docs/reference")
+	assert.NotContains(t, view, "Event Log", "the Event Log waits behind the log key")
+
+	model.Update(press('l', "l"))
+	logged := plain(model.render())
+	assert.Contains(t, logged, "Event Log")
+	assert.Contains(t, logged, "opened docs/reference")
 }
 
 func TestDashboardShowsRatingBadges(t *testing.T) {
@@ -3531,6 +3535,7 @@ func TestDashboardShowsSkippedReview(t *testing.T) {
 	assert.Equal(t, stageApproved, model.stage)
 	assert.Equal(t, 1, model.skippedReviews)
 
+	model.Update(press('l', "l"))
 	view := plain(model.render())
 	assert.Contains(t, view, "review skipped · tests and docs only")
 	assert.Contains(t, view, "Approve ✓", "the stage bar shows review and approval complete")
@@ -3958,6 +3963,7 @@ func TestDashboardActivityShowsKindsAndCollapsesRepeats(t *testing.T) {
 	model.apply(errorEvent)
 	model.apply(errorEvent)
 
+	model.Update(press('l', "l"))
 	view := plain(model.render())
 	assert.Contains(t, view, "read")
 	assert.Contains(t, view, "a.go")
@@ -4404,12 +4410,16 @@ func TestDashboardOverviewSplitsActivityAndInspector(t *testing.T) {
 	})
 
 	view := plain(model.render())
-	assert.Contains(t, view, "Event Log")
+	assert.NotContains(t, view, "Event Log", "the status view hides the log by default")
 	assert.Contains(t, view, "Live Inspector")
 	assert.Contains(t, view, "★ following")
 	assert.Contains(t, view, "read", "the inspector renders tool badges")
 	assert.Contains(t, view, "read  internal/tui/dashboard_render.go", "the inspector shows full tool calls")
 	assert.Contains(t, view, "reviewing the split drawer", "the inspector streams thought prose")
+
+	model.Update(press('l', "l"))
+	view = plain(model.render())
+	assert.Contains(t, view, "Event Log", "l swaps the left pane to the log")
 
 	var eventLogLine, inspectorLine string
 	for line := range strings.SplitSeq(view, "\n") {
@@ -4625,11 +4635,14 @@ func TestDashboardCompactViewportFallsBackToSingleColumn(t *testing.T) {
 	assert.NotContains(t, view, "Add the rate_limits table", "the compact plan drops the task list")
 	assert.NotContains(t, view, "Serve the row", "the compact plan drops the task list")
 
-	activity := dashboardLine(view, "Event Log")
+	assert.NotContains(t, view, "Event Log", "the compact status hides the log behind the key")
 	inspector := dashboardLine(view, "Live Inspector")
-	require.NotEmpty(t, activity)
-	require.NotEmpty(t, inspector)
-	assert.NotEqual(t, activity, inspector, "the two panes stack instead of sharing a row")
+	require.NotEmpty(t, inspector, "the Live Inspector keeps its drawer rows")
+
+	model.Update(press('l', "l"))
+	logged := plain(model.render())
+	require.NotEmpty(t, dashboardLine(logged, "Event Log"))
+	assert.NotContains(t, logged, "Live Inspector", "the compact log takes the whole body")
 }
 
 func TestDashboardCompactViewportFitsShortTerminal(t *testing.T) {
@@ -4639,9 +4652,14 @@ func TestDashboardCompactViewportFitsShortTerminal(t *testing.T) {
 
 	view := plain(model.render())
 	assert.LessOrEqual(t, len(strings.Split(view, "\n")), 14, "the compact frame fits the terminal height")
-	assert.Contains(t, view, "Event Log")
+	assert.NotContains(t, view, "Event Log", "the log waits behind the key")
 	assert.Contains(t, view, "Live Inspector")
 	assert.NotContains(t, view, "╭", "the compact layout drops the boxed card row")
+
+	model.Update(press('l', "l"))
+	logged := plain(model.render())
+	assert.LessOrEqual(t, len(strings.Split(logged, "\n")), 14, "the log frame fits the terminal height")
+	assert.Contains(t, logged, "Event Log")
 }
 
 func TestDashboardCompactFocusStacksPipelineAboveInspector(t *testing.T) {
@@ -4801,7 +4819,7 @@ func TestDashboardHostedStatusOnlyLayouts(t *testing.T) {
 					"no line may run past the terminal width")
 			}
 			assert.Contains(t, view, "Phase 1: Storage", "the plan stays visible")
-			assert.Contains(t, view, "Event Log")
+			assert.NotContains(t, view, "Event Log", "the Event Log waits behind the log key")
 			assert.NotEmpty(t, dashboardRow(view, func(line string) bool {
 				return strings.Contains(line, " worker ")
 			}), "the hosted table keeps the worker row")
@@ -4897,13 +4915,11 @@ func TestDashboardHostedInlineVerification(t *testing.T) {
 			}
 			components := lineIndex(func(line string) bool { return strings.Contains(line, "── COMPONENTS") })
 			verify := lineIndex(func(line string) bool { return stripRowHasRole(line, "verify") })
-			eventLog := lineIndex(func(line string) bool { return strings.Contains(line, "── Event Log") })
 			require.NotEqual(t, -1, components, "the COMPONENTS header anchors the table")
 			require.NotEqual(t, -1, verify, "the verify row anchors the table")
-			require.NotEqual(t, -1, eventLog)
 			assert.Contains(t, lines[verify], "fail", "the verify row carries the failure status")
 			assert.Less(t, components, verify, "the COMPONENTS header sits above the verify row")
-			assert.Less(t, verify, eventLog, "verification detail sits above the Event Log")
+			assert.NotContains(t, view, "── Event Log", "the log waits behind the log key")
 			assert.Empty(t, gateStripRow(view), "the duplicate gate row is gone")
 		})
 	}
@@ -5056,18 +5072,17 @@ func TestDashboardHostedKeysIgnoreInspectorControls(t *testing.T) {
 		assert.NotContains(t, line.text, "attach", "no attach error is printed")
 	}
 
-	model.Update(press('u', "u"))
-	assert.True(t, model.usagePane)
-	usage := plain(model.render())
-	assert.Contains(t, usage, "── Usage")
-	assert.Contains(t, usage, "no usage yet", "the hosted dashboard keeps the usage pane content")
-	model.Update(press('u', "u"))
-	assert.False(t, model.usagePane)
-	assert.Contains(t, plain(model.render()), "── Event Log")
+	model.Update(press('l', "l"))
+	assert.True(t, model.logPane)
+	logged := plain(model.render())
+	assert.Contains(t, logged, "── Event Log", "l opens the full Event Log")
+	model.Update(press('l', "l"))
+	assert.False(t, model.logPane)
+	assert.NotContains(t, plain(model.render()), "── Event Log", "l returns to the status view")
 
 	footer := plain(model.renderFooter(120))
 	assert.Contains(t, footer, "quit")
-	assert.Contains(t, footer, "usage")
+	assert.Contains(t, footer, "log")
 	for _, hint := range []string{"pin", "focus", "attach", "scroll", "follow"} {
 		assert.NotContains(t, footer, hint, "inspector-only footer hints disappear")
 	}
@@ -5527,6 +5542,7 @@ func TestDashboardActivityStripsWorktreeAndLabelsTools(t *testing.T) {
 		Log:    "read " + worktree + "/internal/runner/legacy.go",
 	})
 
+	model.Update(press('l', "l"))
 	view := plain(model.render())
 	assert.Contains(t, view, "read")
 	assert.Contains(t, view, "./internal/runner/legacy.go")
@@ -5617,7 +5633,7 @@ func TestDashboardAccumulatesUsagePerAgent(t *testing.T) {
 	assert.Contains(t, view, "$—", "a harness that reports no cost keeps the slot")
 }
 
-func TestDashboardUsagePaneSwapsActivityAt120Columns(t *testing.T) {
+func TestDashboardLogToggleSwapsStatusForEventLog(t *testing.T) {
 	t.Parallel()
 	model := newDashModel(DashboardOptions{
 		Catalog:   testCatalog(),
@@ -5630,46 +5646,55 @@ func TestDashboardUsagePaneSwapsActivityAt120Columns(t *testing.T) {
 	model.width = 120
 	model.height = 30
 	model.runView = &runview.View{Usage: usageBreakdown()}
-	require.False(t, model.usagePane)
+	model.apply(orchestrate.Event{Kind: orchestrate.EventTaskStarted, Phase: 1, Task: 1})
+	model.apply(orchestrate.Event{
+		Kind:   orchestrate.EventLog,
+		Detail: "worker",
+		Log:    "read the plan",
+	})
+	require.False(t, model.logPane)
 
 	view := plain(model.render())
-	assert.Contains(t, view, "Event Log", "the overview opens on activity")
-	assert.Contains(t, view, "u usage", "the footer lists the usage key")
+	assert.NotContains(t, view, "Event Log", "the overview opens on the status view")
+	assert.Contains(t, view, "COST & STATS", "the stats band stays on the primary view")
+	assert.Contains(t, view, "Live Inspector")
+	assert.Contains(t, view, "l log", "the footer lists the log key")
 
-	model.Update(press('u', "u"))
-	require.True(t, model.usagePane)
+	model.Update(press('l', "l"))
+	require.True(t, model.logPane)
 	view = plain(model.render())
-	assert.Contains(t, view, "── Usage", "u swaps the left pane to usage")
-	assert.NotContains(t, view, "Event Log")
-	assert.Contains(t, view, "new 55k · cached 940k (94%)")
-	assert.Contains(t, view, "cache write 5.0k · out 12k")
-	assert.Contains(t, view, "Models")
-	assert.Contains(t, view, "Roles")
-	assert.Contains(t, view, "claude-opus-4")
-	assert.Contains(t, view, "910k")
-	assert.Contains(t, view, "$0.30")
-	assert.Contains(t, view, "reviewer-1")
-	assert.Contains(t, view, "2m0s")
-	assert.Contains(t, view, "29%")
-	assert.Contains(t, view, "worker")
-	assert.Contains(t, view, "7m0s")
-	assert.Contains(t, view, "71%")
-	assert.Less(t, strings.Index(view, "claude-opus-4"), strings.Index(view, "claude-sonnet-4-5"),
-		"models stay in spend order")
-	assert.Contains(t, view, "u activity", "the footer offers the way back")
+	assert.Contains(t, view, "── Event Log")
+	assert.Contains(t, view, "read the plan")
+	assert.NotContains(t, view, "COST & STATS", "the log replaces the status body")
+	assert.Contains(t, view, "Live Inspector", "the headless inspector keeps its pane")
+	assert.Contains(t, view, "l status", "the footer offers the way back")
+	for line := range strings.SplitSeq(view, "\n") {
+		assert.LessOrEqual(t, ansi.StringWidth(line), 120, "no line may run past the terminal")
+	}
+	assert.LessOrEqual(t, len(strings.Split(view, "\n")), 30)
 
-	model.Update(press('u', "u"))
-	require.False(t, model.usagePane)
+	model.Update(press('l', "l"))
+	require.False(t, model.logPane)
 	view = plain(model.render())
-	assert.Contains(t, view, "Event Log")
-	assert.NotContains(t, view, "── Usage")
-	assert.Contains(t, view, "u usage")
+	assert.NotContains(t, view, "── Event Log")
+	assert.Contains(t, view, "COST & STATS")
+	assert.Contains(t, view, "l log")
 }
 
-func TestDashboardUsagePaneFitsAt80x24(t *testing.T) {
+func TestDashboardLogToggleClosesOnEscape(t *testing.T) {
 	t.Parallel()
-	usage := usageBreakdown()
-	usage.Models = nil
+	model := statsTestModel(120, 30)
+	model.opts.HostedAgents = false
+	model.Update(press('l', "l"))
+	require.True(t, model.logPane)
+
+	model.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+	assert.False(t, model.logPane, "esc closes the Event Log and returns to status")
+	assert.Equal(t, viewOverview, model.view)
+}
+
+func TestDashboardLogPaneFitsAt80x24(t *testing.T) {
+	t.Parallel()
 	model := newDashModel(DashboardOptions{
 		Catalog:   testCatalog(),
 		Change:    "rate-limit-api",
@@ -5681,30 +5706,29 @@ func TestDashboardUsagePaneFitsAt80x24(t *testing.T) {
 	model.width = 80
 	model.height = 24
 	require.False(t, model.compactViewport(), "80x24 keeps the overview split")
-	model.runView = &runview.View{Usage: usage}
 
-	model.Update(press('u', "u"))
-	require.True(t, model.usagePane)
+	model.Update(press('l', "l"))
+	require.True(t, model.logPane)
 	view := plain(model.render())
-	assert.Contains(t, view, "── Usage")
-	assert.Contains(t, view, "new 55k · cached 940k (94%)")
-	assert.Contains(t, view, "cache write 5.0k · out 12k")
-	assert.Contains(t, view, "Roles")
-	assert.Contains(t, view, "reviewer-1")
-	assert.Contains(t, view, "worker")
-	assert.NotContains(t, view, "Models", "a run with no model entries omits the model table")
+	assert.Contains(t, view, "── Event Log")
+	assert.Contains(t, view, "waiting for the first turn")
 	for line := range strings.SplitSeq(view, "\n") {
 		assert.LessOrEqual(t, ansi.StringWidth(line), 80, "no line may run past the terminal")
 	}
 }
 
-func TestDashboardUsagePaneHidesInCompactAndFocus(t *testing.T) {
+func TestDashboardLogToggleCompactAndFocus(t *testing.T) {
 	t.Parallel()
 	compact := compactTestModel(70, 30)
-	compact.Update(press('u', "u"))
-	assert.False(t, compact.usagePane, "the compact layout has no usage pane")
-	assert.NotContains(t, plain(compact.render()), "u usage", "the compact footer hides the key")
-	assert.NotContains(t, plain(compact.render()), "── Usage")
+	assert.NotContains(t, plain(compact.render()), "Event Log", "the compact status opens without the log")
+	compact.Update(press('l', "l"))
+	require.True(t, compact.logPane)
+	view := plain(compact.render())
+	assert.Contains(t, view, "── Event Log")
+	assert.Contains(t, view, "l status", "the compact footer offers the way back")
+	assert.LessOrEqual(t, len(strings.Split(view, "\n")), 30, "the log frame fits the terminal")
+	compact.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+	assert.False(t, compact.logPane, "esc returns the compact status view")
 
 	model := newDashModel(DashboardOptions{
 		Catalog:   testCatalog(),
@@ -5718,31 +5742,37 @@ func TestDashboardUsagePaneHidesInCompactAndFocus(t *testing.T) {
 	model.height = 30
 	model.Update(press('v', "v"))
 	require.Equal(t, viewFocus, model.view)
-	model.Update(press('u', "u"))
-	assert.False(t, model.usagePane, "Focus Mode ignores the usage key")
-	assert.NotContains(t, plain(model.renderFooter(120)), "u usage")
+	model.Update(press('l', "l"))
+	assert.False(t, model.logPane, "Focus Mode ignores the log key")
+	assert.NotContains(t, plain(model.renderFooter(120)), "l log")
 
 	model.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
 	require.Equal(t, viewOverview, model.view)
-	model.Update(press('u', "u"))
-	require.True(t, model.usagePane)
+	model.Update(press('l', "l"))
+	require.True(t, model.logPane)
 	model.Update(press('v', "v"))
 	require.Equal(t, viewFocus, model.view)
-	assert.False(t, model.usagePane, "leaving the overview resets the pane to activity")
+	assert.False(t, model.logPane, "entering Focus Mode closes the log")
 	model.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
-	require.Equal(t, viewOverview, model.view)
-	assert.False(t, model.usagePane)
-
-	model.Update(press('u', "u"))
-	require.True(t, model.usagePane)
+	model.Update(press('l', "l"))
+	require.True(t, model.logPane)
 	model.Update(press('2', "2"))
-	require.Equal(t, viewOverview, model.view)
-	assert.True(t, model.usagePane, "pinning in place keeps the usage pane visible")
+	assert.True(t, model.logPane, "pinning in place keeps the Event Log visible")
 }
 
-func TestDashboardUsagePaneRendersUnpricedModelAndRole(t *testing.T) {
+func TestDashboardStatsRendersUnpricedModelAndRole(t *testing.T) {
 	t.Parallel()
-	usage := orchestrate.Usage{
+	model := newDashModel(DashboardOptions{
+		Catalog:   testCatalog(),
+		Change:    "rate-limit-api",
+		Profile:   "careful",
+		Roles:     testRoles(),
+		MaxRounds: 3,
+		Now:       time.Now,
+	})
+	model.width = 120
+	model.height = 30
+	model.runView = &runview.View{Usage: orchestrate.Usage{
 		InputTokens:      100_000,
 		OutputTokens:     10_000,
 		CacheReadTokens:  50_000,
@@ -5759,54 +5789,14 @@ func TestDashboardUsagePaneRendersUnpricedModelAndRole(t *testing.T) {
 				DurationMS: 60 * 1000, HasCost: false,
 			},
 		},
-	}
-	model := newDashModel(DashboardOptions{
-		Catalog:   testCatalog(),
-		Change:    "rate-limit-api",
-		Profile:   "careful",
-		Roles:     testRoles(),
-		MaxRounds: 3,
-		Now:       time.Now,
-	})
-	model.width = 120
-	model.height = 30
-	model.runView = &runview.View{Usage: usage}
+	}}
 
-	model.Update(press('u', "u"))
-	require.True(t, model.usagePane)
-	view := plain(model.render())
-	assert.Contains(t, view, "mystery-model")
-	assert.Contains(t, view, "$—", "an unpriced model prints a dash for spend")
-	assert.Contains(t, view, "helper")
-	assert.Contains(t, view, "1m0s")
-	assert.Contains(t, view, "—", "an unpriced role prints a dash for share")
-}
-
-// usagePaneModel builds a dashboard on one layout with the Usage pane open and
-// the given run usage loaded.
-func usagePaneModel(t *testing.T, width, height int, hosted bool, usage orchestrate.Usage) *dashModel {
-	t.Helper()
-	if hosted {
-		model := hostedTestModel(width, height)
-		model.runView.Usage = usage
-		model.Update(press('u', "u"))
-		require.True(t, model.usagePane)
-		return model
-	}
-	model := newDashModel(DashboardOptions{
-		Catalog:   testCatalog(),
-		Change:    "rate-limit-api",
-		Profile:   "careful",
-		Roles:     testRoles(),
-		MaxRounds: 3,
-		Now:       time.Now,
-	})
-	model.width = width
-	model.height = height
-	model.runView = &runview.View{Usage: usage}
-	model.Update(press('u', "u"))
-	require.True(t, model.usagePane)
-	return model
+	stats := plain(model.renderStats(70, 40))
+	assert.Contains(t, stats, "mystery-model")
+	assert.Contains(t, stats, "$—", "an unpriced model prints a dash for spend")
+	assert.Contains(t, stats, "helper")
+	assert.Contains(t, stats, "1m0s")
+	assert.Contains(t, stats, "—", "an unpriced role prints a dash for share")
 }
 
 // lineIndex returns the first line whose trimmed text equals want or starts
@@ -5822,16 +5812,19 @@ func lineIndex(view, want string) int {
 	return -1
 }
 
-func TestDashboardUsageTimeBlock(t *testing.T) {
+func TestDashboardStatsTimeBlock(t *testing.T) {
 	t.Parallel()
-	layouts := []struct {
-		name          string
-		width, height int
-		hosted        bool
-	}{
-		{name: "plain", width: 120, height: 30},
-		{name: "wide", width: 160, height: 44},
-		{name: "hosted", width: 140, height: 40, hosted: true},
+	model := statsTestModel(140, 40)
+	stats := plain(model.renderStats(70, 40))
+
+	stageAt := lineIndex(stats, "By Stage")
+	require.NotEqual(t, -1, stageAt, "the stats band names the By Stage table")
+	require.NotEqual(t, -1, lineIndex(stats, "By Role"), "the stats band keeps By Role")
+
+	lines := strings.Split(stats, "\n")
+	block := lines[stageAt+1:]
+	if modelAt := lineIndex(stats, "By Model"); modelAt > stageAt {
+		block = lines[stageAt+1 : modelAt]
 	}
 	rows := []struct {
 		label, duration, share, bar string
@@ -5843,71 +5836,44 @@ func TestDashboardUsageTimeBlock(t *testing.T) {
 		{label: "Review", duration: "2m0s", share: "12%", bar: "█░░░░░░░░░"},
 		{label: "Other", duration: "2m0s", share: "12%", bar: "█░░░░░░░░░"},
 	}
-	for _, layout := range layouts {
-		t.Run(layout.name, func(t *testing.T) {
-			t.Parallel()
-			model := usagePaneModel(t, layout.width, layout.height, layout.hosted, usageWithLedger())
-			view := plain(model.render())
-
-			timeAt, rolesAt := lineIndex(view, "Time"), lineIndex(view, "Roles")
-			require.NotEqual(t, -1, timeAt, "the Usage pane names the Time block")
-			require.NotEqual(t, -1, rolesAt, "the Usage pane still names Roles")
-			assert.Less(t, timeAt, rolesAt, "Time sits above Roles")
-
-			lines := strings.Split(view, "\n")
-			block := lines[timeAt+1 : rolesAt]
-			lastAt := 0
-			for _, row := range rows {
-				at := -1
-				for i, line := range block {
-					if strings.Contains(line, row.label) {
-						at = i
-						break
-					}
-				}
-				require.NotEqual(t, -1, at, "the Time block lists %s", row.label)
-				line := block[at]
-				assert.Contains(t, line, row.duration)
-				assert.Contains(t, line, row.share)
-				assert.Contains(t, line, row.bar)
-				assert.GreaterOrEqual(t, at, lastAt, "%s follows the previous bucket", row.label)
-				lastAt = at
+	lastAt := 0
+	for _, row := range rows {
+		at := -1
+		for i, line := range block {
+			if strings.Contains(line, row.label) {
+				at = i
+				break
 			}
-			assert.Less(t, lastAt, rolesAt, "every bucket sits above Roles")
-			assert.NotContains(t, view, "Overlap", "the buckets fit the window")
-
-			for line := range strings.SplitSeq(view, "\n") {
-				assert.LessOrEqual(t, ansi.StringWidth(line), layout.width,
-					"no line may run past the terminal")
-			}
-		})
+		}
+		require.NotEqual(t, -1, at, "the By Stage table lists %s", row.label)
+		line := block[at]
+		assert.Contains(t, line, row.duration)
+		assert.Contains(t, line, row.share)
+		assert.Contains(t, line, row.bar)
+		assert.GreaterOrEqual(t, at, lastAt, "%s follows the previous bucket", row.label)
+		lastAt = at
 	}
 }
 
-func TestDashboardUsageTimeBlockHiddenWithoutLedger(t *testing.T) {
+func TestDashboardStatsTimeBlockHiddenWithoutLedger(t *testing.T) {
 	t.Parallel()
-	layouts := []struct {
-		name          string
-		width, height int
-		hosted        bool
-	}{
-		{name: "plain", width: 120, height: 30},
-		{name: "wide", width: 160, height: 44},
-		{name: "hosted", width: 140, height: 40, hosted: true},
-	}
-	for _, layout := range layouts {
-		t.Run(layout.name, func(t *testing.T) {
-			t.Parallel()
-			model := usagePaneModel(t, layout.width, layout.height, layout.hosted, usageBreakdown())
-			view := plain(model.render())
+	model := newDashModel(DashboardOptions{
+		Catalog:   testCatalog(),
+		Change:    "rate-limit-api",
+		Profile:   "careful",
+		Roles:     testRoles(),
+		MaxRounds: 3,
+		Now:       time.Now,
+	})
+	model.width = 120
+	model.height = 30
+	model.runView = &runview.View{Usage: usageBreakdown()}
+	stats := plain(model.renderStats(70, 40))
 
-			assert.Equal(t, -1, lineIndex(view, "Time"), "an old run shows no Time block")
-			assert.NotContains(t, view, "Worker model")
-			assert.NotContains(t, view, "Gate checks")
-			assert.NotContains(t, view, "Worker (split unknown)")
-			assert.NotEqual(t, -1, lineIndex(view, "Roles"), "Roles keeps its place in the pane")
-		})
-	}
+	assert.NotContains(t, stats, "By Stage", "an old run shows no By Stage table")
+	assert.NotContains(t, stats, "Worker model")
+	assert.NotContains(t, stats, "Gate checks")
+	assert.Contains(t, stats, "By Role", "By Role keeps its place")
 }
 
 func TestTimeShareBar(t *testing.T) {
@@ -5967,6 +5933,7 @@ func TestDashboardAttachWithoutSessionExplains(t *testing.T) {
 	})
 
 	assert.Nil(t, model.attach(0))
+	model.Update(press('l', "l"))
 	assert.Contains(t, plain(model.render()), "worker has no session yet")
 }
 
@@ -9189,22 +9156,19 @@ func TestDashboardReviewIssuesRendersOpenFindings(t *testing.T) {
 	assert.Empty(t, gateStripRow(rendered), "findings replace the old gate row")
 
 	lines := strings.Split(rendered, "\n")
-	componentIndex, issueIndex, logIndex := -1, -1, -1
+	componentIndex, issueIndex := -1, -1
 	for i, line := range lines {
 		switch {
 		case strings.Contains(line, "── COMPONENTS"):
 			componentIndex = i
 		case strings.Contains(line, "── REVIEW ISSUES"):
 			issueIndex = i
-		case strings.Contains(line, "── Event Log"):
-			logIndex = i
 		}
 	}
 	require.NotEqual(t, -1, componentIndex)
 	require.NotEqual(t, -1, issueIndex)
-	require.NotEqual(t, -1, logIndex)
 	assert.Less(t, componentIndex, issueIndex, "findings follow the components table")
-	assert.Less(t, issueIndex, logIndex, "findings stay above the Event Log")
+	assert.NotContains(t, rendered, "── Event Log", "the Event Log waits behind the log key")
 
 	capped := plain(model.renderReviewIssues(60, 1))
 	assert.Contains(t, capped, "+1 more", "a tight budget folds the hidden findings")
@@ -9361,10 +9325,16 @@ func TestDashboardMasterDetailLayoutAndRowBudgeting(t *testing.T) {
 			}), "worker row must stay visible")
 			assert.NotEmpty(t, verifyStripRow(view), "verify row must stay visible")
 			assert.Empty(t, gateStripRow(view), "the duplicate gate row is gone")
-			assert.Contains(t, view, "── Event Log", "event log must not clip off the bottom")
-			assert.Contains(t, view, "edit")
-			assert.Contains(t, view, "internal/tui/")
-			assert.Contains(t, view, ".go")
+			assert.NotContains(t, view, "── Event Log", "the Event Log waits behind the log key")
+
+			m.Update(press('l', "l"))
+			logged := plain(m.render())
+			logLines := strings.Split(strings.TrimRight(logged, "\n"), "\n")
+			assert.LessOrEqual(t, len(logLines), tc.height, "the log frame still fits the terminal")
+			assert.Contains(t, logged, "── Event Log")
+			assert.Contains(t, logged, "edit")
+			assert.Contains(t, logged, "internal/tui/")
+			assert.Contains(t, logged, ".go")
 		})
 	}
 }
@@ -9422,13 +9392,13 @@ func TestDashboardOverviewModeInteractions(t *testing.T) {
 	m.Update(press('j', "j"))
 	assert.Equal(t, 2, m.inspector(0).scrollOffset)
 
-	// u swaps Event Log and Usage in Overview Mode.
-	m.Update(press('u', "u"))
-	assert.True(t, m.usagePane)
-	assert.Contains(t, plain(m.render()), "── Usage")
-	m.Update(press('u', "u"))
-	assert.False(t, m.usagePane)
+	// l swaps the status body for the Event Log in Overview Mode.
+	m.Update(press('l', "l"))
+	assert.True(t, m.logPane)
 	assert.Contains(t, plain(m.render()), "── Event Log")
+	m.Update(press('l', "l"))
+	assert.False(t, m.logPane)
+	assert.NotContains(t, plain(m.render()), "── Event Log")
 
 	// esc in Overview Mode resumes follow and resets scroll.
 	m.Update(press('2', "2"))
@@ -9560,7 +9530,7 @@ func TestDashboardFooterPlainHints(t *testing.T) {
 	assert.Contains(t, plainFooter, "ctrl+c quit")
 	assert.Contains(t, plainFooter, "1-9 pin")
 	assert.Contains(t, plainFooter, "v focus")
-	assert.Contains(t, plainFooter, "u usage")
+	assert.Contains(t, plainFooter, "l log")
 	assert.Contains(t, plainFooter, "j/k scroll")
 	assert.Contains(t, plainFooter, "f follow")
 
@@ -10009,6 +9979,12 @@ func TestDashboardAlertBannerSurvivesTheEventLogPane(t *testing.T) {
 	assert.Contains(t, model.alertBanner, "conflicts with the base branch",
 		"a conflict forecast reaches the primary view")
 	assert.Contains(t, plain(model.renderStageBlock(100)), "⚠ conflicts with the base branch")
+
+	model.logPane = true
+	logged := plain(model.render())
+	assert.Contains(t, logged, "── Event Log")
+	assert.Contains(t, logged, "⚠ conflicts with the base branch",
+		"the alert strip stays visible above the Event Log")
 }
 
 func TestDashboardFramesShowStageBarAndFoldedPlan(t *testing.T) {

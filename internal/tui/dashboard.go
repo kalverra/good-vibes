@@ -431,9 +431,9 @@ type dashModel struct {
 	view         viewMode
 	focusedAgent int
 	autoFollow   bool
-	// usagePane swaps the overview drawer's left pane from activity to the
-	// usage breakdown. Leaving the overview resets it.
-	usagePane  bool
+	// logPane swaps the primary status body for the full Event Log. The status
+	// sections return when the key is pressed again or the overview resets it.
+	logPane    bool
 	inspectors map[int]*agentInspector
 
 	stage     stage
@@ -622,15 +622,15 @@ func (m *dashModel) applyView(msg viewMsg) tea.Cmd {
 func (m *dashModel) handleKey(key string) (tea.Model, tea.Cmd) {
 	if m.opts.HostedAgents {
 		// Native Herdr panes own agent navigation. Only quitting and the
-		// usage toggle change the status-only dashboard.
+		// Event Log toggle change the status-only dashboard.
 		switch key {
 		case "ctrl+c", "q":
 			if m.cancel != nil {
 				m.cancel()
 			}
 			return m, tea.Quit
-		case "u":
-			m.toggleUsage()
+		case "l":
+			m.toggleLog()
 		}
 		return m, nil
 	}
@@ -644,11 +644,12 @@ func (m *dashModel) handleKey(key string) (tea.Model, tea.Cmd) {
 		return m, m.attach(m.followAgent())
 	case key == "v":
 		m.toggleView()
-	case key == "u":
-		m.toggleUsage()
+	case key == "l":
+		m.toggleLog()
 	case key == "f":
 		m.resumeFollow()
 	case key == "esc":
+		m.logPane = false
 		m.view = viewOverview
 		m.resumeFollow()
 	case key == "j" || key == "down":
@@ -763,17 +764,17 @@ func (m *dashModel) toggleView() {
 		m.view = viewOverview
 		return
 	}
-	m.usagePane = false
+	m.logPane = false
 	m.view = viewFocus
 }
 
-// toggleUsage swaps the overview drawer's left pane between Global Activity and
-// the usage breakdown. Compact layouts and Focus Mode have no room for it.
-func (m *dashModel) toggleUsage() {
-	if m.view != viewOverview || m.compactViewport() {
+// toggleLog swaps the primary status body for the tailed Event Log. Focus Mode
+// has no room for it, so the key waits until the overview returns.
+func (m *dashModel) toggleLog() {
+	if m.view != viewOverview {
 		return
 	}
-	m.usagePane = !m.usagePane
+	m.logPane = !m.logPane
 }
 
 // resumeFollow points the inspector back at the active agent and returns its

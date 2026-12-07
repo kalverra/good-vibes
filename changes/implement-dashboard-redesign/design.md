@@ -218,6 +218,6 @@ model-frame tests)
       progressive height shedding) onto the primary view, remove the 96-column cap in `renderHosted`, and add responsive
       wide (`>= 120` two-column), medium (`80..119` full-width single-column), and compact (`< 80`) layouts with
       multi-viewport tests.
-- [ ] Move the Event Log behind the `l` toggle (updating `DashboardKeys` in `internal/tui/keys.go` and footer hints),
+- [x] Move the Event Log behind the `l` toggle (updating `DashboardKeys` in `internal/tui/keys.go` and footer hints),
       keep warnings/holds visible on the main view, and update the **Hosted dashboard** entry in `GLOSSARY.md` and
       `docs/guides/herdr.md`.

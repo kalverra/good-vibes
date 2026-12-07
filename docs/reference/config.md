@@ -718,9 +718,9 @@ the verdict instructions makes reviewers write no usable verdict, which sends th
 `implement.ui` chooses what the terminal shows: `auto` uses the live dashboard on a terminal and plain output otherwise,
 `dashboard` forces the live view, and `plain` streams runner lines and harness output. `--ui` overrides it for one run.
 Inside the desktop app with `implement.runner = "herdr"`, the live dashboard is status-only: the full-width plan, lanes,
-the `COMPONENTS` table with agent and verify rows, any open `REVIEW ISSUES`, and Event Log or Usage, with no Live
-Inspector or Focus Mode. A headless run, including one inside the app, and a Herdr run in the multiplexer keep the full
-inspector. See [dashboard keys](commands.md#dashboard-keys).
+the `COMPONENTS` table with agent and verify rows, any open `REVIEW ISSUES`, and the Cost & Stats band, with no Live
+Inspector or Focus Mode. The full Event Log sits behind the `l` toggle. A headless run, including one inside the app,
+and a Herdr run in the multiplexer keep the full inspector. See [dashboard keys](commands.md#dashboard-keys).
 
 `implement.runner = "herdr"` runs the worker and each reviewer as an interactive agent inside the run worktree instead
 of spawning child processes. In the desktop app they are sub-agents of the run's terminal, in placeholder slot panes in

@@ -561,8 +561,8 @@ the TUI dashboard all render it.
 ## Hosted dashboard
 
 The status-only dashboard a desktop Herdr run draws when the Herdr runner puts each agent in its own native pane. It
-shows the plan, lanes, the `COMPONENTS` table (agent and verify rows), any open `REVIEW ISSUES`, and Event Log or Usage,
-with no Live Inspector.
+shows the plan, lanes, the `COMPONENTS` table (agent and verify rows), any open `REVIEW ISSUES`, and the Cost & Stats
+band, with no Live Inspector. The full Event Log sits behind the `l` toggle.
 
 ## Phase state
 

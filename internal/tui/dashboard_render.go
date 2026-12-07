@@ -85,7 +85,12 @@ func (m *dashModel) renderHosted(width int) string {
 	footer := m.renderFooter(width)
 	height := m.overviewBodyHeightWith(header, footer)
 	body := ""
-	if width >= hostedWideWidth && !m.usagePane && m.hasStats() {
+	switch {
+	case m.logPane:
+		// The Event Log takes the whole body, so a long run gets full width and
+		// height above the footer instead of a narrow tail.
+		body = m.renderMasterPane(width, height)
+	case width >= hostedWideWidth && m.hasStats():
 		// The Stage bar spans the frame; the status and stats columns share
 		// the body beneath it.
 		stage := m.renderStageBlock(width)
@@ -97,8 +102,7 @@ func (m *dashModel) renderHosted(width int) string {
 		if stage != "" {
 			body = stage + "\n" + body
 		}
-	}
-	if body == "" {
+	default:
 		body = m.renderMasterPane(width, height)
 	}
 
@@ -122,8 +126,8 @@ func (m *dashModel) hostedColumnWidths(width int) (int, int) {
 	return left, right
 }
 
-// masterDetailWidths splits Overview Mode into ~55% left (Plan, Roster, Event
-// Log/Usage) and ~45% right (full-height Live Inspector), reserving 3 columns
+// masterDetailWidths splits Overview Mode into ~55% left (Plan, Components,
+// Stats) and ~45% right (full-height Live Inspector), reserving 3 columns
 // for the " │ " divider.
 func (m *dashModel) masterDetailWidths() (int, int) {
 	width := m.frameWidth()
@@ -151,16 +155,17 @@ func (m *dashModel) overviewBodyHeightWith(header, footer string) int {
 }
 
 // renderMasterPane draws the Stage bar, Plan, active Lanes, the COMPONENTS
-// table, open Review Issues, Cost & Stats, and Event Log (or Usage), with
-// explicit row budgets so the table and Event Log/Usage never clip off short
-// terminals.
+// table, open Review Issues, and Cost & Stats, with explicit row budgets so the
+// table never clips off short terminals. The full Event Log replaces the same
+// stack while the `l` toggle is on.
 func (m *dashModel) renderMasterPane(width, height int) string {
 	return m.renderStatusPane(width, height, true, true)
 }
 
 // renderStatusPane draws the status stack. withStage includes the Stage bar and
 // withStats includes the Cost & Stats band; a wide hosted layout draws both
-// outside the column, so it passes false for each.
+// outside the column, so it passes false for each. While logPane is on, the
+// Event Log fills the pane below the Stage bar instead of the status sections.
 func (m *dashModel) renderStatusPane(width, height int, withStats, withStage bool) string {
 	if height <= 0 {
 		return ""
@@ -169,12 +174,23 @@ func (m *dashModel) renderStatusPane(width, height int, withStats, withStage boo
 	if withStage {
 		stage = m.renderStageBlock(width)
 	}
-	if lines := lineCount(stage); lines > 0 {
-		if lines >= height {
-			return trimBlockLines(stage, height)
-		}
-		height -= lines
+	stageLines := lineCount(stage)
+	if stageLines >= height {
+		return trimBlockLines(stage, height)
 	}
+	if m.logPane {
+		log := m.renderLogBody(width, height-stageLines)
+		switch {
+		case stage == "":
+			return log
+		case log == "":
+			return stage
+		default:
+			return stage + "\n" + log
+		}
+	}
+	height -= stageLines
+
 	plan := m.renderPlan(width)
 	lanes := m.renderLanes(width)
 	agents := m.renderComponents(width)
@@ -183,21 +199,12 @@ func (m *dashModel) renderStatusPane(width, height int, withStats, withStage boo
 	lanesLines := lineCount(lanes)
 	agentsLines := lineCount(agents)
 
-	minBottom := min(3, height)
-	var usageText string
-	if m.usagePane {
-		usageText = strings.TrimRight(m.renderUsage(width), "\n")
-		usageNeed := lineCount(usageText)
-		minBottom = min(max(minBottom, usageNeed), max(height/2, 4))
-		minBottom = min(minBottom, height)
-	}
-
 	// Reserve the components table's fixed rows (header, verify row, failure
 	// tails) before the plan and lanes take space. A tight budget must never
 	// hide a failing check behind the plan.
-	maxAgents := max(height-minBottom, 0)
+	maxAgents := max(height, 0)
 	stripFloor := min(m.componentStripMinRows(), maxAgents)
-	availForAgents := max(height-minBottom-min(planLines, 5)-min(lanesLines, 2), stripFloor)
+	availForAgents := max(height-min(planLines, 5)-min(lanesLines, 2), stripFloor)
 	availForAgents = min(availForAgents, maxAgents)
 	if agentsLines > availForAgents && len(m.agents) > 0 {
 		limit := availForAgents
@@ -208,9 +215,9 @@ func (m *dashModel) renderStatusPane(width, height int, withStats, withStage boo
 		agentsLines = lineCount(agents)
 	}
 
-	// Open review findings outrank the plan, lanes, and Event Log, so they take
+	// Open review findings outrank the plan, lanes, and stats, so they take
 	// their rows first. The cap keeps a long review from crowding the frame.
-	remaining := max(height-agentsLines-minBottom, 0)
+	remaining := max(height-agentsLines, 0)
 	issues := m.reviewIssuesWithin(width, min(remaining, reviewIssueRowCap))
 	issuesLines := lineCount(issues)
 	remaining -= issuesLines
@@ -231,7 +238,7 @@ func (m *dashModel) renderStatusPane(width, height int, withStats, withStage boo
 	// whatever the plan and lanes left behind. Its own renderer sheds the model,
 	// stage, and role tables in that order when the budget is tight.
 	stats := ""
-	if withStats && !m.usagePane {
+	if withStats {
 		stats = m.renderStats(width, remaining)
 		remaining -= lineCount(stats)
 	}
@@ -256,28 +263,20 @@ func (m *dashModel) renderStatusPane(width, height int, withStats, withStage boo
 		sections = append(sections, stats)
 	}
 
-	gaps := len(sections)
-	useBlankLines := gaps > 0 && remaining >= gaps+3
-	if useBlankLines {
-		remaining -= gaps
-	}
-
-	bottomBudget := minBottom + remaining
-	var bottom string
-	if m.usagePane {
-		bottom = trimBlockLines(usageText, bottomBudget)
-	} else {
-		bottom = strings.TrimRight(m.renderActivityLimit(width, max(bottomBudget-1, 0)), "\n")
-	}
-	if bottom != "" {
-		sections = append(sections, bottom)
-	}
-
 	sep := "\n"
-	if useBlankLines {
+	if len(sections) > 0 && remaining >= len(sections)+3 {
 		sep = "\n\n"
 	}
 	return strings.Join(sections, sep)
+}
+
+// renderLogBody fills a pane with the tailed Event Log, including its divider.
+// The caller owns the rows above it, such as the Stage bar and alert strip.
+func (m *dashModel) renderLogBody(width, height int) string {
+	if height <= 0 {
+		return ""
+	}
+	return strings.TrimRight(m.renderActivityLimit(width, max(height-1, 0)), "\n")
 }
 
 func trimBlockLines(block string, limit int) string {
@@ -352,10 +351,27 @@ func (m *dashModel) renderFocus(width int) string {
 
 // renderCompact draws Overview Mode as one stacked column when the terminal is
 // too small for the split drawer. Every section keeps its own row budget, so a
-// short terminal drops sections instead of clipping them.
+// short terminal drops sections instead of clipping them. The Event Log takes
+// the whole body while the `l` toggle is on.
 func (m *dashModel) renderCompact(width int) string {
 	header := m.renderHeader(width)
 	footer := strings.TrimRight(m.renderFooter(width), "\n")
+
+	if m.logPane {
+		blocks := []string{header}
+		if stage := m.renderStageBlock(width); stage != "" {
+			blocks = append(blocks, stage)
+		}
+		height := m.overviewBodyHeightWith(strings.Join(blocks, "\n"), footer)
+		if log := m.renderLogBody(width, height); log != "" {
+			blocks = append(blocks, log)
+		}
+		if footer != "" {
+			blocks = append(blocks, footer)
+		}
+		return strings.Join(blocks, "\n")
+	}
+
 	layout := m.compactLayout(width)
 
 	blocks := []string{header}
@@ -443,24 +459,14 @@ func (m *dashModel) renderCompactPlan(width int) string {
 	return planLine(labelStyle.Render("▸ ")+left, subtleStyle.Render(right), width)
 }
 
-// renderCompactDrawer stacks Global Activity above the Live Inspector instead
-// of putting them side by side. Native hosted panes have no inspector, so they
-// draw the activity log alone; verification detail lives in the COMPONENTS
-// table.
+// renderCompactDrawer stacks the Live Inspector beneath the compact sections.
+// The Event Log lives behind the `l` toggle, so it never takes drawer rows, and
+// native hosted panes carry the agent output themselves.
 func (m *dashModel) renderCompactDrawer(width, budget int) string {
-	if budget < 2 {
+	if budget < 2 || m.opts.HostedAgents {
 		return ""
 	}
-	if m.opts.HostedAgents {
-		return strings.TrimRight(m.renderActivityLimit(width, max(budget-1, 0)), "\n")
-	}
-	body := budget - 2
-	activityLimit := body / 2
-	inspectorLimit := body - activityLimit
-	var b strings.Builder
-	b.WriteString(m.renderActivityLimit(width, activityLimit))
-	b.WriteString(m.renderInspectorLimit(width, inspectorLimit))
-	return strings.TrimRight(b.String(), "\n")
+	return strings.TrimRight(m.renderInspectorLimit(width, max(budget-1, 0)), "\n")
 }
 
 // compactDrawerBudget bounds the stacked drawer so the compact frame stays
@@ -524,7 +530,7 @@ func (m *dashModel) compactLayout(width int) compactLayout {
 	if agents := m.renderCompactComponents(width, layout.agentLimit); agents != "" {
 		remaining -= lineCount(agents)
 	}
-	// The one-line stats band outranks the drawer, but leaves the Event Log and
+	// The one-line stats band outranks the Live Inspector drawer, but leaves the
 	// inspector a pair of rows.
 	if remaining >= 3 && m.renderCompactStats(width) != "" {
 		layout.showStats = true
@@ -572,91 +578,6 @@ func (m *dashModel) focusBodyHeight() int {
 		return 20
 	}
 	return max(m.height-5, 6)
-}
-
-// renderUsage replaces Event Log with the run's token, model, time, and role
-// breakdown. Every table comes from the loaded run view, so the pane agrees
-// with status and the panel. The Time block uses the same rollup function as
-// summary.md and appears only when a harness recorded a ledger field.
-func (m *dashModel) renderUsage(width int) string {
-	var b strings.Builder
-	b.WriteString(activityDivider("Usage", "u activity", width))
-	b.WriteByte('\n')
-	if m.runView == nil {
-		b.WriteString(subtleStyle.Render(fit("  no usage yet", width)))
-		b.WriteByte('\n')
-		return b.String()
-	}
-	usage := m.runView.Usage
-	if usage.Empty() {
-		b.WriteString(subtleStyle.Render(fit("  no usage yet", width)))
-		b.WriteByte('\n')
-		return b.String()
-	}
-	for _, line := range usageKindLines(usage, width) {
-		b.WriteString(line)
-		b.WriteByte('\n')
-	}
-	if models := usage.ModelsByCost(); len(models) > 0 {
-		b.WriteString(subtleStyle.Render(fit("Models", width)))
-		b.WriteByte('\n')
-		for _, model := range models {
-			cost := "$—"
-			if model.Usage.HasCost {
-				cost = formatPlanCost(model.Usage.CostUSD)
-			}
-			tokens := formatTokens(model.Usage.TotalTokens())
-			right := subtleStyle.Render(tokens + "  " + cost)
-			b.WriteString(planLine("  "+model.Model, right, width))
-			b.WriteByte('\n')
-		}
-	}
-	if usage.HasLedger() {
-		var commands []orchestrate.CommandStat
-		var checks []orchestrate.CheckTally
-		if m.runView.Run != nil {
-			commands = m.runView.Run.Commands
-			checks = m.runView.Run.GateChecks
-		}
-		ledger := orchestrate.BuildTimeLedger(usage, commands, checks)
-		if len(ledger.Buckets) > 0 {
-			b.WriteString(subtleStyle.Render(fit("Time", width)))
-			b.WriteByte('\n')
-			for _, bucket := range ledger.Buckets {
-				right := subtleStyle.Render(
-					formatPlanDuration(time.Duration(bucket.DurationMS)*time.Millisecond) +
-						fmt.Sprintf("  %.0f%%  ", bucket.Share*100) +
-						timeShareBar(bucket.Share),
-				)
-				b.WriteString(planLine("  "+bucket.Label, right, width))
-				b.WriteByte('\n')
-			}
-		}
-	}
-	shares := usage.RoleShares()
-	if len(shares) > 0 {
-		b.WriteString(subtleStyle.Render(fit("Roles", width)))
-		b.WriteByte('\n')
-		names := make([]string, 0, len(shares))
-		for name := range shares {
-			names = append(names, name)
-		}
-		sort.Strings(names)
-		for _, name := range names {
-			role := usage.Roles[name]
-			duration := time.Duration(role.DurationMS) * time.Millisecond
-			cost := "$—"
-			share := "—"
-			if role.HasCost {
-				cost = formatPlanCost(role.CostUSD)
-				share = fmt.Sprintf("%.0f%%", shares[name].Cost*100)
-			}
-			right := subtleStyle.Render(formatPlanDuration(duration) + "  " + cost + "  " + share)
-			b.WriteString(planLine("  "+name, right, width))
-			b.WriteByte('\n')
-		}
-	}
-	return strings.TrimRight(b.String(), "\n")
 }
 
 // renderStats draws the Cost & Stats band: run totals, the token split, and up
@@ -859,7 +780,7 @@ func (m *dashModel) renderCompactStats(width int) string {
 	return subtleStyle.Render(fit(strings.Join(parts, " · "), width))
 }
 
-// timeBarCells is how many cells the Usage view's time bar spans.
+// timeBarCells is how many cells a time-ledger share bar spans.
 const timeBarCells = 10
 
 // timeShareBar renders a bucket's share as a ten-cell bar. A share over one
@@ -868,20 +789,6 @@ func timeShareBar(share float64) string {
 	filled := int(max(share, 0)*timeBarCells + 0.5)
 	filled = min(max(filled, 0), timeBarCells)
 	return strings.Repeat("█", filled) + strings.Repeat("░", timeBarCells-filled)
-}
-
-// usageKindLines names the four token kinds and the cache hit rate. The second
-// line keeps the row readable in the half-width drawer.
-func usageKindLines(usage orchestrate.Usage, width int) []string {
-	hit := ""
-	if rate, ok := usage.CacheHitRate(); ok {
-		hit = fmt.Sprintf(" (%.0f%%)", rate*100)
-	}
-	first := fmt.Sprintf("new %s · cached %s%s",
-		formatTokens(usage.FreshInput()), formatTokens(usage.CacheReadTokens), hit)
-	second := fmt.Sprintf("cache write %s · out %s",
-		formatTokens(usage.CacheWriteTokens), formatTokens(usage.OutputTokens))
-	return []string{fit(first, width), fit(second, width)}
 }
 
 // joinPanes pads two blocks to the same height and joins them with a rule.
@@ -3433,12 +3340,8 @@ func (m *dashModel) renderFooter(width int) string {
 		hints = append(hints, KeyHelp{Key: "ctrl+c", Action: "quit"})
 		if m.opts.HostedAgents {
 			// Herdr's native panes own attach, pinning, focus, and scrolling.
-			if !m.compactViewport() {
-				if m.usagePane {
-					hints = append(hints, KeyHelp{Key: "u", Action: "activity"})
-				} else {
-					hints = append(hints, KeyHelp{Key: "u", Action: "usage"})
-				}
+			if !m.compactViewport() || m.logPane {
+				hints = append(hints, m.logHint())
 			}
 		} else {
 			if m.opts.OpenSession != nil {
@@ -3453,12 +3356,8 @@ func (m *dashModel) renderFooter(width int) string {
 				)
 			} else {
 				hints = append(hints, KeyHelp{Key: "v", Action: "focus"})
-				if !m.compactViewport() {
-					if m.usagePane {
-						hints = append(hints, KeyHelp{Key: "u", Action: "activity"})
-					} else {
-						hints = append(hints, KeyHelp{Key: "u", Action: "usage"})
-					}
+				if !m.compactViewport() || m.logPane {
+					hints = append(hints, m.logHint())
 				}
 				if !m.opts.PickPhases && len(m.opts.Roster) == 0 {
 					hints = append(hints,
@@ -3493,6 +3392,15 @@ func (m *dashModel) renderFooter(width int) string {
 		lines[i] = fit(line, width)
 	}
 	return strings.Join(lines, "\n") + "\n"
+}
+
+// logHint names the Event Log toggle for the footer: the key opens the log when
+// status is showing and returns to status when the log is up.
+func (m *dashModel) logHint() KeyHelp {
+	if m.logPane {
+		return KeyHelp{Key: "l", Action: "status"}
+	}
+	return KeyHelp{Key: "l", Action: "log"}
 }
 
 // recoveryLines draws the blocked role, question, remedy, and resume command

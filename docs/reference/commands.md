@@ -663,30 +663,30 @@ optional `--run <id>`. The stop reason names the same command, and the Herdr pan
 
 The live dashboard opens in Overview Mode with a two-column layout: the left pane holds the execution plan, the
 `COMPONENTS` table (one line per worker and reviewer, then a verify row with failure tails), any open `REVIEW ISSUES`,
-and the Event Log; the right pane gives the Live Inspector the full body height. Tool labels stay muted so failures and
-passes stand out. Focus Mode collapses the plan into a Pipeline Minimap and widens the Live Inspector to 70% with full
-verdict breakdowns. The inspector follows the working agent until you pin one. The footer lists keys as plain muted
-hints.
+and the Cost & Stats band; the right pane gives the Live Inspector the full body height. Press `l` to swap the status
+body for the full Event Log and back. Tool labels stay muted so failures and passes stand out. Focus Mode collapses the
+plan into a Pipeline Minimap and widens the Live Inspector to 70% with full verdict breakdowns. The inspector follows
+the working agent until you pin one. The footer lists keys as plain muted hints.
 
 Inside the Herdr desktop app with `implement.runner = "herdr"`, the live dashboard is status-only instead. Native agent
 panes carry the live output, so the dashboard gives its whole width to run status: the plan, active lanes, the
 `COMPONENTS` table (agent rows, then a verify row with failure tails while a check runs or fails), any open
-`REVIEW ISSUES`, and the Event Log or Usage. It never draws a Live Inspector, Focus Mode minimap, pin star, or numeric
+`REVIEW ISSUES`, and the Cost & Stats band. It never draws a Live Inspector, Focus Mode minimap, pin star, or numeric
 hotkey. A headless run, including one inside the desktop app, and a Herdr run in the multiplexer keep the two-column
 layout and the inspector.
 
-In the hosted dashboard only `u`, `q`, and `ctrl+c` do anything; the other keys neither change the view nor print an
-attach error, because Herdr owns native agent navigation. `u` still swaps Event Log and Usage and hides on a compact
-terminal. Completion still holds the frame until a key is pressed. A blocked run's footer shows the role, question,
-remedy, next step, and resume command; `a` still attaches, and the dashboard never moves focus or resumes on its own. A
-live hold's footer shows its heading and next step instead of a resume command, and an expired hold falls back to the
-stopped wording. See [Run state](run-state.md#holding-in-place).
+In the hosted dashboard only `l`, `q`, and `ctrl+c` do anything; the other keys neither change the view nor print an
+attach error, because Herdr owns native agent navigation. `l` swaps the status view for the full Event Log and stays
+available on a compact terminal. Completion still holds the frame until a key is pressed. A blocked run's footer shows
+the role, question, remedy, next step, and resume command; `a` still attaches, and the dashboard never moves focus or
+resumes on its own. A live hold's footer shows its heading and next step instead of a resume command, and an expired
+hold falls back to the stopped wording. See [Run state](run-state.md#holding-in-place).
 
 Below 80 columns or 20 lines the dashboard drops the side-by-side splits and stacks its sections in a single column so
-nothing clips. Outside hosted mode that column is the plan, the compact `COMPONENTS` table, the top `REVIEW ISSUES`,
-Event Log, and Live Inspector. The hosted column is the compact plan, lanes, the same `COMPONENTS` table, top review
-issues, and an activity-only drawer. The `u` key and its footer hint are hidden in either compact layout, and Focus Mode
-has no usage pane either.
+nothing clips. Outside hosted mode that column is the plan, the compact `COMPONENTS` table, the top `REVIEW ISSUES`, the
+one-line Cost & Stats summary, and the Live Inspector. The hosted column is the compact plan, lanes, the same
+`COMPONENTS` table, top review issues, and the same cost summary. The `l` key still swaps either compact layout to the
+full Event Log, and Focus Mode has no log pane.
 
 `implement.runner` chooses where turns run: headless child processes, or interactive agents in Herdr panes. In the
 desktop app the agents share the run terminal's own tab in placeholder slot panes, and the dashboard beside them is
@@ -728,10 +728,10 @@ good-vibes implement rate-limit-api --style orchestrated --print
 | Key | What it does |
 |---|---|
 | `v` | Toggles Overview Mode and Focus Mode |
-| `u` | In Overview Mode, swaps the Event Log for the usage breakdown and back; ignored in compact layouts and Focus Mode |
+| `l` | Swaps the primary status view for the full Event Log and back; ignored in Focus Mode |
 | `1-9` | Pins that agent to the Live Inspector and marks it `[PINNED]` without leaving Overview Mode |
 | `f` | Resumes auto-follow (`★ following`) and returns the pane to the newest line |
-| `esc` | Returns to Overview Mode and resumes auto-follow |
+| `esc` | Returns to Overview Mode, closes the Event Log, and resumes auto-follow |
 | `j / Down` | Scrolls the Live Inspector toward newer output (in both Overview and Focus Mode) |
 | `k / Up` | Scrolls the Live Inspector toward older output (in both Overview and Focus Mode) |
 | `a` | Attaches to the focused agent's harness session when the runner offers one |
