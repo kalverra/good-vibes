@@ -37,8 +37,9 @@ func (c *command) initCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "init",
 		Short: "Set up good-vibes in a repository",
-		Long: "Writes good-vibes.toml, AGENTS.md, the agent skills, the high-level docs, and\n" +
-			"the changes and docs folders. Existing files are skipped unless --force is set.\n" +
+		Long: "Writes good-vibes.toml, rumdl.toml, a starter REVIEW.md, AGENTS.md, the agent\n" +
+			"skills, the high-level docs, and the changes and docs folders. Existing files\n" +
+			"are skipped unless --force is set.\n" +
 			"AGENTS.md is never overwritten: init only refreshes its managed block. With\n" +
 			"--harness claude, init also writes a managed block in CLAUDE.md holding only\n" +
 			"@AGENTS.md, so Claude Code imports the same instructions.",
@@ -71,8 +72,9 @@ func (c *command) updateCmd() *cobra.Command {
 			"overwritten; text outside the AGENTS.md managed block is kept. With --harness\n" +
 			"claude, the CLAUDE.md block is refreshed the same way. Copies stamped by a\n" +
 			"newer release refuse the downgrade until --allow-downgrade is passed.\n" +
-			"Project-owned files are never touched: good-vibes.toml, rumdl.toml, the\n" +
-			"high-level docs, site files, and folders all stay as they are. A hook file\n" +
+			"Project-owned files are never touched: good-vibes.toml, rumdl.toml,\n" +
+			"REVIEW.md, the high-level docs, site files, and folders all stay as they\n" +
+			"are. A hook file\n" +
 			"that runs good-vibes check without good-vibes fix gets one notice, never an\n" +
 			"edit.",
 		Example: `good-vibes update

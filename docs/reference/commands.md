@@ -96,10 +96,10 @@ a file that is not valid JSON is left alone with a warning.
 
 `good-vibes init [--force] [--harness <name>] [--site <name>]`
 
-Writes good-vibes.toml, AGENTS.md, the agent skills, the high-level docs, and the changes and docs folders. Existing
-files are skipped unless --force is set. AGENTS.md is never overwritten: init only refreshes its managed block. With
---harness claude, init also writes a managed block in CLAUDE.md holding only @AGENTS.md, so Claude Code imports the same
-instructions.
+Writes good-vibes.toml, rumdl.toml, a starter REVIEW.md, AGENTS.md, the agent skills, the high-level docs, and the
+changes and docs folders. Existing files are skipped unless --force is set. AGENTS.md is never overwritten: init only
+refreshes its managed block. With --harness claude, init also writes a managed block in CLAUDE.md holding only
+@AGENTS.md, so Claude Code imports the same instructions.
 
 The skills it writes are `gv-configure` for project checks, `gv-adopt` for fitting an existing repo's docs and code,
 `gv-docs-prune` for doc compaction, `gv-areas` for ADR area reorganization, and `gv-analyze` for review history. None is
@@ -234,10 +234,10 @@ the plan without changing anything, or --yes to remove the matched files without
 then prints the binary removal commands. Uninstall refuses while an orchestrated run is running.
 
 A path counts as managed when its bytes still match what init or update would write today: `good-vibes.toml`,
-`rumdl.toml`, each high-level doc still holding its starter text, a repo skill that holds only its matching `SKILL.md`,
-a matching copied harness skill, a starter site file, and a `.gitkeep` holding one newline. Managed `AGENTS.md` and
-`CLAUDE.md` blocks are found by their markers, not by file name. An edited config or skill is listed as a question, and
-a high-level doc or site file with person text is kept and named.
+`rumdl.toml`, a `REVIEW.md` that still holds the starter text, each high-level doc still holding its starter text, a
+repo skill that holds only its matching `SKILL.md`, a matching copied harness skill, a starter site file, and a
+`.gitkeep` holding one newline. Managed `AGENTS.md` and `CLAUDE.md` blocks are found by their markers, not by file name.
+An edited config or skill is listed as a question, and a high-level doc or site file with person text is kept and named.
 
 `--all` extends the plan past the repo. It unregisters each stopped worktree under `.good-vibes/worktrees/` before
 deleting `.good-vibes/`, so git's worktree bookkeeping stays clean, and drops the now-empty ignore entry. It removes the
@@ -267,8 +267,8 @@ Refreshes the managed block in AGENTS.md and replaces the repo skills under .age
 Missing skills are created and an older bare skill folder is migrated first. Hand edits to repo skills are overwritten;
 text outside the AGENTS.md managed block is kept. With --harness claude, the CLAUDE.md block is refreshed the same way.
 Copies stamped by a newer release refuse the downgrade until --allow-downgrade is passed. Project-owned files are never
-touched: good-vibes.toml, rumdl.toml, the high-level docs, site files, and folders all stay as they are. A hook file
-that runs good-vibes check without good-vibes fix gets one notice, never an edit.
+touched: good-vibes.toml, rumdl.toml, REVIEW.md, the high-level docs, site files, and folders all stay as they are. A
+hook file that runs good-vibes check without good-vibes fix gets one notice, never an edit.
 
 update creates a missing skill, reports `updated` when it replaces stale bytes or stamps a matching copy that had no
 stamp, and reports `unchanged` when a stamped file already matches the embedded text. A repo copy stamped by a release

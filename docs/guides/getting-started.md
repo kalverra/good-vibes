@@ -49,10 +49,10 @@ stale. See [agent access](agent-access.md) for the harness folders, the repo-ski
    good-vibes init --harness claude
    ```
 
-   That writes `good-vibes.toml`, `rumdl.toml`, `ARCHITECTURE.md`, `GLOSSARY.md`, `AGENTS.md`, `.gitignore` entries, the
-   skills under `.agents/skills/gv-*/` (read directly by Codex, OpenCode, and Antigravity), symlinks into
-   `.claude/skills/` (when `--harness claude` is passed), and the `changes/` and `docs/` folders. The config points at
-   the `gv-configure` skill, which inspects the repository before choosing checks, and at the
+   That writes `good-vibes.toml`, `rumdl.toml`, a starter `REVIEW.md`, `ARCHITECTURE.md`, `GLOSSARY.md`, `AGENTS.md`,
+   `.gitignore` entries, the skills under `.agents/skills/gv-*/` (read directly by Codex, OpenCode, and Antigravity),
+   symlinks into `.claude/skills/` (when `--harness claude` is passed), and the `changes/` and `docs/` folders. The
+   config points at the `gv-configure` skill, which inspects the repository before choosing checks, and at the
    [configuration reference](../reference/config.md). Ask your agent to use `gv-configure`, or run
    `good-vibes guide configure`. Existing files are skipped unless you pass `--force`. `AGENTS.md` is never overwritten:
    init keeps the rest of the file and refreshes only the block between `<!-- good-vibes:begin -->` and
@@ -149,9 +149,9 @@ good-vibes update
 It replaces the managed block in `AGENTS.md` and every `.agents/skills/gv-*/SKILL.md` with the embedded text, creates
 missing skills, and migrates an older bare skill folder before replacing it. Each file reports created, updated, or
 unchanged. Hand edits to the block or a repo skill are lost, so move anything you want to keep outside them. Project
-files stay as they are: `good-vibes.toml`, `rumdl.toml`, the high-level docs, site files, and the `changes/` and `docs/`
-folders. Add `--harness claude` to relink `.claude/skills/` to the refreshed folders and add or refresh the `CLAUDE.md`
-block that imports `AGENTS.md`.
+files stay as they are: `good-vibes.toml`, `rumdl.toml`, `REVIEW.md`, the high-level docs, site files, and the
+`changes/` and `docs/` folders. Add `--harness claude` to relink `.claude/skills/` to the refreshed folders and add or
+refresh the `CLAUDE.md` block that imports `AGENTS.md`.
 
 If the repo's copies carry a stamp from a newer good-vibes release, `update` refuses before writing anything, so an
 older binary cannot silently downgrade a teammate's work. Upgrade good-vibes and run it again, or pass
@@ -197,11 +197,11 @@ good-vibes uninstall --dry-run
 good-vibes uninstall
 ```
 
-Uninstall removes only files whose bytes still match what `init` or `update` writes: the config files, starter
-high-level docs, repo and copied skills, site files, and `.gitkeep` markers. It strips the managed block from the agent
-files, keeping the text around it and removing a file left with only its heading. It drops a good-vibes `.gitignore`
-entry only when the path it covers is gone, so the entry for `.good-vibes/` stays while that folder exists. Folders it
-wrote are pruned only when empty.
+Uninstall removes only files whose bytes still match what `init` or `update` writes: the config files, the starter
+`REVIEW.md`, starter high-level docs, repo and copied skills, site files, and `.gitkeep` markers. It strips the managed
+block from the agent files, keeping the text around it and removing a file left with only its heading. It drops a
+good-vibes `.gitignore` entry only when the path it covers is gone, so the entry for `.good-vibes/` stays while that
+folder exists. Folders it wrote are pruned only when empty.
 
 Your work is kept and named: a filled-in high-level doc, an ADR, an active change folder, `.good-vibes/` with its run
 history and worktrees, and `good-vibes.local.toml`. An edited config or skill is listed as a question, and `--yes` keeps

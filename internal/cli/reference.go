@@ -100,8 +100,9 @@ var referenceLong = map[string]string{
 	"uninstall": ref(
 		para(
 			"A path counts as managed when its bytes still match what init or update",
-			"would write today: `good-vibes.toml`, `rumdl.toml`, each high-level doc",
-			"still holding its starter text, a repo skill that holds only its matching",
+			"would write today: `good-vibes.toml`, `rumdl.toml`, a `REVIEW.md` that still",
+			"holds the starter text, each high-level doc still holding its starter text,",
+			"a repo skill that holds only its matching",
 			"`SKILL.md`, a matching copied harness skill, a starter site file, and a",
 			"`.gitkeep` holding one newline. Managed `AGENTS.md` and `CLAUDE.md` blocks",
 			"are found by their markers, not by file name. An edited config or skill is",
