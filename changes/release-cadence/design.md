@@ -285,7 +285,7 @@ Complexity: low (a template field, one shared helper, and an error message, each
 
 Risk: medium (every new repo's config and every version failure message change, though unit tests cover each path)
 
-- [ ] Add `config.ReleaseVersion`, pass its minor floor as `templates.Data.MinVersion` from `runInit` into the config
+- [x] Add `config.ReleaseVersion`, pass its minor floor as `templates.Data.MinVersion` from `runInit` into the config
   template, and reword `RequireVersion`'s error to name `good-vibes.toml` and the upgrade-then-`update` fix; update
   `docs/reference/config.md` and `docs/guides/getting-started.md` to say init sets the floor.
 

@@ -233,6 +233,46 @@ func TestInitCreatesProject(t *testing.T) {
 	assert.Equal(t, filepath.Join("..", "..", ".agents", "skills", "gv-adopt"), target)
 }
 
+func TestInitWritesMinVersionFloor(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.version = "v0.4.2"
+
+	h.mustRun("init")
+
+	content, err := os.ReadFile(h.path("good-vibes.toml"))
+	require.NoError(t, err)
+	assert.Contains(t, string(content), `min_version = "0.4.0"`)
+	assert.NotContains(t, string(content), `# min_version`)
+}
+
+func TestInitLeavesMinVersionCommentedForDevBuild(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.version = "dev"
+
+	h.mustRun("init")
+
+	content, err := os.ReadFile(h.path("good-vibes.toml"))
+	require.NoError(t, err)
+	assert.Contains(t, string(content), `# min_version = "0.1.0"`)
+	assert.NotContains(t, string(content), "\nmin_version = ")
+}
+
+func TestInitForceRewritesMinVersion(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.version = "dev"
+	h.mustRun("init")
+	h.version = "v0.4.2"
+
+	h.mustRun("init", "--force")
+
+	content, err := os.ReadFile(h.path("good-vibes.toml"))
+	require.NoError(t, err)
+	assert.Contains(t, string(content), `min_version = "0.4.0"`)
+}
+
 func TestInitSkipsLinkWhenHarnessSkillsSymlinksAgentsSkills(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -2277,7 +2317,9 @@ func TestMinVersionFails(t *testing.T) {
 
 	err := h.run("status")
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "min_version 9.0.0")
+	assert.Contains(t, err.Error(), "needs good-vibes 9.0.0 or newer")
+	assert.Contains(t, err.Error(), "min_version in good-vibes.toml")
+	assert.Contains(t, err.Error(), "run good-vibes update")
 }
 
 func TestUnknownConfigKeyFails(t *testing.T) {

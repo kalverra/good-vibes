@@ -4,7 +4,8 @@
 #   this file -> ~/.config/good-vibes/config.toml -> good-vibes.toml
 #   -> good-vibes.local.toml -> GOOD_VIBES_* env -> flags
 
-# Old binaries refuse to run when the project requires a newer version.
+# Old binaries refuse to run when the project requires a newer version. init
+# writes the current minor floor on a release build.
 min_version = ""
 
 # Harness started by `good-vibes implement` when no --harness flag is given.
@@ -1521,6 +1522,11 @@ own_map = true
 # ```toml
 # min_version = "0.2.0"
 # ```
+#
+# `init` writes the key for you on a release build: it pins the current minor version, so a `v0.4.2` binary writes
+# `min_version = "0.4.0"`. A teammate one patch behind still runs, and one on an older minor fails fast. A development
+# build leaves the key commented out. A binary below the floor refuses to run with a message that names
+# `good-vibes.toml` and says to upgrade good-vibes, then run `good-vibes update`.
 #
 # The guard compares the version the binary resolved at startup. A release build reports its tag, and an install or
 # checkout build reports Go's module version: the tag, or a pseudo-version that carries the commit and sorts above the

@@ -2697,6 +2697,71 @@ func TestRequireVersion(t *testing.T) {
 	}
 }
 
+func TestRequireVersionMessage(t *testing.T) {
+	t.Parallel()
+	cfg := config.Config{MinVersion: "0.4.0"}
+
+	err := cfg.RequireVersion("0.3.2")
+
+	require.Error(t, err)
+	assert.Equal(t,
+		"this repo needs good-vibes 0.4.0 or newer (min_version in good-vibes.toml); "+
+			"you have 0.3.2. Upgrade good-vibes, then run good-vibes update",
+		err.Error())
+}
+
+func TestReleaseVersion(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		have string
+		want string
+		ok   bool
+	}{
+		{name: "tag", have: "v0.4.2", want: "v0.4.2", ok: true},
+		{name: "bare version", have: "0.4.2", want: "v0.4.2", ok: true},
+		{name: "dev", have: "dev"},
+		{name: "vcs dev", have: "dev-bb781e028b5b"},
+		{name: "pseudo-version", have: "v0.0.0-20261201-abc123"},
+		{name: "build metadata", have: "v0.4.2+dirty"},
+		{name: "shorthand", have: "v1.2"},
+		{name: "empty", have: ""},
+		{name: "garbage", have: "soon"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got, ok := config.ReleaseVersion(tt.have)
+			assert.Equal(t, tt.ok, ok)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestReleaseFloor(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		have string
+		want string
+		ok   bool
+	}{
+		{name: "patch floor", have: "v0.4.2", want: "0.4.0", ok: true},
+		{name: "bare version", have: "0.4.2", want: "0.4.0", ok: true},
+		{name: "zero minor", have: "v1.0.0", want: "1.0.0", ok: true},
+		{name: "dev", have: "dev"},
+		{name: "pseudo-version", have: "v0.0.0-20261201-abc123"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got, ok := config.ReleaseFloor(tt.have)
+			assert.Equal(t, tt.ok, ok)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
 func TestSetUserKey(t *testing.T) {
 	t.Parallel()
 	tests := []struct {

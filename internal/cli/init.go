@@ -171,13 +171,15 @@ func (c *command) runInit(harnesses []string, site string, force bool) error {
 
 	w := &initWriter{out: c.app.Stdout, dir: dir, version: c.app.Version, force: force}
 	cfg := loaded.Config
-	if err := w.writeFile(filepath.Join(dir, config.ProjectFile), templates.TemplateConfig); err != nil {
+	minVersion, _ := config.ReleaseFloor(c.app.Version)
+	configData := templates.Data{MinVersion: minVersion}
+	if err := w.writeFile(filepath.Join(dir, config.ProjectFile), templates.TemplateConfig, configData); err != nil {
 		return err
 	}
-	if err := w.writeFile(filepath.Join(dir, "rumdl.toml"), templates.TemplateRumdl); err != nil {
+	if err := w.writeFile(filepath.Join(dir, "rumdl.toml"), templates.TemplateRumdl, templates.Data{}); err != nil {
 		return err
 	}
-	if err := w.writeFile(filepath.Join(dir, "REVIEW.md"), templates.TemplateReview); err != nil {
+	if err := w.writeFile(filepath.Join(dir, "REVIEW.md"), templates.TemplateReview, templates.Data{}); err != nil {
 		return err
 	}
 	if err := w.writeHighLevelDocs(cfg); err != nil {
@@ -714,8 +716,8 @@ func (w *initWriter) linkOrCopy(source, link, skill string) error {
 }
 
 // writeFile renders and writes one template.
-func (w *initWriter) writeFile(path, templateName string) error {
-	content, err := templates.Render(templateName, templates.Data{})
+func (w *initWriter) writeFile(path, templateName string, data templates.Data) error {
+	content, err := templates.Render(templateName, data)
 	if err != nil {
 		return err
 	}

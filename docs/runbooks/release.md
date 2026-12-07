@@ -108,8 +108,8 @@ first tag is always `v0.1.0`, so the check is skipped and the cut writes that to
   `good-vibes done` copies the note into the ADR, and release notes print it under Breaking changes.
 - Give `good-vibes update` the migration, or write the manual steps into the note. A person reads the note before
   anything else, so it must stand alone.
-- Raise this repo's own `min_version` in the same change, once `init` writes it, so an older binary fails fast instead
-  of running against a half-migrated repo.
+- Raise this repo's own `min_version` in the same change, so an older binary fails fast instead of running against a
+  half-migrated repo.
 
 ## Check for a stalled schedule
 

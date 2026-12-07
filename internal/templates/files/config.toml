@@ -5,7 +5,7 @@
 # Run `good-vibes config show --origin` to see where every value comes from.
 
 # Fail older binaries instead of letting them misread this file.
-# min_version = "0.1.0"
+{{if .MinVersion}}min_version = "{{ .MinVersion }}"{{else}}# min_version = "0.1.0"{{end}}
 
 [change]
 dir = "changes"

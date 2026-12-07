@@ -3350,6 +3350,35 @@ func (c Config) validateHighLevelDocs() error {
 	return nil
 }
 
+// ReleaseVersion returns the canonical vX.Y.Z form of have when it names a
+// clean release: valid semantic version, no prerelease, and no build metadata.
+// A development build, a pseudo-version, a dirty tree, or an empty value
+// reports false. Init and the upgrade notice share this rule for "is this a
+// release build".
+func ReleaseVersion(have string) (string, bool) {
+	version := "v" + strings.TrimPrefix(strings.TrimSpace(have), "v")
+	if !semver.IsValid(version) || semver.Canonical(version) != version {
+		return "", false
+	}
+	if semver.Prerelease(version) != "" || semver.Build(version) != "" {
+		return "", false
+	}
+	return version, true
+}
+
+// ReleaseFloor returns the minor floor of a clean release version, in the form
+// min_version wants: v0.4.2 and 0.4.2 both give 0.4.0. It reports false when
+// have is not a clean release. A minor is the breaking boundary before 1.0, so
+// a teammate one patch behind still runs while one on an older minor fails
+// fast.
+func ReleaseFloor(have string) (string, bool) {
+	version, ok := ReleaseVersion(have)
+	if !ok {
+		return "", false
+	}
+	return strings.TrimPrefix(semver.MajorMinor(version), "v") + ".0", true
+}
+
 // RequireVersion fails when the binary is older than min_version. Builds with
 // no valid semantic version are allowed so a binary Go cannot stamp still runs.
 func (c Config) RequireVersion(have string) error {
@@ -3365,7 +3394,13 @@ func (c Config) RequireVersion(have string) error {
 		return nil
 	}
 	if semver.Compare(haveVersion, minVersion) < 0 {
-		return fmt.Errorf("good-vibes %s is older than min_version %s; upgrade good-vibes", have, c.MinVersion)
+		return fmt.Errorf(
+			"this repo needs good-vibes %s or newer (min_version in %s); you have %s. "+
+				"Upgrade good-vibes, then run good-vibes update",
+			strings.TrimPrefix(c.MinVersion, "v"),
+			ProjectFile,
+			have,
+		)
 	}
 	return nil
 }

@@ -322,6 +322,21 @@ func TestStarterConfigPointsToConfigureSkill(t *testing.T) {
 	}
 }
 
+func TestStarterConfigWritesMinVersion(t *testing.T) {
+	t.Parallel()
+	content, err := templates.Render(templates.TemplateConfig, templates.Data{MinVersion: "0.4.0"})
+	require.NoError(t, err)
+	text := string(content)
+
+	assert.Contains(t, text, `min_version = "0.4.0"`)
+	assert.NotContains(t, text, "# min_version")
+
+	commented, err := templates.Render(templates.TemplateConfig, templates.Data{})
+	require.NoError(t, err)
+	assert.Contains(t, string(commented), `# min_version = "0.1.0"`)
+	assert.NotContains(t, string(commented), "\nmin_version = ")
+}
+
 func TestStubSkill(t *testing.T) {
 	t.Parallel()
 	for _, skill := range templates.SkillNames() {
