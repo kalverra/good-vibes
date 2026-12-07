@@ -1958,6 +1958,7 @@ func (l *lane) runVerify(
 		&l.cur().Checks,
 		nil,
 		l.checkStore(),
+		nil,
 	)
 }
 
@@ -1979,10 +1980,11 @@ func (l *lane) checkStore() gate.Store {
 }
 
 // verifyCommands runs one gate in the worktree, keeps the result for reviewers,
-// and writes its log. The final gate passes its own gate config and no store, so
-// it always runs fresh. The rows named by into show each check's progress while
-// the gate runs; nil skips the rows. pins are extra variables for this gate,
-// applied after the lane's saved profile.
+// and writes its log. The final gate passes its own gate config and, when a
+// check opts into the fresh-once rule, an in-process store and fresh-run set.
+// The rows named by into show each check's progress while the gate runs; nil
+// skips the rows. pins are extra variables for this gate, applied after the
+// lane's saved profile.
 func (l *lane) verifyCommands(
 	ctx context.Context,
 	cfg config.VerifyConfig,
@@ -1991,6 +1993,7 @@ func (l *lane) verifyCommands(
 	into *[]CheckState,
 	pins map[string]string,
 	store gate.Store,
+	freshRun map[string]bool,
 ) gate.Result {
 	if err := l.saveStep(StepVerify); err != nil {
 		l.r.report("warning: save verify step: %v", err)
@@ -2007,6 +2010,7 @@ func (l *lane) verifyCommands(
 		Env:      CommandEnv(l.envProfile, pins),
 		KeyEnv:   KeyEnv(l.envProfile, pins),
 		Store:    store,
+		FreshRun: freshRun,
 	})
 	l.settleChecks(into)
 	l.addCheckTally(verification.Checks)

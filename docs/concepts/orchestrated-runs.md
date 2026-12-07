@@ -10,6 +10,9 @@ covers:
   - internal/gitx
   - internal/publish
   - internal/ship
+budget:
+  max_lines: 275
+  reason: The final gate section records the fresh-once cache, its resume and failure rules, and the run-scoped cache a reference table cannot explain as a concept.
 ---
 
 # Orchestrated runs
@@ -204,6 +207,15 @@ the final reviewers to judge it against the proposal. Each reviewer keeps its ow
 resumes the conversation instead of rebuilding it. Before each review round it resets `Final review:` boxes in
 `design.md` and ticks each approval. A blocking issue or a failed verify goes to the final worker, and the gate runs
 again.
+
+The final gate keeps an in-process cache. A check that sets `fresh` opts into the fresh-once rule: its first attempt in
+a process runs the `fresh` command, which ignores every tool cache, and later attempts reuse that pass while its covered
+inputs stay put. `fresh_paths` names inputs the tool's cache cannot see; a change to one runs `fresh` again, and so does
+a failed attempt and the first attempt after a resume, because a resume starts a new process. A check without `fresh`
+runs every attempt, and a fixing check's pass is never reused from an earlier task. A final `env` value may use
+`{run_cache}`, which expands to a folder under the run's state directory; a tool cache kept there lasts the run. The
+verify log marks each live check `fresh` or `cached`, so a person can see what a pass rests on. The
+[configuration reference](../reference/config.md#final-gate) owns the keys and the Go example.
 
 The first review round reads the whole change. After it, the gate saves the tree it judged and the findings it raised. A
 later round gets those findings and verdict files plus a `final-r<k>-fix` packet from the saved tree to the current

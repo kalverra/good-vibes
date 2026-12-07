@@ -86,15 +86,19 @@ func (r *runner) finalGate(ctx context.Context) error {
 			r.report("final verify, attempt %d", attempt)
 			l.progress()
 			l.observe(EventVerifyStarted, nil)
+			checks := r.finalChecks()
+			freshRun, store := checks.plan(ctx, l.worktree.Dir, commands.Checks)
 			verification := l.verifyCommands(
 				ctx,
 				commands,
 				fmt.Sprintf("verify-final-a%d.log", attempt),
 				l.changedSince(r.run.Base),
 				&state.Checks,
-				commands.Env,
-				nil,
+				r.finalVerifyEnv(commands.Env),
+				store,
+				freshRun,
 			)
+			checks.observe(ctx, l.worktree.Dir, commands.Checks, verification)
 			l.observe(EventVerifyDone, func(event *Event) {
 				event.Verify = l.cur().Verify
 			})

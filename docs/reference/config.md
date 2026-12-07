@@ -107,7 +107,7 @@ environment names, and profile rules.
 | `implement.verify.parallel` | `true` | Run independent reading checks at the same time. |
 | `implement.verify.auto_fix` | `true` | Run the built-in gv-fix check before the project's checks. It rewrites the mechanical drift `good-vibes fix` owns, using --fast on a turn and the full form in the final gate. false turns it off for both gates. A project check named gv-fix keeps its own instead. |
 | `implement.verify.env.<name>` | `{}` | Extra environment variables for every check command, applied after the run's env profile |
-| `implement.final.verify.checks` | `[]` | Checks for the final gate; the same shape as `implement.verify.checks` |
+| `implement.final.verify.checks` | `[]` | Checks for the final gate; the same shape as `implement.verify.checks`, plus `fresh` and `fresh_paths` |
 | `implement.final.verify.max_fails` | `0` | Gate failures in a row before the run stops. Zero inherits implement.verify.max_fails. |
 | `implement.final.verify.parallel` | `true` | Run independent reading checks at the same time. |
 | `implement.final.verify.auto_fix` | `true` | Run the built-in gv-fix check in the final gate. It also requires implement.verify.auto_fix, so one key turns the step off for both gates. |
@@ -493,7 +493,8 @@ tree finds the record and does not run the same fixer again. A worker's `good-vi
 against the rewritten inputs, and the next task gate reuses it. A later edit to a covered input or output misses the
 record, as does a change to the command, name, or pinned environment. An ordinary check keeps the stricter rule: its
 pass is stored only when its covered inputs did not move while it ran. A failure is never stored, so it retries on an
-unchanged tree. The final gate passes no store and always runs fresh.
+unchanged tree. The final gate keeps its own in-process store and proves each opted-in check fresh once; see
+[Final gate](#final-gate).
 
 `env` pins extra variables for every check command, on top of the run's env profile. The profile keeps the binary's
 `PATH`, points `TMPDIR`, `TMP`, `TEMP`, and `GOTMPDIR` at a temp folder beside the worktree (`<worktree>.tmp/`), and
@@ -509,10 +510,13 @@ pin of the same name. See [the run environment](../concepts/orchestrated-runs.md
 Go's test cache sits below the gate's store. A task gate can report a pass that `go test` answered from its cache,
 because the cache keys on the module's inputs and the environment a test read, not on a tool on `PATH`, a file under
 `HOME`, or the clock. Task gates accept that trade, because the final gate follows them and reviewers read their logs.
-The final gate has nothing above it, so it does not. A Go project pins `GOFLAGS = "-count=1"` in
-`[implement.final.verify] env` so its test checks always execute; this repository's `good-vibes.toml` sets it for its
-`go test -race` check. The pin replaces an inherited `GOFLAGS`, so carry any other flag the final gate needs in the same
-value. Another toolchain needs its own cache-busting flag, in that table or in the check's `run`.
+The final gate proves a check fresh once per orchestrator process, then trusts the cache that environment holds; a check
+that never opts in runs every attempt. `fresh` is the command that ignores every tool cache, such as
+`go clean -testcache && go test -race ./...`, and the check's `run` then uses the cache the fresh pass filled.
+`fresh_paths` lists inputs the tool's cache cannot see, and a change to one runs `fresh` again. A resume starts a new
+process, so it proves every opted-in check fresh once more. Do not pin `-count=1` in a gate's `env`: it turns Go's test
+cache off, so the `run` form records nothing the next attempt can reuse. `go clean -testcache` clears the test results
+instead and leaves the rest of the cache warm.
 
 A harness sandbox that allows writes only under the worktree blocks the sibling temp folder, and `good-vibes verify` run
 from the agent's shell then fails on temp with a permission error. The gate itself runs from the binary, outside the
@@ -550,11 +554,12 @@ max_fails = 0
 parallel = true
 
 [implement.final.verify.env]
-GOFLAGS = "-count=1"
+GOCACHE = "{run_cache}/go"
 
 [[implement.final.verify.checks]]
 name = "race"
 run = "go test -race ./..."
+fresh = "go clean -testcache && go test -race ./..."
 paths = ["**/*.go", "go.mod"]
 ```
 
@@ -562,9 +567,16 @@ paths = ["**/*.go", "go.mod"]
 marked `fix = true` runs first there too. `gv-configure` uses the same rules to choose these checks, and a command too
 slow or too broad for every worker turn belongs here. Its `max_fails = 0` inherits `implement.verify.max_fails`. A check
 with `paths` runs when a file changed since the run base matches it; an empty table with no checks and no final
-reviewers turns the gate off. The final gate keeps no store, so every check executes fresh and a fixing check's pass is
-not reused from an earlier task. That store is not the only cache in front of a check: `go test` has its own, and the
-example above closes it with `GOFLAGS = "-count=1"`; see [the gate use of `env`](#verify-gate).
+reviewers turns the gate off. The final gate keeps an in-process store, and only a check that sets `fresh` takes part:
+it runs `fresh` on the first final attempt, then reuses that pass while its covered inputs stay put. A check without
+`fresh` runs every attempt, and a fixing check's pass is not reused from an earlier task. `fresh_paths` names inputs the
+tool's cache cannot see; a change to one runs `fresh` again, and a failed attempt drops the mark so the next one proves
+the fix fresh. The verify log marks each live check `fresh` or `cached`.
+
+A final verify `env` value may use `{run_cache}`, which expands to a folder under the run's state directory. The folder
+lives as long as the run, across attempts and resumes, and goes when the run's state is cleaned up. Keep a tool cache
+there, as the example does with `GOCACHE`, so one cold build lasts the whole run. This store is not the only cache in
+front of a check; see [the gate use of `env`](#verify-gate) for the task-gate trade and the `fresh` rule above.
 
 A failed final verify goes to the final worker with the failing checks' feedback, every phase handoff, and, on the first
 turn, the proposal and design. Empty `final.worker` inherits the last phase's worker. `final.max_rounds` bounds review

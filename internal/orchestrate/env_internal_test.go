@@ -1,6 +1,7 @@
 package orchestrate
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -120,4 +121,25 @@ func TestCommandEnvInheritsAndPins(t *testing.T) {
 	pinned, ok := envValue(env, "GV_PINNED")
 	require.True(t, ok)
 	assert.Equal(t, "gate", pinned, "a gate's pins apply after the profile")
+}
+
+func TestFinalVerifyEnvExpandsRunCache(t *testing.T) {
+	t.Parallel()
+	store := NewStore(t.TempDir())
+	run := &Run{ID: "20260101-000000-run-cache"}
+	r := &runner{run: run, runs: store}
+
+	env := r.finalVerifyEnv(map[string]string{
+		"GOCACHE":      "{run_cache}/go",
+		"OTHER":        "keep",
+		"SECOND_CACHE": "{run_cache}",
+	})
+
+	cache := filepath.Join(store.Dir(run.ID), runCacheFolder)
+	assert.Equal(t, cache+"/go", env["GOCACHE"])
+	assert.Equal(t, "keep", env["OTHER"])
+	assert.Equal(t, cache, env["SECOND_CACHE"])
+	_, err := os.Stat(cache)
+	require.NoError(t, err, "the run cache folder is created before a command runs")
+	assert.Nil(t, r.finalVerifyEnv(nil), "a gate with no pins passes no pins")
 }

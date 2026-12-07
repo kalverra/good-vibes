@@ -417,9 +417,10 @@ func checksSection(checks []config.CheckConfig) string {
 	return renderChecks(checks, false)
 }
 
-// finalChecksSection is checksSection for the final worker. The final gate
-// never reuses a pass, and its checks may not appear in implement.verify, so it
-// points at verify --exec, which runs any command in the run's environment.
+// finalChecksSection is checksSection for the final worker. The final gate runs
+// each check fresh once, then trusts the cache this environment holds. Its
+// checks may not appear in implement.verify, so it points at verify --exec,
+// which runs any command in the run's environment and warms that cache.
 func finalChecksSection(checks []config.CheckConfig) string {
 	return renderChecks(checks, true)
 }
@@ -462,8 +463,8 @@ const verifyHintChecks = 8
 // check name with the exact command it runs. A worker that reaches for the raw
 // command instead is the duplicate work the time ledger measures, so the list
 // covers each one up to the cap. The final worker keeps a single example
-// because the final gate always runs fresh and its checks need not be in the
-// config.
+// because its checks need not be in the config and the gate runs each one fresh
+// once before trusting the cache this environment holds.
 func verifyHints(checks []config.CheckConfig, final bool) string {
 	var b strings.Builder
 	if final {
@@ -473,7 +474,8 @@ func verifyHints(checks []config.CheckConfig, final bool) string {
 			command = example.Run
 		}
 		fmt.Fprintf(&b, "Run a check through the binary: `good-vibes verify --exec -- %s`. ", command)
-		b.WriteString("The final gate always runs fresh, so this shares the environment without recording a pass.\n")
+		b.WriteString("The final gate runs each check fresh once, then trusts the cache this environment holds, ")
+		b.WriteString("so a narrow run warms the same cache.\n")
 		b.WriteString("You do not need to run the full list yourself; the binary runs it once for everyone.\n")
 		return b.String()
 	}

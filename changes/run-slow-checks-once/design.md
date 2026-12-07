@@ -279,7 +279,7 @@ attempt marks, and config validation, with the always-fresh default to preserve)
 Risk: medium (a wrong rule lets a stale pass through the last automated check before landing; fakes cover every
 transition, but real tool-cache behavior is only exercised by this repo's own runs)
 
-- [ ] Add `fresh` and `fresh_paths` to final verify checks: validate them (final only, `fresh_paths` needs `fresh`); add
+- [x] Add `fresh` and `fresh_paths` to final verify checks: validate them (final only, `fresh_paths` needs `fresh`); add
       `gate.Options.FreshRun`, `CheckResult.Mode`, an exported `gate.InputDigest`, and `gate.MemoryStore`, keying a pass
       by `run` in either mode; give the final gate a per-process memory store and fresh marks that run `fresh` on the
       first attempt, after a `fresh_paths` change, and after a failure. Log `fresh` and `cached` beside each check.

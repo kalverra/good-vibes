@@ -162,7 +162,8 @@ func TestFinalChecksSectionPointsAtExec(t *testing.T) {
 		"Run a check through the binary: "+
 			"`good-vibes verify --exec -- go test -race ./internal/gate/`.")
 	assert.Contains(t, section,
-		"The final gate always runs fresh, so this shares the environment without recording a pass.")
+		"The final gate runs each check fresh once, then trusts the cache this environment holds, "+
+			"so a narrow run warms the same cache.")
 	assert.NotContains(t, section, "good-vibes verify race")
 	assert.NotContains(t, section, "Before you end your turn",
 		"the re-run rule belongs in the feedback section")

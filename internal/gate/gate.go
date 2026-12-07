@@ -34,6 +34,16 @@ const (
 	Skipped Status = "skipped"
 )
 
+// Check modes say which form of an opted-in check ran. A result without a mode
+// ran the plain command with no fresh-once rule.
+const (
+	// ModeFresh marks a check that ran its fresh command this attempt.
+	ModeFresh = "fresh"
+	// ModeCached marks an opted-in check that ran its plain command because an
+	// earlier fresh pass in this process made the tool cache trustworthy.
+	ModeCached = "cached"
+)
+
 // defaultFeedbackLines is the tail Feedback keeps when the caller passes no
 // limit.
 const defaultFeedbackLines = 60
@@ -64,8 +74,14 @@ type Options struct {
 	// variables stay out, so a different process does not invalidate a pass.
 	KeyEnv []string
 	// Store keeps passing results for reuse on an unchanged tree. A nil store
-	// runs every check fresh, which is what the final gate wants.
+	// runs every check fresh.
 	Store Store
+	// FreshRun names the opted-in checks that run their fresh command this
+	// attempt. A non-nil map marks a gate that follows the fresh-once rule:
+	// only a check with a fresh command then takes part in the store, so every
+	// other check keeps its always-fresh behavior even with a store present. A
+	// nil map marks a gate that reuses every stored pass.
+	FreshRun map[string]bool
 	// Source names who ran the checks in a stored record, such as "gate" or
 	// "agent p2 t3". Empty records as "gate".
 	Source string
@@ -103,6 +119,9 @@ type CheckResult struct {
 	// Reused holds the stored pass when the result came from the store instead
 	// of a live run. The status stays Passed.
 	Reused *Record
+	// Mode is ModeFresh when the check ran its fresh command, ModeCached when an
+	// opted-in check ran its plain command, and empty for every other run.
+	Mode string
 }
 
 // Run executes every fixing check in config order, then every reading check
@@ -227,10 +246,12 @@ func copyPaths(paths []string) []string {
 }
 
 // runCheck runs one configured check into results[index]. A pass in the store
-// on the same inputs is reused; otherwise the check runs. A fixing check's pass
-// is recorded under the inputs it left, while an unmarked check's pass is
-// recorded only when its inputs did not move while it ran. The check is
-// reported as running first and with its final result last.
+// on the same inputs is reused; otherwise the check runs. A check that opts
+// into the fresh-once rule and is named by FreshRun runs its fresh command,
+// while the store still keys it by Run so a fresh pass can answer a later
+// attempt. A fixing check's pass is recorded under the inputs it left, while an
+// unmarked check's pass is recorded only when its inputs did not move while it
+// ran. The check is reported as running first and with its final result last.
 func runCheck(
 	commands commandRunner,
 	opts Options,
@@ -239,12 +260,15 @@ func runCheck(
 	progress func(index int, check CheckResult),
 ) {
 	check := opts.Config.Checks[index]
+	command, mode, store := checkRunPlan(opts, check)
 	inputs, key := "", ""
-	if opts.Store != nil {
-		if digest, err := inputDigest(commands.ctx, commands.dir, check.Paths); err == nil {
+	if store != nil {
+		if digest, err := InputDigest(commands.ctx, commands.dir, check.Paths); err == nil {
 			inputs = digest
+			// The key names the plain command, so a fresh pass answers the next
+			// attempt in either form.
 			key = resultKey(check.Name, check.Run, opts.KeyEnv, inputs)
-			if record, ok := opts.Store.Lookup(key); ok {
+			if record, ok := store.Lookup(key); ok {
 				result := CheckResult{
 					Name:     check.Name,
 					Command:  check.Run,
@@ -273,16 +297,18 @@ func runCheck(
 	started := time.Now()
 	reportProgress(progress, index, CheckResult{
 		Name:    check.Name,
-		Command: check.Run,
+		Command: command,
 		Quick:   check.Quick,
 		Status:  Running,
+		Mode:    mode,
 	})
-	output, err := commands.run(check.Run)
+	output, err := commands.run(command)
 	result := CheckResult{
 		Name:     check.Name,
-		Command:  check.Run,
+		Command:  command,
 		Quick:    check.Quick,
 		Duration: time.Since(started),
+		Mode:     mode,
 	}
 	if check.Fix && before != nil {
 		if after, err := Snapshot(commands.ctx, commands.dir); err == nil {
@@ -303,8 +329,26 @@ func runCheck(
 	}
 	result.Output = output
 	results[index] = result
-	recordPass(commands, opts, key, check, result)
+	recordPass(commands, opts, key, store, check, result)
 	reportProgress(progress, index, result)
+}
+
+// checkRunPlan picks the command and store one check uses. A nil FreshRun marks
+// the task gate, which reuses every stored pass it is given. A non-nil one marks
+// the fresh-once rule: a check with a fresh command takes part in the store and
+// runs its fresh command when FreshRun names it, while a check without one runs
+// its plain command and skips the store, so it stays always fresh.
+func checkRunPlan(opts Options, check config.CheckConfig) (command, mode string, store Store) {
+	if opts.FreshRun == nil {
+		return check.Run, "", opts.Store
+	}
+	if check.Fresh == "" {
+		return check.Run, "", nil
+	}
+	if opts.FreshRun[check.Name] {
+		return check.Fresh, ModeFresh, opts.Store
+	}
+	return check.Run, ModeCached, opts.Store
 }
 
 // recordPass stores one passing check. A fixing check passes on the tree it
@@ -318,13 +362,14 @@ func recordPass(
 	commands commandRunner,
 	opts Options,
 	key string,
+	store Store,
 	check config.CheckConfig,
 	result CheckResult,
 ) {
-	if opts.Store == nil || key == "" || result.Status != Passed || commands.ctx.Err() != nil {
+	if store == nil || key == "" || result.Status != Passed || commands.ctx.Err() != nil {
 		return
 	}
-	after, err := inputDigest(commands.ctx, commands.dir, check.Paths)
+	after, err := InputDigest(commands.ctx, commands.dir, check.Paths)
 	if err != nil {
 		return
 	}
@@ -347,7 +392,7 @@ func recordPass(
 		Output:     recordTail(result.Output),
 		Changed:    copyPaths(result.Changed),
 	}
-	_ = opts.Store.Record(recordKey, record)
+	_ = store.Record(recordKey, record)
 }
 
 // recordTailLines is how much of a passing check's output a record keeps.
@@ -523,6 +568,9 @@ func (r Result) Log() string {
 	for _, check := range r.Checks {
 		fmt.Fprintf(&b, "\n### %s (%s", check.Name, check.Status)
 		if check.Status != Skipped {
+			if check.Mode != "" {
+				b.WriteString(", " + check.Mode)
+			}
 			if check.Reused != nil {
 				b.WriteString(", " + reuseNote(check.Reused))
 			} else {

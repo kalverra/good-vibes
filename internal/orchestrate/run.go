@@ -401,6 +401,10 @@ type runner struct {
 	// warmMu guards the warmers a finished run closes.
 	warmMu  sync.Mutex
 	warmers []warmer
+
+	// finalCheckCache is the final gate's in-process pass memory and fresh
+	// marks. A resume builds a new runner, so this starts empty.
+	finalCheckCache *finalChecks
 }
 
 // newDisplay returns the display for the Herdr this run sits in, or the

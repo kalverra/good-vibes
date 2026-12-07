@@ -30,6 +30,14 @@ func TestParseLogRoundTrip(t *testing.T) {
 			Duration: time.Hour,
 		},
 		{Name: "slow", Command: "sleep 63", Status: gate.Passed, Duration: 63 * time.Second},
+		{
+			Name:     "race",
+			Command:  "go test -race ./...",
+			Status:   gate.Passed,
+			Duration: 100 * time.Second,
+			Mode:     gate.ModeFresh,
+		},
+		{Name: "docs", Command: "docs check", Status: gate.Passed, Duration: 2 * time.Second, Mode: gate.ModeCached},
 	}}
 
 	checks, err := gate.ParseLog(result.Log())
@@ -40,6 +48,8 @@ func TestParseLogRoundTrip(t *testing.T) {
 		{Name: "docs", Status: gate.Skipped},
 		{Name: "lint", Status: gate.Passed, Reuse: "reused from gate at 19:18:03, ran 1m50s"},
 		{Name: "slow", Status: gate.Passed, Duration: 63 * time.Second},
+		{Name: "race", Status: gate.Passed, Duration: 100 * time.Second, Mode: gate.ModeFresh},
+		{Name: "docs", Status: gate.Passed, Duration: 2 * time.Second, Mode: gate.ModeCached},
 	}, checks)
 }
 

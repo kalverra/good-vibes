@@ -15,12 +15,12 @@ import (
 	"github.com/kalverra/good-vibes/internal/change"
 )
 
-// inputDigest hashes every tracked and untracked, non-ignored file whose path
+// InputDigest hashes every tracked and untracked, non-ignored file whose path
 // matches one of the patterns. No patterns match the whole tree, so a check
 // without paths keys on everything. Clean tracked files use their index blob
 // id; changed and untracked files use their content digest, so the digest is
 // cheap on a large repo.
-func inputDigest(ctx context.Context, dir string, patterns []string) (string, error) {
+func InputDigest(ctx context.Context, dir string, patterns []string) (string, error) {
 	files, err := worktreeInputs(ctx, dir)
 	if err != nil {
 		return "", err

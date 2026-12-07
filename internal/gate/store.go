@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 
 	"github.com/kalverra/good-vibes/internal/fsx"
 )
@@ -34,6 +35,39 @@ type Record struct {
 type Store interface {
 	Lookup(key string) (Record, bool)
 	Record(key string, rec Record) error
+}
+
+// MemoryStore keeps passing results for one process. The final gate uses it so
+// a pass earned by a fresh run answers the next attempt without touching disk;
+// a new process starts empty, which makes a resume prove every opted-in check
+// fresh again. It is safe for concurrent use by parallel checks.
+type MemoryStore struct {
+	mu      sync.Mutex
+	records map[string]Record
+}
+
+// NewMemoryStore returns an empty in-process store.
+func NewMemoryStore() *MemoryStore {
+	return &MemoryStore{records: map[string]Record{}}
+}
+
+// Lookup returns one record, or a miss.
+func (s *MemoryStore) Lookup(key string) (Record, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	record, ok := s.records[key]
+	return record, ok
+}
+
+// Record keeps one passing check's result.
+func (s *MemoryStore) Record(key string, record Record) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.records == nil {
+		s.records = map[string]Record{}
+	}
+	s.records[key] = record
+	return nil
 }
 
 // FileStore keeps one JSON record per key under Dir. Each record is written

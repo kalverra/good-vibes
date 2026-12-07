@@ -98,6 +98,37 @@ func applyEnv(base, overrides []string) []string {
 	return env
 }
 
+// runCachePlaceholder is replaced in a final verify env value with a folder
+// under the run's state directory. The binary knows nothing about Go or any
+// other tool: the placeholder is a plain path the same way {key} is for ticket
+// fetches.
+const runCachePlaceholder = "{run_cache}"
+
+// runCacheFolder is the run state's folder for tool caches a final check fills.
+// It lives as long as the run, across attempts and resumes.
+const runCacheFolder = "cache"
+
+// finalVerifyEnv expands the {run_cache} placeholder in the final gate's env
+// pins and creates the folder. A tool cache rooted there warms across attempts
+// and a resume, and goes when the run's state is cleaned up.
+func (r *runner) finalVerifyEnv(env map[string]string) map[string]string {
+	if len(env) == 0 {
+		return nil
+	}
+	cache := filepath.Join(r.runs.Dir(r.run.ID), runCacheFolder)
+	expanded := make(map[string]string, len(env))
+	for name, value := range env {
+		if strings.Contains(value, runCachePlaceholder) {
+			if err := fsx.MkdirAll(cache); err != nil {
+				r.report("warning: create the run cache folder: %v", err)
+			}
+			value = strings.ReplaceAll(value, runCachePlaceholder, cache)
+		}
+		expanded[name] = value
+	}
+	return expanded
+}
+
 // EnsureEnvProfile returns the saved profile, building one from pinned when the
 // run has none, and creates every temp folder the profile names. The lane and
 // the CLI both use it, so the folders and the profile never disagree. A saved

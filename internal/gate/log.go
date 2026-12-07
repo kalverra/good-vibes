@@ -21,13 +21,18 @@ type LogCheck struct {
 	// Reuse is the note a reused pass printed, such as
 	// "reused from gate at 19:18:03, ran 1m50s". It is empty for a live run.
 	Reuse string
+	// Mode is "fresh" or "cached" for an opted-in check, and empty otherwise.
+	Mode string
 }
 
 // logHeaderPattern matches one check header Result.Log writes, such as
-// "### test (passed, 4.1s)" or "### lint (passed, reused from gate at
-// 19:18:03, ran 1m50s)". The name is greedy so a name that holds a parenthesis
-// still splits at the status.
+// "### test (passed, 4.1s)", "### race (passed, fresh, 1m40s)", or
+// "### lint (passed, reused from gate at 19:18:03, ran 1m50s)". The name is
+// greedy so a name that holds a parenthesis still splits at the status.
 var logHeaderPattern = regexp.MustCompile(`^### (.+) \((passed|failed|skipped)(?:, (.+))?\)$`)
+
+// logModes are the mode words a header prints before the duration or reuse note.
+var logModes = []string{ModeFresh, ModeCached}
 
 // ParseLog reads the check headers a verify log holds, in log order. A log
 // written before the header format yields no checks rather than an error, and
@@ -66,6 +71,13 @@ func ParseLog(log string) ([]LogCheck, error) {
 			Status: Status(match[2]),
 		}
 		if detail := match[3]; detail != "" {
+			for _, mode := range logModes {
+				if rest, ok := strings.CutPrefix(detail, mode+", "); ok {
+					check.Mode = mode
+					detail = rest
+					break
+				}
+			}
 			if strings.HasPrefix(detail, "reused") {
 				check.Reuse = detail
 			} else {

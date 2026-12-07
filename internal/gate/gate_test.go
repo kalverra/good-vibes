@@ -1163,3 +1163,114 @@ func TestRunNilStoreRunsFixingCheckFresh(t *testing.T) {
 	assert.Nil(t, second.Checks[0].Reused)
 	assert.Equal(t, 2, calls, "the final gate's nil store always runs its fixers fresh")
 }
+
+func TestRunFreshCheckRunsFreshOnceThenTrustsTheStore(t *testing.T) {
+	t.Parallel()
+	dir := newRepo(t)
+	store := gate.NewMemoryStore()
+	var ran []string
+	opts := gate.Options{
+		Dir: dir,
+		Config: config.VerifyConfig{Checks: []config.CheckConfig{{
+			Name:  "race",
+			Run:   "run-race",
+			Fresh: "fresh-race",
+		}}},
+		Store:    store,
+		FreshRun: map[string]bool{"race": true},
+		Exec: func(_ context.Context, _ string, _ []string, command string) (string, error) {
+			ran = append(ran, command)
+			return "ok\n", nil
+		},
+	}
+
+	first := gate.Run(context.Background(), opts)
+	require.True(t, first.Passed(), first.Log())
+	assert.Equal(t, []string{"fresh-race"}, ran, "the first attempt runs the fresh command")
+	assert.Equal(t, gate.ModeFresh, first.Checks[0].Mode)
+	assert.Contains(t, first.Log(), "### race (passed, fresh, ")
+
+	// The second attempt has no fresh_run mark, so it trusts the pass the fresh
+	// run stored under the plain command's key.
+	opts.FreshRun = map[string]bool{}
+	second := gate.Run(context.Background(), opts)
+	require.True(t, second.Passed(), second.Log())
+	require.NotNil(t, second.Checks[0].Reused, "a fresh pass answers a later attempt")
+	assert.Equal(t, []string{"fresh-race"}, ran)
+	assert.Empty(t, second.Checks[0].Mode, "a reused result names no live command form")
+
+	// An input move misses the pass, so the plain command runs inside the cache
+	// the fresh pass filled.
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "notes.txt"), []byte("changed\n"), 0o600))
+	third := gate.Run(context.Background(), opts)
+	require.True(t, third.Passed(), third.Log())
+	assert.Equal(t, []string{"fresh-race", "run-race"}, ran)
+	assert.Equal(t, gate.ModeCached, third.Checks[0].Mode)
+	assert.Contains(t, third.Log(), "### race (passed, cached, ")
+}
+
+func TestRunCheckWithoutFreshNeverUsesTheFreshStore(t *testing.T) {
+	t.Parallel()
+	dir := newRepo(t)
+	store := gate.NewMemoryStore()
+	calls := 0
+	opts := gate.Options{
+		Dir: dir,
+		Config: config.VerifyConfig{Checks: []config.CheckConfig{
+			{Name: "race", Run: "run-race", Fresh: "fresh-race"},
+			{Name: "plain", Run: "plain"},
+		}},
+		Store:    store,
+		FreshRun: map[string]bool{"race": true},
+		Exec: func(_ context.Context, _ string, _ []string, _ string) (string, error) {
+			calls++
+			return "", nil
+		},
+	}
+
+	gate.Run(context.Background(), opts)
+	opts.FreshRun = map[string]bool{}
+	second := gate.Run(context.Background(), opts)
+
+	require.True(t, second.Passed(), second.Log())
+	assert.Equal(t, 3, calls, "the opted-in check reused its fresh pass while the plain one ran again")
+	assert.NotNil(t, second.Checks[0].Reused)
+	assert.Nil(t, second.Checks[1].Reused, "a check without fresh never takes part in the store")
+}
+
+func TestRunFreshCheckFailureIsNeverStored(t *testing.T) {
+	t.Parallel()
+	dir := newRepo(t)
+	store := gate.NewMemoryStore()
+	var ran []string
+	fail := true
+	opts := gate.Options{
+		Dir: dir,
+		Config: config.VerifyConfig{Checks: []config.CheckConfig{{
+			Name:  "race",
+			Run:   "run-race",
+			Fresh: "fresh-race",
+		}}},
+		Store:    store,
+		FreshRun: map[string]bool{"race": true},
+		Exec: func(_ context.Context, _ string, _ []string, command string) (string, error) {
+			ran = append(ran, command)
+			if fail {
+				return "boom", errors.New("exit status 1")
+			}
+			return "", nil
+		},
+	}
+
+	failed := gate.Run(context.Background(), opts)
+	require.Equal(t, gate.Failed, failed.Checks[0].Status)
+	require.Equal(t, gate.ModeFresh, failed.Checks[0].Mode)
+
+	fail = false
+	opts.FreshRun = map[string]bool{"race": true}
+	second := gate.Run(context.Background(), opts)
+	require.True(t, second.Passed(), second.Log())
+	assert.Equal(t, []string{"fresh-race", "fresh-race"}, ran,
+		"a failed fresh attempt leaves no pass behind, so the next attempt runs fresh again")
+	assert.Equal(t, gate.ModeFresh, second.Checks[0].Mode)
+}

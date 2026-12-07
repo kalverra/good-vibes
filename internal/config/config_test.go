@@ -1618,6 +1618,48 @@ paths = ["[bad"]
 `,
 			want: "implement.profiles.careful.final.verify.checks \"race\" has invalid path pattern",
 		},
+		{
+			name: "fresh on a task gate",
+			body: `[implement.verify]
+[[implement.verify.checks]]
+name = "race"
+run = "go test -race ./..."
+fresh = "go clean -testcache && go test -race ./..."
+`,
+			want: "implement.verify.checks \"race\" sets fresh, which is valid only in a final verify gate",
+		},
+		{
+			name: "fresh_paths on a task gate",
+			body: `[implement.verify]
+[[implement.verify.checks]]
+name = "race"
+run = "go test -race ./..."
+fresh = "go clean -testcache && go test -race ./..."
+fresh_paths = ["**/*.go"]
+`,
+			want: "implement.verify.checks \"race\" sets fresh, which is valid only in a final verify gate",
+		},
+		{
+			name: "fresh_paths without fresh",
+			body: `[implement.final.verify]
+[[implement.final.verify.checks]]
+name = "race"
+run = "go test -race ./..."
+fresh_paths = ["**/*.go"]
+`,
+			want: "implement.final.verify.checks \"race\" sets fresh_paths without fresh",
+		},
+		{
+			name: "bad fresh_paths glob",
+			body: `[implement.final.verify]
+[[implement.final.verify.checks]]
+name = "race"
+run = "go test -race ./..."
+fresh = "go clean -testcache && go test -race ./..."
+fresh_paths = ["[bad"]
+`,
+			want: "implement.final.verify.checks \"race\" has invalid fresh_paths pattern",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1632,6 +1674,27 @@ paths = ["[bad"]
 			assert.Contains(t, err.Error(), tt.want)
 		})
 	}
+}
+
+func TestFinalVerifyAcceptsFresh(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, config.ProjectFile), `[implement.final.verify]
+[[implement.final.verify.checks]]
+name = "race"
+run = "go test -race ./..."
+fresh = "go clean -testcache && go test -race ./..."
+fresh_paths = ["**/*_test.go", "testdata/**"]
+quick = "go test -race ./internal/gate/"
+`)
+	loaded, err := config.Load(config.Options{
+		Dir:            dir,
+		UserConfigPath: filepath.Join(dir, "absent.toml"),
+	})
+	require.NoError(t, err)
+	check := loaded.Config.Implement.Final.Verify.Checks[0]
+	assert.Equal(t, "go clean -testcache && go test -race ./...", check.Fresh)
+	assert.Equal(t, []string{"**/*_test.go", "testdata/**"}, check.FreshPaths)
 }
 
 func TestFinalVerifyMaxFailsInherits(t *testing.T) {

@@ -464,6 +464,17 @@ type CheckConfig struct {
 	// Fix marks a check whose command may rewrite files. The gate runs every
 	// fixing check before the reading checks, one at a time in config order.
 	Fix bool `json:"fix,omitempty" toml:"fix"`
+	// Fresh is the command that runs the check with every tool cache ignored.
+	// It is valid only in the final gate. When set, the check opts into the
+	// fresh-once rule: the first final attempt in a process, or the first after
+	// FreshPaths moves, runs this command; later attempts trust the pass while
+	// the check's inputs stay put. Leaving Fresh empty keeps the check always
+	// fresh. Setting it equal to Run opts into exact-input reuse only.
+	Fresh string `json:"fresh,omitempty" toml:"fresh"`
+	// FreshPaths are doublestar patterns for inputs the tool's cache cannot see.
+	// A change to a matching file runs Fresh again. It needs Fresh, and empty
+	// means only the first attempt in a process runs fresh.
+	FreshPaths []string `json:"fresh_paths,omitempty" toml:"fresh_paths"`
 }
 
 // UnmarshalJSON accepts the legacy JSON shape as well as the table. Runs from
@@ -518,11 +529,13 @@ func (v VerifyConfig) Clone() VerifyConfig {
 	}
 	for _, check := range v.Checks {
 		clone.Checks = append(clone.Checks, CheckConfig{
-			Name:  check.Name,
-			Run:   check.Run,
-			Quick: check.Quick,
-			Paths: append([]string(nil), check.Paths...),
-			Fix:   check.Fix,
+			Name:       check.Name,
+			Run:        check.Run,
+			Quick:      check.Quick,
+			Paths:      append([]string(nil), check.Paths...),
+			Fix:        check.Fix,
+			Fresh:      check.Fresh,
+			FreshPaths: append([]string(nil), check.FreshPaths...),
 		})
 	}
 	return clone
@@ -2687,6 +2700,43 @@ func (v VerifyConfig) validate(key string, inherit bool) error {
 					pattern,
 				)
 			}
+		}
+		if err := validateFresh(key, name, check, inherit); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// validateFresh checks a check's fresh-command settings. Only a final gate may
+// opt a check into the fresh-once rule, and fresh_paths has nothing to mark
+// without a fresh command to run.
+func validateFresh(key, name string, check CheckConfig, final bool) error {
+	if strings.TrimSpace(check.Fresh) == "" {
+		if len(check.FreshPaths) > 0 {
+			return fmt.Errorf(
+				"%s.checks %q sets fresh_paths without fresh; add the command that ignores the tool cache",
+				key,
+				name,
+			)
+		}
+		return nil
+	}
+	if !final {
+		return fmt.Errorf(
+			"%s.checks %q sets fresh, which is valid only in a final verify gate such as implement.final.verify",
+			key,
+			name,
+		)
+	}
+	for _, pattern := range check.FreshPaths {
+		if !doublestar.ValidatePattern(pattern) {
+			return fmt.Errorf(
+				"%s.checks %q has invalid fresh_paths pattern %q",
+				key,
+				name,
+				pattern,
+			)
 		}
 	}
 	return nil

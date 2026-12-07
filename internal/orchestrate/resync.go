@@ -304,7 +304,8 @@ func (r *runner) resyncVerify(ctx context.Context) error {
 		fmt.Sprintf("verify-resync-a%d.log", attempt),
 		l.changedSince(r.run.Base),
 		&r.run.Gate.Checks,
-		commands.Env,
+		r.finalVerifyEnv(commands.Env),
+		nil,
 		nil,
 	)
 	l.observe(EventVerifyDone, func(event *Event) {
