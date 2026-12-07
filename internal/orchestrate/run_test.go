@@ -3732,6 +3732,29 @@ func TestRunPhaseReviewStopsAtMaxRoundsAndResumesAtFix(t *testing.T) {
 	}
 }
 
+// TestRunRejectsBadPromptBeforeWorktree pins the setup order: a reviewer
+// override that fails the .Context guard stops a fresh run before it creates a
+// branch, a worktree, or a copied change, so the fix leaves no leftover state.
+func TestRunRejectsBadPromptBeforeWorktree(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	template := filepath.Join(dir, "reviewer.md")
+	require.NoError(t, fsx.WriteFile(template, []byte("Review the diff.\n")))
+	cfg.Implement.Prompts.Reviewer = template
+	cfg.Implement.ReviewContext = []string{"@default"}
+
+	_, output, err := startRun(t, dir, cfg, &fakeHarness{}, false)
+	require.Error(t, err, output)
+	assert.Contains(t, err.Error(), ".Context")
+	assert.NoDirExists(t, filepath.Join(dir, ".good-vibes", "worktrees", runSlug))
+
+	branch := cfg.Change.BranchPrefix + runSlug
+	//nolint:gosec // test helper with fixed arguments
+	cmd := exec.CommandContext(t.Context(), "git", "rev-parse", "--verify", "--quiet", "refs/heads/"+branch)
+	cmd.Dir = dir
+	assert.Error(t, cmd.Run(), "the run branch is not created")
+}
+
 func TestRunIncludesReviewContext(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProject(t)

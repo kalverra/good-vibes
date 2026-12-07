@@ -575,6 +575,12 @@ func (r *runner) setup(ctx context.Context, repo *gitx.Repo, resume bool, initia
 			r.run.BaseBranch = baseBranch
 		}
 	}
+	// Resolve the reviewer prompts before the worktree exists, so a bad override
+	// or a tripped .Context/.Rules guard stops a fresh run before it creates a
+	// branch, a worktree, or a copied change.
+	if err := r.loadPrompts(repo); err != nil {
+		return err
+	}
 	worktree, err := repo.EnsureWorktree(r.run.Worktree, r.run.Branch, r.run.Base)
 	if err != nil {
 		return err
@@ -602,7 +608,14 @@ func (r *runner) setup(ctx context.Context, repo *gitx.Repo, resume bool, initia
 		if err != nil {
 			return err
 		}
-		r.run.Base = head
+		if head != r.run.Base {
+			// The reused branch carries its own REVIEW.md files, so reload the
+			// standards before the change copy is written.
+			r.run.Base = head
+			if err := r.loadPrompts(repo); err != nil {
+				return err
+			}
+		}
 		mainChange := filepath.Join(cfg.ChangesDir(r.opts.ProjectDir), r.opts.Slug)
 		runChange := filepath.Join(cfg.ChangesDir(worktree.Dir), r.opts.Slug)
 		if err := copyTree(mainChange, runChange); err != nil {
@@ -617,15 +630,6 @@ func (r *runner) setup(ctx context.Context, repo *gitx.Repo, resume bool, initia
 			return fmt.Errorf("record change copy: %w", err)
 		}
 		r.run.ChangeCopy = copied
-	}
-
-	prompts, err := loadReviewPrompts(cfg, r.policy, r.opts.ProjectDir, repo, r.run.Base)
-	if err != nil {
-		return err
-	}
-	r.prompts = prompts
-	for _, warning := range prompts.stack.Warnings {
-		r.report("warning: %s", warning)
 	}
 
 	todo, err := r.setupChange(cfg, resume)
@@ -675,6 +679,27 @@ func (r *runner) setup(ctx context.Context, repo *gitx.Repo, resume bool, initia
 		event.Detail = worktree.Dir
 	})
 	r.observePhaseIfPresent(todo, r.run.Phase)
+	return nil
+}
+
+// loadPrompts resolves and validates the reviewer prompts for the run base and
+// reports any long REVIEW.md warning. Setup calls it before the worktree side
+// effects, and again when a reused branch moves the base.
+func (r *runner) loadPrompts(repo *gitx.Repo) error {
+	prompts, err := loadReviewPrompts(
+		r.opts.Config,
+		r.policy,
+		r.opts.ProjectDir,
+		repo,
+		r.run.Base,
+	)
+	if err != nil {
+		return err
+	}
+	r.prompts = prompts
+	for _, warning := range prompts.stack.Warnings {
+		r.report("warning: %s", warning)
+	}
 	return nil
 }
 

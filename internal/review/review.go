@@ -194,12 +194,9 @@ func (s Stack) Scoped(paths []string) []Source {
 	scoped := make([]Source, 0, len(s.Nested))
 	for _, source := range s.Nested {
 		dir := path.Dir(filepath.ToSlash(source.Label))
-		if dir == "." {
-			dir = ""
-		}
 		for _, changed := range paths {
 			changed = filepath.ToSlash(changed)
-			if dir == "" || changed == dir || strings.HasPrefix(changed, dir+"/") {
+			if changed == dir || strings.HasPrefix(changed, dir+"/") {
 				scoped = append(scoped, source)
 				break
 			}

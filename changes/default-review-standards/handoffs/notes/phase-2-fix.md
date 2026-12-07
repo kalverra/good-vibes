@@ -2,37 +2,37 @@
 
 ## Done
 
-- The `.Context` override guard is recorded per template in `promptSet.contextChecks`, next to the `.Rules` list, and
-  lives in one `checkContext(stack)` method that both `loadReviewPrompts` and the base-sync reload in `loadReviewStack`
-  call.
-- A root `REVIEW.md` that lands on the base after prompt load now stops the run instead of being silently dropped by a
-  custom reviewer or handoff template that never renders `.Context`.
-- The guard's message names the missing input: the review standards or a root `REVIEW.md`; `contextError` replaces
-  `reviewContextError`, and the reason is stored once as `contextRemedy`.
-- `TestReviewStackReloadChecksContextGuard` covers both the reviewer and handoff templates across a base sync that adds
-  a root `REVIEW.md`.
-- `docs/reference/config.md` and its source in `internal/config/defaults.toml` record that both guards re-run after a
-  base sync.
+- Setup resolves and validates the reviewer prompts before `EnsureWorktree`, in both a fresh run and a resync, using the
+  base already known (`repo.Head()` or the saved base). A bad override or a tripped `.Context`/`.Rules` guard now stops
+  a fresh run before a branch, worktree, or copied change exists.
+- A reused run branch that moves the base reloads the prompts before the change copy is written, so the branch head's
+  `REVIEW.md` files are the ones the run applies. Both loads share `runner.loadPrompts`.
+- The `.Context` guard is recorded per template next to `.Rules` and re-runs on the base-sync reload, so a root
+  `REVIEW.md` that lands later cannot be silently dropped.
+- `review.ReviewFileName` is the one definition of the file name; the docs tree and the root-doc lint list both use it.
+  `Stack.Scoped` loses its unreachable root-file branch and the `"."` handling that came with it.
+- New tests pin that a bad prompt leaves no worktree or branch and that a whole-project list from a project subfolder
+  stays project-relative with files outside the folder left out.
 
 ## Deviations
 
-None. The `.Context` guard still covers only the reviewer and handoff templates, because the final reviewer's standards
-live in its non-configurable system prompt.
+None.
 
 ## Open issues
 
-- None.
+- A reused branch parses the prompt templates twice: once for the main tree's head and again for the branch head. The
+  second parse only runs when the two bases differ.
 
 ## Next-phase notes
 
+- `runner.loadPrompts` is the one place setup and resync validate the reviewer prompts; new guarded inputs belong there
+  with the load-time and reload checks.
 - `good-vibes standards` can read `review.Load` directly; the lane cache is only for a base that moved after prompt load.
-- Adding a configurable reviewer template that reads `.Context` or `.Rules` means adding its label to `contextChecks` or
-  `ruleChecks` in `loadReviewPrompts`, so the reload keeps guarding it.
 
 ## Commit
 
-fix(review): recheck context guard after sync
+fix(setup): validate prompts before worktree
 
-A custom reviewer or handoff template loaded cleanly when the run had no standards, then silently dropped a root
-`REVIEW.md` that arrived on a synced base. Re-running the guard with the reloaded stack keeps the load-time rule true
-for the whole run.
+A bad reviewer override used to stop a fresh run after it had already created a branch, worktree, and copied change, so
+fixing the config left leftover state. Resolving the prompts first makes the failure side-effect free and revalidates
+them when a reused branch moves the base.

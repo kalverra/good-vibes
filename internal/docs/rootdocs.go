@@ -7,17 +7,18 @@ import (
 	"strings"
 
 	"github.com/kalverra/good-vibes/internal/config"
+	"github.com/kalverra/good-vibes/internal/review"
 )
 
 var standardRootMetaFiles = map[string]bool{
-	"agents.md":          true,
-	"claude.md":          true,
-	"contributing.md":    true,
-	"changelog.md":       true,
-	"code_of_conduct.md": true,
-	"security.md":        true,
-	"license.md":         true,
-	"review.md":          true,
+	"agents.md":                            true,
+	"claude.md":                            true,
+	"contributing.md":                      true,
+	"changelog.md":                         true,
+	"code_of_conduct.md":                   true,
+	"security.md":                          true,
+	"license.md":                           true,
+	strings.ToLower(review.ReviewFileName): true,
 }
 
 // lintRootDocs reports top-level Markdown files outside the docs root that are

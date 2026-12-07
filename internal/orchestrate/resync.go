@@ -170,17 +170,14 @@ func (r *runner) setupResync(repo *gitx.Repo) error {
 	r.applyRetryConfig(cfg)
 	r.maxDuration = parseDuration(cfg.Implement.MaxRunDuration)
 
+	// Resolve the reviewer prompts before the worktree is reopened, so a bad
+	// override or a tripped guard stops the resync before any side effect.
+	if err := r.loadPrompts(repo); err != nil {
+		return err
+	}
 	worktree, err := repo.EnsureWorktree(r.run.Worktree, r.run.Branch, r.run.Base)
 	if err != nil {
 		return err
-	}
-	prompts, err := loadReviewPrompts(cfg, r.policy, r.opts.ProjectDir, repo, r.run.Base)
-	if err != nil {
-		return err
-	}
-	r.prompts = prompts
-	for _, warning := range prompts.stack.Warnings {
-		r.report("warning: %s", warning)
 	}
 	r.repo = repo
 	r.worktree = worktree

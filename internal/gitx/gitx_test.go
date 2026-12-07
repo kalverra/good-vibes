@@ -200,6 +200,28 @@ func TestFilesAtListInProjectSubfolder(t *testing.T) {
 		"paths stay project-relative inside a project subfolder")
 }
 
+// TestFilesAtListRootInProjectSubfolder pins the whole-project list from a
+// subfolder: paths stay project-relative, a sibling folder with the same prefix
+// stays out, and a file above the project stays out. List relies on git resolving
+// paths against the project directory instead of trimming a repo-root prefix.
+func TestFilesAtListRootInProjectSubfolder(t *testing.T) {
+	t.Parallel()
+	root := newRepo(t)
+	project := filepath.Join(root, "proj")
+	write(t, filepath.Join(project, "a.md"), "a\n")
+	write(t, filepath.Join(project, "docs", "b.md"), "b\n")
+	write(t, filepath.Join(root, "proj-other", "c.md"), "c\n")
+	write(t, filepath.Join(root, "outside.md"), "outside\n")
+	commitAll(t, root, "2026-10-01T12:00:00Z", "first")
+	rev, err := gitx.New(project).Head()
+	require.NoError(t, err)
+
+	listed, err := gitx.New(project).FilesAt(rev).List("")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"a.md", "docs/b.md"}, listed,
+		"the project subfolder lists its own files, project-relative")
+}
+
 func TestChangedFiles(t *testing.T) {
 	t.Parallel()
 	dir := newRepo(t)
