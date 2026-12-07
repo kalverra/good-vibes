@@ -1976,6 +1976,22 @@ review_context = ["@inherit", "docs/standards.md"]
 	assert.Contains(t, out, "(project: good-vibes.toml)")
 }
 
+func TestConfigShowOriginProfileReviewContextEntries(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	require.NoError(t, fsx.WriteFile(h.path("good-vibes.toml"), []byte(`
+[implement.profiles.careful]
+review_context = ["@inherit", "x.md"]
+`)))
+
+	out := h.mustRun("config", "show", "--origin", "--profile", "careful")
+
+	assert.Contains(t, out, `implement.profiles.careful.review_context = [@inherit x.md]`)
+	assert.Contains(t, out, `1. "@inherit"`)
+	assert.Contains(t, out, `2. "x.md"`)
+}
+
 func TestConfigShowPreChecks(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

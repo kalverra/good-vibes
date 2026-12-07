@@ -18,6 +18,32 @@ func write(t *testing.T, path, content string) {
 	require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
 }
 
+func TestResolvePath(t *testing.T) {
+	project := t.TempDir()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
+	path, err := review.ResolvePath(project, "docs/standards.md")
+	require.NoError(t, err)
+	assert.Equal(t, filepath.Join(project, "docs", "standards.md"), path)
+
+	path, err = review.ResolvePath(project, "/tmp/standards.md")
+	require.NoError(t, err)
+	assert.Equal(t, "/tmp/standards.md", path)
+
+	path, err = review.ResolvePath(project, "~/standards.md")
+	require.NoError(t, err)
+	assert.Equal(t, filepath.Join(home, "standards.md"), path)
+
+	path, err = review.ResolvePath(project, "~")
+	require.NoError(t, err)
+	assert.Equal(t, home, path)
+
+	_, err = review.ResolvePath(project, "  ")
+	require.Error(t, err)
+}
+
 func TestBuiltinIsTheEmbeddedStandards(t *testing.T) {
 	t.Parallel()
 	body := review.Builtin()

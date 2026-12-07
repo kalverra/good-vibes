@@ -3,6 +3,7 @@
 package review
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -108,7 +109,7 @@ func (s Stack) Stable() string {
 // readBody reads one configured standards file and returns its trimmed body
 // with front matter dropped.
 func readBody(projectDir, entry string) (string, error) {
-	path, err := resolvePath(projectDir, entry)
+	path, err := ResolvePath(projectDir, entry)
 	if err != nil {
 		return "", err
 	}
@@ -122,22 +123,26 @@ func readBody(projectDir, entry string) (string, error) {
 	return strings.TrimSpace(string(content)), nil
 }
 
-// resolvePath turns a configured standards path into a filesystem path. A path
-// under ~/ resolves against the home folder; every other relative path
-// resolves against the project.
-func resolvePath(projectDir, entry string) (string, error) {
-	if entry == "~" || strings.HasPrefix(entry, "~/") {
+// ResolvePath turns a configured standards or prompt path into a filesystem
+// path. A leading "~/" means the user's home folder; any other relative path
+// resolves against the project root.
+func ResolvePath(projectDir, raw string) (string, error) {
+	path := strings.TrimSpace(raw)
+	if path == "" {
+		return "", errors.New("path is empty")
+	}
+	if path == "~" || strings.HasPrefix(path, "~/") || strings.HasPrefix(path, `~\`) {
 		home, err := os.UserHomeDir()
 		if err != nil {
-			return "", fmt.Errorf("find home folder for %s: %w", entry, err)
+			return "", fmt.Errorf("find home folder for %s: %w", raw, err)
 		}
-		if entry == "~" {
+		if path == "~" {
 			return home, nil
 		}
-		return filepath.Join(home, strings.TrimPrefix(entry, "~/")), nil
+		return filepath.Join(home, path[2:]), nil
 	}
-	if filepath.IsAbs(entry) {
-		return entry, nil
+	if filepath.IsAbs(path) {
+		return path, nil
 	}
-	return filepath.Join(projectDir, entry), nil
+	return filepath.Join(projectDir, path), nil
 }

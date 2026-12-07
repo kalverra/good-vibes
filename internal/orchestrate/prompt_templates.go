@@ -227,7 +227,7 @@ func promptSource(name, override, projectDir string) (string, string, error) {
 		}
 		return string(content), "embedded " + name + " prompt", nil
 	}
-	path, err := resolvePromptPath(projectDir, override)
+	path, err := review.ResolvePath(projectDir, override)
 	if err != nil {
 		return "", "", err
 	}

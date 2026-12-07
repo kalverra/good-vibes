@@ -1705,7 +1705,7 @@ func mergeReviewContext(result *merged, s source, key string, value any) (any, e
 		result.listOrigins[key] = entryOrigins
 		return resolved, nil
 	case isProfileReviewContext(key):
-		entries, ok := stringList(value)
+		entries, ok := StringList(value)
 		if !ok {
 			return value, nil
 		}
@@ -1760,7 +1760,7 @@ type inheritedList struct {
 
 // inheritedReviewContext returns the review_context list resolved so far.
 func inheritedReviewContext(result merged) inheritedList {
-	entries, ok := stringList(result.values["implement.review_context"])
+	entries, ok := StringList(result.values["implement.review_context"])
 	if !ok {
 		return inheritedList{}
 	}
@@ -1780,7 +1780,7 @@ func resolveReviewContext(
 	s source,
 	inherited inheritedList,
 ) ([]string, []Origin, error) {
-	entries, ok := stringList(value)
+	entries, ok := StringList(value)
 	if !ok {
 		return nil, nil, nil
 	}
@@ -1868,9 +1868,9 @@ func repeatOrigin(origin Origin, count int) []Origin {
 	return origins
 }
 
-// stringList reads a decoded TOML array of strings. A value of another type
+// StringList reads a decoded TOML array of strings. A value of another type
 // reports false so the caller can leave it for decoding to reject.
-func stringList(value any) ([]string, bool) {
+func StringList(value any) ([]string, bool) {
 	switch list := value.(type) {
 	case []string:
 		return list, true
