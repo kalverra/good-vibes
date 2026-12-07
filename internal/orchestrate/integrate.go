@@ -344,6 +344,7 @@ func (r *runner) integrateTree(ctx context.Context, scope integrationScope) (Usa
 			prompt.Design = docs.Design
 			prompt.DesignPath = design.Path
 			prompt.Checks = checksSection(r.opts.Config.Implement.Verify.Checks)
+			prompt.HandRuns = l.takeHandRuns()
 			rendered, err := renderPrompt(r.prompts.integration, prompt)
 			if err != nil {
 				return l.recorder().Stop(err.Error())

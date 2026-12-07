@@ -49,7 +49,7 @@ Fix the combined result.
 - Do not run `good-vibes done`, `commit`, or `sign`.
 - The design lives at {{.DesignPath}}.
 
-{{.Checks}}
+{{.Checks}}{{.HandRunsText}}
 {{if .NotePath}}
 
 ## Commit note

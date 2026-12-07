@@ -575,6 +575,7 @@ func (l *lane) finalWorkerTurn(
 		Design:     docs.Design,
 		DesignPath: design.Path,
 		Checks:     finalChecksSection(final.Checks),
+		HandRuns:   l.takeHandRuns(),
 	})
 	if err != nil {
 		return l.recorder().Stop(err.Error())

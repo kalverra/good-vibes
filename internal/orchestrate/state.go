@@ -173,6 +173,26 @@ type CommandStat struct {
 	DurationMS int64 `json:"duration_ms,omitempty"`
 }
 
+// HandRun is one raw shell command a worker turn ran that does a configured
+// check's job. The next worker prompt names it, so the worker learns what the
+// command cost and how to run it through the binary instead.
+type HandRun struct {
+	// Command is the normalized command text.
+	Command string `json:"command"`
+	// Check is the configured check whose job this command did.
+	Check string `json:"check"`
+	// Final is true when the check is only in final verify.
+	Final bool `json:"final,omitempty"`
+	// Count is how many times the turn ran this command.
+	Count int `json:"count,omitempty"`
+	// DurationMS is the total tool run time across those executions.
+	DurationMS int64 `json:"duration_ms,omitempty"`
+	// Extra lists the command's flag fields that the check's run does not have,
+	// such as -count=1. The next prompt names them so the worker leaves them
+	// out.
+	Extra []string `json:"extra,omitempty"`
+}
+
 // CheckTally is one configured check's gate work over a whole run. Runs counts
 // the gates that ran it live, Reused counts the gates that took a saved pass,
 // and DurationMS sums the live run time.
@@ -422,6 +442,11 @@ type Cursor struct {
 	// Nits is kept so an older state file still loads its saved notes. New runs
 	// write nothing here; reviewer findings live in Issue lists or summaries.
 	Nits []string `json:"nits,omitempty"`
+	// HandRuns are the slow configured-check commands the last worker turn ran
+	// by hand. The next worker prompt names them and clears the field, so a
+	// resume between turns still nudges and a parallel lane nudges only its own
+	// worker.
+	HandRuns []HandRun `json:"hand_runs,omitempty"`
 }
 
 // clearWorkerReviewerSessions drops every worker and reviewer conversation,

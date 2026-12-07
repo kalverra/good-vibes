@@ -265,7 +265,7 @@ through every worker prompt builder, including the final worker template)
 Risk: low (it changes only prompt text and a saved advisory field; matching and every prompt path are covered by unit
 and golden tests, and a wrong match only adds a paragraph)
 
-- [ ] Nudge a worker that ran a configured check by hand: add `matchHandRun` with exact and family matching, the 60s
+- [x] Nudge a worker that ran a configured check by hand: add `matchHandRun` with exact and family matching, the 60s
       floor, and extra-flag detection; save the turn's hand runs on the lane cursor as `hand_runs`; render
       `## Checks you ran by hand` from one writer in the task, gate-fix, phase fix, integration, and final worker
       prompts, then clear the field once sent. Document `hand_runs` in its struct comments (the run-state reference is

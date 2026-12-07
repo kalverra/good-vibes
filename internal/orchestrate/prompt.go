@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/config"
@@ -17,14 +18,16 @@ import (
 type workerPrompt struct {
 	Slug string
 	// Todo is every phase in the design, so the worker sees the whole plan.
-	Todo       []change.Phase
-	Task       change.Task
-	Global     int
-	Proposal   string
-	Design     string
-	Handoff    string
-	Feedback   string
-	Checks     string
+	Todo     []change.Phase
+	Task     change.Task
+	Global   int
+	Proposal string
+	Design   string
+	Handoff  string
+	Feedback string
+	Checks   string
+	// HandRuns are the configured-check commands the last turn ran by hand.
+	HandRuns   []HandRun
 	DesignPath string
 	// NotePath is where the worker writes this task's note.
 	NotePath string
@@ -65,6 +68,7 @@ func renderWorker(p workerPrompt) string {
 
 	writeTaskNotes(&b)
 	writeChecks(&b, p.Checks)
+	writeHandRuns(&b, p.HandRuns)
 
 	writeChangeHeader(&b, p.Slug, p.DesignPath)
 	writeSection(&b, "Proposal", p.Proposal)
@@ -342,6 +346,71 @@ func writeChecks(b *strings.Builder, checks string) {
 	b.WriteString("\n")
 }
 
+// writeHandRuns appends the nudge for a worker that ran a configured check's
+// job by hand. It names what the command cost and the binary form that records
+// a pass or warms the final gate's cache, so the next turn spends its time on
+// new work.
+func writeHandRuns(b *strings.Builder, runs []HandRun) {
+	if len(runs) == 0 {
+		return
+	}
+	b.WriteString("\n## Checks you ran by hand\n\n")
+	for _, run := range runs {
+		duration := shortCheckDuration(time.Duration(run.DurationMS) * time.Millisecond)
+		fmt.Fprintf(b, "- `%s` ran %d %s, %s. It does the job of `%s`, ",
+			run.Command, run.Count, runCountWord(run.Count), duration, run.Check)
+		if run.Final {
+			fmt.Fprintf(b, "which the final gate runs on the whole change. "+
+				"Run a narrow form with `good-vibes verify --exec -- %s` so it shares the gate's environment and cache.",
+				handRunNarrow(run))
+		} else {
+			fmt.Fprintf(b, "which `good-vibes verify %s` runs on the whole change. "+
+				"A pass it records is reused by the gate.", run.Check)
+		}
+		if len(run.Extra) > 0 {
+			fmt.Fprintf(b, " Leave out `%s`: the run environment keeps the cache honest.",
+				strings.Join(run.Extra, "`, `"))
+		}
+		b.WriteString("\n")
+	}
+}
+
+// handRunsSection renders the hand-run nudge for a template field.
+func handRunsSection(runs []HandRun) string {
+	var b strings.Builder
+	writeHandRuns(&b, runs)
+	return b.String()
+}
+
+// handRunNarrow is the command a worker should run through verify --exec: the
+// raw command without the flags the check's run already lacks, such as
+// -count=1.
+func handRunNarrow(run HandRun) string {
+	if len(run.Extra) == 0 {
+		return run.Command
+	}
+	drop := make(map[string]bool, len(run.Extra))
+	for _, extra := range run.Extra {
+		drop[extra] = true
+	}
+	fields := strings.Fields(run.Command)
+	kept := fields[:0]
+	for _, field := range fields {
+		if !drop[field] {
+			kept = append(kept, field)
+		}
+	}
+	return strings.Join(kept, " ")
+}
+
+// runCountWord is "time" for one run and "times" otherwise.
+func runCountWord(count int) string {
+	if count == 1 {
+		return "time"
+	}
+	return "times"
+}
+
 // checksSection tells a task worker which commands the binary runs after its
 // turn. The re-run rule for a failed attempt lives in the feedback section.
 func checksSection(checks []config.CheckConfig) string {
@@ -451,6 +520,7 @@ type gateFixPrompt struct {
 	Task       change.Task
 	Feedback   string
 	Checks     string
+	HandRuns   []HandRun
 	DesignPath string
 	NotePath   string
 	Siblings   []change.Phase
@@ -478,6 +548,7 @@ func renderGateFix(p gateFixPrompt) string {
 	fmt.Fprintf(&b, "- The design lives at %s.\n", p.DesignPath)
 
 	writeChecks(&b, p.Checks)
+	writeHandRuns(&b, p.HandRuns)
 	writeFeedback(&b, "Feedback from the last attempt", p.Feedback, true)
 	return b.String()
 }
@@ -532,6 +603,7 @@ type phaseFixPrompt struct {
 	Handoff    string
 	Feedback   string
 	Checks     string
+	HandRuns   []HandRun
 	DesignPath string
 	NotePath   string
 	// GateFailed says whether the last attempt failed the gate, which is the
@@ -561,6 +633,7 @@ func renderPhaseFix(p phaseFixPrompt) string {
 
 	writePhaseFixNote(&b)
 	writeChecks(&b, p.Checks)
+	writeHandRuns(&b, p.HandRuns)
 
 	writeChangeHeader(&b, p.Slug, p.DesignPath)
 	writeSection(&b, "Proposal", p.Proposal)
@@ -633,6 +706,8 @@ type integrationPrompt struct {
 	DesignPath string
 	// Checks is the rendered checks section the binary runs after the turn.
 	Checks string
+	// HandRuns are the configured-check commands the last turn ran by hand.
+	HandRuns []HandRun
 	// GateFailed says whether the last verify failed, so only then does the
 	// feedback carry the checks re-run rule.
 	GateFailed bool
@@ -702,6 +777,11 @@ func (p integrationPrompt) DerivedList() string {
 	return strings.Join(names, ", ")
 }
 
+// HandRunsText renders the hand-run nudge for the template.
+func (p integrationPrompt) HandRunsText() string {
+	return handRunsSection(p.HandRuns)
+}
+
 // finalWorkerPrompt is the context for one final gate fix turn.
 type finalWorkerPrompt struct {
 	Slug       string
@@ -716,6 +796,8 @@ type finalWorkerPrompt struct {
 	DesignPath string
 	// Checks is the rendered checks section the binary runs after the turn.
 	Checks string
+	// HandRuns are the configured-check commands the last turn ran by hand.
+	HandRuns []HandRun
 }
 
 // GoodList is one bullet per pattern the final reviewers asked the worker to
@@ -735,6 +817,11 @@ func (p finalWorkerPrompt) IssueList() string {
 		lines = append(lines, "- "+issue)
 	}
 	return strings.Join(lines, "\n")
+}
+
+// HandRunsText renders the hand-run nudge for the template.
+func (p finalWorkerPrompt) HandRunsText() string {
+	return handRunsSection(p.HandRuns)
 }
 
 // finalFollowUp is the extra context a final reviewer or docs pass gets from

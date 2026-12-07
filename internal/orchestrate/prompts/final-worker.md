@@ -9,7 +9,7 @@ whole change, or the final reviewers asked for changes.
 - Do not commit, tag, or push. The binary records the final checkpoint.
 - Do not run `good-vibes done`, `commit`, or `sign`.
 
-{{.Checks}}
+{{.Checks}}{{.HandRunsText}}
 {{if .NotePath}}
 
 ## Commit note

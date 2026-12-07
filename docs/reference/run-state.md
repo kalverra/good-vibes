@@ -54,6 +54,7 @@ same fields plus the lane's branch, worktree, and status. The cursor holds:
 | `checkpoints` | Checkpoints are the lane's hidden refs. For a group lane they are private and carry p<n> in each ref path. |
 | `in_flight` | InFlight is the usage a task has gathered since it started. It is cleared when the work checkpoints, so state.json shows live turns before approval and role totals after. |
 | `nits` | Nits is kept so an older state file still loads its saved notes. New runs write nothing here; reviewer findings live in Issue lists or summaries. |
+| `hand_runs` | HandRuns are the slow configured-check commands the last worker turn ran by hand. The next worker prompt names them and clears the field, so a resume between turns still nudges and a parallel lane nudges only its own worker. |
 
 `no_change` counts fix turns in a row after a failed gate that changed nothing in the worktree. A changed turn or a
 passing gate zeroes it; two in a row stop the run, and a resume starts it at zero.

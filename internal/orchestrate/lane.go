@@ -347,14 +347,40 @@ func (l *lane) addVerifyDuration(duration time.Duration) {
 	l.recorder().RecordVerify(duration)
 }
 
-// addCommands folds one turn's shell commands into the run's command list.
-func (l *lane) addCommands(commands []harness.CommandRun) {
+// addCommands folds one turn's shell commands into the run's command list and,
+// for a worker turn, saves the slow configured-check commands it ran by hand so
+// the next worker prompt can name them.
+func (l *lane) addCommands(role string, commands []harness.CommandRun) {
 	l.recorder().RecordCommands(commands)
+	if role != "worker" || len(commands) == 0 {
+		return
+	}
+	handRuns := handRunsForTurn(commands, l.r.opts.Config)
+	if err := l.recorder().SaveWith(func(cur *Cursor) {
+		cur.HandRuns = handRuns
+	}); err != nil {
+		l.r.report("warning: save hand runs: %v", err)
+	}
 }
 
 // addCheckTally folds one gate's per-check results into the run's gate tally.
 func (l *lane) addCheckTally(checks []gate.CheckResult) {
 	l.recorder().RecordCheckTally(checks)
+}
+
+// takeHandRuns returns the last worker turn's hand runs for the next prompt and
+// clears them in memory. The next step save persists the clear, so a prompt
+// that never runs leaves the saved nudge in place.
+func (l *lane) takeHandRuns() []HandRun {
+	var runs []HandRun
+	l.recorder().Update(func(cur *Cursor) {
+		if len(cur.HandRuns) == 0 {
+			return
+		}
+		runs = slices.Clone(cur.HandRuns)
+		cur.HandRuns = nil
+	})
+	return runs
 }
 
 // agentRole names a role's Herdr agent. Every lane adds its phase so a new
@@ -978,6 +1004,7 @@ func (l *lane) phaseFixTurn(ctx context.Context, phase change.Phase) error {
 		Handoff:    docs.Handoff,
 		Feedback:   l.feedback(),
 		Checks:     checksSection(verify.Checks),
+		HandRuns:   l.takeHandRuns(),
 		DesignPath: filepath.Join(l.changes.Dir(l.r.opts.Slug), change.DesignFile),
 		NotePath:   l.phaseFixNotePath(phase.Number),
 		GateFailed: l.lastGateFailed(),
@@ -1328,6 +1355,7 @@ func (l *lane) workerTurn(
 	notePath := l.taskNotePath(global)
 	verify := l.r.opts.Config.Implement.Verify
 	checks := checksSection(verify.Checks)
+	handRuns := l.takeHandRuns()
 	prompt := ""
 	if l.gateFixEligible() {
 		// The live session already holds the task and its documents, so the
@@ -1337,6 +1365,7 @@ func (l *lane) workerTurn(
 			Task:       task,
 			Feedback:   l.feedback(),
 			Checks:     checks,
+			HandRuns:   handRuns,
 			DesignPath: designPath,
 			NotePath:   notePath,
 			Siblings:   siblings,
@@ -1367,6 +1396,7 @@ func (l *lane) workerTurn(
 			Handoff:    docs.Handoff,
 			Feedback:   l.feedback(),
 			Checks:     checks,
+			HandRuns:   handRuns,
 			DesignPath: designPath,
 			NotePath:   notePath,
 			Earlier:    earlier,
@@ -2531,7 +2561,7 @@ func (l *lane) harnessCall(
 		l.recordUsage(spec.role, spec.agent, spec.spec, *result.Usage)
 	}
 	if len(result.Commands) > 0 {
-		l.addCommands(result.Commands)
+		l.addCommands(spec.role, result.Commands)
 	}
 	if runErr != nil {
 		if callCtx.Err() != nil && ctx.Err() == nil {

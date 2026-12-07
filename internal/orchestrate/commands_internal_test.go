@@ -110,6 +110,67 @@ func TestRecordCommandsMergesExisting(t *testing.T) {
 	assert.Equal(t, int64(1000), r.run.Commands[0].DurationMS)
 }
 
+// TestMatchHandRunExactAndFamily pins the two ways a command counts as a hand
+// run, the 60s floor, quick-form exclusion, and extra-flag detection.
+func TestMatchHandRunExactAndFamily(t *testing.T) {
+	t.Parallel()
+	checks := []config.CheckConfig{
+		{Name: "test", Run: "go test -short ./...", Quick: "go test ./internal/gate/"},
+		{Name: "race", Run: "go test -race ./..."},
+	}
+
+	exact, extra, ok := matchHandRun("go test -short ./...", 5000, checks)
+	require.True(t, ok, "an exact full run counts at any duration")
+	assert.Equal(t, "test", exact.Name)
+	assert.Empty(t, extra)
+
+	family, extra, ok := matchHandRun("go test -race ./internal/orchestrate/ -count=1", 61000, checks)
+	require.True(t, ok, "a family match counts after the floor")
+	assert.Equal(t, "race", family.Name)
+	assert.Equal(t, []string{"-count=1"}, extra)
+
+	_, _, ok = matchHandRun("go test -race ./internal/orchestrate/", 30000, checks)
+	assert.False(t, ok, "a family match before the floor is quick feedback")
+
+	_, _, ok = matchHandRun("go test ./internal/gate/", 61000, checks)
+	assert.False(t, ok, "a configured quick form never counts")
+
+	longestChecks := []config.CheckConfig{
+		{Name: "test", Run: "go test ./..."},
+		{Name: "race", Run: "go test -race ./..."},
+	}
+	longest, _, ok := matchHandRun("go test -race ./internal/gate/", 61000, longestChecks)
+	require.True(t, ok)
+	assert.Equal(t, "race", longest.Name, "the longest family wins")
+}
+
+// TestHandRunsForTurnMergesAndMarksFinal folds equal commands, marks a
+// final-only check, and leaves short narrow runs out.
+func TestHandRunsForTurnMergesAndMarksFinal(t *testing.T) {
+	t.Parallel()
+	cfg := config.Config{Implement: config.ImplementConfig{
+		Verify: config.VerifyConfig{Checks: []config.CheckConfig{
+			{Name: "test", Run: "go test -short ./..."},
+		}},
+		Final: config.FinalConfig{Verify: config.VerifyConfig{Checks: []config.CheckConfig{
+			{Name: "race", Run: "go test -race ./..."},
+		}}},
+	}}
+	runs := handRunsForTurn([]harness.CommandRun{
+		{Command: "go test -race ./internal/orchestrate/ -count=1", DurationMS: 40000},
+		{Command: "go test -race ./internal/orchestrate/ -count=1 2>&1 | tail", DurationMS: 21000},
+		{Command: "go test ./internal/gate/", DurationMS: 9000},
+	}, cfg)
+
+	require.Len(t, runs, 1)
+	assert.Equal(t, "go test -race ./internal/orchestrate/ -count=1", runs[0].Command)
+	assert.Equal(t, "race", runs[0].Check)
+	assert.True(t, runs[0].Final)
+	assert.Equal(t, 2, runs[0].Count)
+	assert.Equal(t, int64(61000), runs[0].DurationMS)
+	assert.Equal(t, []string{"-count=1"}, runs[0].Extra)
+}
+
 // TestNormalizeCommand pins the rule that makes two spellings equal.
 func TestNormalizeCommand(t *testing.T) {
 	t.Parallel()

@@ -453,3 +453,61 @@ func TestChecksSectionIsUsedByEveryWorkerPrompt(t *testing.T) {
 		assert.NotContains(t, prompt, "go test", name)
 	}
 }
+
+func TestWriteHandRunsNamesCostAndBinaryForm(t *testing.T) {
+	t.Parallel()
+	runs := []HandRun{
+		{
+			Command:    "go test -race ./internal/orchestrate/ -count=1",
+			Check:      "race",
+			Final:      true,
+			Count:      2,
+			DurationMS: 17 * 60 * 1000,
+			Extra:      []string{"-count=1"},
+		},
+		{
+			Command:    "go test -short ./...",
+			Check:      "test",
+			Count:      1,
+			DurationMS: 5000,
+		},
+	}
+	var b strings.Builder
+	writeHandRuns(&b, runs)
+	section := b.String()
+
+	assert.Contains(t, section, "## Checks you ran by hand")
+	assert.Contains(t, section,
+		"- `go test -race ./internal/orchestrate/ -count=1` ran 2 times, 17m0s.")
+	assert.Contains(t, section,
+		"Run a narrow form with `good-vibes verify --exec -- go test -race ./internal/orchestrate/`")
+	assert.Contains(t, section, "Leave out `-count=1`: the run environment keeps the cache honest.")
+	assert.Contains(t, section, "- `go test -short ./...` ran 1 time, 5s.")
+	assert.Contains(t, section, "A pass it records is reused by the gate.")
+}
+
+func TestWriteHandRunsEmpty(t *testing.T) {
+	t.Parallel()
+	var b strings.Builder
+	writeHandRuns(&b, nil)
+	assert.Empty(t, b.String())
+}
+
+func TestRenderWorkerCarriesHandRunsOnce(t *testing.T) {
+	t.Parallel()
+	prompt := renderWorker(workerPrompt{
+		Slug:     "rate-limit-api",
+		HandRuns: []HandRun{{Command: "go test -short ./...", Check: "test", Count: 1, DurationMS: 5000}},
+	})
+	assert.Equal(t, 1, strings.Count(prompt, "## Checks you ran by hand"))
+}
+
+func TestRenderGateFixCarriesHandRuns(t *testing.T) {
+	t.Parallel()
+	prompt := renderGateFix(gateFixPrompt{
+		Global:   1,
+		Task:     change.Task{Text: "Add the thing"},
+		HandRuns: []HandRun{{Command: "go test -short ./...", Check: "test", Count: 1, DurationMS: 5000}},
+	})
+	assert.Equal(t, 1, strings.Count(prompt, "## Checks you ran by hand"))
+}

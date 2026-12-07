@@ -1,6 +1,6 @@
 ---
 slug: run-slow-checks-once
-status: designed
+status: implementing
 created: "2026-12-05"
 summary: Steer workers to run gate checks through the binary so the gate can reuse their passes, and let later final-gate attempts trust the test cache their own first fresh run filled.
 accepted_by:
