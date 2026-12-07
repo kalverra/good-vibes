@@ -44,6 +44,7 @@ func expandTemplate(template []string, req Request) ([]string, error) {
 		"prompt":      prompt,
 		"dir":         req.Dir,
 		"model":       req.Model,
+		"effort":      req.Effort,
 		"session":     req.Session,
 		"permissions": req.Permissions.String(),
 		"mode":        req.Mode.String(),

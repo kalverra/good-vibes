@@ -37,6 +37,37 @@ func OpencodeInteractiveModelWarning(model, defaultModel string) string {
 	)
 }
 
+// OpencodeInteractiveEffortWarning explains that OpenCode's interactive command
+// has no flag for a reasoning effort variant, so the selected model's own
+// default applies.
+func OpencodeInteractiveEffortWarning(effort string) string {
+	return fmt.Sprintf(
+		"opencode interactive ignores effort %q (using the model's default variant) — %s",
+		effort,
+		OpencodeInteractiveModelIssueURL,
+	)
+}
+
+// OpencodeEffortNeedsModelWarning explains that OpenCode attaches an effort
+// variant to a model, so a batch turn with no model has nothing to attach it
+// to.
+func OpencodeEffortNeedsModelWarning(effort string) string {
+	return fmt.Sprintf(
+		"opencode needs a model to apply effort %q; set a model on the role or "+
+			"\"model\" in opencode.jsonc",
+		effort,
+	)
+}
+
+// opencodeModelWithEffort attaches an effort variant to a model id. An id that
+// already names a variant wins, and an empty effort leaves the id alone.
+func opencodeModelWithEffort(model, effort string) string {
+	if effort == "" || model == "" || strings.Contains(model, "#") {
+		return model
+	}
+	return model + "#" + effort
+}
+
 // opencodeAdapter runs OpenCode. Interactive sessions use the full-screen
 // command, which takes a prompt, a session, and the auto-approve flag; batch
 // sessions use the `run` subcommand, which also takes a model and an agent.
@@ -132,18 +163,37 @@ func (a *opencodeAdapter) args(req Request, prompt string) ([]string, []string, 
 		args = append(args, "run", "--format", "json")
 	}
 	warning := ""
-	if req.Model != "" {
+	model := req.Model
+	if req.Mode == Batch && req.Effort != "" && model == "" {
+		// An effort is a model variant, so it needs a model to ride on. A
+		// configured default supplies one; otherwise the warning says why the
+		// effort cannot apply.
+		if defaultModel := OpencodeDefaultModel(req.Dir, nil); defaultModel != "" {
+			model = defaultModel
+		} else {
+			warning = OpencodeEffortNeedsModelWarning(req.Effort)
+		}
+	}
+	if model != "" {
 		if req.Mode == Batch {
-			args = append(args, "--model", req.Model)
+			args = append(args, "--model", opencodeModelWithEffort(model, req.Effort))
 		} else {
 			// The full-screen command has no --model flag in v2; it ends with
 			// "Unrecognized flag" before the first turn. The session takes the
-			// model from opencode's config or the /models picker instead.
+			// model from opencode's config or the /models picker instead, and
+			// it has no variant flag either.
 			defaultModel := OpencodeDefaultModel(req.Dir, nil)
-			if defaultModel == "" || req.Model != defaultModel {
-				warning = OpencodeInteractiveModelWarning(req.Model, defaultModel)
+			var warnings []string
+			if defaultModel == "" || model != defaultModel {
+				warnings = append(warnings, OpencodeInteractiveModelWarning(model, defaultModel))
 			}
+			if req.Effort != "" {
+				warnings = append(warnings, OpencodeInteractiveEffortWarning(req.Effort))
+			}
+			warning = strings.Join(warnings, " ")
 		}
+	} else if req.Mode != Batch && req.Effort != "" {
+		warning = OpencodeInteractiveEffortWarning(req.Effort)
 	}
 	if req.Session != "" {
 		args = append(args, "--session", req.Session)

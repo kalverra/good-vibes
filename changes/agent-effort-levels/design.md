@@ -230,7 +230,7 @@ and round-trips while real OpenCode and Claude CLI behavior has partial coverage
       to `orchestrate.Role` with `#<effort>` parsing and formatting in `ParseRole`/`Role.String`, and expose `effort` on
       `feed.Role`, with unit tests for parsing, invalid suffixes, reviewer deduplication, equality, and JSON
       round-trips.
-- [ ] Add `harness.SupportsEffort` and forward `Request.Effort` in `internal/harness`: map OpenCode batch effort onto
+- [x] Add `harness.SupportsEffort` and forward `Request.Effort` in `internal/harness`: map OpenCode batch effort onto
       `--model <model>#<effort>` (resolving `OpencodeDefaultModel` when `Model` is empty and warning when unavailable or
       interactive), add `{effort}` to `generic`, keep Claude's `--effort`, and keep `agy` ignoring separate effort, with
       adapter unit tests.

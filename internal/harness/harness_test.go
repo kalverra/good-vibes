@@ -496,6 +496,189 @@ func TestOpencodeInteractiveSkipsWarningForDefaultModel(t *testing.T) {
 	assert.Empty(t, stderr.String())
 }
 
+// TestSupportsEffort pins which harnesses carry a separate effort setting.
+func TestSupportsEffort(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"claude", "opencode", "generic"} {
+		assert.True(t, harness.SupportsEffort(name), "%s forwards effort", name)
+	}
+	for _, name := range []string{"agy", "codex", ""} {
+		assert.False(t, harness.SupportsEffort(name), "%s does not forward effort", name)
+	}
+}
+
+// TestOpencodeEffortBatch pins the batch mapping: effort rides on the model as
+// a #variant, so one --model flag names both.
+func TestOpencodeEffortBatch(t *testing.T) { //nolint:paralleltest // uses PATH
+	requireUnix(t)
+	binDir := t.TempDir()
+	writeFake(t, binDir, "opencode", "")
+	setPath(t, binDir)
+
+	adapter, err := harness.Lookup("opencode", harness.Options{})
+	require.NoError(t, err)
+	_, err = adapter.Run(context.Background(), harness.Request{
+		Dir:    t.TempDir(),
+		Prompt: "do the task",
+		Mode:   harness.Batch,
+		Model:  "provider/model",
+		Effort: "high",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []string{
+		"run", "--format", "json", "--model", "provider/model#high", "do the task",
+	}, readArgs(t, binDir))
+}
+
+// TestOpencodeEffortBatchLeavesExistingVariant pins that a model id that
+// already names a variant wins over Request.Effort.
+func TestOpencodeEffortBatchLeavesExistingVariant(t *testing.T) { //nolint:paralleltest // uses PATH
+	requireUnix(t)
+	binDir := t.TempDir()
+	writeFake(t, binDir, "opencode", "")
+	setPath(t, binDir)
+
+	adapter, err := harness.Lookup("opencode", harness.Options{})
+	require.NoError(t, err)
+	_, err = adapter.Run(context.Background(), harness.Request{
+		Dir:    t.TempDir(),
+		Prompt: "do the task",
+		Mode:   harness.Batch,
+		Model:  "provider/model#low",
+		Effort: "high",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []string{
+		"run", "--format", "json", "--model", "provider/model#low", "do the task",
+	}, readArgs(t, binDir))
+}
+
+// TestOpencodeEffortBatchUsesDefaultModel pins that an effort with no role
+// model attaches to OpenCode's configured default.
+func TestOpencodeEffortBatchUsesDefaultModel(t *testing.T) {
+	requireUnix(t)
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("OPENCODE_CONFIG", "")
+	t.Setenv("OPENCODE_CONFIG_CONTENT", "")
+	binDir := t.TempDir()
+	writeFake(t, binDir, "opencode", "")
+	setPath(t, binDir)
+
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(
+		filepath.Join(dir, "opencode.json"),
+		[]byte(`{"model": "provider/default"}`),
+		0o600,
+	))
+
+	adapter, err := harness.Lookup("opencode", harness.Options{})
+	require.NoError(t, err)
+	_, err = adapter.Run(context.Background(), harness.Request{
+		Dir:    dir,
+		Prompt: "do the task",
+		Mode:   harness.Batch,
+		Effort: "medium",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []string{
+		"run", "--format", "json", "--model", "provider/default#medium", "do the task",
+	}, readArgs(t, binDir))
+}
+
+// TestOpencodeEffortNeedsModelInBatch pins the warning for a batch turn with an
+// effort but no model to attach it to.
+func TestOpencodeEffortNeedsModelInBatch(t *testing.T) {
+	requireUnix(t)
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("OPENCODE_CONFIG", "")
+	t.Setenv("OPENCODE_CONFIG_CONTENT", "")
+	binDir := t.TempDir()
+	writeFake(t, binDir, "opencode", "")
+	setPath(t, binDir)
+
+	adapter, err := harness.Lookup("opencode", harness.Options{})
+	require.NoError(t, err)
+	var stderr strings.Builder
+	_, err = adapter.Run(context.Background(), harness.Request{
+		Dir:    t.TempDir(),
+		Prompt: "do the task",
+		Mode:   harness.Batch,
+		Effort: "high",
+		Stderr: &stderr,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []string{
+		"run", "--format", "json", "do the task",
+	}, readArgs(t, binDir), "without a model there is no flag to carry the effort")
+	assert.Contains(t, stderr.String(), `needs a model to apply effort "high"`)
+}
+
+// TestOpencodeEffortInteractiveWarns pins the interactive warning: the
+// full-screen command can carry neither a model nor its variant.
+func TestOpencodeEffortInteractiveWarns(t *testing.T) {
+	requireUnix(t)
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("OPENCODE_CONFIG", "")
+	t.Setenv("OPENCODE_CONFIG_CONTENT", "")
+	binDir := t.TempDir()
+	writeFake(t, binDir, "opencode", "")
+	setPath(t, binDir)
+
+	adapter, err := harness.Lookup("opencode", harness.Options{})
+	require.NoError(t, err)
+	var stderr strings.Builder
+	_, err = adapter.Run(context.Background(), harness.Request{
+		Dir:    t.TempDir(),
+		Prompt: "do the task",
+		Mode:   harness.Interactive,
+		Effort: "max",
+		Stderr: &stderr,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"--prompt", "do the task"}, readArgs(t, binDir))
+	assert.Contains(t, stderr.String(), `ignores effort "max"`)
+}
+
+// TestOpencodeEffortInteractiveWarnsForDefaultModel pins that effort still
+// warns when the model already matches the configured default, because
+// interactive mode cannot pick a different variant either.
+func TestOpencodeEffortInteractiveWarnsForDefaultModel(t *testing.T) {
+	requireUnix(t)
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("OPENCODE_CONFIG", "")
+	t.Setenv("OPENCODE_CONFIG_CONTENT", "")
+	binDir := t.TempDir()
+	writeFake(t, binDir, "opencode", "")
+	setPath(t, binDir)
+
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(
+		filepath.Join(dir, "opencode.json"),
+		[]byte(`{"model": "provider/default"}`),
+		0o600,
+	))
+
+	adapter, err := harness.Lookup("opencode", harness.Options{})
+	require.NoError(t, err)
+	var stderr strings.Builder
+	_, err = adapter.Run(context.Background(), harness.Request{
+		Dir:    dir,
+		Prompt: "do the task",
+		Mode:   harness.Interactive,
+		Model:  "provider/default",
+		Effort: "high",
+		Stderr: &stderr,
+	})
+	require.NoError(t, err)
+	warning := stderr.String()
+	assert.NotContains(t, warning, "ignores model selection")
+	assert.Contains(t, warning, `ignores effort "high"`)
+}
+
 func TestOpencodeDefaultModel(t *testing.T) { //nolint:paralleltest // uses env
 	home := t.TempDir()
 	xdg := filepath.Join(home, "xdg")
@@ -726,6 +909,29 @@ func TestAgy(t *testing.T) { //nolint:paralleltest // uses PATH
 	}, readArgs(t, binDir))
 }
 
+// TestAgyIgnoresEffort pins that Antigravity keeps effort in its model slug and
+// never receives a separate effort flag that could conflict with it.
+func TestAgyIgnoresEffort(t *testing.T) { //nolint:paralleltest // uses PATH
+	requireUnix(t)
+	binDir := t.TempDir()
+	writeFake(t, binDir, "agy", "")
+	setPath(t, binDir)
+
+	adapter, err := harness.Lookup("agy", harness.Options{})
+	require.NoError(t, err)
+	_, err = adapter.Run(context.Background(), harness.Request{
+		Dir:    t.TempDir(),
+		Prompt: "go",
+		Mode:   harness.Batch,
+		Model:  "gemini-4-neon-high",
+		Effort: "low",
+	})
+	require.NoError(t, err)
+	args := readArgs(t, binDir)
+	assert.Equal(t, "gemini-4-neon-high", flagValueForTest(args, "--model"))
+	assert.NotContains(t, args, "--effort")
+}
+
 func TestAgyBatchEdit(t *testing.T) { //nolint:paralleltest // uses PATH
 	requireUnix(t)
 	binDir := t.TempDir()
@@ -940,6 +1146,16 @@ func TestStartCommands(t *testing.T) {
 			},
 		},
 		{
+			name:   "opencode effort warns",
+			lookup: "opencode",
+			req:    harness.Request{Effort: "high"},
+			want: harness.Command{
+				Bin:     "opencode",
+				Args:    []string{},
+				Warning: harness.OpencodeInteractiveEffortWarning("high"),
+			},
+		},
+		{
 			name:   "opencode yolo",
 			lookup: "opencode",
 			req:    harness.Request{Permissions: harness.Yolo},
@@ -1030,6 +1246,36 @@ func TestGenericExpandsTemplate(t *testing.T) { //nolint:paralleltest // uses PA
 		"--session", "g-0",
 		"do it",
 	}, readArgs(t, binDir))
+}
+
+// TestGenericExpandsEffort pins the generic placeholder: a template owns how
+// the level travels, and an unset effort expands to an empty argument.
+func TestGenericExpandsEffort(t *testing.T) { //nolint:paralleltest // uses PATH
+	requireUnix(t)
+	binDir := t.TempDir()
+	writeFake(t, binDir, "my-agent", "")
+	setPath(t, binDir)
+
+	adapter, err := harness.Lookup("generic", harness.Options{
+		Command: []string{"my-agent", "--effort", "{effort}", "{prompt}"},
+	})
+	require.NoError(t, err)
+	_, err = adapter.Run(context.Background(), harness.Request{
+		Dir:    t.TempDir(),
+		Prompt: "do it",
+		Mode:   harness.Batch,
+		Effort: "medium",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"--effort", "medium", "do it"}, readArgs(t, binDir))
+
+	_, err = adapter.Run(context.Background(), harness.Request{
+		Dir:    t.TempDir(),
+		Prompt: "do it",
+		Mode:   harness.Batch,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"--effort", "", "do it"}, readArgs(t, binDir))
 }
 
 func TestGenericTemplateErrors(t *testing.T) {

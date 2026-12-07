@@ -95,7 +95,9 @@ type Request struct {
 	// Model overrides the harness default when non-empty.
 	Model string
 	// Effort asks for a harness reasoning level, such as high or max. Claude
-	// maps it to --effort; an adapter without the notion ignores it.
+	// maps it to --effort, OpenCode attaches it to --model as a #variant in
+	// batch mode, and generic expands it as {effort}. An adapter without the
+	// notion ignores it; SupportsEffort reports which ones honor it.
 	Effort string
 	// Session resumes an earlier conversation when non-empty.
 	Session string
@@ -274,6 +276,19 @@ var ErrUnsupported = errors.New("unsupported harness")
 // Names lists the built-in adapter names, sorted.
 func Names() []string {
 	return []string{"agy", "claude", "generic", "opencode"}
+}
+
+// SupportsEffort reports whether a harness forwards a separate effort setting.
+// Antigravity encodes effort in its model slugs, so a role there keeps the
+// level in the slug and leaves Request.Effort alone. An unknown harness is not
+// supported here either.
+func SupportsEffort(name string) bool {
+	switch name {
+	case "claude", "opencode", "generic":
+		return true
+	default:
+		return false
+	}
 }
 
 // Binary returns the executable a harness runs, so discovery can probe PATH.
