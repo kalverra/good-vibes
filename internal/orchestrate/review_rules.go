@@ -30,7 +30,10 @@ func (l *lane) loadReviewStack() (review.Stack, error) {
 	if l.r.repo == nil || strings.TrimSpace(rev) == "" {
 		return l.r.prompts.stack, nil
 	}
-	stack, err := review.Load(l.r.opts.ProjectDir, l.r.policy.ReviewContext, nil, l.r.repo, rev)
+	// Keep the standards read at start and replace only the repo files at the
+	// new base, so a standards file edited or deleted mid-run cannot change the
+	// prompts or fail the reload.
+	stack, err := l.r.prompts.stack.AtRev(l.r.repo, rev)
 	if err != nil {
 		return review.Stack{}, err
 	}

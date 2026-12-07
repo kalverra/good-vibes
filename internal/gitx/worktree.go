@@ -411,8 +411,9 @@ func (r *Repo) runDirProbe() runDirProbe {
 	return r.stageProbe
 }
 
-// DiffSince returns the staged diff from base. An empty base compares against
-// HEAD, which shows only the worktree's uncommitted changes.
+// DiffSince returns the staged diff from base as project-relative paths. An
+// empty base compares against HEAD, which shows only the worktree's uncommitted
+// changes.
 func (w *Worktree) DiffSince(base string) (string, error) {
 	repo := w.localRepo()
 	if err := repo.StageAll(); err != nil {
@@ -421,7 +422,7 @@ func (w *Worktree) DiffSince(base string) (string, error) {
 	if base == "" {
 		base = "HEAD"
 	}
-	out, err := repo.run("diff", "--cached", "--no-color", base)
+	out, err := repo.run("diff", "--cached", "--no-color", "--relative", base)
 	if err != nil {
 		return "", err
 	}
@@ -484,7 +485,7 @@ func (w *Worktree) ChangedSince(base string) ([]string, error) {
 	if base == "" {
 		base = "HEAD"
 	}
-	out, err := repo.trimmed("diff", "--cached", "--name-only", base)
+	out, err := repo.trimmed("diff", "--cached", "--name-only", "--relative", base)
 	if err != nil {
 		return nil, err
 	}

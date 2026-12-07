@@ -2,21 +2,20 @@
 
 ## Done
 
-- Setup resolves and validates the reviewer prompts before `EnsureWorktree`, in both a fresh run and a resync, using the
-  base already known (`repo.Head()` or the saved base). A bad override or a tripped `.Context`/`.Rules` guard now stops
-  a fresh run before a branch, worktree, or copied change exists.
-- A reused run branch that moves the base reloads the prompts before the change copy is written, so the branch head's
-  `REVIEW.md` files are the ones the run applies. Both loads share `runner.loadPrompts`.
-- `TestRunReloadsRootRulesFromReusedBranch` now pins the success path: a root `REVIEW.md` that only the reused branch
-  head holds reaches every reviewer prompt, and the run's base is that head.
-- `TestRunReusedBranchChecksRulesGuard` pins the failure path: a reviewer override without `.Rules` loads on the
-  starting base, then fails at the branch-head reload naming the nested file, before the change copy lands.
-- The `.Context` guard is recorded per template next to `.Rules` and re-runs on the base-sync reload, so a root
-  `REVIEW.md` that lands later cannot be silently dropped.
-- `review.ReviewFileName` is the one definition of the file name; the docs tree and the root-doc lint list both use it.
-  `Stack.Scoped` loses its unreachable root-file branch and the `"."` handling that came with it.
-- New tests pin that a bad prompt leaves no worktree or branch and that a whole-project list from a project subfolder
-  stays project-relative with files outside the folder left out.
+- A base-sync reload now keeps the standards read at start and replaces only the repo files: `review.Stack.AtRev`
+  clears and rereads `Root`, `Nested`, and `Warnings`, and `loadReviewStack` calls it instead of `review.Load`. A
+  standards file deleted after start no longer changes the prompt or fails the final review, and a new test deletes one
+  across a sync.
+- Staged diffs and changed-path lists are now project-relative: `Worktree.DiffSince` and `ChangedSince` pass
+  `--relative`. A project in a repo subfolder matches its nested `REVIEW.md` for task, phase, and final reviews, and a
+  new task-review test covers it.
+- The `.Context` guard recomputes its remedy from the stack it checks and names the root `REVIEW.md` as a source. The
+  reload test asserts the error points at the file and no longer suggests clearing `review_context`.
+- Setup still resolves and validates prompts before `EnsureWorktree`, and a reused branch that moves the base reloads
+  them before the change copy. The `.Context` and `.Rules` guards re-run there, and both loads share
+  `runner.loadPrompts`.
+- `review.ReviewFileName` remains the one definition of the file name; `Stack.Scoped` keeps its simplified matching, and
+  tests pin that a bad prompt leaves no worktree or branch and that project-list origins stay project-relative.
 
 ## Deviations
 
@@ -26,17 +25,20 @@ None.
 
 - A reused branch parses the prompt templates twice: once for the main tree's head and again for the branch head. The
   second parse only runs when the two bases differ.
+- `--relative` also leaves files outside a project subfolder out of a staged diff. That matches the project scope the
+  packet and `.Rules` selection already use.
 
 ## Next-phase notes
 
 - `runner.loadPrompts` is the one place setup and resync validate the reviewer prompts; new guarded inputs belong there
   with the load-time and reload checks.
-- `good-vibes standards` can read `review.Load` directly; the lane cache only covers a base that moved after prompt
-  load.
+- `good-vibes standards` can read `review.Load` directly; a mid-run reload uses `Stack.AtRev` so configured files are
+  never reread.
 
 ## Commit
 
-test(setup): cover reused-branch review rules
+fix(review): keep standards, match subfolder rules
 
-A reused run branch moves the base after the prompts first load, and that reload had no test. The new cases show the
-branch head's root rules reach the reviewers and that a missing `.Rules` override stops the run before the change copy.
+A base-sync reload used to reread configured standards files, so an edit or deletion mid-run could change the final
+review or stop it. Diffs in a repo subfolder also kept repo-root paths and never matched nested rules, and the context
+guard suggested fixes that could not clear a root `REVIEW.md`.

@@ -2,9 +2,13 @@ package orchestrate
 
 import (
 	"context"
+	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -48,6 +52,50 @@ func TestReviewStackReloadsWhenTheBaseMoves(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, context, "Second rule.")
 	assert.NotContains(t, context, "First rule.")
+}
+
+// TestReviewStackReloadKeepsRemovedStandards pins the mid-run reload: it
+// replaces only the repo's REVIEW.md files, so a standards file deleted after
+// start neither changes the prompt nor fails the final review.
+func TestReviewStackReloadKeepsRemovedStandards(t *testing.T) {
+	t.Parallel()
+	repo, first := promptReviewRepo(t, map[string]string{
+		"main.go":      "package main\n",
+		"standards.md": "Start rule.\n",
+	})
+	cfg := config.Config{Implement: config.ImplementConfig{
+		ReviewContext: []string{"standards.md"},
+	}}
+	policy := PolicyFor(nil, cfg)
+	prompts, err := loadReviewPrompts(cfg, policy, repo.Dir, repo, first)
+	require.NoError(t, err)
+	r := &runner{
+		run:     &Run{Base: first},
+		repo:    repo,
+		policy:  policy,
+		opts:    Options{ProjectDir: repo.Dir},
+		prompts: prompts,
+	}
+	l := &lane{r: r}
+
+	context, err := l.reviewContext()
+	require.NoError(t, err)
+	assert.Contains(t, context, "Start rule.")
+
+	require.NoError(t, os.Remove(filepath.Join(repo.Dir, "standards.md")))
+	require.NoError(t, os.WriteFile(
+		filepath.Join(repo.Dir, "REVIEW.md"),
+		[]byte("Base rule.\n"),
+		0o600,
+	))
+	turnGit(t, repo.Dir, "add", "-A")
+	turnGit(t, repo.Dir, "commit", "-q", "-m", "root review, no standards")
+	r.run.Base = turnGit(t, repo.Dir, "rev-parse", "HEAD")
+
+	context, err = l.reviewContext()
+	require.NoError(t, err, "the reload keeps the standards read at start")
+	assert.Contains(t, context, "Start rule.")
+	assert.Contains(t, context, "Base rule.")
 }
 
 // TestReviewStackReloadChecksRulesGuard pins the guard after a base sync: a
@@ -155,7 +203,9 @@ func TestReviewStackReloadChecksContextGuard(t *testing.T) {
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), tc.label)
 			assert.Contains(t, err.Error(), ".Context")
-			assert.Contains(t, err.Error(), "REVIEW.md")
+			assert.Contains(t, err.Error(), "the root REVIEW.md")
+			assert.NotContains(t, err.Error(), "set implement.review_context = []",
+				"clearing the configured list does not remove the root file")
 		})
 	}
 }
@@ -193,6 +243,32 @@ func TestTaskReviewSelectsRulesByDiff(t *testing.T) {
 	assert.Contains(t, prompt, "A rule.")
 	assert.NotContains(t, prompt, "Edited rule.",
 		"the review reads the rules at the base, not the worktree")
+	assert.NotContains(t, prompt, "internal/b/REVIEW.md")
+}
+
+// TestTaskReviewSelectsRulesInProjectSubfolder pins the path source: a project
+// that lives in a repo subfolder still matches its nested REVIEW.md against the
+// task diff, which git reports repo-root-relative unless trimmed.
+func TestTaskReviewSelectsRulesInProjectSubfolder(t *testing.T) {
+	t.Parallel()
+	l, project, base := newSubfolderRulesLane(t)
+	require.NoError(t, os.WriteFile(
+		filepath.Join(project, "internal", "a", "x.go"),
+		[]byte("package a\n"),
+		0o600,
+	))
+
+	var prompt string
+	captureReviewer(t, l, &prompt)
+
+	verdicts, err := l.review(
+		context.Background(), taskOne(), 1, passingGate(), base, reviewScopeTask,
+	)
+	require.NoError(t, err)
+	require.Len(t, verdicts, 1)
+
+	assert.Contains(t, prompt, "internal/a/REVIEW.md")
+	assert.Contains(t, prompt, "A rule.")
 	assert.NotContains(t, prompt, "internal/b/REVIEW.md")
 }
 
@@ -284,6 +360,70 @@ func newRulesLane(t *testing.T) (*lane, string) {
 	require.NoError(t, err)
 	l.r.prompts = prompts
 	return l, dir
+}
+
+// newSubfolderRulesLane returns a lane whose project lives in a repo subfolder,
+// with nested REVIEW.md files committed at its base.
+func newSubfolderRulesLane(t *testing.T) (*lane, string, string) {
+	t.Helper()
+	root := t.TempDir()
+	project := filepath.Join(root, "proj")
+	git := func(args ...string) string {
+		t.Helper()
+		//nolint:gosec // test helper with fixed arguments
+		cmd := exec.CommandContext(t.Context(), "git", args...)
+		cmd.Dir = root
+		output, err := cmd.CombinedOutput()
+		require.NoError(t, err, string(output))
+		return strings.TrimSpace(string(output))
+	}
+	git("init", "-q")
+	git("config", "user.email", "test@example.com")
+	git("config", "user.name", "Test")
+
+	l := newTestRoundLane(t)
+	l.r.opts.Now = func() time.Time { return time.Unix(1_700_000_000, 0).UTC() }
+	l.r.opts.ProjectDir = project
+	l.r.opts.Stdout = io.Discard
+	l.r.opts.Stderr = io.Discard
+	l.r.opts.Plan = &ResumePlan{}
+	l.worktree = &gitx.Worktree{Dir: project}
+	l.changes = change.NewStore(filepath.Join(project, "changes"))
+	for _, n := range []struct {
+		folder string
+		rule   string
+	}{
+		{"internal/a", "A rule.\n"},
+		{"internal/b", "B rule.\n"},
+	} {
+		require.NoError(t, os.MkdirAll(filepath.Join(project, n.folder), 0o750))
+		require.NoError(t, os.WriteFile(
+			filepath.Join(project, n.folder, "REVIEW.md"),
+			[]byte(n.rule),
+			0o600,
+		))
+	}
+	require.NoError(t, os.WriteFile(
+		filepath.Join(project, ".gitignore"),
+		[]byte(".good-vibes/\n"),
+		0o600,
+	))
+	design := filepath.Join(l.changes.Dir(l.r.opts.Slug), change.DesignFile)
+	require.NoError(t, os.MkdirAll(filepath.Dir(design), 0o750))
+	require.NoError(t, os.WriteFile(design, []byte(turnDesign), 0o600))
+	git("add", "-A")
+	git("commit", "-q", "-m", "review files")
+	base := git("rev-parse", "HEAD")
+	l.r.run.Base = base
+	l.r.run.BranchHead = base
+
+	cfg := config.Config{Implement: config.ImplementConfig{ReviewContext: []string{"@default"}}}
+	l.r.policy = PolicyFor(nil, cfg)
+	l.r.repo = gitx.New(project)
+	prompts, err := loadReviewPrompts(cfg, l.r.policy, project, l.r.repo, base)
+	require.NoError(t, err)
+	l.r.prompts = prompts
+	return l, project, base
 }
 
 // captureReviewer makes the lane's one reviewer record its prompt and approve.

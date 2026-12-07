@@ -69,9 +69,6 @@ type promptSet struct {
 	// re-check both guards against the new base.
 	contextChecks []overrideCheck
 	ruleChecks    []overrideCheck
-	// remedy explains why .Context is required, so the guard names the same fix
-	// at load and after a reload.
-	remedy contextRemedy
 	// lensGuidance is the review-stage lens text that follows the standards.
 	lensGuidance string
 	// finalDocsAsked is true when the final reviewer template renders
@@ -196,7 +193,6 @@ func loadReviewPrompts(
 		},
 		lensGuidance:   guidance,
 		finalDocsAsked: strings.Contains(finalReviewerSource, ".ImpactDocs"),
-		remedy:         contextRemedy{lenses: guidance != "", files: len(policy.ReviewContext) > 0},
 	}
 	if err := prompts.checkContext(stack); err != nil {
 		return promptSet{}, err
@@ -216,14 +212,14 @@ type overrideCheck struct {
 
 // checkContext re-runs the .Context override guard against a newly loaded
 // stack, so a root REVIEW.md that landed on a synced base is never silently
-// dropped.
+// dropped. The remedy comes from that stack, not the stack loaded at start.
 func (p promptSet) checkContext(stack review.Stack) error {
 	if p.contextFor(stack) == "" {
 		return nil
 	}
 	for _, check := range p.contextChecks {
 		if !check.renders {
-			return contextError(check.label, p.remedy)
+			return contextError(check.label, p.remedyFor(stack))
 		}
 	}
 	return nil
@@ -252,39 +248,48 @@ func reviewRulesError(label string, renders bool, stack review.Stack) error {
 	)
 }
 
-// contextRemedy records why .Context is required: standards are set, review
-// lenses are set, or both. A root REVIEW.md alone sets neither.
+// contextRemedy records why .Context is required: the configured standards,
+// the root REVIEW.md, the review lenses, or a mix.
 type contextRemedy struct {
-	lenses bool
 	files  bool
+	root   bool
+	lenses bool
+}
+
+// remedyFor reads the sources of the stack a guard is checking, so a root
+// REVIEW.md that lands on a synced base is named in the error.
+func (p promptSet) remedyFor(stack review.Stack) contextRemedy {
+	return contextRemedy{
+		files:  len(stack.Standards) > 0,
+		root:   stack.Root != nil,
+		lenses: p.lensGuidance != "",
+	}
 }
 
 // contextError names the settings that feed an override's missing .Context, so
 // the fix is visible whether the context comes from files, lenses, or a root
 // REVIEW.md.
 func contextError(label string, remedy contextRemedy) error {
-	switch {
-	case remedy.lenses && remedy.files:
-		return fmt.Errorf(
-			"%s does not use .Context; add {{.Context}} or set implement.review_context = [] and remove the review lenses",
-			label,
-		)
-	case remedy.lenses:
-		return fmt.Errorf(
-			"%s does not use .Context; add {{.Context}} or remove the review lenses",
-			label,
-		)
-	case remedy.files:
-		return fmt.Errorf(
-			"%s does not use .Context; add {{.Context}} or set implement.review_context = []",
-			label,
-		)
-	default:
+	var sources []string
+	if remedy.files {
+		sources = append(sources, "implement.review_context")
+	}
+	if remedy.root {
+		sources = append(sources, "the root REVIEW.md")
+	}
+	if remedy.lenses {
+		sources = append(sources, "the review lenses")
+	}
+	if len(sources) == 0 {
 		return fmt.Errorf(
 			"%s does not use .Context; add {{.Context}} to render REVIEW.md",
 			label,
 		)
 	}
+	return fmt.Errorf(
+		"%s does not use .Context; add {{.Context}} to render %s",
+		label, strings.Join(sources, ", "),
+	)
 }
 
 // loadPromptTemplate parses the embedded prompt or its configured override. It

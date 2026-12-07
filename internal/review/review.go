@@ -103,13 +103,24 @@ func Load(projectDir string, entries, origins []string, repo *gitx.Repo, rev str
 			})
 		}
 	}
+	return stack.AtRev(repo, rev)
+}
+
+// AtRev returns the stack with Root, Nested, and Warnings read from repo at
+// rev, keeping the standards already loaded. A mid-run reload uses it so an
+// edited or deleted standards file never changes a run after start. A nil repo
+// or an empty rev leaves the repo files out.
+func (s Stack) AtRev(repo *gitx.Repo, rev string) (Stack, error) {
+	s.Root = nil
+	s.Nested = nil
+	s.Warnings = nil
 	if repo == nil || strings.TrimSpace(rev) == "" {
-		return stack, nil
+		return s, nil
 	}
-	if err := loadRepoFiles(&stack, repo, rev); err != nil {
+	if err := loadRepoFiles(&s, repo, rev); err != nil {
 		return Stack{}, err
 	}
-	return stack, nil
+	return s, nil
 }
 
 // entryOrigin returns the layer that named one configured entry, or "config"
