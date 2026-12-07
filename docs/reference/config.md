@@ -696,7 +696,9 @@ carries only the files that cover a changed path; the handoff review selects by 
 from the run base, not the worktree, so a worker cannot change the rules it is reviewed against; a file the change adds
 or edits takes effect after it lands. The selected files are written to `rules.md` beside the diff packet and inlined in
 `.Rules` under 24 KiB; above that the prompt lists them and points at the file. A file over 200 lines still applies and
-adds a warning to the run report.
+adds a warning to the run report. `good-vibes standards [path...]` prints the stack a review of those paths would apply,
+in order, with each source's origin and line count. `--full` prints the bodies, `--rev` reads `REVIEW.md` at another
+revision, and `--write` copies the built-in standards out for editing.
 
 Lists replace the layer below unless they name `@inherit`. `@inherit` stands for the list the layer below resolved, so a
 user config can extend the built-in standards and a project file can extend the user list:

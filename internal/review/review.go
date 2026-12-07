@@ -169,7 +169,7 @@ func loadRepoFiles(stack *Stack, repo *gitx.Repo, rev string) error {
 		} else {
 			stack.Nested = append(stack.Nested, source)
 		}
-		if lines := countLines(body); lines > ReviewFileLineLimit {
+		if lines := LineCount(body); lines > ReviewFileLineLimit {
 			stack.Warnings = append(stack.Warnings, fmt.Sprintf(
 				"%s has %d lines; reviewers still apply it (over %d)",
 				source.Label, lines, ReviewFileLineLimit,
@@ -185,9 +185,13 @@ func loadRepoFiles(stack *Stack, repo *gitx.Repo, rev string) error {
 	return nil
 }
 
-// countLines counts the lines in a non-empty body.
-func countLines(body string) int {
-	return strings.Count(body, "\n") + 1
+// LineCount counts the lines in a non-empty, trimmed body. It reports how much
+// text a source adds, so `good-vibes standards` and the long-file warning agree.
+func LineCount(body string) int {
+	if strings.TrimSpace(body) == "" {
+		return 0
+	}
+	return strings.Count(strings.TrimSpace(body), "\n") + 1
 }
 
 // pathDepth is how many folders a repo path sits under the root.

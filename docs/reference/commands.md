@@ -207,6 +207,22 @@ good-vibes skills remove --harness claude
 good-vibes skills remove --dir ~/.config/my-harness/skills
 ```
 
+### `good-vibes standards`
+
+`good-vibes standards [path...] [--force] [--full] [--rev <name>] [--write <name>]`
+
+Prints the standards stack a review of the named paths would apply, in order: the configured standards, the repo's root
+REVIEW.md, then the nested REVIEW.md files whose folder holds a path. Each line names the source, where it came from,
+and its line count. With no paths it shows the stable stack and lists every nested file. --rev reads REVIEW.md at
+another revision, --full prints each body, and --write writes the built-in standards to a file for editing.
+
+```sh
+good-vibes standards
+good-vibes standards internal/orchestrate/turn.go
+good-vibes standards --rev main --full
+good-vibes standards --write docs/standards.md
+```
+
 ### `good-vibes uninstall`
 
 `good-vibes uninstall [--all] [--dry-run] [--yes]`

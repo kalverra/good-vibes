@@ -287,7 +287,7 @@ Complexity: low (one command over the `review` package, following the existing c
 
 Risk: low (read-only output plus one guarded file write, covered by CLI tests)
 
-- [ ] Add `good-vibes standards [path...]` with `--rev`, `--full`, `--write`, and `--force`: list each source in order
+- [x] Add `good-vibes standards [path...]` with `--rev`, `--full`, `--write`, and `--force`: list each source in order
       with its origin, line count, and the path it matched, and write the built-in standards out on `--write`. Point to
       it from the "Reviewer standards and prompts" prose in `internal/config/defaults.toml` and from "Reviewer prompts"
       in `docs/concepts/orchestrated-runs.md`.
