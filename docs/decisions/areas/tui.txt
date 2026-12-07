@@ -4,6 +4,7 @@
 
 ## Live
 
+- [Fix start screen role display and show full phase plan, models, and resume progress](../tui/launchpad-start-screen-redesign.md) (2026-12-07): Fix the start screen's misleading worker and reviewer rows, remove its narrow width cap so model names never truncate, and replace verbose next-task text with a clear inline schedule of phases, models, review timing, and resume stats.
 - [Redesign TUI visual system and start screen flow](../tui/tui-redesign.md) (2026-12-06): Unify the terminal UI around a calm monochrome-plus-accent palette, replace the start screen's split layout with a launchpad-first flow, and simplify the dashboard, landing screen, and end-of-run report.
 - [Master-detail implement TUI layout](../tui/tui-master-detail.md) (2026-11-13): Put the plan, roster, and event log on the left and give the Live Inspector the full body height on the right, with progressive disclosure for completed work and active gates.
 - [Show live agents and validation in the run view](../tui/live-run-view.md) (2026-11-11): Make the run's agents the main view, put them where the work is, and make validation a first-class step.
