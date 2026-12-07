@@ -514,8 +514,7 @@ func (d *Draft) recomputeFinalAfterEdit(runEdit bool) {
 	}
 	final := planned.Clone()
 	if d.final != nil {
-		if d.final.ReviewersFrom != FinalReviewersFromRun &&
-			d.final.ReviewersFrom != FinalReviewersFromPair {
+		if d.final.ReviewersFrom == FinalReviewersFromFinal {
 			final.Reviewers = append([]Role(nil), d.final.Reviewers...)
 			final.ReviewersFrom = d.final.ReviewersFrom
 		}

@@ -7608,6 +7608,51 @@ func TestRoleFormChangeStyleFillsPairGaps(t *testing.T) {
 	}
 }
 
+func TestLaunchpadAddReviewerFromNoReviewUpdatesFinalGate(t *testing.T) {
+	t.Parallel()
+	cfg, err := config.Defaults()
+	require.NoError(t, err)
+	cfg.DefaultHarness = "opencode"
+	cfg.Implement.Style = config.StyleOrchestrated
+	cfg.Implement.Worker = "opencode@deepseek"
+	cfg.Implement.Reviewers = nil
+	cfg.Implement.ReviewCadence = config.CadenceChange
+	cfg.Implement.Final.Verify = config.VerifyConfig{Checks: []config.CheckConfig{{Name: "test", Run: "go test ./..."}}}
+
+	plan, err := orchestrate.PlanStart(orchestrate.StartInput{
+		Config: cfg,
+		Brief:  rosterBrief(),
+	})
+	require.NoError(t, err)
+
+	form := newRoleForm(formOptions{
+		catalog: testCatalog(),
+		change:  "rate-limit-api",
+		mode:    "careful",
+		start:   &plan,
+		brief:   rosterBrief(),
+	})
+	require.Equal(t, scopeRun, form.scope)
+	require.Contains(t, plain(form.View(120)), "no review")
+
+	// Simulate pressing 'r' on the Launchpad and selecting claude · sonnet.
+	form.handleKey(press('r', "r"))
+	require.NotNil(t, form.editor)
+	form.setRole(form.editor.target, orchestrate.Role{Harness: "claude", Model: "sonnet"})
+	form.editor = nil
+
+	view := plain(form.View(120))
+	assert.NotContains(t, view, "no review", "adding a reviewer should replace no review")
+	assert.Contains(t, view, "claude · sonnet", "the Reviewers row should show the chosen reviewer")
+
+	finalRow := plain(form.launchpadFinalReview())
+	assert.Contains(t, finalRow, "sonnet", "the final gate row should show the chosen reviewer")
+
+	sel := submitSelection(t, form)
+	require.NotNil(t, sel.Final)
+	assert.Equal(t, []orchestrate.Role{{Harness: "claude", Model: "sonnet"}}, sel.Final.Reviewers)
+}
+
 func TestRoleFormPairWarningsFollowTheReviewLine(t *testing.T) {
 	t.Parallel()
 	roles := testRoles()

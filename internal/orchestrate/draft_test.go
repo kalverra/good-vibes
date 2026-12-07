@@ -266,6 +266,30 @@ func TestDraftRecomputeFinalAfterEdit(t *testing.T) {
 		assert.Equal(t, FinalReviewersFromRun, d.Final().ReviewersFrom)
 	})
 
+	t.Run("adding reviewers to a no-review draft populates final reviewers on SetAll", func(t *testing.T) {
+		t.Parallel()
+		cfg := baseCfg()
+		cfg.Implement.Reviewers = nil
+		cfg.Implement.Final.Verify = config.VerifyConfig{
+			Checks: []config.CheckConfig{{Name: "test", Run: "go test ./..."}},
+		}
+		plan := testDraftPlan(t, cfg, testDraftPhases())
+		d := NewDraft(plan.Default(), testDraftPhases())
+		require.NotNil(t, d.Final())
+		assert.Empty(t, d.Final().Reviewers)
+		assert.Empty(t, d.Final().ReviewersFrom)
+
+		addedRev := Role{Harness: "claude", Model: "sonnet"}
+		d.SetAll(Roles{
+			Worker:    Role{Harness: "opencode", Model: "deepseek"},
+			Reviewers: []Role{addedRev},
+		})
+
+		require.NotNil(t, d.Final())
+		assert.Equal(t, []Role{addedRev}, d.Final().Reviewers)
+		assert.Equal(t, FinalReviewersFromRun, d.Final().ReviewersFrom)
+	})
+
 	t.Run("edited final reviewers survive replan", func(t *testing.T) {
 		t.Parallel()
 		plan := testDraftPlan(t, baseCfg(), testDraftPhases())
