@@ -4,6 +4,8 @@ title: Install
 type: guide
 summary: Install good-vibes with Homebrew, go install, or a pinned project tool.
 tags: [setup, install]
+covers:
+  - internal/upgrade
 related: [getting-started]
 ---
 
@@ -85,6 +87,44 @@ Downloads also ship with `checksums.txt`. To verify a manual download:
 ```sh
 shasum -a 256 -c checksums.txt --ignore-missing
 ```
+
+## Upgrade
+
+A clean release build checks for a newer release at most once a day, then prints one line to stderr after an eligible
+command:
+
+```text
+good-vibes v0.5.0 is out (you have v0.4.2). Upgrade, then run good-vibes update in each repo.
+```
+
+The check runs in the background and the command waits at most 300ms for it, so a slow network never holds up your work.
+The latest tag and the last attempt are cached in `good-vibes/upgrade.json` under the platform's user cache directory,
+so a normal command stays offline. A failed fetch still records the attempt, so an offline machine tries once a day
+rather than once per command.
+
+The notice needs all of these:
+
+- a clean release build, such as `0.5.0`; `dev`, pseudo-version, and `+dirty` builds never qualify
+- stdout and stderr on a terminal
+- no `CI` or `GITHUB_ACTIONS` variable
+
+A piped command, a command that exits non-zero, `good-vibes --version`, and `good-vibes --help` print nothing. The line
+shows once a day, and only when the latest release is newer than the running binary.
+
+Turn it off in the project or user config:
+
+```toml
+upgrade_notice = false
+```
+
+Or for one shell session:
+
+```sh
+export GOOD_VIBES_UPGRADE_NOTICE=false
+```
+
+After upgrading, run `good-vibes update` in each repository so its managed skills and `AGENTS.md` block match the new
+binary (see [update an existing repo](getting-started.md#update-an-existing-repo)).
 
 ## Next steps
 
