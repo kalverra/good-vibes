@@ -125,6 +125,50 @@ func TestUninstallDryRunKeepsEditedFiles(t *testing.T) {
 	assert.FileExists(t, h.path("good-vibes.toml"))
 }
 
+// TestUninstallConfigMatchesAcrossVersions checks an untouched config is
+// removed whatever release wrote its min_version, and an edit elsewhere still
+// asks.
+func TestUninstallConfigMatchesAcrossVersions(t *testing.T) {
+	t.Parallel()
+	t.Run("commented example from a pre-floor init", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		h.mustRun("init")
+		want, err := templates.Render(templates.TemplateConfig, templates.Data{})
+		require.NoError(t, err)
+		require.NoError(t, os.WriteFile(h.path("good-vibes.toml"), want, 0o600))
+
+		out := h.mustRun("uninstall", "--dry-run")
+
+		assert.Contains(t, out, "good-vibes.toml (matches the embedded config)")
+		assert.NotContains(t, out, "good-vibes.toml (edited; kept unless you say yes)")
+	})
+
+	t.Run("floor from another minor", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		h.mustRun("init")
+		h.version = "0.5.0"
+
+		out := h.mustRun("uninstall", "--dry-run")
+
+		assert.Contains(t, out, "good-vibes.toml (matches the embedded config)")
+		assert.NotContains(t, out, "good-vibes.toml (edited; kept unless you say yes)")
+	})
+
+	t.Run("other edit still asks", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		h.mustRun("init")
+		appendFile(t, h.path("good-vibes.toml"), "\n# local choice\n")
+
+		out := h.mustRun("uninstall", "--dry-run")
+
+		assert.Contains(t, out, "good-vibes.toml (edited; kept unless you say yes)")
+		assert.NotContains(t, out, "good-vibes.toml (matches the embedded config)")
+	})
+}
+
 // TestUninstallDryRunKeepsForeignClaudeFiles checks person files under .claude
 // are neither removed nor listed as ours.
 func TestUninstallDryRunKeepsForeignClaudeFiles(t *testing.T) {

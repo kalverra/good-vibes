@@ -611,7 +611,7 @@ func (c *command) planUninstall(
 ) (uninstallPlan, error) {
 	var plan uninstallPlan
 
-	if err := planConfigFiles(dir, c.app.Version, &plan); err != nil {
+	if err := planConfigFiles(dir, &plan); err != nil {
 		return uninstallPlan{}, err
 	}
 	if err := planHighLevelDocs(dir, cfg, &plan); err != nil {
@@ -731,40 +731,24 @@ func planUserFolder(home, path, reason string, plan *uninstallPlan) {
 
 // planConfigFiles classifies good-vibes.toml and rumdl.toml. An edited config is
 // never removed without a yes, because it may serve the project on its own.
-// The config template matches both the current release floor and the commented
-// example an earlier init wrote before init set min_version.
-func planConfigFiles(dir, version string, plan *uninstallPlan) error {
-	floor, _ := config.ReleaseFloor(version)
-	configWants := make([][]byte, 0, 2)
-	for _, data := range []templates.Data{{}, {MinVersion: floor}} {
-		want, err := templates.Render(templates.TemplateConfig, data)
-		if err != nil {
-			return err
-		}
-		configWants = append(configWants, want)
-	}
+func planConfigFiles(dir string, plan *uninstallPlan) error {
 	for _, spec := range []struct {
 		path     string
 		template string
-		wants    [][]byte
 		reason   string
 	}{
-		{path: config.ProjectFile, wants: configWants, reason: "matches the embedded config"},
+		{path: config.ProjectFile, template: templates.TemplateConfig, reason: "matches the embedded config"},
 		{path: "rumdl.toml", template: templates.TemplateRumdl, reason: "matches the embedded rumdl config"},
 		{path: "REVIEW.md", template: templates.TemplateReview, reason: "matches the embedded review starter"},
 	} {
-		wants := spec.wants
-		if len(wants) == 0 {
-			want, err := templates.Render(spec.template, templates.Data{})
-			if err != nil {
-				return err
-			}
-			wants = [][]byte{want}
+		want, err := templates.Render(spec.template, templates.Data{})
+		if err != nil {
+			return err
 		}
-		item, ok, err := managedFileItemAny(
+		item, ok, err := managedFileItem(
 			dir,
 			spec.path,
-			wants,
+			want,
 			actionRemove,
 			actionAsk,
 			spec.reason,
@@ -1277,18 +1261,6 @@ func managedFileItem(
 	match, edit uninstallAction,
 	matchReason, editReason string,
 ) (uninstallItem, bool, error) {
-	return managedFileItemAny(dir, rel, [][]byte{want}, match, edit, matchReason, editReason)
-}
-
-// managedFileItemAny is managedFileItem for a file init may have written in
-// more than one form across releases, such as a config from before init wrote
-// min_version.
-func managedFileItemAny(
-	dir, rel string,
-	wants [][]byte,
-	match, edit uninstallAction,
-	matchReason, editReason string,
-) (uninstallItem, bool, error) {
 	content, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(rel))) //nolint:gosec // project file
 	if errors.Is(err, fs.ErrNotExist) {
 		return uninstallItem{}, false, nil
@@ -1296,12 +1268,25 @@ func managedFileItemAny(
 	if err != nil {
 		return uninstallItem{}, false, fmt.Errorf("read %s: %w", rel, err)
 	}
-	for _, want := range wants {
-		if bytes.Equal(content, want) {
-			return uninstallItem{Path: rel, Kind: kindFile, Action: match, Reason: matchReason}, true, nil
-		}
+	if bytes.Equal(normalizeMinVersion(content), normalizeMinVersion(want)) {
+		return uninstallItem{Path: rel, Kind: kindFile, Action: match, Reason: matchReason}, true, nil
 	}
 	return uninstallItem{Path: rel, Kind: kindFile, Action: edit, Reason: editReason}, true, nil
+}
+
+// normalizeMinVersion blanks the min_version line so an untouched config
+// matches no matter which release wrote it, including the commented example an
+// init before the floor wrote. The line is generated, never person text.
+func normalizeMinVersion(content []byte) []byte {
+	lines := bytes.Split(content, []byte("\n"))
+	for i, line := range lines {
+		trimmed := bytes.TrimSpace(line)
+		if bytes.HasPrefix(trimmed, []byte("min_version =")) ||
+			bytes.HasPrefix(trimmed, []byte("# min_version =")) {
+			lines[i] = []byte(`min_version = "<floor>"`)
+		}
+	}
+	return bytes.Join(lines, []byte("\n"))
 }
 
 // exists reports whether a repo-relative path is present.
