@@ -3242,12 +3242,15 @@ type roleEditor struct {
 	models      []ModelChoice
 	model       int
 	focus       int // 0 harness, 1 model
-	custom      bool
-	input       textinput.Model
-	width       int
-	height      int
-	done        bool
-	canceled    bool
+	// effort is the reasoning level attached to the role. It stays empty for
+	// a harness that encodes effort in its model slug, such as agy.
+	effort   string
+	custom   bool
+	input    textinput.Model
+	width    int
+	height   int
+	done     bool
+	canceled bool
 	// warning explains a mixed run lineup before a person confirms an edit.
 	warning string
 }
@@ -3283,6 +3286,7 @@ func newRoleEditor(catalog Catalog, role orchestrate.Role, target, width int) *r
 			break
 		}
 	}
+	editor.effort = editor.supportedEffort(role.Effort)
 	input := textinput.New()
 	input.Placeholder = "exact model id"
 	input.CharLimit = 120
@@ -3291,6 +3295,44 @@ func newRoleEditor(catalog Catalog, role orchestrate.Role, target, width int) *r
 	editor.rebuildModels()
 	editor.setSize(width, 0)
 	return editor
+}
+
+// supportsEffort reports whether the selected harness accepts a separate effort
+// level. Only harnesses that forward the setting offer the cycle key.
+func (e *roleEditor) supportsEffort() bool {
+	return harness.SupportsEffort(e.harnesses[e.harness].Name)
+}
+
+// supportedEffort keeps an effort only when the selected harness forwards it.
+// A harness such as agy encodes effort in its model slug, so a separate level
+// would conflict with the model it names.
+func (e *roleEditor) supportedEffort(effort string) string {
+	if e.supportsEffort() {
+		return effort
+	}
+	return ""
+}
+
+// cycleEffort moves through the effort levels and wraps back to the harness
+// default. An unknown saved level resets to default.
+func (e *roleEditor) cycleEffort() {
+	index := slices.Index(config.EffortLevels, e.effort)
+	switch {
+	case e.effort == "":
+		e.effort = config.EffortLevels[0]
+	case index < 0 || index == len(config.EffortLevels)-1:
+		e.effort = ""
+	default:
+		e.effort = config.EffortLevels[index+1]
+	}
+}
+
+// effortLabel is the picker's display for the active effort.
+func (e *roleEditor) effortLabel() string {
+	if e.effort == "" {
+		return "default"
+	}
+	return e.effort
 }
 
 // rebuildModels lists the default, configured models, and a custom entry for
@@ -3563,6 +3605,7 @@ func (e *roleEditor) replaceCatalog(catalog Catalog) {
 			break
 		}
 	}
+	e.effort = e.supportedEffort(e.effort)
 	e.rebuildModels()
 	if wasCustom {
 		e.custom = true
@@ -3604,7 +3647,11 @@ func (e *roleEditor) Update(msg tea.Msg) tea.Cmd {
 			if model == "" {
 				return nil
 			}
-			e.role = orchestrate.Role{Harness: e.harnesses[e.harness].Name, Model: model}
+			e.role = orchestrate.Role{
+				Harness: e.harnesses[e.harness].Name,
+				Model:   model,
+				Effort:  e.effort,
+			}
 			e.done = true
 		case "esc":
 			e.custom = false
@@ -3655,11 +3702,16 @@ func (e *roleEditor) Update(msg tea.Msg) tea.Cmd {
 			return textinput.Blink
 		}
 		e.role = roleFromChoice(e.harnesses[e.harness].Name, selected)
+		e.role.Effort = e.effort
 		e.done = true
 	case "c":
 		e.custom = true
 		e.input.Focus()
 		return textinput.Blink
+	case "e":
+		if e.supportsEffort() {
+			e.cycleEffort()
+		}
 	}
 	return nil
 }
@@ -3687,7 +3739,8 @@ func (e *roleEditor) selectHarness(index int) {
 		return
 	}
 	e.harness = index
-	e.role = orchestrate.Role{Harness: e.harnesses[e.harness].Name}
+	e.effort = e.supportedEffort(e.effort)
+	e.role = orchestrate.Role{Harness: e.harnesses[e.harness].Name, Effort: e.effort}
 	e.custom = false
 	e.input.Blur()
 	e.input.SetValue("")
@@ -3703,7 +3756,12 @@ func (e *roleEditor) View(width int) string {
 	b.WriteString(titleStyle.Render("Select " + e.heading()))
 	b.WriteByte('\n')
 	b.WriteString(subtleStyle.Render("Tab switches columns · enter chooses · esc back"))
-	b.WriteString("\n\n")
+	b.WriteByte('\n')
+	if e.supportsEffort() {
+		b.WriteString(subtleStyle.Render("Effort  ") + valueStyle.Render(e.effortLabel()))
+		b.WriteByte('\n')
+	}
+	b.WriteByte('\n')
 	if e.warning != "" {
 		for _, line := range wrapInlineStyled(e.warning, width, warnStyle) {
 			b.WriteString(line)
@@ -3824,14 +3882,18 @@ func (e *roleEditor) View(width int) string {
 	}
 
 	b.WriteByte('\n')
-	b.WriteString(renderFooterHints([]KeyHelp{
+	hints := []KeyHelp{
 		{Key: "↑/↓", Action: "move"},
 		{Key: "pgup/pgdn", Action: "page"},
 		{Key: "tab", Action: "switch column"},
 		{Key: "enter", Action: "choose"},
 		{Key: "c", Action: "custom model"},
-		{Key: "esc", Action: "back"},
-	}, width))
+	}
+	if e.supportsEffort() {
+		hints = append(hints, KeyHelp{Key: "e", Action: "effort"})
+	}
+	hints = append(hints, KeyHelp{Key: "esc", Action: "back"})
+	b.WriteString(renderFooterHints(hints, width))
 	b.WriteByte('\n')
 	return b.String()
 }
@@ -3846,14 +3908,15 @@ func (e *roleEditor) modelWarning() string {
 	if h.Name != "opencode" {
 		return ""
 	}
-	modelID := e.exactID()
-	if modelID == "" {
-		return ""
+	var warnings []string
+	if modelID := e.exactID(); modelID != "" &&
+		(h.DefaultModel == "" || modelID != h.DefaultModel) {
+		warnings = append(warnings, harness.OpencodeInteractiveModelWarning(modelID, h.DefaultModel))
 	}
-	if h.DefaultModel != "" && modelID == h.DefaultModel {
-		return ""
+	if e.effort != "" {
+		warnings = append(warnings, harness.OpencodeInteractiveEffortWarning(e.effort))
 	}
-	return harness.OpencodeInteractiveModelWarning(modelID, h.DefaultModel)
+	return strings.Join(warnings, " ")
 }
 
 // heading names the slot the picker edits.

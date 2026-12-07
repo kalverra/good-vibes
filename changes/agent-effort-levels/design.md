@@ -248,7 +248,7 @@ picker, and dashboard component rows)
 Risk: medium (interactive TUI state transitions and width-sensitive rendering have partial automated coverage and a
 layout bug could obscure labels without data loss)
 
-- [ ] Add `e` effort cycling (`default → low → medium → high → xhigh → max`) to `roleEditor` in `internal/tui/form.go`
+- [x] Add `e` effort cycling (`default → low → medium → high → xhigh → max`) to `roleEditor` in `internal/tui/form.go`
       when `harness.SupportsEffort` is true, clear effort when switching to a harness without effort support (such as
       `agy`), preserve effort through catalog and custom model selection, and render the active effort and hint in the
       picker with Bubble Tea tests.

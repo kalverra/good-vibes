@@ -3140,6 +3140,101 @@ func TestRoleEditorSwitchesHarnessAndModel(t *testing.T) {
 	assert.Equal(t, orchestrate.Role{Harness: "opencode", Model: "gpt-5"}, editor.role)
 }
 
+func TestRoleEditorCyclesEffort(t *testing.T) {
+	t.Parallel()
+	editor := newRoleEditor(testCatalog(), orchestrate.Role{Harness: "claude", Tier: "mid"}, 0, 100)
+
+	view := plain(editor.View(100))
+	assert.Contains(t, view, "Effort  default")
+	assert.Contains(t, view, "e effort", "the hint appears for a harness that forwards effort")
+
+	for _, want := range []string{"low", "medium", "high", "xhigh", "max", ""} {
+		editor.Update(press('e', "e"))
+		assert.Equal(t, want, editor.effort)
+	}
+
+	editor.Update(press('e', "e"))
+	assert.Equal(t, "low", editor.effort)
+	assert.Contains(t, plain(editor.View(100)), "Effort  low")
+}
+
+func TestRoleEditorAntigravityIgnoresEffort(t *testing.T) {
+	t.Parallel()
+	catalog := Catalog{Harnesses: []HarnessChoice{{
+		Name:   "agy",
+		Models: []ModelChoice{{Label: "sonnet high", Model: "claude-sonnet-5-5-high"}},
+	}}}
+	editor := newRoleEditor(catalog, orchestrate.Role{
+		Harness: "agy", Model: "claude-sonnet-5-5-high", Effort: "high",
+	}, 0, 100)
+
+	assert.Empty(t, editor.effort, "agy encodes effort in its model slug")
+	editor.Update(press('e', "e"))
+	assert.Empty(t, editor.effort, "the effort key is a no-op on agy")
+	view := plain(editor.View(100))
+	assert.NotContains(t, view, "Effort  ")
+	assert.NotContains(t, view, "e effort")
+}
+
+func TestRoleEditorClearsEffortSwitchingToAntigravity(t *testing.T) {
+	t.Parallel()
+	catalog := Catalog{Harnesses: []HarnessChoice{
+		{Name: "claude", Models: []ModelChoice{{Label: "sonnet", Model: "sonnet"}}},
+		{Name: "agy", Models: []ModelChoice{{Label: "sonnet high", Model: "claude-sonnet-5-5-high"}}},
+	}}
+	editor := newRoleEditor(catalog, orchestrate.Role{
+		Harness: "claude", Model: "sonnet", Effort: "medium",
+	}, 0, 100)
+	require.Equal(t, "medium", editor.effort)
+
+	editor.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+	require.Equal(t, "agy", editor.harnesses[editor.harness].Name)
+	assert.Empty(t, editor.effort, "an effort the harness cannot apply must be cleared")
+	assert.Empty(t, editor.role.Effort)
+}
+
+func TestRoleEditorKeepsEffortThroughModelSelection(t *testing.T) {
+	t.Parallel()
+	catalog := Catalog{Harnesses: []HarnessChoice{{
+		Name: "claude",
+		Models: []ModelChoice{
+			{Label: "sonnet", Model: "sonnet"},
+			{Label: "opus", Model: "opus"},
+		},
+	}}}
+	editor := newRoleEditor(catalog, orchestrate.Role{
+		Harness: "claude", Model: "sonnet", Effort: "high",
+	}, 0, 100)
+	editor.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	editor.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+	editor.Update(enter())
+
+	require.True(t, editor.done)
+	assert.Equal(t, orchestrate.Role{Harness: "claude", Model: "opus", Effort: "high"}, editor.role)
+
+	custom := newRoleEditor(catalog, orchestrate.Role{
+		Harness: "claude", Model: "opus-4.6", Effort: "max",
+	}, 0, 100)
+	require.True(t, custom.custom)
+	custom.Update(enter())
+	require.True(t, custom.done)
+	assert.Equal(t, orchestrate.Role{Harness: "claude", Model: "opus-4.6", Effort: "max"}, custom.role)
+}
+
+func TestRoleEditorShowsOpencodeEffortWarning(t *testing.T) {
+	t.Parallel()
+	catalog := Catalog{Harnesses: []HarnessChoice{{
+		Name:   "opencode",
+		Models: []ModelChoice{{Label: "sonnet", Model: "anthropic/claude-sonnet-4.5"}},
+	}}}
+	editor := newRoleEditor(catalog, orchestrate.Role{
+		Harness: "opencode", Model: "anthropic/claude-sonnet-4.5", Effort: "high",
+	}, 0, 100)
+
+	view := plain(editor.View(100))
+	assert.Contains(t, view, `opencode interactive ignores effort "high"`)
+}
+
 func TestRoleFormGateMode(t *testing.T) {
 	t.Parallel()
 	form := newRoleForm(formOptions{
