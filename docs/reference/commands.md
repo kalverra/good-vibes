@@ -473,18 +473,17 @@ good-vibes commit rate-limit-api --checkout
 
 `good-vibes consult <slug> [question] [--critique] [--effort <name>] [--path <name>] [--print] [--role <name>]`
 
-On a terminal, opens an interactive session with the change's advisor and writes the answer to changes/<slug>/consults/.
-The brief carries the role rules, the high-level docs, the ADRs in the change's area, the docs for each --path, the
-proposal, the design's Key decisions, the question, and the notes path. --critique asks the critic to list gaps as
-questions instead. --print writes the brief to stdout and changes nothing. A missing question opens a one-line prompt on
-a terminal and is an error otherwise.
+On a terminal, opens an interactive session with the change's advisor and writes the answer under
+changes/<slug>/consults/. --critique asks the critic to list gaps as questions instead. --print writes the brief to
+stdout and changes nothing. A missing question opens a one-line prompt on a terminal and is an error otherwise.
 
 `consult` builds the brief in a stable order so a harness can reuse its cached prefix: the role rules, the high-level
 docs, the ADRs in the change's area, the docs for each `--path`, the proposal, the design's Key decisions, the question,
 and the notes path. It writes the notes file under `changes/<slug>/consults/`, numbered in order. The session runs with
 edit permission because a read-only session cannot write the notes; after it ends, the command compares `git status` and
-warns about any changed file other than the notes. `--print` writes the brief and changes nothing, and `--role` or
-`--effort` overrides `plan.advisor`, `plan.critic`, or `plan.advisor_effort` for one session.
+warns about any changed file other than the notes. A `--critique` session may also edit the proposal to add diagrams, so
+that file is allowed too. `--role` or `--effort` overrides `plan.advisor`, `plan.critic`, or `plan.advisor_effort` for
+one session.
 
 ```sh
 good-vibes consult rate-limit-api "Should limits be per client or per key?"

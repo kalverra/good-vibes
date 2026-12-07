@@ -96,6 +96,58 @@ func TestConsultWarnsAboutStrayEdits(t *testing.T) {
 		"warning: consult changed stray.txt; only changes/rate-limit-api/consults/01-which-limit.md was expected")
 }
 
+func TestConsultWarnsWhenSessionRewritesDirtyProposal(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.git("init")
+	h.mustRun("init")
+	h.mustRun("propose", "rate-limit-api", "--no-prompt")
+	fillProposal(t, h, "rate-limit-api")
+	h.adapter = &fakeAdapter{onRun: func(req agent.Request) (agent.Result, error) {
+		result, err := writeConsultNotes(req)
+		if err != nil {
+			return result, err
+		}
+		path := filepath.Join(req.Dir, "changes", "rate-limit-api", change.ProposalFile)
+		content, err := os.ReadFile(path) //nolint:gosec // path is the change's proposal in the test repo
+		if err != nil {
+			return result, err
+		}
+		return result, fsx.WriteFile(path, append(content, "\nRewritten by the advisor.\n"...))
+	}}
+
+	out := h.mustRun("consult", "rate-limit-api", "Which limit?")
+
+	assert.Contains(t, out,
+		"warning: consult changed changes/rate-limit-api/proposal.md; only "+
+			"changes/rate-limit-api/consults/01-which-limit.md was expected")
+}
+
+func TestConsultCritiqueMayEditProposal(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.git("init")
+	h.mustRun("init")
+	h.mustRun("propose", "rate-limit-api", "--no-prompt")
+	fillProposal(t, h, "rate-limit-api")
+	h.adapter = &fakeAdapter{onRun: func(req agent.Request) (agent.Result, error) {
+		result, err := writeConsultNotes(req)
+		if err != nil {
+			return result, err
+		}
+		path := filepath.Join(req.Dir, "changes", "rate-limit-api", change.ProposalFile)
+		content, err := os.ReadFile(path) //nolint:gosec // path is the change's proposal in the test repo
+		if err != nil {
+			return result, err
+		}
+		return result, fsx.WriteFile(path, append(content, "\n```mermaid\nflowchart LR\n```\n"...))
+	}}
+
+	out := h.mustRun("consult", "rate-limit-api", "What is missing?", "--critique")
+
+	assert.NotContains(t, out, "warning: consult changed")
+}
+
 func TestConsultCritiqueUsesCritic(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"bytes"
+	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
@@ -14,6 +16,14 @@ import (
 // ctrl builds one control-key event.
 func ctrl(code rune) tea.KeyPressMsg {
 	return tea.KeyPressMsg{Code: code, Mod: tea.ModCtrl}
+}
+
+// requireQuit fails unless cmd stops the real program.
+func requireQuit(t *testing.T, cmd tea.Cmd) {
+	t.Helper()
+	require.NotNil(t, cmd, "a finished question must return a command")
+	_, ok := cmd().(tea.QuitMsg)
+	require.True(t, ok, "a finished question must return tea.Quit")
 }
 
 // textQuestion is a proposal question with a whole-section answer.
@@ -37,7 +47,7 @@ func TestQuestionFormSavesText(t *testing.T) {
 	form.area.SetValue("One noisy client starves the rest.")
 
 	_, cmd := form.Update(ctrl('s'))
-	require.Nil(t, cmd)
+	requireQuit(t, cmd)
 	require.True(t, form.done)
 	assert.Equal(t, AnswerSaved, form.result.Outcome)
 	assert.Equal(t, "One noisy client starves the rest.", form.result.Text)
@@ -47,7 +57,8 @@ func TestQuestionFormEmptySaveSkips(t *testing.T) {
 	t.Parallel()
 	form := newQuestionForm(QuestionOptions{Question: textQuestion()})
 
-	form.Update(ctrl('s'))
+	_, cmd := form.Update(ctrl('s'))
+	requireQuit(t, cmd)
 	require.True(t, form.done)
 	assert.Equal(t, AnswerSkipped, form.result.Outcome)
 	assert.Empty(t, form.result.Text)
@@ -58,7 +69,8 @@ func TestQuestionFormSkips(t *testing.T) {
 	form := newQuestionForm(QuestionOptions{Question: textQuestion()})
 	form.area.SetValue("Half a thought")
 
-	form.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+	_, cmd := form.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+	requireQuit(t, cmd)
 	require.True(t, form.done)
 	assert.Equal(t, AnswerSkipped, form.result.Outcome)
 	assert.Empty(t, form.result.Text)
@@ -69,7 +81,8 @@ func TestQuestionFormQuitsMidAnswer(t *testing.T) {
 	form := newQuestionForm(QuestionOptions{Question: textQuestion()})
 	form.area.SetValue("Half a thought")
 
-	form.Update(ctrl('c'))
+	_, cmd := form.Update(ctrl('c'))
+	requireQuit(t, cmd)
 	require.True(t, form.done)
 	assert.Equal(t, AnswerQuit, form.result.Outcome)
 }
@@ -79,10 +92,21 @@ func TestQuestionFormConsults(t *testing.T) {
 	form := newQuestionForm(QuestionOptions{Question: textQuestion()})
 	form.area.SetValue("Draft direction")
 
-	form.Update(ctrl('o'))
+	_, cmd := form.Update(ctrl('o'))
+	requireQuit(t, cmd)
 	require.True(t, form.done)
 	assert.Equal(t, AnswerConsult, form.result.Outcome)
 	assert.Equal(t, "Draft direction", form.result.Text, "the consult keeps the draft")
+}
+
+func TestQuestionFormResizesWindow(t *testing.T) {
+	t.Parallel()
+	form := newQuestionForm(QuestionOptions{Question: textQuestion()})
+
+	_, cmd := form.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	require.Nil(t, cmd)
+	assert.Equal(t, 120, form.width)
+	assert.Equal(t, 40, form.height)
 }
 
 func TestQuestionFormEditorHandoff(t *testing.T) {
@@ -101,7 +125,8 @@ func TestQuestionFormEditorHandoff(t *testing.T) {
 	form.Update(cmd())
 	assert.Equal(t, "edited in the editor", form.area.Value())
 
-	form.Update(ctrl('s'))
+	_, quit := form.Update(ctrl('s'))
+	requireQuit(t, quit)
 	require.True(t, form.done)
 	assert.Equal(t, "edited in the editor", form.result.Text)
 }
@@ -117,7 +142,8 @@ func TestQuestionFormAreaPicker(t *testing.T) {
 	})
 
 	form.Update(press('j', "j"))
-	form.Update(enter())
+	_, cmd := form.Update(enter())
+	requireQuit(t, cmd)
 	require.True(t, form.done)
 	assert.Equal(t, AnswerSaved, form.result.Outcome)
 	assert.Equal(t, "docs", form.result.Text)
@@ -139,7 +165,8 @@ func TestQuestionFormMultiPicker(t *testing.T) {
 	form.Update(press('j', "j"))
 	form.Update(press('j', "j"))
 	form.Update(tea.KeyPressMsg{Code: tea.KeySpace, Text: " "})
-	form.Update(enter())
+	_, cmd := form.Update(enter())
+	requireQuit(t, cmd)
 	require.True(t, form.done)
 	assert.Equal(t, AnswerSaved, form.result.Outcome)
 	assert.Equal(t, "architecture, readme", form.result.Text)
@@ -153,7 +180,8 @@ func TestQuestionFormMultiPickerNeedsAChoice(t *testing.T) {
 		Choices:  []Choice{{Value: "other-change"}},
 	})
 
-	form.Update(enter())
+	_, cmd := form.Update(enter())
+	requireQuit(t, cmd)
 	require.True(t, form.done)
 	assert.Equal(t, AnswerSkipped, form.result.Outcome)
 }
@@ -168,6 +196,56 @@ func TestQuestionFormShowsConsultNotes(t *testing.T) {
 	view := plain(form.render(100))
 
 	assert.Contains(t, view, "Notes at changes/demo/consults/01-what-happens-today.md")
+}
+
+func TestAskReturnsWhenKeysFinish(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name  string
+		input string
+		opts  QuestionOptions
+		want  Answer
+	}{
+		{
+			name:  "save",
+			input: "One noisy client.\x13",
+			opts:  QuestionOptions{Question: textQuestion()},
+			want:  Answer{Outcome: AnswerSaved, Text: "One noisy client."},
+		},
+		{
+			name:  "skip",
+			input: "\x1b",
+			opts:  QuestionOptions{Question: textQuestion()},
+			want:  Answer{Outcome: AnswerSkipped},
+		},
+		{
+			name:  "consult",
+			input: "Draft direction\x0f",
+			opts:  QuestionOptions{Question: textQuestion()},
+			want:  Answer{Outcome: AnswerConsult, Text: "Draft direction"},
+		},
+		{
+			name:  "picker",
+			input: "j\r",
+			opts: QuestionOptions{
+				Question: interview.Question{ID: "area", Pick: interview.PickArea},
+				Choices:  []Choice{{Value: "changes"}, {Value: "docs"}},
+			},
+			want: Answer{Outcome: AnswerSaved, Text: "docs"},
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			opts := test.opts
+			opts.Stdin = strings.NewReader(test.input)
+			opts.Stdout = &bytes.Buffer{}
+			got, err := Ask(t.Context(), opts)
+			require.NoError(t, err)
+			require.NotNil(t, got)
+			assert.Equal(t, test.want, *got)
+		})
+	}
 }
 
 func TestQuestionFormFooterHints(t *testing.T) {

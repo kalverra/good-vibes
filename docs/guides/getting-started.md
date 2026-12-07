@@ -87,9 +87,14 @@ stale. See [agent access](agent-access.md) for the harness folders, the repo-ski
    good-vibes design rate-limit-api
    ```
 
-   Fill in Context, Approach, Verification, Risks, and the TODO phases in `changes/rate-limit-api/design.md`. Rate each
-   phase under its heading with `Complexity:` and `Risk:` lines. Run the command again to move the status to `designed`;
-   it refuses until every section holds prose and the starter TODO is replaced.
+   On a terminal, the command first asks the Key decisions questions (approach, touches, done when) and writes each
+   answer into `changes/rate-limit-api/design.md` before the next one. Then fill in Context, Approach, Verification,
+   Risks, and the TODO phases. Off a terminal, or with `--no-prompt`, it only scaffolds the file; fill in Context, Key
+   decisions, Approach, Verification, Risks, and the TODO phases yourself. Rate each phase under its heading with
+   `Complexity:` and `Risk:` lines. Run the command again to move the status to `designed`; it refuses until every
+   section, including Key decisions, holds prose and the starter TODO is replaced. See
+   [Write a proposal](write-a-proposal.md) for the form's keys and how resume works, and the
+   [design command](../reference/commands.md#good-vibes-design) for the `--no-prompt` flag.
 
 5. Implement the phases:
 

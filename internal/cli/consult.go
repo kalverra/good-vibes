@@ -33,12 +33,9 @@ func (c *command) consultCmd() *cobra.Command {
 		Use:   "consult <slug> [question]",
 		Short: "Ask a strong model one question about a change",
 		Long: "On a terminal, opens an interactive session with the change's advisor and writes\n" +
-			"the answer to changes/<slug>/consults/. The brief carries the role rules, the\n" +
-			"high-level docs, the ADRs in the change's area, the docs for each --path, the\n" +
-			"proposal, the design's Key decisions, the question, and the notes path.\n" +
-			"--critique asks the critic to list gaps as questions instead. --print writes the\n" +
-			"brief to stdout and changes nothing. A missing question opens a one-line prompt on\n" +
-			"a terminal and is an error otherwise.",
+			"the answer under changes/<slug>/consults/. --critique asks the critic to list gaps\n" +
+			"as questions instead. --print writes the brief to stdout and changes nothing. A\n" +
+			"missing question opens a one-line prompt on a terminal and is an error otherwise.",
 		Example: `good-vibes consult rate-limit-api "Should limits be per client or per key?"
 good-vibes consult rate-limit-api "What is missing?" --critique
 good-vibes consult rate-limit-api "Which storage?" --path internal/api --path internal/store
@@ -142,7 +139,11 @@ func (c *command) runConsult(
 	if err := fsx.MkdirAll(filepath.Dir(notesPath)); err != nil {
 		return "", fmt.Errorf("create %s: %w", filepath.Dir(notesPath), err)
 	}
-	guard, err := consult.Begin(dir, notesRel)
+	allowed := []string{notesRel}
+	if opts.critique {
+		allowed = append(allowed, relSlash(dir, ch.ProposalPath()))
+	}
+	guard, err := consult.Begin(dir, allowed)
 	if err != nil {
 		return "", err
 	}
@@ -176,9 +177,14 @@ func (c *command) runConsult(
 	if err != nil {
 		return "", err
 	}
+	expected := strings.Join(allowed, " and ")
+	verb := "was"
+	if len(allowed) > 1 {
+		verb = "were"
+	}
 	for _, file := range stray {
 		writef(c.app.Stdout,
-			"warning: consult changed %s; only %s was expected\n", file, notesRel)
+			"warning: consult changed %s; only %s %s expected\n", file, expected, verb)
 	}
 	return notesRel, nil
 }

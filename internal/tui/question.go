@@ -120,8 +120,8 @@ func newQuestionForm(opts QuestionOptions) *questionForm {
 		styles.Blurred = styles.Focused
 		input.SetStyles(styles)
 		input.SetWidth(40)
-		form.area = input
 		form.focus = input.Focus()
+		form.area = input
 	}
 	return form
 }
@@ -130,7 +130,8 @@ func newQuestionForm(opts QuestionOptions) *questionForm {
 func (m *questionForm) Init() tea.Cmd { return m.focus }
 
 // Update handles one message and returns a command for the text area or the
-// editor handoff.
+// editor handoff. A key that finishes the question returns tea.Quit, so the
+// real program closes and Ask can read the answer.
 func (m *questionForm) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if size, ok := msg.(tea.WindowSizeMsg); ok {
 		m.width = size.Width
@@ -149,15 +150,19 @@ func (m *questionForm) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if !ok {
 		return m, nil
 	}
+	var cmd tea.Cmd
 	if m.opts.Question.Pick != interview.PickNone {
 		m.handlePickKey(key)
-		return m, nil
+	} else if handled, textCmd := m.handleTextKey(key); handled {
+		cmd = textCmd
+	} else {
+		area, areaCmd := m.area.Update(msg)
+		m.area = area
+		cmd = areaCmd
 	}
-	if handled, cmd := m.handleTextKey(key); handled {
-		return m, cmd
+	if m.done {
+		return m, tea.Quit
 	}
-	area, cmd := m.area.Update(msg)
-	m.area = area
 	return m, cmd
 }
 

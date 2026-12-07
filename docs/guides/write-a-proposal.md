@@ -70,15 +70,10 @@ When one decision still feels open, ask a strong model a single question:
 good-vibes consult rate-limit-api "Should limits be per client or per key?"
 ```
 
-The command opens an interactive session with the role in `plan.advisor`. Its brief holds the role rules, the high-level
-docs, the ADRs in the change's area, the docs for each `--path`, your proposal, the design's Key decisions, the
-question, and the notes path. The session writes its answer to `changes/<slug>/consults/NN-<topic>.md`, numbered in
-order. Add `--path internal/api` when the answer depends on a part of the code; the brief includes that part's docs and
-ADRs. `--role` and `--effort` override `plan.advisor` and `plan.advisor_effort` for one session.
-
-The session runs with edit permission because a read-only one cannot write the notes file. After it ends, the command
-compares `git status` and warns about any file other than the notes that changed. The warning never reverts anything, so
-read the diff if it appears.
+The command opens an interactive session with the role in `plan.advisor`. The session writes its answer to
+`changes/<slug>/consults/NN-<topic>.md`, numbered in order. Add `--path internal/api` when the answer depends on part of
+the code. See the [consult command](../reference/commands.md#good-vibes-consult) for the brief contents, the `--role`
+and `--effort` overrides, and the `git status` warning after the session.
 
 Use `--print` to see the brief without starting a session. It changes nothing, and you can paste the text into any
 harness yourself.
@@ -91,8 +86,7 @@ Run `good-vibes check <slug>` to see the findings. Then ask for a critique befor
 good-vibes consult rate-limit-api "What is missing or weakly argued?" --critique
 ```
 
-A critique lists the gaps as questions and does not rewrite the proposal unless you ask for diagrams. It writes its
-notes under `consults/` like any consult. Fix what matters, then record who agreed:
+A critique lists the gaps as questions and leaves the rewriting to you. Fix what matters, then record who agreed:
 
 ```sh
 good-vibes accept rate-limit-api --by adam,sam

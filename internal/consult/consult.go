@@ -1,9 +1,10 @@
 // Package consult builds the brief for a planning consult and reports files a
-// session changed outside the notes file. It never starts a session and writes
-// only the notes folder.
+// session changed outside the files the command allows. It never starts a
+// session and writes only the notes folder.
 package consult
 
 import (
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -235,33 +236,51 @@ func stripped(text string) string {
 }
 
 // Guard remembers the repository state before a consult so the command can
-// report edits made outside the notes file.
+// report edits made outside the files the consult allows.
 type Guard struct {
-	repo   *gitx.Repo
-	before map[string]bool
-	notes  string
+	repo    *gitx.Repo
+	dir     string
+	before  map[string]string
+	allowed map[string]bool
 }
 
-// Begin snapshots the changed files in dir. notes is project-relative slash
-// and is never reported as a stray edit. Outside a git repository the guard
-// records nothing and reports nothing.
-func Begin(dir, notes string) (*Guard, error) {
-	repo := gitx.New(dir)
-	guard := &Guard{repo: repo, notes: path.Clean(filepath.ToSlash(notes))}
-	if !repo.IsRepo() {
+// Begin snapshots the changed files in dir. allowed lists project-relative
+// slash paths a session may edit: the notes file, plus the proposal for a
+// critique. A changed file that was already dirty is remembered by content
+// hash, so a session that edits it is reported too. Outside a git repository
+// the guard records nothing and reports nothing.
+func Begin(dir string, allowed []string) (*Guard, error) {
+	guard := &Guard{
+		repo:    gitx.New(dir),
+		dir:     dir,
+		allowed: make(map[string]bool, len(allowed)),
+	}
+	for _, file := range allowed {
+		guard.allowed[path.Clean(filepath.ToSlash(file))] = true
+	}
+	if !guard.repo.IsRepo() {
 		guard.repo = nil
 		return guard, nil
 	}
-	before, err := repo.ChangedFiles()
+	before, err := guard.repo.ChangedFiles()
 	if err != nil {
 		return nil, fmt.Errorf("read git status: %w", err)
 	}
-	guard.before = before
+	guard.before = make(map[string]string, len(before))
+	for file := range before {
+		hash, hashErr := fileHash(dir, file)
+		if hashErr != nil {
+			return nil, fmt.Errorf("hash %s: %w", file, hashErr)
+		}
+		guard.before[file] = hash
+	}
 	return guard, nil
 }
 
-// Stray returns the files that changed during the session and are not the
-// notes file, sorted.
+// Stray returns the changed files that are not allowed and whose content
+// differs from what Begin saw, sorted. A file that was already dirty before the
+// session is reported when the session edits it, and a file that the session
+// reverts or deletes is reported too.
 func (g *Guard) Stray() ([]string, error) {
 	if g == nil || g.repo == nil {
 		return nil, nil
@@ -270,13 +289,41 @@ func (g *Guard) Stray() ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read git status: %w", err)
 	}
-	var stray []string
+	paths := make(map[string]bool, len(after)+len(g.before))
 	for file := range after {
-		if file == g.notes || g.before[file] {
+		paths[file] = true
+	}
+	for file := range g.before {
+		paths[file] = true
+	}
+	var stray []string
+	for file := range paths {
+		if g.allowed[file] {
+			continue
+		}
+		hash, err := fileHash(g.dir, file)
+		if err != nil {
+			return nil, fmt.Errorf("hash %s: %w", file, err)
+		}
+		if before, wasDirty := g.before[file]; wasDirty && before == hash {
 			continue
 		}
 		stray = append(stray, file)
 	}
 	sort.Strings(stray)
 	return stray, nil
+}
+
+// fileHash returns a content hash for one project-relative file. A file that is
+// gone hashes as empty, so a deletion still differs from what Begin saw.
+func fileHash(dir, rel string) (string, error) {
+	//nolint:gosec // rel comes from git status inside the project.
+	content, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(rel)))
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%x", sha256.Sum256(content)), nil
 }

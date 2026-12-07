@@ -102,7 +102,7 @@ func TestGuardReportsOnlyNewStrayEdits(t *testing.T) {
 	notes := "changes/x/consults/01-q.md"
 	require.NoError(t, fsx.WriteFile(filepath.Join(dir, "already.txt"), []byte("before\n")))
 
-	guard, err := consult.Begin(dir, notes)
+	guard, err := consult.Begin(dir, []string{notes})
 	require.NoError(t, err)
 	require.NoError(t, fsx.WriteFile(filepath.Join(dir, filepath.FromSlash(notes)), []byte("notes\n")))
 	require.NoError(t, fsx.WriteFile(filepath.Join(dir, "stray.txt"), []byte("edited\n")))
@@ -112,9 +112,49 @@ func TestGuardReportsOnlyNewStrayEdits(t *testing.T) {
 	assert.Equal(t, []string{"stray.txt"}, stray)
 }
 
+func TestGuardReportsDirtyFileContentChange(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	runGit(t, dir, "init")
+
+	notes := "changes/x/consults/01-q.md"
+	proposal := "changes/x/proposal.md"
+	require.NoError(t, fsx.WriteFile(filepath.Join(dir, filepath.FromSlash(proposal)), []byte("draft\n")))
+
+	guard, err := consult.Begin(dir, []string{notes})
+	require.NoError(t, err)
+	// proposal.md was already dirty before the session, so only a content
+	// change can reveal the edit.
+	require.NoError(t, fsx.WriteFile(
+		filepath.Join(dir, filepath.FromSlash(proposal)), []byte("draft\nrewritten\n")))
+
+	stray, err := guard.Stray()
+	require.NoError(t, err)
+	assert.Equal(t, []string{proposal}, stray)
+}
+
+func TestGuardAllowsCritiqueProposalEdit(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	runGit(t, dir, "init")
+
+	notes := "changes/x/consults/01-q.md"
+	proposal := "changes/x/proposal.md"
+	require.NoError(t, fsx.WriteFile(filepath.Join(dir, filepath.FromSlash(proposal)), []byte("draft\n")))
+
+	guard, err := consult.Begin(dir, []string{notes, proposal})
+	require.NoError(t, err)
+	require.NoError(t, fsx.WriteFile(
+		filepath.Join(dir, filepath.FromSlash(proposal)), []byte("draft\n```mermaid\nflowchart LR\n```\n")))
+
+	stray, err := guard.Stray()
+	require.NoError(t, err)
+	assert.Empty(t, stray)
+}
+
 func TestGuardOutsideRepoIsSilent(t *testing.T) {
 	t.Parallel()
-	guard, err := consult.Begin(t.TempDir(), "notes.md")
+	guard, err := consult.Begin(t.TempDir(), []string{"notes.md"})
 	require.NoError(t, err)
 	stray, err := guard.Stray()
 	require.NoError(t, err)

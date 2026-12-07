@@ -322,9 +322,10 @@ var referenceLong = map[string]string{
 			"file under `changes/<slug>/consults/`, numbered in order. The session",
 			"runs with edit permission because a read-only session cannot write the",
 			"notes; after it ends, the command compares `git status` and warns about",
-			"any changed file other than the notes. `--print` writes the brief and",
-			"changes nothing, and `--role` or `--effort` overrides `plan.advisor`,",
-			"`plan.critic`, or `plan.advisor_effort` for one session.",
+			"any changed file other than the notes. A `--critique` session may also",
+			"edit the proposal to add diagrams, so that file is allowed too. `--role`",
+			"or `--effort` overrides `plan.advisor`, `plan.critic`, or",
+			"`plan.advisor_effort` for one session.",
 		),
 	),
 	"status": ref(

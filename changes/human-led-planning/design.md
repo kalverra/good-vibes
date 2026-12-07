@@ -339,3 +339,7 @@ planning session)
       decisions and agents write the design's mechanics, handoffs, close-outs, and living docs. Amend `GLOSSARY.md`:
       redefine Planner as the person or agent that writes a proposal or design. Amend `README.md`: the flow diagram's
       Propose and Design steps, the Propose and Design sections, and the quickstart line for `propose`.
+
+## Reviews
+
+- [x] Final review: claude@claude-sonnet-5-5
