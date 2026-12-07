@@ -7,6 +7,10 @@
   a fresh run before a branch, worktree, or copied change exists.
 - A reused run branch that moves the base reloads the prompts before the change copy is written, so the branch head's
   `REVIEW.md` files are the ones the run applies. Both loads share `runner.loadPrompts`.
+- `TestRunReloadsRootRulesFromReusedBranch` now pins the success path: a root `REVIEW.md` that only the reused branch
+  head holds reaches every reviewer prompt, and the run's base is that head.
+- `TestRunReusedBranchChecksRulesGuard` pins the failure path: a reviewer override without `.Rules` loads on the
+  starting base, then fails at the branch-head reload naming the nested file, before the change copy lands.
 - The `.Context` guard is recorded per template next to `.Rules` and re-runs on the base-sync reload, so a root
   `REVIEW.md` that lands later cannot be silently dropped.
 - `review.ReviewFileName` is the one definition of the file name; the docs tree and the root-doc lint list both use it.
@@ -27,12 +31,12 @@ None.
 
 - `runner.loadPrompts` is the one place setup and resync validate the reviewer prompts; new guarded inputs belong there
   with the load-time and reload checks.
-- `good-vibes standards` can read `review.Load` directly; the lane cache is only for a base that moved after prompt load.
+- `good-vibes standards` can read `review.Load` directly; the lane cache only covers a base that moved after prompt
+  load.
 
 ## Commit
 
-fix(setup): validate prompts before worktree
+test(setup): cover reused-branch review rules
 
-A bad reviewer override used to stop a fresh run after it had already created a branch, worktree, and copied change, so
-fixing the config left leftover state. Resolving the prompts first makes the failure side-effect free and revalidates
-them when a reused branch moves the base.
+A reused run branch moves the base after the prompts first load, and that reload had no test. The new cases show the
+branch head's root rules reach the reviewers and that a missing `.Rules` override stops the run before the change copy.

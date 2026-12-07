@@ -3786,6 +3786,77 @@ func TestRunIncludesReviewContext(t *testing.T) {
 	assert.Zero(t, handoffReviews, "task-scoped runs skip handoff reviews")
 }
 
+// TestRunReloadsRootRulesFromReusedBranch pins the setup reload: reusing an
+// existing run branch moves the base to its head, and a root REVIEW.md that only
+// that head holds joins the review stack.
+func TestRunReloadsRootRulesFromReusedBranch(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	branch := cfg.Change.BranchPrefix + runSlug
+	baseBranch := gitOutput(t, dir, "rev-parse", "--abbrev-ref", "HEAD")
+	gitRun(t, dir, "checkout", "-q", "-b", branch)
+	require.NoError(t, fsx.WriteFile(
+		filepath.Join(dir, "REVIEW.md"),
+		[]byte("Reused branch rule.\n"),
+	))
+	gitRun(t, dir, "add", "-A")
+	gitRun(t, dir, "commit", "-q", "-m", "add root review rules")
+	head := gitOutput(t, dir, "rev-parse", "HEAD")
+	gitRun(t, dir, "checkout", "-q", baseBranch)
+
+	fake := &fakeHarness{}
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+	assert.Equal(t, head, run.Base, "the reused branch head is the run base")
+
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	require.NotEmpty(t, fake.reviewerRequests)
+	for _, req := range fake.reviewerRequests {
+		assert.Contains(t, req.System+"\n"+req.Prompt, "Reused branch rule.",
+			"the review stack comes from the reused branch head")
+	}
+}
+
+// TestRunReusedBranchChecksRulesGuard pins the reload guard: a reviewer
+// override that loaded on the starting base fails when the reused branch head
+// holds a nested REVIEW.md, before the change copy lands.
+func TestRunReusedBranchChecksRulesGuard(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	cfg.Implement.ReviewContext = []string{}
+
+	branch := cfg.Change.BranchPrefix + runSlug
+	baseBranch := gitOutput(t, dir, "rev-parse", "--abbrev-ref", "HEAD")
+	gitRun(t, dir, "checkout", "-q", "-b", branch)
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "internal", "a"), 0o750))
+	require.NoError(t, fsx.WriteFile(
+		filepath.Join(dir, "internal", "a", "REVIEW.md"),
+		[]byte("A rule.\n"),
+	))
+	gitRun(t, dir, "add", "-A")
+	gitRun(t, dir, "commit", "-q", "-m", "add nested review rules")
+	gitRun(t, dir, "checkout", "-q", baseBranch)
+
+	template := filepath.Join(dir, "reviewer.md")
+	require.NoError(t, fsx.WriteFile(template, []byte("Review the diff.\n")))
+	cfg.Implement.Prompts.Reviewer = template
+
+	// A marker the change copy would bring into the worktree. The guard must
+	// stop the run before that copy runs.
+	marker := filepath.Join(dir, "changes", runSlug, "copy-marker.txt")
+	require.NoError(t, fsx.WriteFile(marker, []byte("copied\n")))
+
+	_, output, err := startRun(t, dir, cfg, &fakeHarness{}, false)
+	require.Error(t, err, output)
+	assert.Contains(t, err.Error(), "implement.prompts.reviewer")
+	assert.Contains(t, err.Error(), "internal/a/REVIEW.md")
+	assert.Contains(t, err.Error(), ".Rules")
+	assert.NoFileExists(t, filepath.Join(runWorktree(t, dir), "changes", runSlug, "copy-marker.txt"),
+		"the guard trips before the change copy")
+}
+
 // handoffReviewCount counts the reviewer turns that checked a phase handoff.
 func handoffReviewCount(fake *fakeHarness) int {
 	fake.mu.Lock()
