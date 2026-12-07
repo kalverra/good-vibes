@@ -268,7 +268,7 @@ the notes step owned by another change)
 Risk: high (a mistake publishes to every teammate's Homebrew, and workflow behavior is only verified by actionlint, a
 dry run, and the first real cut)
 
-- [ ] Add `tools/nexttag` with table tests over temp git repos, printing the next `v*` tag for `patch` or `minor` and
+- [x] Add `tools/nexttag` with table tests over temp git repos, printing the next `v*` tag for `patch` or `minor` and
   nothing when HEAD is already tagged.
 - [ ] Add `workflow_call` with a `tag` input to `release.yml`, and add `.github/workflows/cut-release.yml` with the
       weekly schedule, the `bump` and `dry_run` dispatch inputs, the CI gate, the breaking-notes check, the tag push,
