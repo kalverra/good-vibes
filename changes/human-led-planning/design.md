@@ -320,7 +320,7 @@ only through a fake adapter)
       `[plan]` config table (`advisor`, `critic`, `advisor_effort`) to `defaults.toml` with its comments. Add the
       `Consult` term to `GLOSSARY.md` and `consult` to the code map in `ARCHITECTURE.md`. Add the consult and critique
       steps to the write-a-proposal guide.
-- [ ] Connect the form's consult outcome: save the draft, run the consult with the asked question, restore the terminal,
+- [x] Connect the form's consult outcome: save the draft, run the consult with the asked question, restore the terminal,
       and reopen the form on the same question with the notes path shown. Teach `gv-close` to read `consults/` for
       Alternatives considered.
 

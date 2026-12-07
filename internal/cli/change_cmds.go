@@ -229,32 +229,44 @@ func (c *command) runProposalQuestions(
 		return nil
 	}
 	for i, item := range items {
-		answer, err := c.askQuestion(ctx, tui.QuestionOptions{
-			Title:    "Propose " + ch.Slug,
-			Question: item.question,
-			Index:    i + 1,
-			Total:    len(items),
-			Choices:  item.choices,
-			Multi:    item.multi,
-			Stdin:    c.app.Stdin,
-			Stdout:   c.app.Stdout,
-		})
-		if errors.Is(err, tui.ErrCanceled) {
-			c.writeProposalNextStep(ch.Slug)
-			return nil
-		}
-		if err != nil {
-			return err
+		notes := ""
+		var answer *tui.Answer
+		for {
+			answer, err = c.askQuestion(ctx, tui.QuestionOptions{
+				Title:    "Propose " + ch.Slug,
+				Question: item.question,
+				Index:    i + 1,
+				Total:    len(items),
+				Choices:  item.choices,
+				Multi:    item.multi,
+				Notes:    notes,
+				Stdin:    c.app.Stdin,
+				Stdout:   c.app.Stdout,
+			})
+			if errors.Is(err, tui.ErrCanceled) {
+				c.writeProposalNextStep(ch.Slug)
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			if answer.Outcome != tui.AnswerConsult {
+				break
+			}
+			updated, notesPath, consultErr := c.consultAboutQuestion(
+				ctx, cfg, dir, ch, string(document), ch.ProposalPath(), item.question, answer.Text,
+			)
+			if consultErr != nil {
+				return consultErr
+			}
+			document = []byte(updated)
+			notes = notesPath
 		}
 		switch answer.Outcome {
 		case tui.AnswerQuit:
 			c.writeProposalNextStep(ch.Slug)
 			return nil
 		case tui.AnswerSkipped:
-			continue
-		case tui.AnswerConsult:
-			// The consult command lands in a later phase of this change.
-			writef(c.app.Stdout, "consult is not available yet; %s stays open\n", item.question.Section)
 			continue
 		case tui.AnswerSaved:
 			updated, err := interview.Fill(string(document), item.question, answer.Text)
@@ -370,6 +382,35 @@ func (c *command) pickChoices(
 	return nil, false, nil
 }
 
+// consultAboutQuestion saves any draft the person typed, runs one consult on
+// the question, and returns the updated document and the notes path. A front
+// matter pick has no prose to save, so only text questions keep a draft.
+func (c *command) consultAboutQuestion(
+	ctx context.Context,
+	cfg config.Config,
+	dir string,
+	ch *change.Change,
+	document, path string,
+	question interview.Question,
+	draft string,
+) (string, string, error) {
+	if question.Pick == interview.PickNone && strings.TrimSpace(draft) != "" {
+		updated, err := interview.Fill(document, question, draft)
+		if err != nil {
+			return "", "", err
+		}
+		if err := fsx.WriteFile(path, []byte(updated)); err != nil {
+			return "", "", fmt.Errorf("write %s: %w", path, err)
+		}
+		document = updated
+	}
+	notes, err := c.runConsult(ctx, cfg, dir, ch, consultOptions{question: question.Ask})
+	if err != nil {
+		return "", "", err
+	}
+	return document, notes, nil
+}
+
 // askQuestion opens the guided question form through the injected hook or the
 // real Bubble Tea form.
 func (c *command) askQuestion(ctx context.Context, opts tui.QuestionOptions) (*tui.Answer, error) {
@@ -394,6 +435,8 @@ func (c *command) runDesignQuestions(
 	ctx context.Context,
 	ch *change.Change,
 	lenses lens.Set,
+	cfg config.Config,
+	dir string,
 ) error {
 	path := ch.DesignPath()
 	document, err := os.ReadFile(ch.DesignPath())
@@ -405,28 +448,40 @@ func (c *command) runDesignQuestions(
 		return nil
 	}
 	for i, question := range pending {
-		answer, err := c.askQuestion(ctx, tui.QuestionOptions{
-			Title:    "Design " + ch.Slug,
-			Question: question,
-			Index:    i + 1,
-			Total:    len(pending),
-			Stdin:    c.app.Stdin,
-			Stdout:   c.app.Stdout,
-		})
-		if errors.Is(err, tui.ErrCanceled) {
-			return nil
-		}
-		if err != nil {
-			return err
+		notes := ""
+		var answer *tui.Answer
+		for {
+			answer, err = c.askQuestion(ctx, tui.QuestionOptions{
+				Title:    "Design " + ch.Slug,
+				Question: question,
+				Index:    i + 1,
+				Total:    len(pending),
+				Notes:    notes,
+				Stdin:    c.app.Stdin,
+				Stdout:   c.app.Stdout,
+			})
+			if errors.Is(err, tui.ErrCanceled) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			if answer.Outcome != tui.AnswerConsult {
+				break
+			}
+			updated, notesPath, consultErr := c.consultAboutQuestion(
+				ctx, cfg, dir, ch, string(document), path, question, answer.Text,
+			)
+			if consultErr != nil {
+				return consultErr
+			}
+			document = []byte(updated)
+			notes = notesPath
 		}
 		switch answer.Outcome {
 		case tui.AnswerQuit:
 			return nil
 		case tui.AnswerSkipped:
-			continue
-		case tui.AnswerConsult:
-			// The consult command lands in a later phase of this change.
-			writef(c.app.Stdout, "consult is not available yet; %s stays open\n", question.Section)
 			continue
 		case tui.AnswerSaved:
 			updated, err := interview.Fill(string(document), question, answer.Text)
@@ -704,7 +759,7 @@ func (c *command) writeOrConfirmDesign(
 		}
 		writef(c.app.Stdout, "created %s\n", relative(dir, path))
 		if guided {
-			if err := c.runDesignQuestions(ctx, ch, lenses); err != nil {
+			if err := c.runDesignQuestions(ctx, ch, lenses, cfg, dir); err != nil {
 				return err
 			}
 			c.writeDesignNextStep(ch.Slug)
@@ -723,7 +778,7 @@ func (c *command) writeOrConfirmDesign(
 		return err
 	}
 	if guided {
-		if err := c.runDesignQuestions(ctx, ch, lenses); err != nil {
+		if err := c.runDesignQuestions(ctx, ch, lenses, cfg, dir); err != nil {
 			return err
 		}
 	}

@@ -158,6 +158,18 @@ func TestQuestionFormMultiPickerNeedsAChoice(t *testing.T) {
 	assert.Equal(t, AnswerSkipped, form.result.Outcome)
 }
 
+func TestQuestionFormShowsConsultNotes(t *testing.T) {
+	t.Parallel()
+	form := newQuestionForm(QuestionOptions{
+		Question: textQuestion(),
+		Notes:    "changes/demo/consults/01-what-happens-today.md",
+	})
+
+	view := plain(form.render(100))
+
+	assert.Contains(t, view, "Notes at changes/demo/consults/01-what-happens-today.md")
+}
+
 func TestQuestionFormFooterHints(t *testing.T) {
 	t.Parallel()
 	form := newQuestionForm(QuestionOptions{

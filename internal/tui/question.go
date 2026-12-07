@@ -52,6 +52,9 @@ type QuestionOptions struct {
 	Total int
 	// Text is the answer already in the document, if any.
 	Text string
+	// Notes is the project-relative consult notes path written before the form
+	// reopened, so the person sees where the advice landed.
+	Notes string
 	// Choices fills a front matter picker. A text question leaves it nil.
 	Choices []Choice
 	// Selected marks choices already set, so a resumed picker can show them.
@@ -212,8 +215,6 @@ func (m *questionForm) handlePickKey(key tea.KeyPressMsg) {
 		m.confirmPick()
 	case "esc":
 		m.finish(AnswerSkipped, "")
-	case "ctrl+o":
-		m.finish(AnswerConsult, m.pickText())
 	case "ctrl+c":
 		m.finish(AnswerQuit, "")
 	}
@@ -389,6 +390,12 @@ func (m *questionForm) renderQuestion(width int) string {
 	}
 	if m.opts.Question.Example != "" {
 		for _, line := range wrapInlineStyled("For example: "+m.opts.Question.Example, width, subtleStyle) {
+			b.WriteString(line)
+			b.WriteByte('\n')
+		}
+	}
+	if m.opts.Notes != "" {
+		for _, line := range wrapInlineStyled("Notes at "+m.opts.Notes, width, subtleStyle) {
 			b.WriteString(line)
 			b.WriteByte('\n')
 		}

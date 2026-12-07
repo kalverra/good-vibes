@@ -57,7 +57,7 @@ good-vibes consult rate-limit-api "Which storage?" --print`,
 			if err != nil {
 				return err
 			}
-			return c.runConsult(cmdCobra.Context(), loaded.Config, dir, ch, consultOptions{
+			_, err = c.runConsult(cmdCobra.Context(), loaded.Config, dir, ch, consultOptions{
 				question: question,
 				critique: critique,
 				role:     roleName,
@@ -65,6 +65,7 @@ good-vibes consult rate-limit-api "Which storage?" --print`,
 				paths:    paths,
 				print:    printOnly,
 			})
+			return err
 		},
 	}
 	cmd.Flags().BoolVar(&critique, "critique", false, "list gaps as questions instead of advising")
@@ -112,41 +113,42 @@ func (c *command) consultQuestion(args []string) (string, error) {
 }
 
 // runConsult builds the brief and either prints it or starts one interactive
-// session, then reports edits made outside the notes file.
+// session, then reports edits made outside the notes file. It returns the
+// project-relative notes path so a guided flow can show where the answer went.
 func (c *command) runConsult(
 	ctx context.Context,
 	cfg config.Config,
 	dir string,
 	ch *change.Change,
 	opts consultOptions,
-) error {
+) (string, error) {
 	role, effort, err := consultRole(cfg, opts)
 	if err != nil {
-		return err
+		return "", err
 	}
 	notesPath, err := consult.NextNotesPath(ch.Dir, opts.question)
 	if err != nil {
-		return err
+		return "", err
 	}
 	notesRel := relSlash(dir, notesPath)
 	brief, err := c.buildConsultBrief(cfg, dir, ch, opts, notesRel)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if opts.print {
 		writef(c.app.Stdout, "%s", brief.Text)
-		return nil
+		return notesRel, nil
 	}
 	if err := fsx.MkdirAll(filepath.Dir(notesPath)); err != nil {
-		return fmt.Errorf("create %s: %w", filepath.Dir(notesPath), err)
+		return "", fmt.Errorf("create %s: %w", filepath.Dir(notesPath), err)
 	}
 	guard, err := consult.Begin(dir, notesRel)
 	if err != nil {
-		return err
+		return "", err
 	}
 	adapter, err := c.app.Harnesses(role.Harness, harnessOptions(cfg, role.Harness))
 	if err != nil {
-		return err
+		return "", err
 	}
 	writef(c.app.Stdout, "consulting %s with %s; notes: %s\n", ch.Slug, role, notesRel)
 	result, err := adapter.Run(ctx, harness.Request{
@@ -162,23 +164,23 @@ func (c *command) runConsult(
 		Stderr:      c.app.Stderr,
 	})
 	if err != nil {
-		return err
+		return "", err
 	}
 	if result.ExitCode != 0 {
-		return fmt.Errorf("%s exited with code %d", role.Harness, result.ExitCode)
+		return "", fmt.Errorf("%s exited with code %d", role.Harness, result.ExitCode)
 	}
 	if _, statErr := os.Stat(notesPath); errors.Is(statErr, fs.ErrNotExist) {
 		writef(c.app.Stdout, "warning: no notes file at %s\n", notesRel)
 	}
 	stray, err := guard.Stray()
 	if err != nil {
-		return err
+		return "", err
 	}
 	for _, file := range stray {
 		writef(c.app.Stdout,
 			"warning: consult changed %s; only %s was expected\n", file, notesRel)
 	}
-	return nil
+	return notesRel, nil
 }
 
 // consultRole resolves the configured role and effort, letting the flags win.

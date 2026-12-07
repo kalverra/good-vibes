@@ -1,6 +1,7 @@
 package cli_test
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -13,6 +14,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/fsx"
 	agent "github.com/kalverra/good-vibes/internal/harness"
+	"github.com/kalverra/good-vibes/internal/tui"
 )
 
 // consultNotesPath reads the notes path the brief names.
@@ -147,4 +149,69 @@ func TestConsultNotesLiveUnderTheChange(t *testing.T) {
 	proposal, err := change.LoadProposal(h.path("changes", "rate-limit-api", change.ProposalFile))
 	require.NoError(t, err)
 	assert.Equal(t, change.StatusProposed, proposal.Meta.Status, "a consult does not change the status")
+}
+
+func TestProposeConsultSavesDraftAndReopens(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	var atConsult string
+	h.adapter = &fakeAdapter{onRun: func(req agent.Request) (agent.Result, error) {
+		content, err := os.ReadFile(filepath.Join(req.Dir, "changes", "rate-limit-api", change.ProposalFile))
+		if err != nil {
+			return agent.Result{}, err
+		}
+		atConsult = string(content)
+		return writeConsultNotes(req)
+	}}
+	var calls []tui.QuestionOptions
+	h.interview = func(_ context.Context, opts tui.QuestionOptions) (*tui.Answer, error) {
+		calls = append(calls, opts)
+		if opts.Question.ID == "context" && opts.Notes == "" {
+			return &tui.Answer{Outcome: tui.AnswerConsult, Text: "Draft context"}, nil
+		}
+		if opts.Question.ID == "amends" {
+			return &tui.Answer{Outcome: tui.AnswerSaved, Text: "architecture"}, nil
+		}
+		return &tui.Answer{Outcome: tui.AnswerSaved, Text: "Answer for " + opts.Question.ID}, nil
+	}
+
+	out := h.mustRun("propose", "rate-limit-api")
+
+	assert.Contains(t, out, "notes: changes/rate-limit-api/consults/01-")
+	assert.Contains(t, atConsult, "Draft context", "the draft is saved before the consult runs")
+	require.GreaterOrEqual(t, len(calls), 2, "the question reopens after the consult")
+	assert.Equal(t, "context", calls[1].Question.ID)
+	assert.Contains(t, calls[1].Notes, "changes/rate-limit-api/consults/01-")
+	proposal, err := change.LoadProposal(h.path("changes", "rate-limit-api", change.ProposalFile))
+	require.NoError(t, err)
+	assert.Contains(t, proposal.Body, "Answer for context", "the reopened answer replaces the draft")
+	assert.FileExists(t, h.path("changes", "rate-limit-api", "consults", filepath.Base(calls[1].Notes)))
+}
+
+func TestDesignConsultReopensQuestion(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.mustRun("propose", "rate-limit-api", "--no-prompt")
+	fillProposal(t, h, "rate-limit-api")
+	h.adapter = &fakeAdapter{onRun: writeConsultNotes}
+	approachCalls := 0
+	h.interview = func(_ context.Context, opts tui.QuestionOptions) (*tui.Answer, error) {
+		if opts.Question.ID == "approach" {
+			approachCalls++
+			if approachCalls == 1 {
+				return &tui.Answer{Outcome: tui.AnswerConsult, Text: "Draft approach"}, nil
+			}
+			assert.Contains(t, opts.Notes, "changes/rate-limit-api/consults/01-")
+		}
+		return &tui.Answer{Outcome: tui.AnswerSaved, Text: "Answer for " + opts.Question.ID}, nil
+	}
+
+	h.mustRun("design", "rate-limit-api")
+
+	assert.Equal(t, 2, approachCalls, "the Key decisions question reopens after the consult")
+	design, err := change.LoadDesign(h.path("changes", "rate-limit-api", change.DesignFile))
+	require.NoError(t, err)
+	assert.Contains(t, design.Body, "**Approach:** Answer for approach")
 }
