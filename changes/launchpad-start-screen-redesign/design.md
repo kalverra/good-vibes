@@ -160,3 +160,7 @@ Risk: medium (touches CLI resume preview wiring and start-screen height budgets,
 - [ ] Pass `runview.View` through `tui.ResumeInfo` in `internal/cli/implement.go`, render completed phases with status,
       duration, and cost plus run totals and a concise resume-at line on resumed Launchpads, and add CLI and TUI resume
       tests.
+
+## Reviews
+
+- [x] Phase 1 review: claude@claude-sonnet-5-5

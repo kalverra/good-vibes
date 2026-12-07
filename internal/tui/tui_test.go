@@ -7149,6 +7149,123 @@ func TestRoleFormPairPresetKeepsResolvedSelection(t *testing.T) {
 	assert.Equal(t, config.CadenceChange, sel.Roles.Cadence, "the current phase keeps its own cadence")
 }
 
+func TestRoleFormResolveFallsBackToStyleWorker(t *testing.T) {
+	t.Parallel()
+	form := &roleForm{
+		opts:  formOptions{catalog: testCatalog(), start: planStart(1)},
+		style: 1,
+	}
+
+	resolved := form.resolveLineup(orchestrate.PhaseLineup{Phase: 1})
+	assert.Equal(t, testRoles().Worker, resolved.Worker,
+		"an empty phase worker falls back to the selected style")
+	assert.Empty(t, resolved.Reviewers, "the style supplies no reviewers")
+
+	runRoles := form.resolveRoles(orchestrate.Roles{})
+	assert.Equal(t, testRoles().Worker, runRoles.Worker,
+		"an empty run worker falls back to the selected style")
+	assert.Empty(t, runRoles.Reviewers, "a run without a pair keeps its empty reviewer list")
+}
+
+func TestRoleFormFinalGateReviewersFillEmptyRunRow(t *testing.T) {
+	t.Parallel()
+	roles := testRoles()
+	phases := rosterPhases()
+	roster := []orchestrate.PhaseLineup{
+		{Phase: 1, PhaseName: phases[0].Name, Worker: roles.Worker, Cadence: config.CadenceChange},
+		{Phase: 2, PhaseName: phases[1].Name, Worker: roles.Worker, Cadence: config.CadencePhase},
+	}
+	cfg := config.Config{
+		DefaultHarness: roles.Worker.Harness,
+		Implement: config.ImplementConfig{
+			Style:         config.StyleOrchestrated,
+			Worker:        roles.Worker.String(),
+			ReviewCadence: config.CadencePhase,
+			MaxRounds:     roles.MaxRounds,
+			Final:         config.FinalConfig{Reviewers: []string{"opencode:mid"}},
+		},
+	}
+	plan, err := orchestrate.PlanStart(orchestrate.StartInput{Config: cfg})
+	require.NoError(t, err)
+	idx := plan.Initial
+	plan.Choices[idx].Roster = orchestrate.CloneLineups(roster)
+	plan.Choices[idx].Final, err = plan.Choices[idx].PlanFinal(roster)
+	require.NoError(t, err)
+	require.NotNil(t, plan.Choices[idx].Final)
+	require.Equal(t, orchestrate.FinalReviewersFromFinal, plan.Choices[idx].Final.ReviewersFrom)
+
+	form := newRoleForm(formOptions{
+		catalog: testCatalog(),
+		change:  "rate-limit-api",
+		mode:    "careful",
+		start:   &plan,
+		brief:   rosterBrief(),
+	})
+	require.Equal(t, scopeRun, form.scope)
+	require.Equal(t, "custom", form.runCadence(), "one phase defers and one reviews inline")
+
+	rolesShown := form.launchpadRoles()
+	assert.Empty(t, rolesShown.Reviewers, "no phase carries its own reviewers")
+	row := plain(form.launchpadReviewerValue(rolesShown))
+	assert.Contains(t, row, "opencode · gpt-5", "the row names the final gate's reviewers")
+	assert.NotContains(t, row, "no review", "the final gate still reviews the change")
+	assert.Equal(t, "final gate only", form.launchpadReviewerMeta())
+
+	sel := submitSelection(t, form)
+	require.NotNil(t, sel.Final)
+	assert.Equal(t, plan.Choices[idx].Final.Reviewers, sel.Final.Reviewers)
+}
+
+func TestRoleFormChangeStyleFillsPairGaps(t *testing.T) {
+	t.Parallel()
+	roles := testRoles()
+	plan := testFinalStartPlan(t, roles, pairGapRoster(roles))
+	pair := &orchestrate.PairRecord{
+		Name:      "deep",
+		Worker:    roles.Worker,
+		Reviewers: append([]orchestrate.Role(nil), roles.Reviewers...),
+		Rating:    "high",
+		Source:    orchestrate.PairSourceConfig,
+	}
+	idx := plan.Initial
+	choice := plan.Choices[idx]
+	choice.Pair = pair
+	plan.Choices[idx] = choice
+	plan.Initial = 0
+	require.Equal(t, orchestrate.StyleSingle, plan.Choices[0].Style)
+
+	form := newRoleForm(formOptions{
+		catalog: testCatalog(),
+		change:  "rate-limit-api",
+		mode:    "careful",
+		start:   plan,
+		brief:   rosterBrief(),
+	})
+	require.False(t, form.planning, "the single-session choice has no phase roster")
+
+	form.changeStyle(1)
+	require.True(t, form.planning)
+	require.NotNil(t, form.pairRecord())
+	assert.Equal(t, "deep", form.pairRecord().Name)
+
+	for _, lineup := range form.roster {
+		assert.Equal(t, pair.Worker, lineup.Worker, "phase %d gains the pair worker", lineup.Phase)
+		assert.Equal(t, pair.Reviewers, lineup.Reviewers, "phase %d gains the pair reviewers", lineup.Phase)
+	}
+	view := plain(form.View(120))
+	assert.Contains(t, view, "claude · sonnet", "the Worker row names the pair worker")
+	assert.Contains(t, view, "claude · opus", "the Reviewers row names the pair reviewers")
+
+	sel := submitSelection(t, form)
+	require.NotNil(t, sel.Pair)
+	assert.Equal(t, pair, sel.Pair)
+	require.Len(t, sel.Roster, 2)
+	for _, lineup := range sel.Roster {
+		assert.Equal(t, pair.Worker, lineup.Worker)
+		assert.Equal(t, pair.Reviewers, lineup.Reviewers)
+	}
+}
+
 func TestRoleFormPairWarningsFollowTheReviewLine(t *testing.T) {
 	t.Parallel()
 	roles := testRoles()

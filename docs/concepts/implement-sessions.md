@@ -34,20 +34,20 @@ flowchart LR
 
 ## Before it starts
 
-On a terminal, `implement` opens the Launchpad first: one column capped at 88 columns. Its header bar names the change
+On a terminal, `implement` opens the Launchpad first: one column of up to 140 columns. Its header bar names the change
 (`Implement  <slug>` or `Resume  <slug>`) and puts the phase count, task progress, the change's `c:<badge> r:<badge>`
 ratings, and the round limit on the right. A resume adds the run id, position, round, and stop reason; a pair adds its
-name, source, worker, reviewers, and reason. When the gates have no checks, a `⛔` line shows the remedy, and a
-`checks from` line names where the gate checks came from. See the
+name, source, and reason, while its worker and reviewers appear on the control rows. When the gates have no checks, a
+`⛔` line shows the remedy, and a `checks from` line names where the gate checks came from. See the
 [`checks from` line](../reference/commands.md#good-vibes-implement) for what the source names.
 
 Below the header, the Launchpad shows the run-wide controls once. `Preset` cycles the start styles, profiles, and
 resolved pairs with `←/→` and notes where a profile came from. `Worker` and `Reviewers` name the run-wide lineup and
 open the Model Picker with `w` and `r`; when the saved phases differ, the row adds an override count. `Cadence` cycles
 `final gate only`, `every phase`, and `every task` with `c`, and names `custom` when the saved phases disagree. `Teams`
-appears only when a phase in a parallel group is still ahead and changes with `t` or `+/-`. `Next up` shows the current
-phase and its first open task. A change-cadence run defers review to the final gate, so its reviewer row names the gate
-instead of reviewers that never run.
+appears only when a phase in a parallel group is still ahead and changes with `t` or `+/-`. On a resume, `Next up` shows
+the current phase and its first open task; a fresh run shows no raw task excerpt. A change-cadence run defers review to
+the final gate, so its reviewer row names the gate instead of reviewers that never run.
 
 The Phase Customizer (`p`) replaces the Launchpad with a single aligned table: #, PHASE, RISK, BUILD, and REVIEW. A cell
 that matches the run baseline reads `default`; a per-phase override is accented and marked `*`. A two-line note below
@@ -72,9 +72,10 @@ differ shows `mixed across phases`; run scope leaves it alone until a person con
 same worker and reviewer controls without a phase table. [Orchestrated runs](orchestrated-runs.md#picking-agents) covers
 the full flow.
 
-The Launchpad, Phase Customizer, and Model Picker are always one column. Narrow terminals use their full width; wide
-terminals keep the reading cap. The Model Picker still shows Artificial Analysis attribution where models and scores are
-chosen, so the Launchpad does not repeat it.
+The Phase Customizer and Model Picker are always one column and keep the prose reading cap on wide terminals. The
+Launchpad and boundary picker widen to 140 columns; narrow terminals use their full width, and below 80 columns the
+Launchpad drops ratings and the pair reason before shortening model names. The Model Picker still shows Artificial
+Analysis attribution where models and scores are chosen, so the Launchpad does not repeat it.
 
 `--no-pick` skips the screen and uses the flags and config. `--print` writes the prompt or run plan and exits. A start
 without a terminal also skips the screen, so scripts behave as before.

@@ -319,18 +319,32 @@ func (f *roleForm) effectiveRunRoles() orchestrate.Roles {
 	return f.resolveRoles(roles)
 }
 
-// resolveLineup fills a phase's missing worker and reviewers from the run's
-// pair. A pair applies to every phase, so an empty lineup entry means the pair
-// supplies it rather than the phase having no agents.
-func (f *roleForm) resolveLineup(lineup orchestrate.PhaseLineup) orchestrate.PhaseLineup {
-	if pair := f.pairRecord(); pair != nil {
-		if lineup.Worker.IsZero() {
-			lineup.Worker = pair.Worker
-		}
-		if len(lineup.Reviewers) == 0 {
-			lineup.Reviewers = append([]orchestrate.Role(nil), pair.Reviewers...)
-		}
+// fillPair supplies a worker and reviewer list from the run's pair wherever they
+// are empty. A pair applies to every phase, so an empty slot means the pair
+// supplies it rather than the phase having no agents. Reviewers keep the pair's
+// list only; a run without a pair keeps its empty list so "no review" still
+// means what it says.
+func (f *roleForm) fillPair(
+	worker orchestrate.Role,
+	reviewers []orchestrate.Role,
+) (orchestrate.Role, []orchestrate.Role) {
+	pair := f.pairRecord()
+	if pair == nil {
+		return worker, reviewers
 	}
+	if worker.IsZero() {
+		worker = pair.Worker
+	}
+	if len(reviewers) == 0 {
+		reviewers = append([]orchestrate.Role(nil), pair.Reviewers...)
+	}
+	return worker, reviewers
+}
+
+// resolveLineup fills a phase's missing worker from the run's pair and then the
+// selected style, and its missing reviewers from the run's pair.
+func (f *roleForm) resolveLineup(lineup orchestrate.PhaseLineup) orchestrate.PhaseLineup {
+	lineup.Worker, lineup.Reviewers = f.fillPair(lineup.Worker, lineup.Reviewers)
 	if lineup.Worker.IsZero() {
 		if style, ok := f.selectedStyle(); ok {
 			lineup.Worker = style.Roles.Worker
@@ -339,23 +353,13 @@ func (f *roleForm) resolveLineup(lineup orchestrate.PhaseLineup) orchestrate.Pha
 	return lineup
 }
 
-// resolveRoles fills a run-wide lineup's missing worker from the active style
-// or pair. Reviewers fall back to the pair only; a run without one keeps its
-// empty list so "no review" still means what it says.
+// resolveRoles fills a run-wide lineup's missing worker from the run's pair and
+// then the selected style, and its missing reviewers from the run's pair.
 func (f *roleForm) resolveRoles(roles orchestrate.Roles) orchestrate.Roles {
-	if roles.Worker.IsZero() {
-		if pair := f.pairRecord(); pair != nil {
-			roles.Worker = pair.Worker
-		}
-	}
+	roles.Worker, roles.Reviewers = f.fillPair(roles.Worker, roles.Reviewers)
 	if roles.Worker.IsZero() {
 		if style, ok := f.selectedStyle(); ok {
 			roles.Worker = style.Roles.Worker
-		}
-	}
-	if len(roles.Reviewers) == 0 {
-		if pair := f.pairRecord(); pair != nil && len(pair.Reviewers) > 0 {
-			roles.Reviewers = append([]orchestrate.Role(nil), pair.Reviewers...)
 		}
 	}
 	return roles
@@ -365,8 +369,7 @@ func (f *roleForm) resolveRoles(roles orchestrate.Roles) orchestrate.Roles {
 // worker or reviewers. A pair applies to every phase, so a partial roster must
 // not make the screen contradict the pair or make the run fail validation.
 func (f *roleForm) fillPairGaps() {
-	pair := f.pairRecord()
-	if pair == nil || f.draft == nil || !f.planning {
+	if f.pairRecord() == nil || f.draft == nil || !f.planning {
 		return
 	}
 	changed := false
@@ -375,13 +378,7 @@ func (f *roleForm) fillPairGaps() {
 		if !ok {
 			continue
 		}
-		next := lineup
-		if next.Worker.IsZero() {
-			next.Worker = pair.Worker
-		}
-		if len(next.Reviewers) == 0 && len(pair.Reviewers) > 0 {
-			next.Reviewers = append([]orchestrate.Role(nil), pair.Reviewers...)
-		}
+		next := f.resolveLineup(lineup)
 		if next.Worker == lineup.Worker && slices.Equal(next.Reviewers, lineup.Reviewers) {
 			continue
 		}
