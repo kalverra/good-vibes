@@ -24,8 +24,22 @@ const (
 	compactViewportHeight = 20
 )
 
-// render draws the dashboard frame.
+// Hosted layout breakpoints. A wide hosted pane splits status and stats into two
+// columns; a medium pane stacks them in one full-width column. The high ceiling
+// keeps ultra-wide monitors readable without forcing a 96-column margin on
+// normal windows.
+const (
+	hostedWideWidth       = 120
+	hostedContentMaxWidth = 180
+)
+
+// render draws the dashboard frame without its trailing newline.
 func (m *dashModel) render() string {
+	return strings.TrimRight(m.renderFrame(), "\n")
+}
+
+// renderFrame draws the dashboard frame.
+func (m *dashModel) renderFrame() string {
 	width := m.frameWidth()
 	if m.opts.HostedAgents {
 		return m.renderHosted(width)
@@ -57,20 +71,36 @@ func (m *dashModel) render() string {
 }
 
 // renderHosted draws the status-only composition for a run whose agents live in
-// Herdr's native panes. The wide layout stacks the full-width plan, lanes, the
-// COMPONENTS table, any open REVIEW ISSUES, and the Event Log or Usage. Compact
-// terminals reduce the same sections to one column. Neither layout draws a Live
-// Inspector or a Focus Mode minimap. The column is capped so a wide hosted pane
-// keeps a readable line length.
+// Herdr's native panes. A wide pane splits status and the Cost & Stats stack into
+// two columns; a medium pane stacks the same sections in one full-width column.
+// Compact terminals reduce the same sections to one column. Neither layout draws
+// a Live Inspector or a Focus Mode minimap. The column is capped only at a high
+// ceiling so normal and wide windows fill cleanly.
 func (m *dashModel) renderHosted(width int) string {
-	width = contentWidth(width, wideContentMaxWidth)
+	width = contentWidth(width, hostedContentMaxWidth)
 	if m.compactViewport() {
 		return m.renderCompact(width)
 	}
 	header := m.renderHeader(width)
 	footer := m.renderFooter(width)
 	height := m.overviewBodyHeightWith(header, footer)
-	body := m.renderMasterPane(width, height)
+	body := ""
+	if width >= hostedWideWidth && !m.usagePane && m.hasStats() {
+		// The Stage bar spans the frame; the status and stats columns share
+		// the body beneath it.
+		stage := m.renderStageBlock(width)
+		bodyHeight := max(height-lineCount(stage), 1)
+		leftWidth, rightWidth := m.hostedColumnWidths(width)
+		left := m.renderStatusPane(leftWidth, bodyHeight, false, false)
+		right := m.renderStats(rightWidth, bodyHeight)
+		body = joinPanes(left, right, leftWidth, rightWidth, bodyHeight)
+		if stage != "" {
+			body = stage + "\n" + body
+		}
+	}
+	if body == "" {
+		body = m.renderMasterPane(width, height)
+	}
 
 	var b strings.Builder
 	b.WriteString(header)
@@ -78,7 +108,18 @@ func (m *dashModel) renderHosted(width int) string {
 	b.WriteString(body)
 	b.WriteByte('\n')
 	b.WriteString(footer)
-	return b.String()
+	return strings.TrimRight(b.String(), "\n")
+}
+
+// hostedColumnWidths splits a wide hosted pane into ~60% status and ~40% stats,
+// reserving 3 columns for the " │ " divider.
+func (m *dashModel) hostedColumnWidths(width int) (int, int) {
+	left := max(width*3/5, 60)
+	if width-3-left < 34 {
+		left = max(width-3-34, 40)
+	}
+	right := max(width-3-left, 30)
+	return left, right
 }
 
 // masterDetailWidths splits Overview Mode into ~55% left (Plan, Roster, Event
@@ -110,13 +151,24 @@ func (m *dashModel) overviewBodyHeightWith(header, footer string) int {
 }
 
 // renderMasterPane draws the Stage bar, Plan, active Lanes, the COMPONENTS
-// table, open Review Issues, and Event Log (or Usage), with explicit row budgets
-// so the table and Event Log/Usage never clip off short terminals.
+// table, open Review Issues, Cost & Stats, and Event Log (or Usage), with
+// explicit row budgets so the table and Event Log/Usage never clip off short
+// terminals.
 func (m *dashModel) renderMasterPane(width, height int) string {
+	return m.renderStatusPane(width, height, true, true)
+}
+
+// renderStatusPane draws the status stack. withStage includes the Stage bar and
+// withStats includes the Cost & Stats band; a wide hosted layout draws both
+// outside the column, so it passes false for each.
+func (m *dashModel) renderStatusPane(width, height int, withStats, withStage bool) string {
 	if height <= 0 {
 		return ""
 	}
-	stage := m.renderStageBlock(width)
+	stage := ""
+	if withStage {
+		stage = m.renderStageBlock(width)
+	}
 	if lines := lineCount(stage); lines > 0 {
 		if lines >= height {
 			return trimBlockLines(stage, height)
@@ -175,6 +227,15 @@ func (m *dashModel) renderMasterPane(width, height int) string {
 		plan = windowPlanLines(plan, planBudget)
 	}
 
+	// Cost & Stats has the lowest priority of the status sections, so it spends
+	// whatever the plan and lanes left behind. Its own renderer sheds the model,
+	// stage, and role tables in that order when the budget is tight.
+	stats := ""
+	if withStats && !m.usagePane {
+		stats = m.renderStats(width, remaining)
+		remaining -= lineCount(stats)
+	}
+
 	var sections []string
 	if stage != "" {
 		sections = append(sections, stage)
@@ -190,6 +251,9 @@ func (m *dashModel) renderMasterPane(width, height int) string {
 	}
 	if issues != "" {
 		sections = append(sections, issues)
+	}
+	if stats != "" {
+		sections = append(sections, stats)
 	}
 
 	gaps := len(sections)
@@ -314,6 +378,11 @@ func (m *dashModel) renderCompact(width int) string {
 	if issues := m.reviewIssuesWithin(width, layout.issueBudget); issues != "" {
 		blocks = append(blocks, issues)
 	}
+	if layout.showStats {
+		if stats := m.renderCompactStats(width); stats != "" {
+			blocks = append(blocks, stats)
+		}
+	}
 	if drawer := m.renderCompactDrawer(width, layout.drawerRows); drawer != "" {
 		blocks = append(blocks, drawer)
 	}
@@ -409,6 +478,7 @@ func (m *dashModel) compactDrawerBudget() int {
 type compactLayout struct {
 	showPlan    bool
 	showLanes   bool
+	showStats   bool
 	agentLimit  int
 	issueBudget int
 	drawerRows  int
@@ -422,6 +492,7 @@ func (m *dashModel) compactLayout(width int) compactLayout {
 	if m.height <= 0 {
 		layout.showPlan = m.renderCompactPlan(width) != ""
 		layout.showLanes = m.renderLanes(width) != ""
+		layout.showStats = m.renderCompactStats(width) != ""
 		layout.issueBudget = reviewIssueRowCap
 		return layout
 	}
@@ -452,6 +523,12 @@ func (m *dashModel) compactLayout(width int) compactLayout {
 	layout.agentLimit = max(remaining-2, stripFloor)
 	if agents := m.renderCompactComponents(width, layout.agentLimit); agents != "" {
 		remaining -= lineCount(agents)
+	}
+	// The one-line stats band outranks the drawer, but leaves the Event Log and
+	// inspector a pair of rows.
+	if remaining >= 3 && m.renderCompactStats(width) != "" {
+		layout.showStats = true
+		remaining--
 	}
 	layout.drawerRows = min(m.compactDrawerBudget(), remaining)
 	return layout
@@ -580,6 +657,206 @@ func (m *dashModel) renderUsage(width int) string {
 		}
 	}
 	return strings.TrimRight(b.String(), "\n")
+}
+
+// renderStats draws the Cost & Stats band: run totals, the token split, and up
+// to three tables. It spends the row budget in priority order, always keeping
+// the totals and token split, then By Role, By Stage, and By Model. A section
+// that does not fit whole is dropped instead of clipped, so the band never
+// hides a total behind a partial table.
+func (m *dashModel) renderStats(width, rows int) string {
+	if rows <= 0 || !m.hasStats() {
+		return ""
+	}
+	usage := m.runView.Usage
+	header := activityDivider("COST & STATS", "", width)
+	totals := planLine(
+		valueStyle.Render(m.statsCost(usage)),
+		subtleStyle.Render(m.statsDuration(usage)),
+		width,
+	)
+	tokens := subtleStyle.Render(fit(statsTokenLine(usage), width))
+
+	required := []string{header, totals, tokens}
+	if len(required) > rows {
+		required = []string{totals, tokens}
+	}
+	if len(required) > rows {
+		required = []string{totals}
+	}
+	if len(required) > rows {
+		return ""
+	}
+
+	lines := append([]string{}, required...)
+	for _, table := range m.statsTables(width) {
+		if len(lines)+len(table) > rows {
+			break
+		}
+		lines = append(lines, table...)
+	}
+	return strings.Join(lines, "\n")
+}
+
+// hasStats reports whether the run view has usage worth drawing.
+func (m *dashModel) hasStats() bool {
+	return m.runView != nil && !m.runView.Usage.Empty()
+}
+
+// statsCost renders a run's total spend, or a dash when no harness priced it.
+func (m *dashModel) statsCost(usage orchestrate.Usage) string {
+	if !usage.HasCost {
+		return "$—"
+	}
+	return formatPlanCost(usage.CostUSD)
+}
+
+// statsDuration renders a run's active duration, falling back to the live
+// wall-clock window before the run view has recorded time.
+func (m *dashModel) statsDuration(usage orchestrate.Usage) string {
+	duration := time.Duration(usage.DurationMS) * time.Millisecond
+	if duration <= 0 && !m.started.IsZero() {
+		duration = max(m.now().Sub(m.started), 0)
+	}
+	return formatPlanDuration(duration)
+}
+
+// statsTokenLine names the token kinds and the cache hit rate on one line.
+func statsTokenLine(usage orchestrate.Usage) string {
+	hit := ""
+	if rate, ok := usage.CacheHitRate(); ok {
+		hit = fmt.Sprintf(" (%.0f%%)", rate*100)
+	}
+	return fmt.Sprintf("new %s · cached %s%s · out %s",
+		formatTokens(usage.FreshInput()), formatTokens(usage.CacheReadTokens), hit,
+		formatTokens(usage.OutputTokens))
+}
+
+// statsTables builds the optional breakdown tables in shedding order: By Role,
+// then By Stage, then By Model.
+func (m *dashModel) statsTables(width int) [][]string {
+	tables := make([][]string, 0, 3)
+	if roles := m.statsRoleTable(width); len(roles) > 0 {
+		tables = append(tables, roles)
+	}
+	if stage := m.statsStageTable(width); len(stage) > 0 {
+		tables = append(tables, stage)
+	}
+	if models := m.statsModelTable(width); len(models) > 0 {
+		tables = append(tables, models)
+	}
+	return tables
+}
+
+// statsRoleTable lists each role's active time, spend, and cost share.
+func (m *dashModel) statsRoleTable(width int) []string {
+	usage := m.runView.Usage
+	shares := usage.RoleShares()
+	if len(shares) == 0 {
+		return nil
+	}
+	names := make([]string, 0, len(shares))
+	for name := range shares {
+		names = append(names, name)
+	}
+	sort.Slice(names, func(i, j int) bool {
+		if a, b := statsRoleRank(names[i]), statsRoleRank(names[j]); a != b {
+			return a < b
+		}
+		return names[i] < names[j]
+	})
+	lines := []string{subtleStyle.Render(fit("By Role", width))}
+	for _, name := range names {
+		role := usage.Roles[name]
+		duration := formatPlanDuration(time.Duration(role.DurationMS) * time.Millisecond)
+		cost := "$—"
+		share := "—"
+		if role.HasCost {
+			cost = formatPlanCost(role.CostUSD)
+			share = fmt.Sprintf("%.0f%%", shares[name].Cost*100)
+		}
+		right := subtleStyle.Render(duration + "  " + cost + "  " + share)
+		lines = append(lines, planLine("  "+valueStyle.Render(name), right, width))
+	}
+	return lines
+}
+
+// statsRoleRank orders the By Role table: the worker first, then reviewers,
+// then any other role alphabetically.
+func statsRoleRank(name string) int {
+	switch {
+	case name == "worker":
+		return 0
+	case strings.HasPrefix(name, "reviewer"):
+		return 1
+	default:
+		return 2
+	}
+}
+
+// statsStageTable lists where the run's active time went, using the same time
+// ledger as summary.md.
+func (m *dashModel) statsStageTable(width int) []string {
+	usage := m.runView.Usage
+	if !usage.HasLedger() {
+		return nil
+	}
+	var commands []orchestrate.CommandStat
+	var checks []orchestrate.CheckTally
+	if m.runView.Run != nil {
+		commands = m.runView.Run.Commands
+		checks = m.runView.Run.GateChecks
+	}
+	ledger := orchestrate.BuildTimeLedger(usage, commands, checks)
+	if len(ledger.Buckets) == 0 {
+		return nil
+	}
+	lines := []string{subtleStyle.Render(fit("By Stage", width))}
+	for _, bucket := range ledger.Buckets {
+		right := subtleStyle.Render(
+			formatPlanDuration(time.Duration(bucket.DurationMS)*time.Millisecond) +
+				fmt.Sprintf("  %.0f%%  ", bucket.Share*100) +
+				timeShareBar(bucket.Share),
+		)
+		lines = append(lines, planLine("  "+valueStyle.Render(bucket.Label), right, width))
+	}
+	return lines
+}
+
+// statsModelTable lists each model's tokens and spend, highest spend first.
+func (m *dashModel) statsModelTable(width int) []string {
+	models := m.runView.Usage.ModelsByCost()
+	if len(models) == 0 {
+		return nil
+	}
+	lines := []string{subtleStyle.Render(fit("By Model", width))}
+	for _, model := range models {
+		cost := "$—"
+		if model.Usage.HasCost {
+			cost = formatPlanCost(model.Usage.CostUSD)
+		}
+		right := subtleStyle.Render(formatTokens(model.Usage.TotalTokens()) + "  " + cost)
+		name := parseModelID(model.Model).plain()
+		lines = append(lines, planLine("  "+valueStyle.Render(name), right, width))
+	}
+	return lines
+}
+
+// renderCompactStats draws the compact frame's one-line Cost & Stats summary.
+func (m *dashModel) renderCompactStats(width int) string {
+	if !m.hasStats() {
+		return ""
+	}
+	usage := m.runView.Usage
+	parts := []string{m.statsCost(usage), m.statsDuration(usage)}
+	if usage.InputTokens > 0 {
+		cached := formatTokens(usage.CacheReadTokens) + " cached"
+		if rate, ok := usage.CacheHitRate(); ok {
+			cached += fmt.Sprintf(" (%.0f%%)", rate*100)
+		}
+		parts = append(parts, cached)
+	}
+	return subtleStyle.Render(fit(strings.Join(parts, " · "), width))
 }
 
 // timeBarCells is how many cells the Usage view's time bar spans.

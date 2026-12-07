@@ -214,7 +214,7 @@ and `l` log toggle across hosted, compact, and headless modes)
 Risk: medium (interactive keybinding and viewport layout behavior across multiple terminal widths, partially verified by
 model-frame tests)
 
-- [ ] Promote multi-level Cost & Stats (`renderStats`: totals, token split, by role, by stage/time ledger, by model with
+- [x] Promote multi-level Cost & Stats (`renderStats`: totals, token split, by role, by stage/time ledger, by model with
       progressive height shedding) onto the primary view, remove the 96-column cap in `renderHosted`, and add responsive
       wide (`>= 120` two-column), medium (`80..119` full-width single-column), and compact (`< 80`) layouts with
       multi-viewport tests.

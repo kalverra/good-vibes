@@ -10064,3 +10064,227 @@ func TestDashboardFramesShowStageBarAndFoldedPlan(t *testing.T) {
 	}
 	assert.LessOrEqual(t, len(compactLines), 18, "the compact frame keeps its height budget")
 }
+
+// statsTestModel builds a hosted run at the given size with a full usage
+// breakdown, so the Cost & Stats band has totals, roles, a time ledger, and
+// models to draw.
+func statsTestModel(width, height int) *dashModel {
+	model := hostedTestModel(width, height)
+	model.runView.Usage = usageWithLedger()
+	return model
+}
+
+func TestDashboardStatsTotalsRolesStageAndModels(t *testing.T) {
+	t.Parallel()
+	model := statsTestModel(140, 40)
+
+	stats := plain(model.renderStats(60, 40))
+	assert.Contains(t, stats, "COST & STATS")
+	assert.Contains(t, stats, "$0.42")
+	assert.Contains(t, stats, "16m0s", "the totals carry the run's active duration")
+	assert.Contains(t, stats, "new 55k · cached 940k (94%) · out 12k")
+
+	assert.Contains(t, stats, "By Role")
+	role := dashboardLine(stats, "worker")
+	require.NotEmpty(t, role)
+	assert.Contains(t, role, "10m0s")
+	assert.Contains(t, role, "$0.30")
+	assert.Contains(t, role, "71%", "the worker's share of spend")
+	reviewer := dashboardLine(stats, "reviewer-1")
+	require.NotEmpty(t, reviewer)
+	assert.Contains(t, reviewer, "29%")
+	assert.Less(t, strings.Index(stats, "worker"), strings.Index(stats, "reviewer-1"),
+		"the worker leads the By Role table")
+
+	assert.Contains(t, stats, "By Stage")
+	assert.Contains(t, stats, "Worker model")
+	assert.Contains(t, stats, "6m0s")
+	assert.Contains(t, stats, "38%")
+	assert.Contains(t, stats, "Gate checks")
+	assert.Contains(t, stats, "Review")
+
+	assert.Contains(t, stats, "By Model")
+	assert.Less(t, strings.Index(stats, "claude-opus-4"), strings.Index(stats, "claude-sonnet-4-5"),
+		"models stay in spend order")
+	opus := dashboardLine(stats, "claude-opus-4")
+	require.NotEmpty(t, opus)
+	assert.Contains(t, opus, "910k")
+	assert.Contains(t, opus, "$0.30")
+
+	for line := range strings.SplitSeq(stats, "\n") {
+		assert.LessOrEqual(t, ansi.StringWidth(line), 60, "stats fit their column")
+	}
+}
+
+func TestDashboardStatsShedsTablesUnderTightBudgets(t *testing.T) {
+	t.Parallel()
+	model := statsTestModel(140, 40)
+
+	assert.Empty(t, model.renderStats(60, 0), "no budget draws nothing")
+	assert.NotContains(t, plain(model.renderStats(60, 2)), "COST & STATS",
+		"a tiny budget spends its rows on the totals instead of the header")
+	assert.Contains(t, plain(model.renderStats(60, 2)), "$0.42")
+
+	roles := plain(model.renderStats(60, 6))
+	assert.Contains(t, roles, "By Role")
+	assert.Contains(t, roles, "reviewer-1")
+	assert.NotContains(t, roles, "By Stage", "the stage table waits for more room")
+
+	padded := plain(model.renderStats(60, 9))
+	assert.NotContains(t, padded, "By Model", "the model table sheds before the stage table")
+
+	stage := plain(model.renderStats(60, 13))
+	assert.Contains(t, stage, "By Stage")
+	assert.NotContains(t, stage, "By Model")
+
+	full := plain(model.renderStats(60, 16))
+	assert.Contains(t, full, "By Stage")
+	assert.Contains(t, full, "By Model")
+}
+
+func TestDashboardStatsHideWithoutUsage(t *testing.T) {
+	t.Parallel()
+	model := hostedTestModel(140, 40)
+	assert.Empty(t, model.renderStats(60, 20), "a run with no usage has no stats band")
+	assert.Empty(t, model.renderCompactStats(72))
+
+	model.runView = nil
+	assert.Empty(t, model.renderStats(60, 20))
+}
+
+func TestDashboardStatsModelNamesDropProviderPaths(t *testing.T) {
+	t.Parallel()
+	model := hostedTestModel(140, 40)
+	model.runView.Usage = orchestrate.Usage{
+		InputTokens: 10_000,
+		CostUSD:     0.10,
+		HasCost:     true,
+		Models: map[string]orchestrate.Usage{
+			"fireworks-ai/accounts/fireworks/models/glm-5p3": {
+				InputTokens: 10_000, CostUSD: 0.10, HasCost: true,
+			},
+		},
+	}
+
+	stats := plain(model.renderStats(60, 20))
+	assert.Contains(t, stats, "fireworks-ai/glm-5p3", "the provider and model stay, the router path noise goes")
+	assert.NotContains(t, stats, "accounts/fireworks/models")
+}
+
+func TestDashboardResponsiveHostedLayouts(t *testing.T) {
+	t.Parallel()
+
+	t.Run("wide splits status and stats", func(t *testing.T) {
+		t.Parallel()
+		model := statsTestModel(140, 40)
+		view := plain(model.render())
+
+		statsLine := dashboardLine(view, "COST & STATS")
+		require.NotEmpty(t, statsLine)
+		assert.Equal(
+			t,
+			140,
+			ansi.StringWidth(statsLine),
+			"the wide layout fills the terminal past the old 96-column cap",
+		)
+		assert.Greater(t, strings.Index(statsLine, "COST & STATS"), 60, "stats take the right column")
+		assert.Contains(t, statsLine, "│", "a rule separates status from stats")
+
+		stageLine := dashboardLine(view, "Phase 1/2")
+		require.NotEmpty(t, stageLine)
+		assert.Equal(t, 140, ansi.StringWidth(stageLine), "the Stage bar spans the whole frame")
+		assert.Contains(t, stageLine, "Approve", "the full-width Stage bar keeps the whole pipeline")
+
+		components := dashboardLine(view, "COMPONENTS")
+		require.NotEmpty(t, components)
+		assert.Contains(t, components, "│", "status keeps the left column")
+
+		assert.Contains(t, view, "Phase 1: Storage")
+		assert.Contains(t, view, "By Role")
+		assert.Contains(t, view, "By Stage")
+		assert.Contains(t, view, "By Model")
+		assert.NotContains(t, view, "Live Inspector")
+
+		lines := strings.Split(view, "\n")
+		assert.LessOrEqual(t, len(lines), 40)
+		for _, line := range lines {
+			assert.LessOrEqual(t, ansi.StringWidth(line), 140)
+		}
+	})
+
+	t.Run("medium stacks full-width single column", func(t *testing.T) {
+		t.Parallel()
+		model := statsTestModel(100, 36)
+		view := plain(model.render())
+
+		statsLine := dashboardLine(view, "COST & STATS")
+		require.NotEmpty(t, statsLine)
+		assert.Equal(t, 100, ansi.StringWidth(statsLine), "the medium layout uses all 100 columns")
+		assert.Equal(t, 0, strings.Index(statsLine, "──"), "stats sit in the single column, not a right pane")
+		assert.NotContains(t, statsLine, "│", "no column divider in the medium layout")
+
+		assert.Contains(t, view, "Phase 1: Storage")
+		assert.Contains(t, view, "By Role")
+		assert.Contains(t, view, "By Model")
+		assert.NotContains(t, view, "Live Inspector")
+
+		lines := strings.Split(view, "\n")
+		assert.LessOrEqual(t, len(lines), 36)
+		for _, line := range lines {
+			assert.LessOrEqual(t, ansi.StringWidth(line), 100)
+		}
+	})
+
+	t.Run("compact keeps a one-line summary", func(t *testing.T) {
+		t.Parallel()
+		model := statsTestModel(72, 18)
+		require.True(t, model.compactViewport())
+		view := plain(model.render())
+
+		statsLine := dashboardLine(view, "cached")
+		require.NotEmpty(t, statsLine)
+		assert.Contains(t, statsLine, "$0.42")
+		assert.Contains(t, statsLine, "16m0s")
+		assert.Contains(t, statsLine, "940k cached (94%)")
+		assert.NotContains(t, view, "By Role", "the compact frame keeps only the summary")
+
+		lines := strings.Split(view, "\n")
+		assert.LessOrEqual(t, len(lines), 18)
+		for _, line := range lines {
+			assert.LessOrEqual(t, ansi.StringWidth(line), 72)
+		}
+	})
+
+	t.Run("breakpoints switch at 120 columns", func(t *testing.T) {
+		t.Parallel()
+		wide := statsTestModel(120, 36)
+		wideLine := dashboardLine(plain(wide.render()), "COST & STATS")
+		require.NotEmpty(t, wideLine)
+		assert.Greater(t, strings.Index(wideLine, "COST & STATS"), 60, "120 columns splits into two columns")
+
+		medium := statsTestModel(119, 36)
+		mediumLine := dashboardLine(plain(medium.render()), "COST & STATS")
+		require.NotEmpty(t, mediumLine)
+		assert.Equal(t, 0, strings.Index(mediumLine, "──"), "119 columns stacks one full-width column")
+	})
+}
+
+func TestDashboardOverviewStatsBand(t *testing.T) {
+	t.Parallel()
+	model := statsTestModel(120, 36)
+	model.opts.HostedAgents = false
+
+	view := plain(model.render())
+	statsLine := dashboardLine(view, "COST & STATS")
+	require.NotEmpty(t, statsLine)
+	assert.Contains(t, statsLine, "│", "headless Overview draws stats in the left pane beside the inspector")
+	assert.NotContains(t, statsLine, "Live Inspector")
+	assert.Contains(t, view, "Live Inspector", "the inspector keeps its full-height right pane")
+	assert.Contains(t, view, "By Role")
+
+	lines := strings.Split(view, "\n")
+	assert.LessOrEqual(t, len(lines), 36)
+	for _, line := range lines {
+		assert.LessOrEqual(t, ansi.StringWidth(line), 120)
+	}
+}
