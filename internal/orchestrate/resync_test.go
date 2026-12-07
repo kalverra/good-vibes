@@ -2,6 +2,7 @@ package orchestrate_test
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -76,6 +77,45 @@ func TestResyncSyncsFinishedRunOntoMovedBase(t *testing.T) {
 	require.NotEmpty(t, next.Gate.Checks)
 	assert.Equal(t, orchestrate.CheckPassed, next.Gate.Checks[0].State)
 	assert.Equal(t, "verify-resync-a1.log", next.Gate.Checks[0].Log)
+}
+
+func TestResyncVerifyRunsFreshForOptedInChecks(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProjectWithDesign(t, runOnePhaseDesign)
+	cfg.Implement.Commit = config.CommitCheckpoint
+	cfg.Implement.Final.Verify = gateConfig("true")
+	run, out, err := startRun(t, dir, cfg, &fakeHarness{}, false)
+	require.NoError(t, err, out)
+
+	// The plain command fails, so only the fresh command can pass. Without the
+	// fresh set, the resync would run `false` and stop.
+	run = setSavedFinalVerify(t, dir, run, config.VerifyConfig{
+		MaxFails: 5,
+		Checks: []config.CheckConfig{{
+			Name:  "check-1",
+			Run:   "false",
+			Fresh: "true",
+		}},
+	})
+	commitFile(t, dir, "base-only.txt", "base\n", "advance base")
+
+	next, synced, err := orchestrate.Resync(context.Background(), orchestrate.ResyncOptions{
+		ProjectDir: dir,
+		Config:     cfg,
+		Run:        run,
+		Harness:    resyncHarness(&fakeHarness{}),
+		Now:        func() time.Time { return fixedNow },
+	})
+	require.NoError(t, err)
+	require.True(t, synced)
+	require.Equal(t, orchestrate.Done, next.Status)
+	require.NotNil(t, next.Gate)
+	require.NotEmpty(t, next.Gate.Checks)
+	assert.Equal(t, orchestrate.CheckPassed, next.Gate.Checks[0].State)
+	logPath := filepath.Join(dir, ".good-vibes", "runs", next.ID, "verify-resync-a1.log")
+	log, err := os.ReadFile(logPath) //nolint:gosec // path is a test fixture
+	require.NoError(t, err)
+	assert.Contains(t, string(log), "check-1 (passed, fresh")
 }
 
 func TestResyncSkipsWhenBaseDidNotMove(t *testing.T) {

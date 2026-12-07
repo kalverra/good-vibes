@@ -110,14 +110,19 @@ the profile it saved.
 
 ### Worker sessions and prompt context
 
-A worker conversation lives for one task, and its fix rounds continue it; the next task starts fresh. The first turn
-carries the design without its TODO, the proposal only when there is no design, earlier handoffs' forward-looking
-sections, the phase's earlier notes, and the working set; later turns point at `design.md` because the live conversation
-holds them. The prompt order is stable-first: worker rules, note guidance, and project checks come before the change
-slug, then the per-task TODO, working set, feedback, and current task. Final reviewers always get the proposal.
+A worker conversation lives for one task, and its fix rounds continue it. The next task starts fresh, so earlier tool
+output does not pile up. The first turn of a session carries the design without its TODO, the proposal only when there
+is no design, the forward-looking sections of earlier handoffs, the earlier notes in the phase, and the working set.
+Later turns omit the documents and point at `design.md`; the live conversation holds them. Final reviewers always get
+the proposal.
 
-A worker that does a configured check's job by hand gets a `## Checks you ran by hand` section next turn with the cost
-and the `good-vibes verify` form to use; the lane saves it as `hand_runs` and clears it when the prompt is written.
+The prompt order is stable-first: worker rules, note guidance, and project checks come before the change slug, then the
+per-task TODO, working set, the `## Checks you ran by hand` section, feedback, and current task. Tasks in one change
+share a byte prefix.
+
+A worker that does a configured check's job by hand gets a `## Checks you ran by hand` section after the working set and
+before the feedback, with the cost and the `good-vibes verify` form to use. The lane saves it as `hand_runs` and clears
+it when the prompt is written.
 
 ## Reviewer prompts
 

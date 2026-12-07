@@ -2,17 +2,20 @@ package orchestrate
 
 import (
 	"context"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/gate"
+	"github.com/kalverra/good-vibes/internal/gitx"
 )
 
 // finalChecksRepo creates a git worktree with one committed Go file.
@@ -43,6 +46,63 @@ func freshPassed(name string) gate.Result {
 		Status: gate.Passed,
 		Mode:   gate.ModeFresh,
 	}}}
+}
+
+// TestFinalVerifyRunsFreshOnceThenReusesAndResumeStartsFresh drives the wiring
+// finalGate uses: attempt 1 runs fresh, attempt 2 reuses that pass, and a new
+// runner with an empty process cache runs fresh again.
+func TestFinalVerifyRunsFreshOnceThenReusesAndResumeStartsFresh(t *testing.T) {
+	t.Parallel()
+	dir := finalChecksRepo(t)
+	counter := filepath.Join(t.TempDir(), "count")
+	commands := config.VerifyConfig{MaxFails: 5, Checks: []config.CheckConfig{{
+		Name:  "race",
+		Run:   "printf run >> '" + counter + "'",
+		Fresh: "printf fresh >> '" + counter + "'",
+	}}}
+
+	runs := NewStore(t.TempDir())
+	run, err := runs.New("rate-limit-api", "careful", time.Now())
+	require.NoError(t, err)
+	opts := Options{
+		Slug:       "rate-limit-api",
+		ProjectDir: dir,
+		Now:        time.Now,
+		Stdout:     io.Discard,
+		Stderr:     io.Discard,
+	}
+	r := &runner{opts: opts, run: run, runs: runs}
+	r.display = newDisplay(opts)
+	r.seq = newRunLane(r, &gitx.Worktree{Dir: dir}, nil)
+	state := &GateState{Budgets: newBudgets()}
+
+	first := r.finalVerify(t.Context(), r.seq, commands, state)
+	require.True(t, first.Passed(), first.Log())
+	assert.Equal(t, gate.ModeFresh, first.Checks[0].Mode)
+	assert.Equal(t, "fresh", readCounter(t, counter))
+
+	state.Attempt = 1
+	second := r.finalVerify(t.Context(), r.seq, commands, state)
+	require.True(t, second.Passed(), second.Log())
+	require.NotNil(t, second.Checks[0].Reused, "attempt 2 reuses the fresh pass")
+	assert.Equal(t, "fresh", readCounter(t, counter), "the plain command did not run")
+
+	resumed := &runner{opts: opts, run: run, runs: runs}
+	resumed.display = newDisplay(opts)
+	resumed.seq = newRunLane(resumed, &gitx.Worktree{Dir: dir}, nil)
+	resumedState := &GateState{Budgets: newBudgets()}
+	again := resumed.finalVerify(t.Context(), resumed.seq, commands, resumedState)
+	require.True(t, again.Passed(), again.Log())
+	assert.Equal(t, gate.ModeFresh, again.Checks[0].Mode, "a new runner proves the check fresh again")
+	assert.Equal(t, "freshfresh", readCounter(t, counter))
+}
+
+// readCounter returns the counter file the fake checks append to.
+func readCounter(t *testing.T, path string) string {
+	t.Helper()
+	content, err := os.ReadFile(path) //nolint:gosec // path is a test fixture
+	require.NoError(t, err)
+	return string(content)
 }
 
 func TestFinalChecksPlanRunsFreshFirstThenTrusts(t *testing.T) {

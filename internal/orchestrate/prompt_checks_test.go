@@ -472,6 +472,14 @@ func TestWriteHandRunsNamesCostAndBinaryForm(t *testing.T) {
 			Count:      1,
 			DurationMS: 5000,
 		},
+		{
+			Command:    "go test -race ./...",
+			Check:      "race",
+			Final:      true,
+			Count:      1,
+			DurationMS: 95000,
+			Exact:      true,
+		},
 	}
 	var b strings.Builder
 	writeHandRuns(&b, runs)
@@ -485,6 +493,12 @@ func TestWriteHandRunsNamesCostAndBinaryForm(t *testing.T) {
 	assert.Contains(t, section, "Leave out `-count=1`: the run environment keeps the cache honest.")
 	assert.Contains(t, section, "- `go test -short ./...` ran 1 time, 5s.")
 	assert.Contains(t, section, "A pass it records is reused by the gate.")
+	assert.Contains(t, section,
+		"- `go test -race ./...` ran 1 time, 1m35s. It does the job of `race`, "+
+			"which the final gate runs on the whole change. Run a package-scoped form through "+
+			"`good-vibes verify --exec` so it shares the gate's environment and cache.")
+	assert.NotContains(t, section, "good-vibes verify --exec -- go test -race ./...",
+		"an exact full run is not echoed as its own narrow form")
 }
 
 func TestWriteHandRunsEmpty(t *testing.T) {
@@ -511,4 +525,33 @@ func TestRenderGateFixCarriesHandRuns(t *testing.T) {
 		HandRuns: []HandRun{{Command: "go test -short ./...", Check: "test", Count: 1, DurationMS: 5000}},
 	})
 	assert.Equal(t, 1, strings.Count(prompt, "## Checks you ran by hand"))
+}
+
+func TestRenderWorkerPutsHandRunsAfterTheWorkingSet(t *testing.T) {
+	t.Parallel()
+	prompt := renderWorker(workerPrompt{
+		Slug:       "rate-limit-api",
+		WorkingSet: "## Working set\n\n- internal/gate/gate.go\n",
+		Feedback:   "the gate failed",
+		HandRuns:   []HandRun{{Command: "go test -short ./...", Check: "test", Count: 1, DurationMS: 5000}},
+	})
+	workingSet := strings.Index(prompt, "## Working set")
+	handRuns := strings.Index(prompt, "## Checks you ran by hand")
+	feedback := strings.Index(prompt, "Feedback from the last attempt")
+	require.NotEqual(t, -1, workingSet)
+	require.NotEqual(t, -1, handRuns)
+	require.NotEqual(t, -1, feedback)
+	assert.Less(t, workingSet, handRuns, "the nudge follows the working set")
+	assert.Less(t, handRuns, feedback, "the nudge stays beside the feedback")
+}
+
+func TestRenderPhaseFixCarriesHandRuns(t *testing.T) {
+	t.Parallel()
+	prompt := renderPhaseFix(phaseFixPrompt{
+		Slug:     "rate-limit-api",
+		Phase:    change.Phase{Number: 1, Name: "Phase 1: Storage"},
+		HandRuns: []HandRun{{Command: "go test -short ./...", Check: "test", Count: 1, DurationMS: 5000}},
+	})
+	assert.Equal(t, 1, strings.Count(prompt, "## Checks you ran by hand"))
+	assert.Contains(t, prompt, "A pass it records is reused by the gate.")
 }

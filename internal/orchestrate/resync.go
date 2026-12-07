@@ -280,10 +280,12 @@ func (r *runner) ensureSyncLineup() error {
 	return l.useFinalRoles(roles)
 }
 
-// resyncVerify runs the final verify once against the synced tree. It skips
-// the final review because the reviewers already approved the work, and the
-// resync only moves it onto a new base. A failure stops the run with the synced
-// branch in place, so a person can fix the tree and resume.
+// resyncVerify runs the final verify once against the synced tree. It passes a
+// fresh set naming every opted-in check, so a check that forgot its own cache
+// runs its fresh command against the new base. It skips the final review
+// because the reviewers already approved the work, and the resync only moves it
+// onto a new base. A failure stops the run with the synced branch in place, so a
+// person can fix the tree and resume.
 func (r *runner) resyncVerify(ctx context.Context) error {
 	commands := r.policy.FinalVerify
 	if commands.Empty() {
@@ -306,7 +308,7 @@ func (r *runner) resyncVerify(ctx context.Context) error {
 		&r.run.Gate.Checks,
 		r.finalVerifyEnv(commands.Env),
 		nil,
-		nil,
+		freshRunAll(commands.Checks),
 	)
 	l.observe(EventVerifyDone, func(event *Event) {
 		event.Verify = l.cur().Verify

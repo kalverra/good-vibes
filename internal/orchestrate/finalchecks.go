@@ -113,6 +113,18 @@ func anyFresh(checks []config.CheckConfig) bool {
 	return false
 }
 
+// freshRunAll names every opted-in check, so a gate that cannot trust its
+// process cache runs each one's fresh command.
+func freshRunAll(checks []config.CheckConfig) map[string]bool {
+	fresh := map[string]bool{}
+	for _, check := range checks {
+		if check.Fresh != "" {
+			fresh[check.Name] = true
+		}
+	}
+	return fresh
+}
+
 // freshPathDigest hashes the inputs a tool's cache cannot see. No patterns
 // means the mark never moves, so only the first attempt in a process runs
 // fresh.

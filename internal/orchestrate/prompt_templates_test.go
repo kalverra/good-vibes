@@ -807,6 +807,38 @@ func TestDefaultIntegrationTemplate(t *testing.T) {
 			"with `good-vibes verify <name>` until it passes.")
 }
 
+func TestDefaultIntegrationTemplateCarriesHandRuns(t *testing.T) {
+	t.Parallel()
+	tmpl, _, err := loadPromptTemplate(integrationTemplate, "", t.TempDir())
+	require.NoError(t, err)
+	prompt, err := renderPrompt(tmpl, integrationPrompt{
+		Slug:       "rate-limit-api",
+		Group:      change.Group{Name: "surfaces", Phases: []change.Phase{{Number: 2, Name: "Storage"}}},
+		Phase:      change.Phase{Number: 2, Name: "Storage"},
+		DesignPath: "/tmp/design.md",
+		HandRuns:   []HandRun{{Command: "go test -short ./...", Check: "test", Count: 1, DurationMS: 5000}},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, 1, strings.Count(prompt, "## Checks you ran by hand"))
+	assert.Contains(t, prompt, "A pass it records is reused by the gate.")
+}
+
+func TestDefaultFinalWorkerTemplateCarriesHandRuns(t *testing.T) {
+	t.Parallel()
+	tmpl, _, err := loadPromptTemplate(finalWorkerTemplate, "", t.TempDir())
+	require.NoError(t, err)
+	prompt, err := renderPrompt(tmpl, finalWorkerPrompt{
+		Slug:       "rate-limit-api",
+		DesignPath: "/tmp/design.md",
+		HandRuns: []HandRun{{
+			Command: "go test -race ./internal/orchestrate/", Check: "race", Final: true, Count: 1, DurationMS: 61000,
+		}},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, 1, strings.Count(prompt, "## Checks you ran by hand"))
+	assert.Contains(t, prompt, "Run a narrow form with `good-vibes verify --exec -- go test -race")
+}
+
 func TestDefaultIntegrationTemplateSyncBlock(t *testing.T) {
 	t.Parallel()
 	tmpl, _, err := loadPromptTemplate(integrationTemplate, "", t.TempDir())

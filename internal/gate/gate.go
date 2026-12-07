@@ -268,20 +268,25 @@ func runCheck(
 			// The key names the plain command, so a fresh pass answers the next
 			// attempt in either form.
 			key = resultKey(check.Name, check.Run, opts.KeyEnv, inputs)
-			if record, ok := store.Lookup(key); ok {
-				result := CheckResult{
-					Name:     check.Name,
-					Command:  check.Run,
-					Quick:    check.Quick,
-					Status:   Passed,
-					Output:   record.Output,
-					Duration: time.Duration(record.DurationMS) * time.Millisecond,
-					Changed:  copyPaths(record.Changed),
-					Reused:   &record,
+			// A fresh-run check skips lookup even when an earlier pass matches
+			// its inputs: fresh_paths may name an input outside the check's
+			// paths, and this attempt must prove the check fresh.
+			if mode != ModeFresh {
+				if record, ok := store.Lookup(key); ok {
+					result := CheckResult{
+						Name:     check.Name,
+						Command:  check.Run,
+						Quick:    check.Quick,
+						Status:   Passed,
+						Output:   record.Output,
+						Duration: time.Duration(record.DurationMS) * time.Millisecond,
+						Changed:  copyPaths(record.Changed),
+						Reused:   &record,
+					}
+					results[index] = result
+					reportProgress(progress, index, result)
+					return
 				}
-				results[index] = result
-				reportProgress(progress, index, result)
-				return
 			}
 		}
 	}

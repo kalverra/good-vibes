@@ -181,15 +181,15 @@ The stable part of the stack (standards plus root file) goes in the reviewer's s
   start on a fresh install.
 - **Harder:** Reviewer prompts grow by the standards, the root file, and every matching nested file. The 24 KiB inline
   cap and the 200-line warning bound the cost but do not remove it.
-- **Harder:** A run now reads `REVIEW.md` through git, so a missing base commit or a git error stops prompt loading, as
-  a missing context file did.
+- **Harder:** A run now reads `REVIEW.md` through git, so a missing base commit or a git error stops prompt loading, as a
+  missing context file did.
 - **Revisit:** This repo's user config still names the coding-standards skill file, which replaces the built-in
   standards. This repo keeps the older text until someone switches to `@default`, and the two copies can drift.
 
 ## Alternatives considered
 
-- **A separate `review_context_add` key.** Two keys for one list are harder to read, and the order between them becomes
-  a second rule. `@inherit` keeps one ordered list.
+- **A separate `review_context_add` key.** Two keys for one list are harder to read, and the order between them becomes a
+  second rule. `@inherit` keeps one ordered list.
 - **A per-layer `mode = "replace" | "extend"` table.** The merge works on flat keys, so this needs the same special case
   as `@inherit` with more syntax.
 - **Accumulating every config list across layers.** That would change every list for every user; only `review_context`
@@ -230,10 +230,10 @@ The stable part of the stack (standards plus root file) goes in the reviewer's s
 
 ## Follow-ups
 
-- **Decide this repo's standards source.** Switch the user config to `@default`, or reconcile the coding-standards skill
-  file with the embedded copy, so the two texts stop drifting.
-- **Add `--profile` to `standards`.** A named profile's stack should be inspectable without
-  `--set implement.profile=<name>`.
+- **Decide this repo's standards source.** Switch the user config to `@default`, or reconcile the coding-standards
+  skill file with the embedded copy, so the two texts stop drifting.
+- **Add `--profile` to `standards`.** A named profile's stack should be inspectable without `--set
+  implement.profile=<name>`.
 - **Route lens guidance through `review.ResolvePath`.** `lens.go` still carries its own `~/` expansion; one resolver
   would remove the last path-rule drift.
 - **Shorten the repo-file origin in reports.** `Source.Origin` carries the full base revision, while the `standards`
@@ -245,12 +245,6 @@ The stable part of the stack (standards plus root file) goes in the reviewer's s
 
 ## Docs checked
 
-- docs/concepts/configuration.md — still true: it states layer order and the "later layers win" rule. The diff adds
-  `@inherit` list splicing for `implement.review_context`, but `docs/reference/config.md` already owns that rule, and
-  the concept doc does not claim lists always replace. (docs:claude@claude-sonnet-5-5)
-- docs/concepts/living-docs.md — still true: its root-doc paragraph points to the front matter reference for the
-  meta-file list instead of naming files, so adding `REVIEW.md` to that list does not make it wrong. The scan now skips
-  `REVIEW.md` files under `docs/`, which no sentence in it contradicts. (docs:claude@claude-sonnet-5-5)
-- docs/guides/docs-site.md — still true: the fix only edits the `init` and `update` help text in `internal/cli/init.go`
-  to name `REVIEW.md`. The guide covers `--site` output, the Pages workflow, and the generator mapping, and none of that
-  changed. (docs:claude@claude-sonnet-5-5)
+- docs/concepts/configuration.md — still true: it states layer order and the "later layers win" rule. The diff adds `@inherit` list splicing for `implement.review_context`, but `docs/reference/config.md` already owns that rule, and the concept doc does not claim lists always replace. (docs:claude@claude-sonnet-5-5)
+- docs/concepts/living-docs.md — still true: its root-doc paragraph points to the front matter reference for the meta-file list instead of naming files, so adding `REVIEW.md` to that list does not make it wrong. The scan now skips `REVIEW.md` files under `docs/`, which no sentence in it contradicts. (docs:claude@claude-sonnet-5-5)
+- docs/guides/docs-site.md — still true: the fix only edits the `init` and `update` help text in `internal/cli/init.go` to name `REVIEW.md`. The guide covers `--site` output, the Pages workflow, and the generator mapping, and none of that changed. (docs:claude@claude-sonnet-5-5)

@@ -28,7 +28,7 @@ func (c *recorder) RecordCommands(commands []harness.CommandRun) {
 	if len(commands) == 0 {
 		return
 	}
-	checks := configuredChecks(c.r.opts.Config)
+	checks, _ := configuredChecks(c.r.opts.Config)
 	c.r.mu.Lock()
 	defer c.r.mu.Unlock()
 	c.r.run.Commands = mergeCommands(c.r.run.Commands, commands, checks)
@@ -103,15 +103,27 @@ func mergeCommands(
 	return stats
 }
 
-// configuredChecks lists every gate check a run may execute. A worker's raw
-// command matches a check when its normalized text equals the check's run; a
-// quick form never matches, because a narrow run is the legitimate use.
-func configuredChecks(cfg config.Config) []config.CheckConfig {
-	checks := make([]config.CheckConfig, 0,
-		len(cfg.Implement.Verify.Checks)+len(cfg.Implement.Final.Verify.Checks))
-	checks = append(checks, cfg.Implement.Verify.Checks...)
-	checks = append(checks, cfg.Implement.Final.Verify.Checks...)
-	return checks
+// configuredChecks lists every gate check a run may execute, in config order,
+// and marks the ones only final verify runs. A worker's raw command matches a
+// check when its normalized text equals the check's run; a quick form never
+// matches, because a narrow run is the legitimate use.
+func configuredChecks(cfg config.Config) ([]config.CheckConfig, map[string]bool) {
+	implement := cfg.Implement.Verify.Checks
+	final := cfg.Implement.Final.Verify.Checks
+	checks := make([]config.CheckConfig, 0, len(implement)+len(final))
+	checks = append(checks, implement...)
+	checks = append(checks, final...)
+	implemented := make(map[string]bool, len(implement))
+	for _, check := range implement {
+		implemented[check.Name] = true
+	}
+	finalOnly := make(map[string]bool, len(final))
+	for _, check := range final {
+		if !implemented[check.Name] {
+			finalOnly[check.Name] = true
+		}
+	}
+	return checks, finalOnly
 }
 
 // normalizeCommand makes two spellings of one command compare equal. A leading
@@ -197,11 +209,15 @@ const handRunFloor = 60 * time.Second
 // fields must equal a check family, which is the check's run up to the first
 // path field, and the run must last at least handRunFloor. The longest family
 // wins, and ties keep config order. extra lists the command's flag fields the
-// check's run does not have.
-func matchHandRun(command string, durationMS int64, checks []config.CheckConfig) (config.CheckConfig, []string, bool) {
+// check's run does not have, and exact says the command was the full run.
+func matchHandRun(
+	command string,
+	durationMS int64,
+	checks []config.CheckConfig,
+) (config.CheckConfig, []string, bool, bool) {
 	command = normalizeCommand(command)
 	if command == "" {
-		return config.CheckConfig{}, nil, false
+		return config.CheckConfig{}, nil, false, false
 	}
 	// An exact full run is the clearest duplicate and counts however short it
 	// was. Find it before the quick-form and family passes so a full run that
@@ -209,18 +225,18 @@ func matchHandRun(command string, durationMS int64, checks []config.CheckConfig)
 	for _, check := range checks {
 		run := normalizeCommand(check.Run)
 		if run != "" && command == run {
-			return check, nil, true
+			return check, nil, true, true
 		}
 	}
 	for _, check := range checks {
 		if quick := normalizeCommand(check.Quick); quick != "" && command == quick {
 			// The configured quick form is the narrow run the worker prompt
 			// asks for, even when it lasts past the floor.
-			return config.CheckConfig{}, nil, false
+			return config.CheckConfig{}, nil, false, false
 		}
 	}
 	if time.Duration(durationMS)*time.Millisecond < handRunFloor {
-		return config.CheckConfig{}, nil, false
+		return config.CheckConfig{}, nil, false, false
 	}
 	fields := strings.Fields(command)
 	var (
@@ -239,9 +255,9 @@ func matchHandRun(command string, durationMS int64, checks []config.CheckConfig)
 		bestSize = len(family)
 	}
 	if bestSize == 0 {
-		return config.CheckConfig{}, nil, false
+		return config.CheckConfig{}, nil, false, false
 	}
-	return best, extraFlags(fields, strings.Fields(normalizeCommand(best.Run))), true
+	return best, extraFlags(fields, strings.Fields(normalizeCommand(best.Run))), false, true
 }
 
 // checkFamily is a check's run split into fields up to the first path field.
@@ -296,7 +312,7 @@ func handRunsForTurn(commands []harness.CommandRun, cfg config.Config) []HandRun
 	if len(commands) == 0 {
 		return nil
 	}
-	checks, finalOnly := configuredCheckList(cfg)
+	checks, finalOnly := configuredChecks(cfg)
 	type group struct {
 		command    string
 		durationMS int64
@@ -321,7 +337,7 @@ func handRunsForTurn(commands []harness.CommandRun, cfg config.Config) []HandRun
 	var handRuns []HandRun
 	for _, command := range order {
 		group := groups[command]
-		check, extra, ok := matchHandRun(group.command, group.durationMS, checks)
+		check, extra, exact, ok := matchHandRun(group.command, group.durationMS, checks)
 		if !ok {
 			continue
 		}
@@ -332,28 +348,8 @@ func handRunsForTurn(commands []harness.CommandRun, cfg config.Config) []HandRun
 			Count:      group.count,
 			DurationMS: group.durationMS,
 			Extra:      extra,
+			Exact:      exact,
 		})
 	}
 	return handRuns
-}
-
-// configuredCheckList gathers every check a run may execute, in config order,
-// and marks the ones only final verify runs.
-func configuredCheckList(cfg config.Config) ([]config.CheckConfig, map[string]bool) {
-	implement := cfg.Implement.Verify.Checks
-	final := cfg.Implement.Final.Verify.Checks
-	checks := make([]config.CheckConfig, 0, len(implement)+len(final))
-	checks = append(checks, implement...)
-	checks = append(checks, final...)
-	implemented := make(map[string]bool, len(implement))
-	for _, check := range implement {
-		implemented[check.Name] = true
-	}
-	finalOnly := make(map[string]bool, len(final))
-	for _, check := range final {
-		if !implemented[check.Name] {
-			finalOnly[check.Name] = true
-		}
-	}
-	return checks, finalOnly
 }

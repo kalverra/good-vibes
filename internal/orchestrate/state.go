@@ -191,6 +191,10 @@ type HandRun struct {
 	// such as -count=1. The next prompt names them so the worker leaves them
 	// out.
 	Extra []string `json:"extra,omitempty"`
+	// Exact is true when the command was the check's full run, not a narrower
+	// family match. The next prompt then avoids echoing that full command as
+	// the narrow form.
+	Exact bool `json:"exact,omitempty"`
 }
 
 // CheckTally is one configured check's gate work over a whole run. Runs counts

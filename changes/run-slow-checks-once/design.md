@@ -291,3 +291,7 @@ transition, but real tool-cache behavior is only exercised by this repo's own ru
       `fresh` equal to their `run`, set `GOCACHE = "{run_cache}/go"` under `[implement.final.verify.env]`, and remove
       the `GOFLAGS = "-count=1"` pin and its comment, replacing it with one that explains the fresh-once rule and the
       run-scoped cache.
+
+## Reviews
+
+- [x] Final review: claude@claude-sonnet-5-5

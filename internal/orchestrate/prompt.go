@@ -68,7 +68,6 @@ func renderWorker(p workerPrompt) string {
 
 	writeTaskNotes(&b)
 	writeChecks(&b, p.Checks)
-	writeHandRuns(&b, p.HandRuns)
 
 	writeChangeHeader(&b, p.Slug, p.DesignPath)
 	writeSection(&b, "Proposal", p.Proposal)
@@ -81,6 +80,7 @@ func renderWorker(p workerPrompt) string {
 	}
 	writeEarlierTasks(&b, p.Earlier)
 	writeWorkingSet(&b, p.WorkingSet)
+	writeHandRuns(&b, p.HandRuns)
 	writeFeedback(&b, "Feedback from the last attempt", p.Feedback, p.GateFailed)
 	writeCurrentTask(&b, p.Global, p.Task.Text, p.NotePath)
 	return b.String()
@@ -360,9 +360,15 @@ func writeHandRuns(b *strings.Builder, runs []HandRun) {
 		fmt.Fprintf(b, "- `%s` ran %d %s, %s. It does the job of `%s`, ",
 			run.Command, run.Count, runCountWord(run.Count), duration, run.Check)
 		if run.Final {
-			fmt.Fprintf(b, "which the final gate runs on the whole change. "+
-				"Run a narrow form with `good-vibes verify --exec -- %s` so it shares the gate's environment and cache.",
-				handRunNarrow(run))
+			if run.Exact && len(run.Extra) == 0 {
+				b.WriteString("which the final gate runs on the whole change. " +
+					"Run a package-scoped form through `good-vibes verify --exec` " +
+					"so it shares the gate's environment and cache.")
+			} else {
+				fmt.Fprintf(b, "which the final gate runs on the whole change. "+
+					"Run a narrow form with `good-vibes verify --exec -- %s` so it shares the gate's environment and cache.",
+					handRunNarrow(run))
+			}
 		} else {
 			fmt.Fprintf(b, "which `good-vibes verify %s` runs on the whole change. "+
 				"A pass it records is reused by the gate.", run.Check)
@@ -635,7 +641,6 @@ func renderPhaseFix(p phaseFixPrompt) string {
 
 	writePhaseFixNote(&b)
 	writeChecks(&b, p.Checks)
-	writeHandRuns(&b, p.HandRuns)
 
 	writeChangeHeader(&b, p.Slug, p.DesignPath)
 	writeSection(&b, "Proposal", p.Proposal)
@@ -651,6 +656,7 @@ func renderPhaseFix(p phaseFixPrompt) string {
 		fmt.Fprintf(&b, "- %s %s\n", box, task.Text)
 	}
 
+	writeHandRuns(&b, p.HandRuns)
 	writeFeedback(&b, "Reviewer feedback", p.Feedback, p.GateFailed)
 	writeCurrentFix(&b, p.Phase, p.NotePath)
 	return b.String()

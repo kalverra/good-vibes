@@ -119,27 +119,29 @@ func TestMatchHandRunExactAndFamily(t *testing.T) {
 		{Name: "race", Run: "go test -race ./..."},
 	}
 
-	exact, extra, ok := matchHandRun("go test -short ./...", 5000, checks)
+	exact, extra, isExact, ok := matchHandRun("go test -short ./...", 5000, checks)
 	require.True(t, ok, "an exact full run counts at any duration")
 	assert.Equal(t, "test", exact.Name)
 	assert.Empty(t, extra)
+	assert.True(t, isExact)
 
-	family, extra, ok := matchHandRun("go test -race ./internal/orchestrate/ -count=1", 61000, checks)
+	family, extra, isExact, ok := matchHandRun("go test -race ./internal/orchestrate/ -count=1", 61000, checks)
 	require.True(t, ok, "a family match counts after the floor")
 	assert.Equal(t, "race", family.Name)
 	assert.Equal(t, []string{"-count=1"}, extra)
+	assert.False(t, isExact)
 
-	_, _, ok = matchHandRun("go test -race ./internal/orchestrate/", 30000, checks)
+	_, _, _, ok = matchHandRun("go test -race ./internal/orchestrate/", 30000, checks)
 	assert.False(t, ok, "a family match before the floor is quick feedback")
 
-	_, _, ok = matchHandRun("go test ./internal/gate/", 61000, checks)
+	_, _, _, ok = matchHandRun("go test ./internal/gate/", 61000, checks)
 	assert.False(t, ok, "a configured quick form never counts")
 
 	longestChecks := []config.CheckConfig{
 		{Name: "test", Run: "go test ./..."},
 		{Name: "race", Run: "go test -race ./..."},
 	}
-	longest, _, ok := matchHandRun("go test -race ./internal/gate/", 61000, longestChecks)
+	longest, _, _, ok := matchHandRun("go test -race ./internal/gate/", 61000, longestChecks)
 	require.True(t, ok)
 	assert.Equal(t, "race", longest.Name, "the longest family wins")
 }

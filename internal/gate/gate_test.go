@@ -1209,6 +1209,42 @@ func TestRunFreshCheckRunsFreshOnceThenTrustsTheStore(t *testing.T) {
 	assert.Contains(t, third.Log(), "### race (passed, cached, ")
 }
 
+func TestRunFreshCheckRunsFreshEvenWhenStoredPassMatches(t *testing.T) {
+	t.Parallel()
+	dir := newRepo(t)
+	store := gate.NewMemoryStore()
+	var ran []string
+	opts := gate.Options{
+		Dir: dir,
+		Config: config.VerifyConfig{Checks: []config.CheckConfig{{
+			Name:  "race",
+			Run:   "run-race",
+			Fresh: "fresh-race",
+		}}},
+		Store:    store,
+		FreshRun: map[string]bool{},
+		Exec: func(_ context.Context, _ string, _ []string, command string) (string, error) {
+			ran = append(ran, command)
+			return "", nil
+		},
+	}
+
+	first := gate.Run(context.Background(), opts)
+	require.True(t, first.Passed(), first.Log())
+	require.Equal(t, gate.ModeCached, first.Checks[0].Mode)
+	require.Equal(t, []string{"run-race"}, ran)
+
+	// The stored pass matches the unchanged inputs, but fresh_paths may name an
+	// input outside the check's paths, so a fresh-run attempt must not reuse it.
+	opts.FreshRun = map[string]bool{"race": true}
+	second := gate.Run(context.Background(), opts)
+	require.True(t, second.Passed(), second.Log())
+	assert.Equal(t, []string{"run-race", "fresh-race"}, ran,
+		"a fresh-run check skips the store even when a stored pass matches")
+	assert.Nil(t, second.Checks[0].Reused)
+	assert.Equal(t, gate.ModeFresh, second.Checks[0].Mode)
+}
+
 func TestRunCheckWithoutFreshNeverUsesTheFreshStore(t *testing.T) {
 	t.Parallel()
 	dir := newRepo(t)

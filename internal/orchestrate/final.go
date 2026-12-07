@@ -82,27 +82,7 @@ func (r *runner) finalGate(ctx context.Context) error {
 	var verifyFn func(ctx context.Context) gate.Result
 	if !verifySkipped {
 		verifyFn = func(ctx context.Context) gate.Result {
-			attempt := max(1, state.Attempt)
-			r.report("final verify, attempt %d", attempt)
-			l.progress()
-			l.observe(EventVerifyStarted, nil)
-			checks := r.finalChecks()
-			freshRun, store := checks.plan(ctx, l.worktree.Dir, commands.Checks)
-			verification := l.verifyCommands(
-				ctx,
-				commands,
-				fmt.Sprintf("verify-final-a%d.log", attempt),
-				l.changedSince(r.run.Base),
-				&state.Checks,
-				r.finalVerifyEnv(commands.Env),
-				store,
-				freshRun,
-			)
-			checks.observe(ctx, l.worktree.Dir, commands.Checks, verification)
-			l.observe(EventVerifyDone, func(event *Event) {
-				event.Verify = l.cur().Verify
-			})
-			return verification
+			return r.finalVerify(ctx, l, commands, state)
 		}
 	}
 
@@ -208,6 +188,39 @@ func (r *runner) finalGate(ctx context.Context) error {
 		syncStage:  r.syncBase,
 		budgetStop: r.finalBudgetStop,
 	})
+}
+
+// finalVerify runs one final verify attempt. It asks the process cache which
+// opted-in checks run fresh this time, runs the gate with that plan, and records
+// the outcome so the next attempt can trust this one. Kept separate from
+// finalGate so a test can drive the fresh-once flow end to end.
+func (r *runner) finalVerify(
+	ctx context.Context,
+	l *lane,
+	commands config.VerifyConfig,
+	state *GateState,
+) gate.Result {
+	attempt := max(1, state.Attempt)
+	r.report("final verify, attempt %d", attempt)
+	l.progress()
+	l.observe(EventVerifyStarted, nil)
+	checks := r.finalChecks()
+	freshRun, store := checks.plan(ctx, l.worktree.Dir, commands.Checks)
+	verification := l.verifyCommands(
+		ctx,
+		commands,
+		fmt.Sprintf("verify-final-a%d.log", attempt),
+		l.changedSince(r.run.Base),
+		&state.Checks,
+		r.finalVerifyEnv(commands.Env),
+		store,
+		freshRun,
+	)
+	checks.observe(ctx, l.worktree.Dir, commands.Checks, verification)
+	l.observe(EventVerifyDone, func(event *Event) {
+		event.Verify = l.cur().Verify
+	})
+	return verification
 }
 
 // acceptFinalFindings moves the final gate's open findings to its follow-ups and
