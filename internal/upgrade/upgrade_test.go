@@ -104,13 +104,6 @@ func TestRefreshStoresLatest(t *testing.T) {
 	assert.Equal(t, "v0.5.0", cached)
 	assert.False(t, due)
 
-	// A fresh cache is the caller's signal to skip the fetch.
-	if due {
-		_, refreshErr := upgrade.Refresh(context.Background(), opts)
-		require.NoError(t, refreshErr)
-	}
-	assert.Equal(t, 1, server.hits())
-
 	now = now.Add(upgrade.CacheTTL)
 	_, due = upgrade.Cached(opts)
 	assert.False(t, due)
@@ -171,6 +164,36 @@ func TestRefreshRecordsFailedAttempt(t *testing.T) {
 			assert.True(t, due)
 		})
 	}
+}
+
+// TestRefreshRecordsAttemptBeforeFetch pins the case the CLI's grace creates: a
+// short command drops the read and exits, so the attempt must already be on
+// disk or every command retries.
+func TestRefreshRecordsAttemptBeforeFetch(t *testing.T) {
+	t.Parallel()
+	block := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		<-block
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(func() {
+		close(block)
+		server.Close()
+	})
+	now := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
+	opts := upgrade.Options{
+		CachePath: filepath.Join(t.TempDir(), "upgrade.json"),
+		URL:       server.URL,
+		Now:       func() time.Time { return now },
+		Timeout:   20 * time.Millisecond,
+	}
+
+	_, err := upgrade.Refresh(context.Background(), opts)
+	require.Error(t, err)
+
+	latest, due := upgrade.Cached(opts)
+	assert.Empty(t, latest)
+	assert.False(t, due, "a dropped read still counts as today's attempt")
 }
 
 func TestFailedFirstRefreshStillRecordsAttempt(t *testing.T) {
@@ -241,6 +264,31 @@ func TestNotify(t *testing.T) {
 				Now:       func() time.Time { return start },
 			}
 			assert.Equal(t, tt.want, upgrade.Notify(tt.current, tt.latest, opts))
+		})
+	}
+}
+
+func TestMessage(t *testing.T) {
+	t.Parallel()
+	const want = "good-vibes v0.5.0 is out (you have v0.4.2). " +
+		"Upgrade, then run good-vibes update in each repo."
+	tests := []struct {
+		name    string
+		current string
+		latest  string
+		want    string
+	}{
+		{name: "newer", current: "v0.4.2", latest: "v0.5.0", want: want},
+		{name: "shorthand tags become canonical", current: "0.4.2", latest: "0.5.0", want: want},
+		{name: "same", current: "v0.5.0", latest: "v0.5.0"},
+		{name: "older", current: "v0.5.0", latest: "v0.4.2"},
+		{name: "development build", current: "dev", latest: "v0.5.0"},
+		{name: "malformed latest", current: "v0.4.2", latest: "banana"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tt.want, upgrade.Message(tt.current, tt.latest))
 		})
 	}
 }

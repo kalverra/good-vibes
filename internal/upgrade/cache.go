@@ -39,11 +39,9 @@ func loadCache(opts Options) cacheFile {
 	return readCache(opts)
 }
 
-// readCache reads the cache without locking. The caller holds cacheMu.
+// readCache reads the cache without locking. The caller holds cacheMu and has
+// already resolved the path through withDefaults.
 func readCache(opts Options) cacheFile {
-	if opts.CachePath == "" {
-		return cacheFile{}
-	}
 	file, err := os.Open(opts.CachePath)
 	if err != nil {
 		return cacheFile{}
@@ -73,11 +71,9 @@ func updateCache(opts Options, change func(*cacheFile) bool) {
 }
 
 // writeCache stores the cache atomically. Cache failures are ignored: the next
-// run checks again, and a notice is worth no extra error.
+// run checks again, and a notice is worth no extra error. The caller has
+// already resolved a non-empty path through updateCache.
 func writeCache(path string, cache cacheFile) {
-	if path == "" {
-		return
-	}
 	encoded, err := json.Marshal(cache)
 	if err != nil {
 		return
@@ -99,6 +95,6 @@ func writeCache(path string, cache cacheFile) {
 	if err := file.Close(); err != nil {
 		return
 	}
-	_ = os.Chmod(name, 0o600)
+	// CreateTemp already made the file 0600, and the rename keeps that mode.
 	_ = os.Rename(name, path)
 }

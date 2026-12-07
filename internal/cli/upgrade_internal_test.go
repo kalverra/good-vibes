@@ -4,14 +4,31 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+// releaseTagServer answers like the GitHub latest-release endpoint and reports
+// how many requests arrived.
+func releaseTagServer(t *testing.T) (url string, hits *atomic.Int64) {
+	t.Helper()
+	count := &atomic.Int64{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		count.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]string{"tag_name": "v0.5.0"})
+	}))
+	t.Cleanup(server.Close)
+	return server.URL, count
+}
 
 func TestNoticeEligible(t *testing.T) {
 	t.Parallel()
@@ -130,6 +147,61 @@ func TestBeginUpgradeNoticeOffForBuffer(t *testing.T) {
 	cmd.beginUpgradeNotice()
 
 	assert.Nil(t, cmd.notice, "a piped stream never starts a read")
+}
+
+// TestBeginUpgradeNoticeFreshCacheSkipsRead pins the skip the deleted
+// upgrade-package branch tried to cover: a fresh cache starts no goroutine.
+func TestBeginUpgradeNoticeFreshCacheSkipsRead(t *testing.T) {
+	t.Parallel()
+	url, hits := releaseTagServer(t)
+	app, cachePath, _ := terminalApp(t)
+	require.NoError(t, os.MkdirAll(filepath.Dir(cachePath), 0o750))
+	encoded, err := json.Marshal(map[string]any{
+		"checked_at": time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC),
+		"latest":     "v0.5.0",
+	})
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(cachePath, encoded, 0o600))
+	cmd := &command{app: app, upgradeURL: url}
+
+	cmd.beginUpgradeNotice()
+
+	require.NotNil(t, cmd.notice)
+	assert.Nil(t, cmd.notice.pending, "a fresh cache starts no read")
+	assert.Zero(t, hits.Load(), "a fresh cache makes no request")
+}
+
+// TestBeginUpgradeNoticeRefreshesThroughDefaultPath exercises the nil
+// App.Latest path so upgradeOptions and latestRelease are wired to the real
+// cached read, not only to the injected seam.
+func TestBeginUpgradeNoticeRefreshesThroughDefaultPath(t *testing.T) {
+	t.Parallel()
+	url, hits := releaseTagServer(t)
+	app, cachePath, _ := terminalApp(t)
+	cmd := &command{app: app, upgradeURL: url}
+
+	cmd.beginUpgradeNotice()
+
+	require.NotNil(t, cmd.notice)
+	require.NotNil(t, cmd.notice.pending, "an empty cache starts a read")
+	fetched := <-cmd.notice.pending
+	assert.Equal(t, "v0.5.0", fetched)
+	assert.Equal(t, int64(1), hits.Load())
+
+	// The refresh already finished, so finish prints without waiting.
+	cmd.notice.pending = nil
+	cmd.notice.latest = fetched
+	cmd.finishUpgradeNotice()
+
+	var stored struct {
+		CheckedAt time.Time `json:"checked_at"`
+		Latest    string    `json:"latest"`
+	}
+	encoded, err := os.ReadFile(cachePath) //nolint:gosec // cachePath is under a test temp dir
+	require.NoError(t, err)
+	require.NoError(t, json.Unmarshal(encoded, &stored))
+	assert.Equal(t, "v0.5.0", stored.Latest, "the default read writes the cache")
+	assert.False(t, stored.CheckedAt.IsZero())
 }
 
 // TestUpgradeNoticeEndToEnd drives the real hooks with /dev/null streams, which

@@ -62,22 +62,24 @@ func Cached(opts Options) (latest string, due bool) {
 	return latest, age < 0 || age > CacheTTL
 }
 
-// Refresh fetches the latest release tag and records the attempt. A failed
-// fetch still moves the checked time forward and keeps the last known tag, so
-// an offline laptop tries once a day rather than once a command.
+// Refresh fetches the latest release tag and records the attempt. The checked
+// time moves forward before the request starts, so a command that exits or
+// drops a slow read still counts today's try and keeps the last known tag. That
+// makes an offline laptop check once a day rather than once a command.
 func Refresh(ctx context.Context, opts Options) (string, error) {
 	opts = withDefaults(opts)
-	latest, err := fetch(ctx, opts)
 	updateCache(opts, func(cache *cacheFile) bool {
 		cache.CheckedAt = opts.Now()
-		if err == nil {
-			cache.Latest = latest
-		}
 		return true
 	})
+	latest, err := fetch(ctx, opts)
 	if err != nil {
 		return "", err
 	}
+	updateCache(opts, func(cache *cacheFile) bool {
+		cache.Latest = latest
+		return true
+	})
 	return latest, nil
 }
 
@@ -91,9 +93,7 @@ func Notify(current, latest string, opts Options) bool {
 	if opts.CachePath == "" {
 		return false
 	}
-	have := normalize(current)
-	newest := normalize(latest)
-	if have == "" || newest == "" || semver.Compare(newest, have) <= 0 {
+	if _, _, ok := newer(current, latest); !ok {
 		return false
 	}
 	shown := false
@@ -110,6 +110,33 @@ func Notify(current, latest string, opts Options) bool {
 		return true
 	})
 	return shown
+}
+
+// Message formats the one-line upgrade notice for a newer release, returning
+// the canonical tags in the text, or "" when latest is not newer than current.
+// It normalizes both versions the same way Notify does, so a caller only prints
+// the line it gets back.
+func Message(current, latest string) string {
+	have, newest, ok := newer(current, latest)
+	if !ok {
+		return ""
+	}
+	return fmt.Sprintf(
+		"good-vibes %s is out (you have %s). Upgrade, then run good-vibes update in each repo.",
+		newest,
+		have,
+	)
+}
+
+// newer normalizes both versions and reports whether latest names a newer
+// release than current.
+func newer(current, latest string) (have, newest string, ok bool) {
+	have = normalize(current)
+	newest = normalize(latest)
+	if have == "" || newest == "" || semver.Compare(newest, have) <= 0 {
+		return "", "", false
+	}
+	return have, newest, true
 }
 
 // normalize reads a clean release tag, returning the canonical vX.Y.Z form or

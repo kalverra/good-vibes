@@ -104,6 +104,9 @@ type command struct {
 	app  App
 	dir  string
 	sets []string
+	// upgradeURL overrides the latest-release endpoint. It is a test seam; an
+	// empty value uses the GitHub API.
+	upgradeURL string
 	// notice carries the upgrade check from the pre-run hook to the post-run
 	// hook. Nil means the notice is off for this command.
 	notice *upgradeCheck

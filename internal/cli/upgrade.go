@@ -74,19 +74,11 @@ func (c *command) finishUpgradeNotice() {
 		case <-timer.C:
 		}
 	}
-	if !upgrade.Notify(check.current, latest, check.opts) {
+	line := upgrade.Message(check.current, latest)
+	if line == "" || !upgrade.Notify(check.current, latest, check.opts) {
 		return
 	}
-	current := check.current
-	if canonical, ok := config.ReleaseVersion(current); ok {
-		current = canonical
-	}
-	if canonical, ok := config.ReleaseVersion(latest); ok {
-		latest = canonical
-	}
-	writef(c.app.Stderr,
-		"good-vibes %s is out (you have %s). Upgrade, then run good-vibes update in each repo.\n",
-		latest, current)
+	writef(c.app.Stderr, "%s\n", line)
 }
 
 // noticeEligible applies the cheap rules before anything reads config or the
@@ -113,9 +105,10 @@ func (c *command) latestRelease(ctx context.Context, opts upgrade.Options) (stri
 }
 
 // upgradeOptions builds the upgrade cache settings. The cache lives beside the
-// discovery cache so one test temp dir covers both.
+// discovery cache so one test temp dir covers both. upgradeURL is a test seam
+// that points the real read at a local server; empty uses the GitHub default.
 func (c *command) upgradeOptions() upgrade.Options {
-	opts := upgrade.Options{Now: c.app.Now}
+	opts := upgrade.Options{Now: c.app.Now, URL: c.upgradeURL}
 	if c.app.CachePath != "" {
 		opts.CachePath = filepath.Join(filepath.Dir(c.app.CachePath), "upgrade.json")
 	}
