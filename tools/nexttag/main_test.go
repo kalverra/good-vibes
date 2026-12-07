@@ -238,6 +238,20 @@ func TestRun(t *testing.T) {
 		assert.Empty(t, out.String())
 	})
 
+	t.Run("rejects a major bump", func(t *testing.T) {
+		t.Parallel()
+
+		dir := newRepo(t)
+		commitFile(t, dir, "one.txt", "one")
+		tag(t, dir, "v0.4.2")
+		commitFile(t, dir, "two.txt", "two")
+
+		var out bytes.Buffer
+		err := run([]string{"--bump", bumpMajor}, dir, &out)
+		require.ErrorContains(t, err, "major")
+		assert.Empty(t, out.String())
+	})
+
 	t.Run("rejects extra arguments", func(t *testing.T) {
 		t.Parallel()
 

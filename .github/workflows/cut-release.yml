@@ -101,6 +101,12 @@ jobs:
         if: steps.next.outputs.tag != '' && steps.gate.outputs.skip != 'true' && env.BUMP == 'patch'
         run: |
           set -euo pipefail
+          # Before the first tag every ADR is in range, so the check has nothing
+          # to protect and the first release is always v0.1.0.
+          if [ -z "$(git tag --list 'v*' --merged HEAD)" ]; then
+            echo "First release: no earlier tag, so the breaking-change check is skipped." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           notes="$(go run ./cmd/good-vibes release notes --to HEAD)"
           if grep -q '^## Breaking changes$' <<<"$notes"; then
             echo "::error::This range holds a breaking change, which a patch cut must not ship. Dispatch cut-release with bump=minor."

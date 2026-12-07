@@ -38,7 +38,10 @@ jobs:
       # Run the binary from the tagged tree so the notes come from the code the
       # release ships. Write outside the repo: GoReleaser refuses a dirty tree.
       - name: Build release notes
-        run: go run ./cmd/good-vibes release notes --to "${{ inputs.tag || github.ref_name }}" > "$RUNNER_TEMP/release-notes.md"
+        env:
+          # Pass through env so a tag name with shell syntax cannot reach the script.
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+        run: go run ./cmd/good-vibes release notes --to "$RELEASE_TAG" > "$RUNNER_TEMP/release-notes.md"
 
       - name: Run GoReleaser
         uses: goreleaser/goreleaser-action@v7

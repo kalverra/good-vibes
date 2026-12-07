@@ -101,7 +101,8 @@ breaking-change check, so the person pushing owns those steps:
 
 A change that breaks something a user depends on carries a `breaking` note. It ships in a hand-dispatched `minor`
 release, never in a scheduled patch: the schedule cannot tell a break from a fix, so it always cuts a patch, and the
-`tag` job fails when the range holds one.
+`tag` job fails when the range holds one. The first release is exempt: with no earlier tag every ADR is in range and the
+first tag is always `v0.1.0`, so the check is skipped and the cut writes that to its summary.
 
 - Mark the proposal with `breaking` (`good-vibes propose <slug> --breaking "..."`) and say what to do in one sentence.
   `good-vibes done` copies the note into the ADR, and release notes print it under Breaking changes.

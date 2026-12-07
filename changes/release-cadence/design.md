@@ -303,3 +303,7 @@ clocks cover the decisions)
   rules and bounded wait, with CLI tests for each silent case.
 - [ ] Docs: add an Upgrade section to `docs/guides/install.md` that covers `internal/upgrade` and says how to turn the
   notice off, regenerate the config keys table, and add the term "Upgrade notice" to `GLOSSARY.md`.
+
+## Reviews
+
+- [x] Phase 2 review: claude@claude-sonnet-5-5
