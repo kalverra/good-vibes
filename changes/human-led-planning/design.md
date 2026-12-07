@@ -332,7 +332,7 @@ level docs)
 Risk: low (prose and managed copies, checked by the skill drift check and docs lint; a wrong rule shows up in the next
 planning session)
 
-- [ ] Rewrite `gv-propose` with the critique, draft (`--no-prompt`), and consult-brief paths. Rewrite `gv-design` to
+- [x] Rewrite `gv-propose` with the critique, draft (`--no-prompt`), and consult-brief paths. Rewrite `gv-design` to
       treat a person's Key decisions as settled, read `consults/` first, and scope exploration to `good-vibes docs for`
       on the named parts. Refresh the managed copies with `good-vibes fix`.
 - [ ] Amend `ARCHITECTURE.md`: the Invariants paragraph and ownership diagram say people write the proposal and Key
