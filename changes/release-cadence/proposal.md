@@ -11,6 +11,9 @@ depends_on:
 area: release
 complexity: medium
 risk: medium
+amends:
+    - architecture
+    - glossary
 ---
 
 # A steady, safe release cadence

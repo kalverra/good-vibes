@@ -163,9 +163,7 @@ The once-a-day line a clean release build prints to stderr when a newer release 
 good-vibes v0.5.0 is out (you have v0.4.2). Upgrade, then run good-vibes update in each repo.
 ```
 
-The check reads the latest GitHub release and caches it under the user cache directory for a day. It runs only on a
-terminal, outside CI, and only for a clean release build. `upgrade_notice = false` or `GOOD_VIBES_UPGRADE_NOTICE=false`
-turns it off.
+See [Upgrade](docs/guides/install.md#upgrade) for when it runs and how to turn it off.
 
 _Avoid:_ update nudge, version warning
 

@@ -46,6 +46,7 @@ flowchart TD
   CLI --> ORCH[orchestrate: plans and run loop]
   CLI --> CLOSING[closing: close checks, ADR, close state]
   CLI --> PUB[publish: push, PR, stack,<br/>and forge links: repo URL, permalinks]
+  CLI --> UPG[upgrade: latest release read, daily cache, notice gate]
   TPL[templates: embedded files and skills] --> CLI
   INT[interview: plain questions and answer fills] --> CLI
   INT --> TPL
@@ -67,12 +68,12 @@ and stays read-only while `fix` is the one command that rewrites derived and mec
 and resume plans; `publish` pushes branches and opens pull requests, and answers forge link questions (repo URL,
 permalinks). `ship` owns the Ship recipe and the landing: it resyncs a done run with its base, replays the branch, runs
 the policy recipe, lands a branch by hand for `commit --merge` and `--checkout`, recovers from a stale change, a dirty
-tree, or a merge conflict, and saves the run's ship state. `tui` renders the landing screen over the model `ship`
-defines, and `cli` holds no landing state: it builds the screen and forge adapters and renders the outcome. `implement`
-runs the merged readiness pre-checks before it marks a change implementing or resolves a harness, and `orchestrate`
-repeats the pre-checks opted into `each_turn` before each worker turn. `closing` owns a change's close: the check table,
-the ADR, the docs index refresh, and the close state. `cli` and `orchestrate` both call it, so `good-vibes done` and
-auto-close follow one recipe. `docs` owns the ADR record that `check`, `change`, and `cli` ask for.
+tree, or a merge conflict, and saves ship state. `tui` renders the landing screen over `ship`'s model; `cli` holds no
+landing state and only builds the adapters. `implement` runs the merged readiness pre-checks before it marks a change
+implementing or resolves a harness, and `orchestrate` repeats the pre-checks opted into `each_turn` before each worker
+turn. `closing` owns a change's close: the check table, the ADR, the docs index refresh, and the close state. `cli` and
+`orchestrate` both call it, so `good-vibes done` and auto-close follow one recipe. `docs` owns the ADR record that
+`check`, `change`, and `cli` ask for. `upgrade` is the one unasked network read: opt-out, background, fails closed.
 
 ### Orchestration and adapters
 

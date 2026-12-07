@@ -231,7 +231,10 @@ func TestUpgradeNoticeEndToEnd(t *testing.T) {
 		app, cachePath, _ := terminalApp(t)
 		app.Latest = func(context.Context) (string, error) { return "v0.5.0", nil }
 		root := New(app)
-		root.SetArgs([]string{"config", "show", "--profile", "missing"})
+		// status loads config cleanly, so the pre-run hook starts the notice, then
+		// the command fails in its own RunE. Only the post-run hook could write the
+		// cache, and cobra skips it on failure.
+		root.SetArgs([]string{"status", "no-such-change"})
 
 		require.Error(t, root.Execute())
 
