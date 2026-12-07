@@ -4,15 +4,16 @@ A structured change and documentation flow for repositories where AI agents writ
 **Propose → Design → Implement + Document**.
 
 `good-vibes` is a single Go binary with no runtime dependencies. It runs the deterministic parts of the workflow —
-scaffolding, TODO validation, worktrees, verification gates, checkpoints, and doc checks — while agents write the prose
-and code. Humans decide *what* and *why* to build, agents orchestrate *how* it gets built.
+scaffolding, TODO validation, worktrees, verification gates, checkpoints, and doc checks — while people write the
+proposal and the design's Key decisions, and agents write the code and the rest of the prose. Humans decide *what* and
+*why* to build, agents work out *how* it gets built.
 
 ## Core Philosophy
 
 - **Humans decide and review *what* and *why*.** A person/team coordinates with agents to decide *what* to build and
-  *why*.
-- **Agents reason through *how*.** Agents draft designs, implement vertical slices of code and tests, review diffs, and
-  update the docs their changes invalidate.
+  *why*, and writes the proposal and the design's Key decisions.
+- **Agents reason through *how*.** Agents fill in the design's mechanics around those decisions, implement vertical
+  slices of code and tests, review diffs, and update the docs their changes invalidate.
 - **Code enforces the contract.** The binary parses the design's `## TODO`, orchestrates agent implementation, manages
   git worktrees, runs linters and tests, blocks agents from ticking their own checkboxes or committing, and verifies
   that documentation matches the codebase. It also handles best practices for context engineering to ensure high quality
@@ -60,7 +61,7 @@ good-vibes init --harness claude
 ### 3. Run a change
 
 ```sh
-good-vibes propose rate-limit-api                  # scaffold proposal.md (or ask your agent for gv-propose)
+good-vibes propose rate-limit-api                  # answer the proposal's questions (or your agent can)
 good-vibes accept rate-limit-api --by adam,sam     # record human sign-off
 good-vibes design rate-limit-api                   # scaffold, then run again to validate design.md
 good-vibes implement rate-limit-api --style orchestrated
@@ -77,15 +78,17 @@ See [getting started](docs/guides/getting-started.md) for the full walkthrough.
 ```mermaid
 flowchart LR
     subgraph P["1. Propose"]
-        P1["Human + Agent: Draft proposal.md<br/>(context, goals, direction)"]
-        P2["Human: Accept proposal<br/>(good-vibes accept)"]
+        P1["Person: Answer the proposal's questions<br/>(context, goals, direction)"]
+        P2["Person: Accept proposal<br/>(good-vibes accept)"]
         P1 --> P2
     end
 
     subgraph D["2. Design"]
-        D1["Agent + Human: Write design.md<br/>(seams, risks, ## TODO phases)"]
-        D2["Binary: Validate TODO grammar,<br/>ratings, and lenses"]
+        D1["Person: Set Key decisions<br/>(approach, touches, done when)"]
+        D2["Agent: Fill in the design<br/>(mechanics, risks, ## TODO phases)"]
+        D3["Binary: Validate TODO grammar,<br/>ratings, and lenses"]
         D1 --> D2
+        D2 --> D3
     end
 
     subgraph I["3. Implement (isolated worktree)"]
@@ -112,14 +115,18 @@ flowchart LR
     end
 
     P2 --> D1
-    D2 --> I1
+    D3 --> I1
     I5 --> DOC1
 ```
 
 ### Propose
 
-Active work starts in `changes/<slug>/proposal.md` (`good-vibes propose <slug>` or the `gv-propose` skill).
+Active work starts in `changes/<slug>/proposal.md`. A person writes it: `good-vibes propose <slug>` asks the questions
+one at a time, and the `gv-propose` skill critiques a draft or writes one on request.
 
+- **One question at a time.** Context, why now, goals, non-goals, and the chosen direction, each with a short example.
+  Every answer lands in the file before the next question shows, so a quit loses nothing you finished and rerunning the
+  command resumes the open ones. `good-vibes consult` brings a strong model in on one question that still feels open.
 - **Separates intent from mechanics.** States the problem context, goals and non-goals, and the chosen direction (with
   Mermaid before/after diagrams and why it beats alternatives). File paths, schemas, and signatures stay out.
 - **Declares relationships in front matter.** `depends_on` blocks implementation until prerequisite changes close,
@@ -132,9 +139,13 @@ See [Change lifecycle](docs/concepts/change-lifecycle.md).
 
 ### Design
 
-Once a proposal is accepted, an agent drafts `changes/<slug>/design.md` (`good-vibes design <slug>` or the `gv-design`
-skill) for a person to review.
+Once a proposal is accepted, `good-vibes design <slug>` asks a person for the change's **Key decisions**: the approach
+and what it rules out, the parts of the system it touches and what must not change, and how we will know it works beyond
+the tests. An agent then fills in the rest of `changes/<slug>/design.md` (the `gv-design` skill) for the person to
+review. When Key decisions is empty, the agent writes it too and says so.
 
+- **Key decisions come first.** The section opens the design and is the contract a planner works from. A person answers
+  it on a terminal, and prose written by hand counts as an answer.
 - **Maps the mechanics.** Covers module seams, data flow, verification scenarios, and risks. Repo-configured **lenses**
   can require extra sections (like security or migrations) that `good-vibes check` enforces.
 - **Ends with a strict `## TODO` contract.** Phases run in order, each containing 1–3 vertical tasks that ship working

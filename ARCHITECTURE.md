@@ -11,12 +11,13 @@ tags: [architecture]
 ## Overview
 
 A person and an agent move a change from a proposal to an ADR. The binary owns the structure, the checks, and the
-records; agents own the prose in the change folder and the living docs.
+records; people write the proposal and the design's Key decisions, and agents write the design's mechanics and the later
+prose.
 
 ```mermaid
 flowchart LR
   PERSON[person] -->|propose, accept| CHANGE[change folder]
-  AGENT[agent] -->|design| CHANGE
+  AGENT[agent] -->|design mechanics| CHANGE
   CHANGE -->|implement| RUN[session or orchestrated run]
   RUN -->|verify, review, checkpoint| WT[run worktree]
   WT -->|auto-close| ADR[ADR in docs/decisions]
@@ -129,9 +130,10 @@ questions the scaffold and the guided flow ask, and turns an answer into documen
 ## Invariants
 
 A change has one lifecycle, and each file has one owner. The binary alone writes and ticks `## TODO` and `## Reviews`
-boxes, writes checkpoints, and commits; people accept proposals; agents write prose. `good-vibes done` is gated on all
-`## TODO` and `## Reviews` boxes passing (and any active run's final gate approving). The run worktree is the truth
-while a run is active.
+boxes, writes checkpoints, and commits; people write the proposal and the design's Key decisions, and people alone
+accept; agents write the design's mechanics, handoffs, close-outs, and living docs. An agent fills Key decisions only
+when it is empty, and says so. `good-vibes done` is gated on all `## TODO` and `## Reviews` boxes passing (and any
+active run's final gate approving). The run worktree is the truth while a run is active.
 
 ```mermaid
 stateDiagram-v2
@@ -148,8 +150,8 @@ stateDiagram-v2
 ```mermaid
 flowchart TD
   BINARY[binary] -->|only writer| RECORDS[TODO and Reviews ticks, checkpoints, commits, run record]
-  PERSON[person] -->|only writer| ACCEPT[acceptance fields]
-  AGENT[agent] -->|only writer| PROSE[proposal, design, handoff, close-out, living docs]
+  PERSON[person] -->|only writer| INTENT[proposal, Key decisions, acceptance fields]
+  AGENT[agent] -->|only writer| PROSE[design mechanics, handoffs, close-outs, living docs]
   RUN[run worktree] -->|truth during a run| AGENT
   MAIN[main checkout] -->|truth after landing| PERSON
 ```

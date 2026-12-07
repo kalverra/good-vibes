@@ -37,8 +37,8 @@ _Avoid:_ assumptions, design notes
 
 ## Planner
 
-The agent that writes a proposal or design. A planner reads the high-level docs, concepts, reference docs, and ADRs, and
-distills what a worker needs into the design.
+The person or agent that writes a proposal or design. A planner reads the high-level docs, concepts, reference docs, and
+ADRs, and distills what a worker needs into the design.
 
 _Avoid:_ architect, designer
 
