@@ -12,6 +12,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/kalverra/good-vibes/internal/change"
+	"github.com/kalverra/good-vibes/internal/harness"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
 	"github.com/kalverra/good-vibes/internal/runview"
 )
@@ -2157,6 +2158,9 @@ func (m *dashModel) renderActivityLimit(width, limit int) string {
 		}
 		return b.String()
 	}
+	rows := make([]string, 0, len(lines))
+	bodyWidth := max(width-20, 8)
+	indent := strings.Repeat(" ", 20)
 	for _, line := range lines {
 		text := stripWorktreeRoot(line.text, m.worktree)
 		if line.count > 1 {
@@ -2164,8 +2168,26 @@ func (m *dashModel) renderActivityLimit(width, limit int) string {
 		}
 		prefix := subtleStyle.Render(line.at.Format("15:04:05") + " ")
 		tag := labelStyle.Render(fit(line.role, 10))
-		body := activityNote(line.kind, fit(text, max(width-20, 8)))
-		b.WriteString(prefix + tag + " " + body)
+		if line.kind == harness.NoteWarn {
+			wrapped := wrapInline("⚠ "+text, bodyWidth)
+			for i, part := range wrapped {
+				styled := warnStyle.Render(part)
+				if i == 0 {
+					rows = append(rows, prefix+tag+" "+styled)
+				} else {
+					rows = append(rows, indent+styled)
+				}
+			}
+			continue
+		}
+		body := activityNote(line.kind, fit(text, bodyWidth))
+		rows = append(rows, prefix+tag+" "+body)
+	}
+	if limit > 0 && len(rows) > limit {
+		rows = rows[len(rows)-limit:]
+	}
+	for _, row := range rows {
+		b.WriteString(row)
 		b.WriteByte('\n')
 	}
 	return b.String()

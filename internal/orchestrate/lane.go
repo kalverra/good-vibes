@@ -1647,6 +1647,12 @@ func (l *lane) resolveRoles(
 	cfg := l.r.opts.Config
 	if cfg.Implement.Runner == config.RunnerHerdr {
 		if l.turns == nil {
+			var warnFn func(string)
+			if l.r.opts.Observer != nil {
+				warnFn = func(msg string) {
+					l.r.reportWarning("%s", msg)
+				}
+			}
 			turns, err := herdrrunner.New(herdrrunner.Options{
 				Worktree:  l.worktree.Dir,
 				RunID:     l.runID(),
@@ -1656,6 +1662,7 @@ func (l *lane) resolveRoles(
 				Split:     cfg.Implement.HerdrSplit,
 				Environ:   l.r.opts.Environ,
 				Stderr:    l.r.opts.Stderr,
+				Warn:      warnFn,
 				Prices:    l.r.opts.Prices,
 			})
 			if err != nil {

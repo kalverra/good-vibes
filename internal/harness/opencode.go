@@ -5,9 +5,37 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
+	"slices"
 	"strings"
 )
+
+// OpencodeInteractiveModelIssueURL tracks OpenCode v2 rejecting --model on the
+// root interactive command.
+const OpencodeInteractiveModelIssueURL = "https://github.com/anomalyco/opencode/issues/56218"
+
+// OpencodeInteractiveModelWarning explains that OpenCode's interactive command
+// ignores --model, names the configured default when known, and links to the
+// upstream issue.
+func OpencodeInteractiveModelWarning(model, defaultModel string) string {
+	if defaultModel != "" {
+		return fmt.Sprintf(
+			"opencode interactive ignores model selection (using default %q); "+
+				"set \"model\": %q in opencode.jsonc to use this one — %s",
+			defaultModel,
+			model,
+			OpencodeInteractiveModelIssueURL,
+		)
+	}
+	return fmt.Sprintf(
+		"opencode interactive ignores model selection and uses opencode's configured default; "+
+			"set \"model\": %q in opencode.jsonc to use this one — %s",
+		model,
+		OpencodeInteractiveModelIssueURL,
+	)
+}
 
 // opencodeAdapter runs OpenCode. Interactive sessions use the full-screen
 // command, which takes a prompt, a session, and the auto-approve flag; batch
@@ -111,11 +139,10 @@ func (a *opencodeAdapter) args(req Request, prompt string) ([]string, []string, 
 			// The full-screen command has no --model flag in v2; it ends with
 			// "Unrecognized flag" before the first turn. The session takes the
 			// model from opencode's config or the /models picker instead.
-			warning = fmt.Sprintf(
-				"opencode's interactive command cannot select a model; it uses opencode's "+
-					"configured model, so set \"model\": %q in opencode.jsonc to use this one",
-				req.Model,
-			)
+			defaultModel := OpencodeDefaultModel(req.Dir, nil)
+			if defaultModel == "" || req.Model != defaultModel {
+				warning = OpencodeInteractiveModelWarning(req.Model, defaultModel)
+			}
 		}
 	}
 	if req.Session != "" {
@@ -206,4 +233,169 @@ func opencodeGrant(dir string) ([]string, bool) {
 		return nil, false
 	}
 	return []string{"OPENCODE_CONFIG_CONTENT=" + string(payload)}, true
+}
+
+// OpencodeDefaultModel returns OpenCode's configured default model from
+// OPENCODE_CONFIG_CONTENT, OPENCODE_CONFIG, project-local config files in dir,
+// or user global config files. Returns "" when none is configured.
+func OpencodeDefaultModel(dir string, environ []string) string {
+	if environ == nil {
+		environ = os.Environ()
+	}
+	if raw := envLookup(environ, "OPENCODE_CONFIG_CONTENT"); raw != "" {
+		if model := opencodeModelFromJSONC([]byte(raw)); model != "" {
+			return model
+		}
+	}
+	if path := envLookup(environ, "OPENCODE_CONFIG"); path != "" {
+		if model := opencodeModelFromFile(path); model != "" {
+			return model
+		}
+	}
+	var candidates []string
+	if dir != "" {
+		candidates = append(candidates,
+			filepath.Join(dir, "opencode.jsonc"),
+			filepath.Join(dir, "opencode.json"),
+			filepath.Join(dir, ".opencode", "opencode.jsonc"),
+			filepath.Join(dir, ".opencode", "opencode.json"),
+		)
+	}
+	configHome := envLookup(environ, "XDG_CONFIG_HOME")
+	if configHome == "" {
+		if home := envLookup(environ, "HOME"); home != "" {
+			configHome = filepath.Join(home, ".config")
+		}
+	}
+	if configHome != "" {
+		candidates = append(candidates,
+			filepath.Join(configHome, "opencode", "opencode.jsonc"),
+			filepath.Join(configHome, "opencode", "opencode.json"),
+		)
+	}
+	for _, path := range candidates {
+		if model := opencodeModelFromFile(path); model != "" {
+			return model
+		}
+	}
+	return ""
+}
+
+func envLookup(environ []string, key string) string {
+	prefix := key + "="
+	for _, e := range slices.Backward(environ) {
+		if val, ok := strings.CutPrefix(e, prefix); ok {
+			return val
+		}
+	}
+	return ""
+}
+
+func opencodeModelFromFile(path string) string {
+	data, err := os.ReadFile(path) //nolint:gosec // path is an opencode config file path
+	if err != nil {
+		return ""
+	}
+	return opencodeModelFromJSONC(data)
+}
+
+func opencodeModelFromJSONC(data []byte) string {
+	cleaned := stripJSONC(data)
+	var cfg struct {
+		Model string `json:"model"`
+	}
+	if err := json.Unmarshal(cleaned, &cfg); err != nil {
+		return ""
+	}
+	return strings.TrimSpace(cfg.Model)
+}
+
+// stripJSONC removes // line comments, /* */ block comments, and trailing
+// commas outside string literals so JSONC parses with encoding/json.
+func stripJSONC(src []byte) []byte {
+	return stripTrailingCommas(stripJSONCComments(src))
+}
+
+func advanceJSONString(c byte, escaped bool) (inString, nextEscaped bool) {
+	switch {
+	case escaped:
+		return true, false
+	case c == '\\':
+		return true, true
+	case c == '"':
+		return false, false
+	default:
+		return true, false
+	}
+}
+
+func stripJSONCComments(src []byte) []byte {
+	out := make([]byte, 0, len(src))
+	inString := false
+	escaped := false
+	for i := 0; i < len(src); i++ {
+		c := src[i]
+		if inString {
+			out = append(out, c)
+			inString, escaped = advanceJSONString(c, escaped)
+			continue
+		}
+		if c == '"' {
+			inString = true
+			out = append(out, c)
+			continue
+		}
+		if c == '/' && i+1 < len(src) {
+			if src[i+1] == '/' {
+				i += 2
+				for i < len(src) && src[i] != '\n' {
+					i++
+				}
+				if i < len(src) {
+					out = append(out, '\n')
+				}
+				continue
+			}
+			if src[i+1] == '*' {
+				i += 2
+				for i+1 < len(src) && (src[i] != '*' || src[i+1] != '/') {
+					i++
+				}
+				i++
+				continue
+			}
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
+func stripTrailingCommas(src []byte) []byte {
+	out := make([]byte, 0, len(src))
+	inString := false
+	escaped := false
+	for i := range src {
+		c := src[i]
+		if inString {
+			out = append(out, c)
+			inString, escaped = advanceJSONString(c, escaped)
+			continue
+		}
+		if c == '"' {
+			inString = true
+			out = append(out, c)
+			continue
+		}
+		if c == ',' {
+			j := i + 1
+			for j < len(src) && (src[j] == ' ' || src[j] == '\t' || src[j] == '\r' || src[j] == '\n') {
+				j++
+			}
+			if j < len(src) && (src[j] == '}' || src[j] == ']') {
+				continue
+			}
+		}
+		out = append(out, c)
+	}
+	return out
 }

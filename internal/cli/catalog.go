@@ -7,6 +7,7 @@ import (
 
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/discover"
+	"github.com/kalverra/good-vibes/internal/harness"
 	"github.com/kalverra/good-vibes/internal/pricing"
 	"github.com/kalverra/good-vibes/internal/quality"
 	"github.com/kalverra/good-vibes/internal/tui"
@@ -22,7 +23,11 @@ func (c *command) catalogFor(
 	cached, _ := discover.Cached(opts)
 	fallbackPrices := c.cachedPrices()
 	fallbackQuality := c.cachedQuality(cfg)
-	initial := tui.NewCatalog(cfg, cached).WithPrices(fallbackPrices).WithQuality(fallbackQuality)
+	defaults := c.defaultModels()
+	initial := tui.NewCatalog(cfg, cached).
+		WithPrices(fallbackPrices).
+		WithQuality(fallbackQuality).
+		WithDefaultModels(defaults)
 	refresh := func(ctx context.Context) (tui.Catalog, error) {
 		var (
 			infos     []discover.HarnessInfo
@@ -54,9 +59,24 @@ func (c *command) catalogFor(
 		if scores == nil {
 			scores = fallbackQuality
 		}
-		return tui.NewCatalog(cfg, infos).WithPrices(prices).WithQuality(scores), nil
+		return tui.NewCatalog(cfg, infos).
+			WithPrices(prices).
+			WithQuality(scores).
+			WithDefaultModels(defaults), nil
 	}
 	return initial, refresh
+}
+
+func (c *command) defaultModels() map[string]string {
+	dir := ""
+	if c.app.Getwd != nil {
+		dir, _ = c.app.Getwd()
+	}
+	model := harness.OpencodeDefaultModel(dir, c.app.Environ)
+	if model == "" {
+		return nil
+	}
+	return map[string]string{"opencode": model}
 }
 
 // discoveryOptions builds the discovery seams for one command.

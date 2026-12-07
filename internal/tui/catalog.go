@@ -44,6 +44,8 @@ type HarnessChoice struct {
 	// Checked reports that discovery probed for this harness. A config-only
 	// catalog is unchecked, so nothing is marked as missing.
 	Checked bool
+	// DefaultModel is the harness's own configured default model when known.
+	DefaultModel string
 }
 
 // Missing reports a configured harness whose binary discovery did not find.
@@ -215,6 +217,21 @@ func (c Catalog) ModelFor(role orchestrate.Role) string {
 		}
 	}
 	return ""
+}
+
+// WithDefaultModels returns a copy of the catalog with per-harness default
+// models recorded.
+func (c Catalog) WithDefaultModels(defaults map[string]string) Catalog {
+	if len(defaults) == 0 {
+		return c
+	}
+	c.Harnesses = slices.Clone(c.Harnesses)
+	for i := range c.Harnesses {
+		if model, ok := defaults[c.Harnesses[i].Name]; ok {
+			c.Harnesses[i].DefaultModel = model
+		}
+	}
+	return c
 }
 
 // WithPrices attaches models.dev prices to the menu. Every choice keeps its

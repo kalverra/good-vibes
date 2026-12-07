@@ -377,6 +377,30 @@ func TestTurnWarnsWhenStartDropsASetting(t *testing.T) {
 	assert.Contains(t, stderr.String(), "warning: worker: opencode's interactive command cannot select a model")
 }
 
+func TestTurnRoutesWarningToCallbackInsteadOfStderr(t *testing.T) {
+	t.Parallel()
+	fake := newFakeHerdr()
+	var stderr strings.Builder
+	var warnings []string
+	runner := newTestRunner(t, fake, func(opts *Options) {
+		opts.Stderr = &stderr
+		opts.Warn = func(msg string) { warnings = append(warnings, msg) }
+	})
+	adapter, err := runner.Wrap(fakeAdapter{
+		name:    "opencode",
+		warning: "opencode interactive ignores model selection",
+	}, "worker")
+	require.NoError(t, err)
+
+	_, err = adapter.Run(context.Background(), harness.Request{
+		Dir: runner.worktree, Prompt: "go", Model: "mid", Stdout: &strings.Builder{},
+	})
+	require.NoError(t, err)
+	assert.Empty(t, stderr.String())
+	require.Len(t, warnings, 1)
+	assert.Equal(t, "worker: opencode interactive ignores model selection", warnings[0])
+}
+
 func TestTurnReusesLiveAgent(t *testing.T) {
 	t.Parallel()
 	fake := newFakeHerdr()

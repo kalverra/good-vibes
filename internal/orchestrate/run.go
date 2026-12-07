@@ -1478,6 +1478,24 @@ func (r *runner) report(format string, args ...any) {
 	}
 }
 
+// reportWarning writes a non-blocking warning to the live observer or Stderr.
+func (r *runner) reportWarning(format string, args ...any) {
+	line := fmt.Sprintf(format, args...)
+	if r.opts.Observer != nil {
+		r.runRecorder().Emit(EventLog, func(event *Event) {
+			event.Detail = "gv"
+			event.Note = harness.NoteWarn
+			event.Log = "warning: " + line
+		})
+		return
+	}
+	r.eventMu.Lock()
+	defer r.eventMu.Unlock()
+	if r.opts.Stderr != nil {
+		_, _ = fmt.Fprintf(r.opts.Stderr, "warning: %s\n", line)
+	}
+}
+
 // progress sends the current position to the display.
 func (r *runner) progress() {
 	r.runRecorder().Progress()

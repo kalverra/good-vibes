@@ -14,6 +14,7 @@ type NoteKind string
 const (
 	NoteAction NoteKind = "action"
 	NoteText   NoteKind = "text"
+	NoteWarn   NoteKind = "warn"
 	NoteError  NoteKind = "error"
 	NotePlain  NoteKind = "plain"
 )

@@ -8890,3 +8890,51 @@ func TestRoleFormLaunchpadEditsMaxRoundsOnResume(t *testing.T) {
 	require.NotNil(t, model.result.Plan.Final)
 	assert.Equal(t, 5, model.result.Plan.Final.MaxRounds, "resuming at the final gate updates its round budget")
 }
+
+func TestRoleEditorShowsOpencodeWarningForNonDefaultModel(t *testing.T) {
+	t.Parallel()
+	catalog := Catalog{
+		Harnesses: []HarnessChoice{
+			{
+				Name:         "opencode",
+				Installed:    true,
+				DefaultModel: "fireworks-ai/default-model",
+				Models: []ModelChoice{
+					{Label: "default-model", Model: "fireworks-ai/default-model"},
+					{Label: "other-model", Model: "anthropic/claude-sonnet-4.5"},
+				},
+			},
+		},
+	}
+
+	// (harness default) has no warning.
+	editor := newRoleEditor(catalog, orchestrate.Role{Harness: "opencode"}, 0, 100)
+	editor.focus = 1
+	viewDefault := plain(editor.View(100))
+	assert.NotContains(t, viewDefault, "opencode interactive ignores model selection")
+
+	// Selecting opencode's actual configured default has no warning.
+	editor.move(1)
+	viewConfiguredDefault := plain(editor.View(100))
+	assert.NotContains(t, viewConfiguredDefault, "opencode interactive ignores model selection")
+
+	// Selecting any other model shows the warning and upstream issue link.
+	editor.move(1)
+	viewOther := plain(editor.View(100))
+	assert.Contains(t, viewOther, "opencode interactive ignores model selection")
+	assert.Contains(t, viewOther, "https://github.com/anomalyco/opencode/issues/56218")
+	assert.Contains(t, viewOther, "fireworks-ai/default-model")
+}
+
+func TestDashboardEventLogWrapsWarningNotes(t *testing.T) {
+	t.Parallel()
+	m := newDashModel(DashboardOptions{Change: "rate-limit-api", Profile: "fast", Now: time.Now})
+	m.pushNote(
+		"gv",
+		harness.NoteWarn,
+		"warning: worker: opencode interactive ignores model selection — https://github.com/anomalyco/opencode/issues/56218",
+	)
+	out := plain(m.renderActivityLimit(80, 10))
+	assert.Contains(t, out, "⚠ warning: worker:")
+	assert.Contains(t, out, "https://github.com/anomalyco/opencode/issues/56218")
+}

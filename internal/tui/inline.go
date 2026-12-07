@@ -233,6 +233,8 @@ func activityNote(kind harness.NoteKind, text string) string {
 	case harness.NoteAction:
 		verb, rest := splitVerb(text)
 		return subtleStyle.Render("▸ ") + toolBadge(verb) + " " + rest
+	case harness.NoteWarn:
+		return warnStyle.Render("⚠ " + text)
 	case harness.NoteError:
 		return failStyle.Render("! " + text)
 	default:

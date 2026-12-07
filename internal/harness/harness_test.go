@@ -437,8 +437,12 @@ func TestOpencodeInteractivePrompt(t *testing.T) { //nolint:paralleltest // uses
 // TestOpencodeInteractiveSkipsModel pins the model to batch mode: the
 // full-screen command has no --model flag in OpenCode v2, so an interactive
 // start warns instead of passing a flag the CLI rejects.
-func TestOpencodeInteractiveSkipsModel(t *testing.T) { //nolint:paralleltest // uses PATH
+func TestOpencodeInteractiveSkipsModel(t *testing.T) {
 	requireUnix(t)
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("OPENCODE_CONFIG", "")
+	t.Setenv("OPENCODE_CONFIG_CONTENT", "")
 	binDir := t.TempDir()
 	writeFake(t, binDir, "opencode", "")
 	setPath(t, binDir)
@@ -456,8 +460,68 @@ func TestOpencodeInteractiveSkipsModel(t *testing.T) { //nolint:paralleltest // 
 	})
 	require.NoError(t, err)
 	assert.Equal(t, []string{"--prompt", "do the task"}, readArgs(t, binDir))
-	assert.Contains(t, stderr.String(), "cannot select a model")
+	assert.Contains(t, stderr.String(), "opencode interactive ignores model selection")
 	assert.Contains(t, stderr.String(), "provider/model")
+	assert.Contains(t, stderr.String(), harness.OpencodeInteractiveModelIssueURL)
+}
+
+func TestOpencodeInteractiveSkipsWarningForDefaultModel(t *testing.T) {
+	requireUnix(t)
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("OPENCODE_CONFIG", "")
+	t.Setenv("OPENCODE_CONFIG_CONTENT", "")
+	binDir := t.TempDir()
+	writeFake(t, binDir, "opencode", "")
+	setPath(t, binDir)
+
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "opencode.jsonc"), []byte(`{
+		// project default
+		"model": "provider/default-model",
+	}`), 0o600))
+
+	adapter, err := harness.Lookup("opencode", harness.Options{})
+	require.NoError(t, err)
+	var stderr strings.Builder
+	_, err = adapter.Run(context.Background(), harness.Request{
+		Dir:         dir,
+		Prompt:      "do the task",
+		Mode:        harness.Interactive,
+		Model:       "provider/default-model",
+		Permissions: harness.Edit,
+		Stderr:      &stderr,
+	})
+	require.NoError(t, err)
+	assert.Empty(t, stderr.String())
+}
+
+func TestOpencodeDefaultModel(t *testing.T) { //nolint:paralleltest // uses env
+	home := t.TempDir()
+	xdg := filepath.Join(home, "xdg")
+	require.NoError(t, os.MkdirAll(filepath.Join(xdg, "opencode"), 0o750))
+	require.NoError(t, os.WriteFile(
+		filepath.Join(xdg, "opencode", "opencode.json"),
+		[]byte(`{"model": "global/model"}`),
+		0o600,
+	))
+
+	project := t.TempDir()
+	baseEnv := []string{"HOME=" + home, "XDG_CONFIG_HOME=" + xdg}
+	assert.Equal(t, "global/model", harness.OpencodeDefaultModel(project, baseEnv))
+
+	require.NoError(t, os.WriteFile(
+		filepath.Join(project, "opencode.jsonc"),
+		[]byte(`{
+			/* block comment */
+			"model": "project/model", // trailing comma
+		}`),
+		0o600,
+	))
+	assert.Equal(t, "project/model", harness.OpencodeDefaultModel(project, baseEnv))
+
+	withContent := append(append([]string{}, baseEnv...), `OPENCODE_CONFIG_CONTENT={"model":"inline/model"}`)
+	assert.Equal(t, "inline/model", harness.OpencodeDefaultModel(project, withContent))
 }
 
 // TestOpencodeInteractiveReadOnlyNeedsBatch rejects a read-only interactive
@@ -817,7 +881,10 @@ func requireAgyReadGrant(t *testing.T, payload, dir, main string) {
 }
 
 func TestStartCommands(t *testing.T) {
-	t.Parallel()
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("OPENCODE_CONFIG", "")
+	t.Setenv("OPENCODE_CONFIG_CONTENT", "")
 	tests := []struct {
 		name   string
 		lookup string
@@ -867,11 +934,9 @@ func TestStartCommands(t *testing.T) {
 			lookup: "opencode",
 			req:    harness.Request{Model: "small"},
 			want: harness.Command{
-				Bin:  "opencode",
-				Args: []string{},
-				Warning: "opencode's interactive command cannot select a model; " +
-					"it uses opencode's configured model, so set \"model\": \"small\" in opencode.jsonc " +
-					"to use this one",
+				Bin:     "opencode",
+				Args:    []string{},
+				Warning: harness.OpencodeInteractiveModelWarning("small", ""),
 			},
 		},
 		{
@@ -908,9 +973,8 @@ func TestStartCommands(t *testing.T) {
 			},
 		},
 	}
-	for _, tt := range tests {
+	for _, tt := range tests { //nolint:paralleltest // parent uses t.Setenv
 		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
 			adapter, err := harness.Lookup(tt.lookup, tt.opts)
 			require.NoError(t, err)
 			starter, ok := adapter.(harness.Starter)

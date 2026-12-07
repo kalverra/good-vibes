@@ -13,6 +13,7 @@ import (
 
 	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/config"
+	"github.com/kalverra/good-vibes/internal/harness"
 	"github.com/kalverra/good-vibes/internal/implement"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
 	"github.com/kalverra/good-vibes/internal/quality"
@@ -2327,7 +2328,7 @@ func (f *roleForm) renderHeader(width int) string {
 			lines = append(lines, subtleStyle.Render(fit(style.ChecksFrom, max(width-2, 20))))
 		}
 		for _, warning := range f.pairWarnings() {
-			lines = append(lines, warnStyle.Render(fit("⚠ "+warning.Text, max(width-2, 20))))
+			lines = append(lines, wrapInlineStyled("⚠ "+warning.Text, max(width-2, 20), warnStyle)...)
 		}
 	}
 	if f.runWorkerMixed || f.runReviewersMixed {
@@ -2939,8 +2940,11 @@ func (e *roleEditor) View(width int) string {
 	b.WriteString(subtleStyle.Render("Tab switches columns · enter chooses · esc back"))
 	b.WriteString("\n\n")
 	if e.warning != "" {
-		b.WriteString(warnStyle.Render(fit(e.warning, width)))
-		b.WriteString("\n\n")
+		for _, line := range wrapInlineStyled(e.warning, width, warnStyle) {
+			b.WriteString(line)
+			b.WriteByte('\n')
+		}
+		b.WriteByte('\n')
 	}
 
 	harnessLines := make([]string, 0, len(e.harnesses))
@@ -3038,6 +3042,14 @@ func (e *roleEditor) View(width int) string {
 		b.WriteByte('\n')
 	}
 
+	if mw := e.modelWarning(); mw != "" {
+		b.WriteByte('\n')
+		for _, line := range wrapInlineStyled("⚠ "+mw, max(width-2, 20), warnStyle) {
+			b.WriteString("  " + line)
+			b.WriteByte('\n')
+		}
+	}
+
 	if e.catalog.HasQuality() {
 		if choice, ok := e.selectedChoice(); !ok || choice.Quality == nil {
 			b.WriteByte('\n')
@@ -3057,6 +3069,26 @@ func (e *roleEditor) View(width int) string {
 	}, width))
 	b.WriteByte('\n')
 	return b.String()
+}
+
+// modelWarning returns a non-blocking note for the currently highlighted
+// harness and model, such as OpenCode ignoring --model in interactive sessions.
+func (e *roleEditor) modelWarning() string {
+	if e.harness < 0 || e.harness >= len(e.harnesses) {
+		return ""
+	}
+	h := e.harnesses[e.harness]
+	if h.Name != "opencode" {
+		return ""
+	}
+	modelID := e.exactID()
+	if modelID == "" {
+		return ""
+	}
+	if h.DefaultModel != "" && modelID == h.DefaultModel {
+		return ""
+	}
+	return harness.OpencodeInteractiveModelWarning(modelID, h.DefaultModel)
 }
 
 // heading names the slot the picker edits.

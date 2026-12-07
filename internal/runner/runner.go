@@ -131,6 +131,9 @@ type Options struct {
 	Prices *pricing.Catalog
 	// Stderr receives warnings that do not fail a turn. Nil is silent.
 	Stderr io.Writer
+	// Warn receives non-blocking warning messages when set, instead of
+	// writing raw lines to Stderr.
+	Warn func(string)
 }
 
 // Runner owns the Herdr calls for one run. Each wrapped adapter is one role.
@@ -1048,7 +1051,15 @@ func (a *roleAdapter) transcript(ctx context.Context, req harness.Request) {
 func (r *Runner) warnOnce(format string, args ...any) {
 	r.warnMutex.Lock()
 	defer r.warnMutex.Unlock()
-	if r.warned || r.opts.Stderr == nil {
+	if r.warned {
+		return
+	}
+	if r.opts.Warn != nil {
+		r.warned = true
+		r.opts.Warn(fmt.Sprintf(format, args...))
+		return
+	}
+	if r.opts.Stderr == nil {
 		return
 	}
 	r.warned = true
@@ -1057,6 +1068,10 @@ func (r *Runner) warnOnce(format string, args ...any) {
 
 // warnAlways writes a warning that matters each time it happens.
 func (r *Runner) warnAlways(format string, args ...any) {
+	if r.opts.Warn != nil {
+		r.opts.Warn(fmt.Sprintf(format, args...))
+		return
+	}
 	warnLine(r.opts.Stderr, format, args...)
 }
 
