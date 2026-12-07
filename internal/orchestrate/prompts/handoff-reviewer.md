@@ -49,13 +49,6 @@ Do not restate these rules or paste code blocks unless a single inline expressio
 Apply these standards to your findings. They are instructions, not a document to summarize.
 
 {{.Context}}
-{{end}}{{if .Rules}}
-
-## Review files
-
-These `REVIEW.md` files apply to the changed paths. Follow them where they conflict with the standards.
-
-{{.Rules}}
 {{end}}
 {{if .Handoff}}
 
@@ -76,6 +69,14 @@ These `REVIEW.md` files apply to the changed paths. Follow them where they confl
 {{.Design}}
 {{else if .DesignPath}}
 The design lives at {{.DesignPath}}.
+{{end}}
+{{if .Rules}}
+
+## Review files
+
+These `REVIEW.md` files apply to the changed paths. Follow them where they conflict with the standards.
+
+{{.Rules}}
 {{end}}
 
 ## Before you stop

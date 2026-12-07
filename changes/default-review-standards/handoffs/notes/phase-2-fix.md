@@ -2,10 +2,11 @@
 
 ## Done
 
-- `loadReviewPrompts` builds the `promptSet` first and calls `checkRules` once at the end, so the `.Rules` guard lives in one place.
-- The three per-template `.Rules` booleans became one `ruleChecks` slice holding each label with its check, so adding a reviewer template means one entry, not three edits.
-- `TestReviewStackReloadsWhenTheBaseMoves` builds its first commit with `promptReviewRepo` and its second with `turnGit`, dropping the local git closure.
-- The earlier fix round still holds: the guard re-runs after a base sync, `writeDiffPacket` writes only the diff, and the lane cache holds reloads only.
+- `promptSet.context` is gone. One `contextFor(stack)` method composes the standards plus lens guidance, and both the load-time `.Context` guards and `lane.reviewContext` call it.
+- The stack has one cache again: a reload writes `r.prompts.stack` and `r.prompts.stackRev`, and the duplicate lane fields and second lookup are deleted.
+- `## Review files` moved after the stable sections in `reviewer.md` and `handoff-reviewer.md`, so a diff-dependent block no longer splits the proposal and design text; a test pins the order.
+- New task and final review tests cover the `packet.Paths()` wiring. The task test edits `internal/a/REVIEW.md` in the worktree and asserts the prompt holds the base text and omits `internal/b`.
+- The handoff test now shares `newRulesLane` and `captureReviewer` helpers with the new tests instead of repeating the repo and adapter setup.
 
 ## Deviations
 
@@ -22,6 +23,6 @@ None.
 
 ## Commit
 
-refactor(review): check rules guard in one place
+refactor(review): give review context one source
 
-The `.Rules` guard was written three times and repeated its labels in `checkRules`, so a new reviewer template needed matching edits in every copy. One list built with the prompt set keeps the guard and its labels together.
+The reviewer context was composed twice and the stack was cached in two places, so the prompt set could drift from what reviewers actually got. One method and one cache slot keep the standards and their guard in step.

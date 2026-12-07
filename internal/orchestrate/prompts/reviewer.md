@@ -59,13 +59,6 @@ to name the fix.
 Apply these standards to your findings. They are instructions, not a document to summarize.
 
 {{.Context}}
-{{end}}{{if .Rules}}
-
-## Review files
-
-These `REVIEW.md` files apply to the changed paths. Follow them where they conflict with the standards.
-
-{{.Rules}}
 {{end}}
 {{if .Proposal}}
 
@@ -85,6 +78,14 @@ The design lives at {{.DesignPath}}.
 ## Verify
 
 {{.Verify}}
+{{if .Rules}}
+
+## Review files
+
+These `REVIEW.md` files apply to the changed paths. Follow them where they conflict with the standards.
+
+{{.Rules}}
+{{end}}
 
 ## Diff since the {{if eq .Scope "phase"}}start of the phase{{else}}last approved checkpoint{{end}}
 

@@ -40,8 +40,8 @@ Name the rule in every finding.
 
 	prompts, err := loadConfigPrompts(cfg, dir)
 	require.NoError(t, err)
-	assert.Contains(t, prompts.context, "# Universal rules")
-	assert.NotContains(t, prompts.context, "name: coding-standards")
+	assert.Contains(t, prompts.contextFor(prompts.stack), "# Universal rules")
+	assert.NotContains(t, prompts.contextFor(prompts.stack), "name: coding-standards")
 
 	reviewer, err := renderPrompt(prompts.reviewer, reviewerPrompt{
 		Slug:        "rate-limit-api",
@@ -54,7 +54,7 @@ Name the rule in every finding.
 		Proposal:    "# Proposal",
 		Design:      "# Design",
 		VerdictPath: "/tmp/review.md",
-		Context:     prompts.context,
+		Context:     prompts.contextFor(prompts.stack),
 	})
 	require.NoError(t, err)
 	assert.Contains(t, reviewer, "## Review standards")
@@ -70,7 +70,7 @@ Name the rule in every finding.
 		Design:      "# Design",
 		Handoff:     "# Phase 1 handoff",
 		VerdictPath: "/tmp/handoff.md",
-		Context:     prompts.context,
+		Context:     prompts.contextFor(prompts.stack),
 	})
 	require.NoError(t, err)
 	assert.Contains(t, handoff, "## Review standards")
@@ -93,9 +93,20 @@ func TestReviewPromptsShipBuiltinStandards(t *testing.T) {
 	}
 	prompts, err := loadConfigPrompts(cfg, dir)
 	require.NoError(t, err)
-	assert.True(t, strings.HasPrefix(prompts.context, "# Coding standards"), "the built-in standards come first")
-	assert.Less(t, strings.Index(prompts.context, "# Coding standards"),
-		strings.Index(prompts.context, "### Lens: Threat model"), "lens guidance follows the standards")
+	assert.True(
+		t,
+		strings.HasPrefix(prompts.contextFor(prompts.stack), "# Coding standards"),
+		"the built-in standards come first",
+	)
+	assert.Less(
+		t,
+		strings.Index(prompts.contextFor(prompts.stack), "# Coding standards"),
+		strings.Index(
+			prompts.contextFor(prompts.stack),
+			"### Lens: Threat model",
+		),
+		"lens guidance follows the standards",
+	)
 
 	for _, scope := range []string{reviewScopeTask, reviewScopePhase} {
 		text, err := renderPrompt(prompts.reviewer, reviewerPrompt{
@@ -105,7 +116,7 @@ func TestReviewPromptsShipBuiltinStandards(t *testing.T) {
 			Verify:      "ok",
 			Scope:       scope,
 			VerdictPath: "/tmp/review.md",
-			Context:     prompts.context,
+			Context:     prompts.contextFor(prompts.stack),
 		})
 		require.NoError(t, err)
 		assert.Contains(t, text, "# Coding standards", scope)
@@ -118,7 +129,7 @@ func TestReviewPromptsShipBuiltinStandards(t *testing.T) {
 		Phase:       phaseOne(),
 		Handoff:     "# Phase 1 handoff",
 		VerdictPath: "/tmp/handoff.md",
-		Context:     prompts.context,
+		Context:     prompts.contextFor(prompts.stack),
 	})
 	require.NoError(t, err)
 	assert.Contains(t, handoff, "# Coding standards")
@@ -127,7 +138,7 @@ func TestReviewPromptsShipBuiltinStandards(t *testing.T) {
 	final := finalReviewerPrompt{
 		Slug:        "rate-limit-api",
 		VerdictPath: "/tmp/final.md",
-		Context:     prompts.context,
+		Context:     prompts.contextFor(prompts.stack),
 	}
 	system, err := renderPrompt(prompts.finalReviewerSystem, final)
 	require.NoError(t, err)
@@ -163,13 +174,13 @@ Name the attacker and the asset.
 
 	prompts, err := loadConfigPrompts(cfg, dir)
 	require.NoError(t, err)
-	assert.Contains(t, prompts.context, "Apply the rules.")
-	assert.Contains(t, prompts.context, "### Lens: Threat model")
-	assert.Contains(t, prompts.context, "Name the attacker and the asset.")
-	assert.NotContains(t, prompts.context, "title: Internal note", "front matter is dropped")
-	assert.NotContains(t, prompts.context, "### Lens: Design detail", "a non-review lens stays out")
-	assert.Less(t, strings.Index(prompts.context, "Apply the rules."),
-		strings.Index(prompts.context, "### Lens: Threat model"),
+	assert.Contains(t, prompts.contextFor(prompts.stack), "Apply the rules.")
+	assert.Contains(t, prompts.contextFor(prompts.stack), "### Lens: Threat model")
+	assert.Contains(t, prompts.contextFor(prompts.stack), "Name the attacker and the asset.")
+	assert.NotContains(t, prompts.contextFor(prompts.stack), "title: Internal note", "front matter is dropped")
+	assert.NotContains(t, prompts.contextFor(prompts.stack), "### Lens: Design detail", "a non-review lens stays out")
+	assert.Less(t, strings.Index(prompts.contextFor(prompts.stack), "Apply the rules."),
+		strings.Index(prompts.contextFor(prompts.stack), "### Lens: Threat model"),
 		"lenses come after the review context files")
 
 	reviewer, err := renderPrompt(prompts.reviewer, reviewerPrompt{
@@ -180,7 +191,7 @@ Name the attacker and the asset.
 		Verify:      "ok",
 		Scope:       reviewScopeTask,
 		VerdictPath: "/tmp/review.md",
-		Context:     prompts.context,
+		Context:     prompts.contextFor(prompts.stack),
 	})
 	require.NoError(t, err)
 	assert.Contains(t, reviewer, "### Lens: Threat model")
@@ -193,7 +204,7 @@ Name the attacker and the asset.
 		Phase:       phaseOne(),
 		Handoff:     "# Phase 1 handoff",
 		VerdictPath: "/tmp/handoff.md",
-		Context:     prompts.context,
+		Context:     prompts.contextFor(prompts.stack),
 	})
 	require.NoError(t, err)
 	assert.Contains(t, handoff, "### Lens: Threat model")
@@ -204,7 +215,7 @@ Name the attacker and the asset.
 		Reviewer:    "claude:top",
 		Number:      1,
 		VerdictPath: "/tmp/final.md",
-		Context:     prompts.context,
+		Context:     prompts.contextFor(prompts.stack),
 	})
 	require.NoError(t, err)
 	assert.NotContains(t, final, "### Lens: Threat model", "standards live in the system text")
@@ -213,7 +224,7 @@ Name the attacker and the asset.
 		Slug:     "rate-limit-api",
 		Reviewer: "claude:top",
 		Number:   1,
-		Context:  prompts.context,
+		Context:  prompts.contextFor(prompts.stack),
 	})
 	require.NoError(t, err)
 	assert.Contains(t, system, "### Lens: Threat model")
@@ -294,7 +305,7 @@ Name the rule in every finding.
 	}}
 	prompts, err := loadConfigPrompts(cfg, dir)
 	require.NoError(t, err)
-	require.NotEmpty(t, prompts.context)
+	require.NotEmpty(t, prompts.contextFor(prompts.stack))
 
 	firstReview := reviewerPrompt{
 		Slug:        "rate-limit-api",
@@ -305,7 +316,7 @@ Name the rule in every finding.
 		Verify:      "ok",
 		Scope:       reviewScopeTask,
 		VerdictPath: "/tmp/review.md",
-		Context:     prompts.context,
+		Context:     prompts.contextFor(prompts.stack),
 	}
 	reviewer, err := renderPrompt(prompts.reviewer, firstReview)
 	require.NoError(t, err)
@@ -329,7 +340,7 @@ Name the rule in every finding.
 		Phase:       phaseOne(),
 		Handoff:     "# Phase 1 handoff",
 		VerdictPath: "/tmp/handoff.md",
-		Context:     prompts.context,
+		Context:     prompts.contextFor(prompts.stack),
 	}
 	handoff, err := renderPrompt(prompts.handoff, firstHandoff)
 	require.NoError(t, err)
@@ -583,7 +594,7 @@ func TestLoadReviewPromptsUsesFinalOverrides(t *testing.T) {
 
 	reviewer, err := renderPrompt(prompts.finalReviewer, finalReviewerPrompt{
 		Slug:    "rate-limit-api",
-		Context: prompts.context,
+		Context: prompts.contextFor(prompts.stack),
 	})
 	require.NoError(t, err)
 	assert.Contains(t, reviewer, "# Custom final review for rate-limit-api")
@@ -608,7 +619,7 @@ func TestFinalReviewerOverrideKeepsSystemStandards(t *testing.T) {
 	require.NoError(t, err)
 	system, err := renderPrompt(prompts.finalReviewerSystem, finalReviewerPrompt{
 		Slug:    "rate-limit-api",
-		Context: prompts.context,
+		Context: prompts.contextFor(prompts.stack),
 	})
 	require.NoError(t, err)
 	assert.Contains(t, system, "Apply the rules.")
@@ -631,7 +642,7 @@ func TestLoadReviewPromptsUsesOverride(t *testing.T) {
 	reviewer, err := renderPrompt(prompts.reviewer, reviewerPrompt{
 		Task:    "First task",
 		Scope:   reviewScopeTask,
-		Context: prompts.context,
+		Context: prompts.contextFor(prompts.stack),
 	})
 	require.NoError(t, err)
 	assert.Contains(t, reviewer, "# Custom task review of First task")
@@ -1097,7 +1108,7 @@ func TestReviewPromptsReadRootReviewFile(t *testing.T) {
 	cfg := config.Config{Implement: config.ImplementConfig{ReviewContext: []string{"@default"}}}
 	prompts, err := loadReviewPrompts(cfg, PolicyFor(nil, cfg), t.TempDir(), repo, head)
 	require.NoError(t, err)
-	assert.True(t, strings.HasSuffix(prompts.context, "Root rule."),
+	assert.True(t, strings.HasSuffix(prompts.contextFor(prompts.stack), "Root rule."),
 		"the root REVIEW.md follows the standards")
 	require.NotNil(t, prompts.stack.Root)
 	assert.Equal(t, head, prompts.stack.Root.Origin)
@@ -1186,6 +1197,9 @@ func TestReviewPromptRendersRules(t *testing.T) {
 	assert.Contains(t, text, "## Review files")
 	assert.Contains(t, text, "### internal/a/REVIEW.md")
 	assert.Contains(t, text, "A rule.")
+	assert.Less(t, strings.Index(text, "## Verify"), strings.Index(text, "## Review files"),
+		"the diff-dependent rules follow the stable sections")
+	assert.Less(t, strings.Index(text, "## Review files"), strings.Index(text, "## Diff since"))
 
 	final, err := renderPrompt(prompts.finalReviewer, finalReviewerPrompt{
 		Slug:        "rate-limit-api",

@@ -60,7 +60,6 @@ type promptSet struct {
 	// finalReviewerDocs is the embedded doc re-ask prompt. It is not
 	// configurable: it is a mechanical follow-up to the final review.
 	finalReviewerDocs *template.Template
-	context           string
 	// stack is the resolved review standards the context came from. The lane
 	// reloads it when a base sync moves the run base.
 	stack    review.Stack
@@ -97,13 +96,6 @@ func loadReviewPrompts(
 		return promptSet{}, err
 	}
 	guidance := lenses.ReviewGuidance()
-	context := stack.Stable()
-	if guidance != "" {
-		if context != "" {
-			context += "\n\n"
-		}
-		context += guidance
-	}
 
 	reviewer, reviewerSource, err := loadPromptTemplate(
 		reviewerTemplate,
@@ -113,9 +105,6 @@ func loadReviewPrompts(
 	if err != nil {
 		return promptSet{}, fmt.Errorf("implement.prompts.reviewer: %w", err)
 	}
-	if context != "" && !strings.Contains(reviewerSource, ".Context") {
-		return promptSet{}, reviewContextError("implement.prompts.reviewer", policy, lenses)
-	}
 
 	handoff, handoffSource, err := loadPromptTemplate(
 		handoffReviewerTemplate,
@@ -124,9 +113,6 @@ func loadReviewPrompts(
 	)
 	if err != nil {
 		return promptSet{}, fmt.Errorf("implement.prompts.handoff_reviewer: %w", err)
-	}
-	if context != "" && !strings.Contains(handoffSource, ".Context") {
-		return promptSet{}, reviewContextError("implement.prompts.handoff_reviewer", policy, lenses)
 	}
 
 	integration, _, err := loadPromptTemplate(integrationTemplate, "", projectDir)
@@ -193,7 +179,6 @@ func loadReviewPrompts(
 		finalDocsSystem:     finalDocsSystem,
 		finalReviewerDocs:   finalReviewerDocs,
 		closeout:            closeout,
-		context:             context,
 		stack:               stack,
 		stackRev:            rev,
 		ruleChecks: []ruleCheck{
@@ -203,6 +188,19 @@ func loadReviewPrompts(
 		},
 		lensGuidance:   guidance,
 		finalDocsAsked: strings.Contains(finalReviewerSource, ".ImpactDocs"),
+	}
+	if prompts.contextFor(stack) != "" {
+		for _, check := range []struct {
+			label  string
+			source string
+		}{
+			{"implement.prompts.reviewer", reviewerSource},
+			{"implement.prompts.handoff_reviewer", handoffSource},
+		} {
+			if !strings.Contains(check.source, ".Context") {
+				return promptSet{}, reviewContextError(check.label, policy, lenses)
+			}
+		}
 	}
 	if err := prompts.checkRules(stack); err != nil {
 		return promptSet{}, err

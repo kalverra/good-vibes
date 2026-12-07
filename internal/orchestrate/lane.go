@@ -21,7 +21,6 @@ import (
 	"github.com/kalverra/good-vibes/internal/harness"
 	"github.com/kalverra/good-vibes/internal/implement"
 	"github.com/kalverra/good-vibes/internal/markdown"
-	"github.com/kalverra/good-vibes/internal/review"
 	herdrrunner "github.com/kalverra/good-vibes/internal/runner"
 )
 
@@ -73,10 +72,6 @@ type lane struct {
 	lastVerify gate.Result
 	// active is the round loop currently running on this lane.
 	active *roundSpec
-	// reviewStack holds a reload for a base that moved after prompt load. The
-	// stack loaded at start lives in r.prompts.
-	reviewStack    review.Stack
-	reviewStackRev string
 }
 
 // newRunLane builds the run's single lane on the run worktree.

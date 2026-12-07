@@ -27,9 +27,6 @@ func (l *lane) loadReviewStack() (review.Stack, error) {
 	if l.r.prompts.stackRev != "" && l.r.prompts.stackRev == rev {
 		return l.r.prompts.stack, nil
 	}
-	if l.reviewStackRev != "" && l.reviewStackRev == rev {
-		return l.reviewStack, nil
-	}
 	if l.r.repo == nil || strings.TrimSpace(rev) == "" {
 		return l.r.prompts.stack, nil
 	}
@@ -43,26 +40,31 @@ func (l *lane) loadReviewStack() (review.Stack, error) {
 	if err := l.r.prompts.checkRules(stack); err != nil {
 		return review.Stack{}, err
 	}
-	l.reviewStack = stack
-	l.reviewStackRev = rev
+	l.r.prompts.stack = stack
+	l.r.prompts.stackRev = rev
 	return stack, nil
 }
 
-// reviewContext is the run-constant standards text for a reviewer prompt: the
+// contextFor is the run-constant standards text for a reviewer prompt: the
 // configured stack plus the root REVIEW.md, then the review-stage lens guidance.
+func (p promptSet) contextFor(stack review.Stack) string {
+	context := stack.Stable()
+	if p.lensGuidance != "" {
+		if context != "" {
+			context += "\n\n"
+		}
+		context += p.lensGuidance
+	}
+	return context
+}
+
+// reviewContext is the run-constant standards text for a reviewer prompt.
 func (l *lane) reviewContext() (string, error) {
 	stack, err := l.loadReviewStack()
 	if err != nil {
 		return "", err
 	}
-	context := stack.Stable()
-	if guidance := l.r.prompts.lensGuidance; guidance != "" {
-		if context != "" {
-			context += "\n\n"
-		}
-		context += guidance
-	}
-	return context, nil
+	return l.r.prompts.contextFor(stack), nil
 }
 
 // reviewRules writes the nested REVIEW.md files that apply to paths into
