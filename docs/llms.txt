@@ -31,6 +31,7 @@
 - [Markdown](guides/markdown.md): The repo's Markdown standard, how to run rumdl, and where linting runs.
 - [Reorganize ADR areas](guides/reorganize-adr-areas.md): Decide when the ADR area list needs work, then propose, declare, and apply a small set of areas that keeps the decisions map readable.
 - [Ticket fetchers](guides/tickets.md): Point good-vibes at a command that prints a linked ticket, so proposals and designs start from the issue.
+- [Write a proposal](guides/write-a-proposal.md): Answer the proposal's questions in a plain terminal, and know when to step away and ask for help.
 
 ## Reference
 

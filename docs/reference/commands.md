@@ -804,11 +804,14 @@ remote HEAD and falls back to relative paths offline; pr may query the remote an
 
 ### `good-vibes propose`
 
-`good-vibes propose <slug> [--amends <name>] [--area <name>] [--breaking <name>] [--depends-on <name>] [--replaces <name>] [--ticket <name>] [--title <name>]`
+`good-vibes propose <slug> [--amends <name>] [--area <name>] [--breaking <name>] [--depends-on <name>] [--no-prompt] [--replaces <name>] [--ticket <name>] [--title <name>]`
 
-Writes changes/<slug>/proposal.md. Fill in Context, Goals and non-goals, and Decision before asking for acceptance. When
-the project declares ADR areas and --area is empty or names an undeclared area, the declared names and their summaries
-print after the new file.
+Writes changes/<slug>/proposal.md. On a terminal it then asks the proposal's questions and writes each answer before
+showing the next one. Rerunning it on a proposed change resumes the open questions; a skipped question stays open, and
+prose written by hand counts as an answer. [Write a proposal](../guides/write-a-proposal.md) covers the keys and the
+area, amends, and depends-on pickers. `--no-prompt` scaffolds only, for scripts and agents. When the project declares
+ADR areas and --area is empty or names an undeclared area, the declared names and their summaries print after the new
+file.
 
 --breaking records one sentence naming the user-visible break and what to do about it. A set value marks the change
 breaking for the ADR and release notes, and check reports a breaking error when the note is not one plain sentence under

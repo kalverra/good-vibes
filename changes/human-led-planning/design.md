@@ -297,7 +297,7 @@ rules)
 Risk: medium (writes only change files a person is creating, but the interactive form is checked through model message
 tests, not a real terminal)
 
-- [ ] Add the tui question form: multi-line text area, skip, quit, `$EDITOR` handoff, the area, amends, and depends-on
+- [x] Add the tui question form: multi-line text area, skip, quit, `$EDITOR` handoff, the area, amends, and depends-on
       pickers, and the footer hints. It returns an outcome and never writes. Wire `propose` to run it after scaffolding
       on a terminal, write each answer through `interview.Fill` before the next question, resume on an existing
       `proposed` change, and honor `--no-prompt`. End with a next-step line naming `check`, `consult --critique`, and

@@ -67,8 +67,11 @@ stale. See [agent access](agent-access.md) for the harness folders, the repo-ski
    good-vibes propose rate-limit-api
    ```
 
-   Fill in Context, Goals and non-goals, and Decision in `changes/rate-limit-api/proposal.md`. Optionally set
-   `complexity` and `risk` (`low`, `medium`, or `high`) if you want run settings to follow them.
+   On a terminal, the command asks the proposal's questions and writes each answer into
+   `changes/rate-limit-api/proposal.md`. [Write a proposal](write-a-proposal.md) explains the keys, the pickers, and how
+   to resume. Off a terminal, or with `--no-prompt`, it only scaffolds the file, and you fill in Context, Goals and
+   non-goals, and Decision yourself. Optionally set `complexity` and `risk` (`low`, `medium`, or `high`) if you want run
+   settings to follow them.
 
 3. Record acceptance when your team requires it. Add `--in <url>` when there is a review to link:
 

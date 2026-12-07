@@ -26,6 +26,8 @@ import (
 	"github.com/kalverra/good-vibes/internal/fsx"
 	"github.com/kalverra/good-vibes/internal/gitx"
 	agent "github.com/kalverra/good-vibes/internal/harness"
+	"github.com/kalverra/good-vibes/internal/interview"
+	"github.com/kalverra/good-vibes/internal/lens"
 	"github.com/kalverra/good-vibes/internal/managed"
 	"github.com/kalverra/good-vibes/internal/markdown"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
@@ -55,6 +57,9 @@ type harness struct {
 	opts agent.Options
 	// preview, when set, replaces the start screen and runs even without a TTY.
 	preview func(context.Context, tui.PickOptions) (*tui.Selection, error)
+	// interview, when set, answers the guided question form and runs even
+	// without a TTY.
+	interview func(context.Context, tui.QuestionOptions) (*tui.Answer, error)
 	// land, when set, replaces the landing screen and runs even without a TTY.
 	land func(context.Context, ship.ScreenOptions) (*ship.ScreenResult, error)
 	// ask, when set, answers implement's yes/no questions.
@@ -124,6 +129,7 @@ func (h *harness) run(args ...string) error {
 		}
 	}
 	app.Preview = h.preview
+	app.Interview = h.interview
 	app.Land = h.land
 	app.Ask = h.ask
 	app.PublishProvider = h.publishProvider
@@ -510,6 +516,106 @@ func TestProposeTitleAndDuplicate(t *testing.T) {
 	assert.Equal(t, "Rate limit the API", markdown.Title(proposal.Body))
 
 	err = h.run("propose", "rate-limit-api")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "already exists")
+}
+
+// answerProposal fills every guided question through the injected form.
+func answerProposal(h *harness, asked *[]string) {
+	h.interview = func(_ context.Context, opts tui.QuestionOptions) (*tui.Answer, error) {
+		*asked = append(*asked, opts.Question.ID)
+		if opts.Question.Pick == interview.PickAmends {
+			return &tui.Answer{Outcome: tui.AnswerSaved, Text: "architecture"}, nil
+		}
+		return &tui.Answer{Outcome: tui.AnswerSaved, Text: "Answer for " + opts.Question.ID}, nil
+	}
+}
+
+func TestProposeGuidedAnswers(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	var asked []string
+	answerProposal(h, &asked)
+
+	out := h.mustRun("propose", "rate-limit-api")
+
+	assert.Contains(t, out, "created changes/rate-limit-api/proposal.md")
+	assert.Contains(t, out, "Next: good-vibes check rate-limit-api")
+	assert.Contains(t, out, "consult rate-limit-api --critique")
+	assert.Contains(t, out, "accept rate-limit-api --by <names>")
+	assert.Equal(t, []string{
+		"context", "why-now", "goals", "non-goals", "direction", "amends",
+	}, asked, "a repo with no areas and no other changes asks only the text questions and amends")
+
+	proposal, err := change.LoadProposal(h.path("changes/rate-limit-api/proposal.md"))
+	require.NoError(t, err)
+	assert.Empty(t, proposal.UnfilledSections())
+	assert.Equal(t, []string{"architecture"}, proposal.Meta.Amends)
+	assert.Contains(t, proposal.Body, "## Context\n\nAnswer for context")
+	assert.Contains(t, proposal.Body, "**Why now:** Answer for why-now")
+	assert.Contains(t, h.mustRun("check", "rate-limit-api"), "ok")
+}
+
+func TestProposeNoPromptSkipsQuestions(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	var asked []string
+	answerProposal(h, &asked)
+
+	out := h.mustRun("propose", "rate-limit-api", "--no-prompt")
+
+	assert.Contains(t, out, "created changes/rate-limit-api/proposal.md")
+	assert.Empty(t, asked, "--no-prompt leaves the questions to the caller")
+	assert.Contains(t, out, "Next: fill it in (good-vibes guide propose)")
+	assert.NotContains(t, out, "consult --critique")
+}
+
+func TestProposeResumeGuided(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.mustRun("propose", "rate-limit-api")
+
+	content, err := os.ReadFile(h.path("changes/rate-limit-api/proposal.md"))
+	require.NoError(t, err)
+	document, err := interview.Fill(string(content), interview.ProposalQuestions(lens.New())[0], "It hurts.")
+	require.NoError(t, err)
+	require.NoError(t, fsx.WriteFile(
+		h.path("changes/rate-limit-api/proposal.md"),
+		[]byte(document),
+	))
+
+	var asked []string
+	answerProposal(h, &asked)
+
+	out := h.mustRun("propose", "rate-limit-api")
+
+	assert.Contains(t, out, "resumed changes/rate-limit-api/proposal.md")
+	assert.NotContains(t, asked, "context", "the answered question is not asked again")
+	assert.Contains(t, asked, "direction")
+	proposal, err := change.LoadProposal(h.path("changes/rate-limit-api/proposal.md"))
+	require.NoError(t, err)
+	assert.Empty(t, proposal.UnfilledSections())
+}
+
+func TestProposeAcceptedChangeErrorsInEveryMode(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.mustRun("propose", "rate-limit-api")
+	fillProposal(t, h, "rate-limit-api")
+	h.mustRun("accept", "rate-limit-api", "--by", "adam")
+
+	var asked []string
+	answerProposal(h, &asked)
+
+	err := h.run("propose", "rate-limit-api")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "already exists")
+	assert.Empty(t, asked, "an accepted change is never reopened")
+
+	err = h.run("propose", "rate-limit-api", "--no-prompt")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "already exists")
 }

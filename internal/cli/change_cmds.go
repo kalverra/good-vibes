@@ -26,6 +26,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/runview"
 	"github.com/kalverra/good-vibes/internal/templates"
 	"github.com/kalverra/good-vibes/internal/ticket"
+	"github.com/kalverra/good-vibes/internal/tui"
 )
 
 func (c *command) proposeCmd() *cobra.Command {
@@ -36,13 +37,14 @@ func (c *command) proposeCmd() *cobra.Command {
 	var area string
 	var replaces []string
 	var breaking string
+	var noPrompt bool
 	cmd := &cobra.Command{
 		Use:   "propose <slug>",
 		Short: "Scaffold a proposal",
-		Long: "Writes changes/<slug>/proposal.md. Fill in Context, Goals and non-goals,\n" +
-			"and Decision before asking for acceptance. When the project declares ADR areas and\n" +
-			"--area is empty or names an undeclared area, the declared names and their\n" +
-			"summaries print after the new file.\n\n" +
+		Long: "Writes changes/<slug>/proposal.md. On a terminal it then asks the proposal's questions and writes each\n" +
+			"answer before showing the next one. Rerunning it on a proposed change resumes the unanswered questions.\n" +
+			"--no-prompt scaffolds only, for scripts and agents. When the project declares ADR areas and --area is empty\n" +
+			"or names an undeclared area, the declared names and their summaries print after the new file.\n\n" +
 			"--breaking records one sentence naming the user-visible break and what to do about it. A set value marks the\n" +
 			"change breaking for the ADR and release notes, and check reports a breaking error when the note is not one\n" +
 			"plain sentence under docs.lint.summary_max characters.",
@@ -52,9 +54,10 @@ good-vibes propose usage-rollup --depends-on rate-limit-api
 good-vibes propose billing-export --ticket jira:PLAT-123
 good-vibes propose guarded-shape --amends architecture,glossary
 good-vibes propose area-rename --area docs --replaces adr-template
-good-vibes propose review-rename --breaking "Rename [review] to [reviews], or run good-vibes update."`,
+good-vibes propose review-rename --breaking "Rename [review] to [reviews], or run good-vibes update."
+good-vibes propose rate-limit-api --no-prompt`,
 		Args: cobra.ExactArgs(1),
-		RunE: func(_ *cobra.Command, args []string) error {
+		RunE: func(cmdCobra *cobra.Command, args []string) error {
 			loaded, dir, err := c.load()
 			if err != nil {
 				return err
@@ -62,6 +65,13 @@ good-vibes propose review-rename --breaking "Rename [review] to [reviews], or ru
 			slug := strings.TrimSpace(args[0])
 			if err := change.ValidateSlug(slug); err != nil {
 				return err
+			}
+			guided := c.guided(noPrompt)
+			store := c.store(loaded, dir)
+			if _, err := os.Stat(store.Dir(slug)); err == nil {
+				return c.resumeProposal(cmdCobra.Context(), loaded, dir, slug, guided)
+			} else if !errors.Is(err, fs.ErrNotExist) {
+				return fmt.Errorf("check %s: %w", store.Dir(slug), err)
 			}
 			if title == "" {
 				title = templates.TitleFromSlug(slug)
@@ -103,13 +113,18 @@ good-vibes propose review-rename --breaking "Rename [review] to [reviews], or ru
 			if err != nil {
 				return err
 			}
-			created, err := c.store(loaded, dir).Create(slug, content)
+			created, err := store.Create(slug, content)
 			if err != nil {
 				return err
 			}
 			writef(c.app.Stdout, "created %s\n", relative(dir, created.ProposalPath()))
 			if err := writeDeclaredAreas(c.app.Stdout, loaded.Config.Docs, area); err != nil {
 				return err
+			}
+			if guided {
+				return c.runProposalQuestions(
+					cmdCobra.Context(), created, lenses, loaded.Config, dir,
+				)
 			}
 			if !hasRepoSkill(dir, "propose") {
 				writef(c.app.Stdout, "Next: fill it in (good-vibes guide propose), then good-vibes check %s\n", slug)
@@ -130,7 +145,246 @@ good-vibes propose review-rename --breaking "Rename [review] to [reviews], or ru
 		"closed changes whose ADRs this change supersedes (comma-separated)")
 	cmd.Flags().StringVar(&breaking, "breaking", "",
 		"one sentence naming the user-visible break and what to do about it")
+	cmd.Flags().BoolVar(&noPrompt, "no-prompt", false,
+		"scaffold only; do not ask the guided questions")
 	return cmd
+}
+
+// guided reports whether propose should ask the questions. An injected
+// interview hook counts as a terminal, so tests can drive the flow.
+func (c *command) guided(noPrompt bool) bool {
+	if noPrompt {
+		return false
+	}
+	if c.app.Interview != nil {
+		return true
+	}
+	return isTerminalReader(c.app.Stdin) && isTerminal(c.app.Stdout)
+}
+
+// resumeProposal reopens the questions for an existing proposed change. Any
+// other status, or a non-terminal run, keeps the old already-exists error.
+func (c *command) resumeProposal(
+	ctx context.Context,
+	loaded config.Loaded,
+	dir, slug string,
+	guided bool,
+) error {
+	store := c.store(loaded, dir)
+	if !guided {
+		return fmt.Errorf("change %q already exists at %s", slug, store.Dir(slug))
+	}
+	ch, err := store.Get(slug)
+	if err != nil {
+		return err
+	}
+	proposal, err := ch.LoadProposal()
+	if err != nil {
+		return err
+	}
+	if proposal.Meta.Status != change.StatusProposed {
+		return fmt.Errorf("change %q already exists at %s (status %s)",
+			slug, store.Dir(slug), proposal.Meta.Status)
+	}
+	lenses, err := lens.Load(dir, loaded.Config)
+	if err != nil {
+		return err
+	}
+	writef(c.app.Stdout, "resumed %s\n", relative(dir, ch.ProposalPath()))
+	return c.runProposalQuestions(ctx, ch, lenses, loaded.Config, dir)
+}
+
+// proposalQuestion is one question the guided flow will ask, with its picker
+// choices when it is a front matter question.
+type proposalQuestion struct {
+	question interview.Question
+	choices  []tui.Choice
+	multi    bool
+}
+
+// runProposalQuestions asks each open question and writes every answer before
+// the next question shows, so a quit loses only the answer being typed.
+func (c *command) runProposalQuestions(
+	ctx context.Context,
+	ch *change.Change,
+	lenses lens.Set,
+	cfg config.Config,
+	dir string,
+) error {
+	proposal, err := ch.LoadProposal()
+	if err != nil {
+		return err
+	}
+	document, err := os.ReadFile(ch.ProposalPath())
+	if err != nil {
+		return fmt.Errorf("read %s: %w", ch.ProposalPath(), err)
+	}
+	items, err := c.proposalAskItems(cfg, dir, ch.Slug, string(document), proposal.Meta, lenses)
+	if err != nil {
+		return err
+	}
+	if len(items) == 0 {
+		writef(c.app.Stdout, "%s has nothing left to ask\n", ch.Slug)
+		c.writeProposalNextStep(ch.Slug)
+		return nil
+	}
+	for i, item := range items {
+		answer, err := c.askQuestion(ctx, tui.QuestionOptions{
+			Title:    "Propose " + ch.Slug,
+			Question: item.question,
+			Index:    i + 1,
+			Total:    len(items),
+			Choices:  item.choices,
+			Multi:    item.multi,
+			Stdin:    c.app.Stdin,
+			Stdout:   c.app.Stdout,
+		})
+		if errors.Is(err, tui.ErrCanceled) {
+			c.writeProposalNextStep(ch.Slug)
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		switch answer.Outcome {
+		case tui.AnswerQuit:
+			c.writeProposalNextStep(ch.Slug)
+			return nil
+		case tui.AnswerSkipped:
+			continue
+		case tui.AnswerConsult:
+			// The consult command lands in a later phase of this change.
+			writef(c.app.Stdout, "consult is not available yet; %s stays open\n", item.question.Section)
+			continue
+		case tui.AnswerSaved:
+			updated, err := interview.Fill(string(document), item.question, answer.Text)
+			if err != nil {
+				return err
+			}
+			if err := fsx.WriteFile(ch.ProposalPath(), []byte(updated)); err != nil {
+				return fmt.Errorf("write %s: %w", ch.ProposalPath(), err)
+			}
+			document = []byte(updated)
+		}
+	}
+	c.writeProposalNextStep(ch.Slug)
+	return nil
+}
+
+// proposalAskItems returns the open text questions plus the front matter
+// pickers that have a value to set and choices to offer.
+func (c *command) proposalAskItems(
+	cfg config.Config,
+	dir, slug, document string,
+	meta change.Meta,
+	lenses lens.Set,
+) ([]proposalQuestion, error) {
+	questions := interview.ProposalQuestions(lenses)
+	pending := interview.Pending(document, questions)
+	pendingIDs := make(map[string]bool, len(pending))
+	for _, question := range pending {
+		pendingIDs[question.ID] = true
+	}
+	store := change.NewStore(cfg.ChangesDir(dir))
+	items := make([]proposalQuestion, 0, len(questions))
+	for _, question := range questions {
+		if question.Pick != interview.PickNone {
+			if pickIsSet(meta, question.Pick) {
+				continue
+			}
+			choices, multi, err := c.pickChoices(cfg, store, slug, question.Pick)
+			if err != nil {
+				return nil, err
+			}
+			if len(choices) == 0 {
+				continue
+			}
+			items = append(items, proposalQuestion{question: question, choices: choices, multi: multi})
+			continue
+		}
+		if pendingIDs[question.ID] {
+			items = append(items, proposalQuestion{question: question})
+		}
+	}
+	return items, nil
+}
+
+// pickIsSet reports whether a front matter pick already has a value.
+func pickIsSet(meta change.Meta, pick interview.PickKind) bool {
+	switch pick {
+	case interview.PickArea:
+		return meta.Area != ""
+	case interview.PickAmends:
+		return len(meta.Amends) > 0
+	case interview.PickDependsOn:
+		return len(meta.DependsOn) > 0
+	case interview.PickTickets:
+		return len(meta.Tickets) > 0
+	case interview.PickNone:
+	}
+	return true
+}
+
+// pickChoices builds the list a front matter picker offers. Area is a single
+// choice; amends and depends_on accept several.
+func (c *command) pickChoices(
+	cfg config.Config,
+	store *change.Store,
+	slug string,
+	pick interview.PickKind,
+) ([]tui.Choice, bool, error) {
+	switch pick {
+	case interview.PickArea:
+		names := cfg.Docs.AreaNames()
+		choices := make([]tui.Choice, 0, len(names))
+		for _, name := range names {
+			choices = append(choices, tui.Choice{Value: name, Summary: cfg.Docs.Areas[name].Summary})
+		}
+		return choices, false, nil
+	case interview.PickAmends:
+		names := cfg.Docs.HighLevelNames()
+		choices := make([]tui.Choice, 0, len(names))
+		for _, name := range names {
+			doc := cfg.Docs.HighLevel[name]
+			if doc.Path == "" {
+				continue
+			}
+			choices = append(choices, tui.Choice{Value: name, Summary: doc.Path})
+		}
+		return choices, true, nil
+	case interview.PickDependsOn:
+		changes, err := store.List()
+		if err != nil {
+			return nil, false, err
+		}
+		choices := make([]tui.Choice, 0, len(changes))
+		for _, other := range changes {
+			if other.Slug == slug {
+				continue
+			}
+			choices = append(choices, tui.Choice{Value: other.Slug})
+		}
+		return choices, true, nil
+	case interview.PickTickets, interview.PickNone:
+	}
+	return nil, false, nil
+}
+
+// askQuestion opens the guided question form through the injected hook or the
+// real Bubble Tea form.
+func (c *command) askQuestion(ctx context.Context, opts tui.QuestionOptions) (*tui.Answer, error) {
+	if c.app.Interview != nil {
+		return c.app.Interview(ctx, opts)
+	}
+	return tui.Ask(ctx, opts)
+}
+
+// writeProposalNextStep names the commands a person runs after the questions.
+func (c *command) writeProposalNextStep(slug string) {
+	writef(c.app.Stdout,
+		"Next: good-vibes check %s, then good-vibes consult %s --critique, then good-vibes accept %s --by <names>\n",
+		slug, slug, slug,
+	)
 }
 
 // writeDeclaredAreas lists the declared ADR areas and their summaries after a
