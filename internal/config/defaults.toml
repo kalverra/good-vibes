@@ -8,6 +8,11 @@
 # writes the current minor floor on a release build.
 min_version = ""
 
+# Print a once-a-day line when a newer good-vibes release exists. It needs an
+# interactive terminal and a clean release build. Turn it off by setting this to
+# false, or by exporting GOOD_VIBES_UPGRADE_NOTICE=false.
+upgrade_notice = true
+
 # Harness started by `good-vibes implement` when no --harness flag is given.
 default_harness = "claude"
 
@@ -1525,8 +1530,8 @@ own_map = true
 #
 # `init` writes the key for you on a release build: it pins the current minor version, so a `v0.4.2` binary writes
 # `min_version = "0.4.0"`. A teammate one patch behind still runs, and one on an older minor fails fast. A development
-# build leaves the key commented out. A binary below the floor refuses to run with a message that names
-# `good-vibes.toml` and says to upgrade good-vibes, then run `good-vibes update`.
+# build leaves the key commented out. A binary below the floor refuses to run with a message that names `good-vibes.toml`
+# and says to upgrade good-vibes, then run `good-vibes update`.
 #
 # The guard compares the version the binary resolved at startup. A release build reports its tag, and an install or
 # checkout build reports Go's module version: the tag, or a pseudo-version that carries the commit and sorts above the

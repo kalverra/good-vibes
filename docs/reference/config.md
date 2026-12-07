@@ -22,6 +22,7 @@ environment names, and profile rules.
 | Key | Default | Meaning |
 |---|---|---|
 | `min_version` | `""` | Old binaries refuse to run when the project requires a newer version. init writes the current minor floor on a release build. |
+| `upgrade_notice` | `true` | Print a once-a-day line when a newer good-vibes release exists. It needs an interactive terminal and a clean release build. Turn it off by setting this to false, or by exporting GOOD_VIBES_UPGRADE_NOTICE=false. |
 | `default_harness` | `claude` | Harness started by `good-vibes implement` when no --harness flag is given. |
 | `change.dir` | `changes` | Folder that holds active changes, relative to the project root. |
 | `change.branch_prefix` | `""` | Branch prefix used for orchestrated runs. Empty means the branch is named after the change slug, for example "rate-limit-api". |

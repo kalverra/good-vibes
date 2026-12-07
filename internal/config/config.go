@@ -35,7 +35,10 @@ import (
 
 // Config is the merged, typed configuration.
 type Config struct {
-	MinVersion     string                   `toml:"min_version"`
+	MinVersion string `toml:"min_version"`
+	// UpgradeNotice prints a once-a-day line when a newer release exists. It
+	// needs a terminal and a clean release build; false turns it off.
+	UpgradeNotice  bool                     `toml:"upgrade_notice"`
 	DefaultHarness string                   `toml:"default_harness"`
 	Change         ChangeConfig             `toml:"change"`
 	Flow           FlowConfig               `toml:"flow"`

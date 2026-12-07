@@ -299,7 +299,7 @@ clocks cover the decisions)
 
 - [x] Add `internal/upgrade` with the cached latest-release read, the once-a-day refresh and notice rules, and their
   tests.
-- [ ] Add the `upgrade_notice` config key, `App.Latest`, and the root pre-run and post-run hooks with the eligibility
+- [x] Add the `upgrade_notice` config key, `App.Latest`, and the root pre-run and post-run hooks with the eligibility
   rules and bounded wait, with CLI tests for each silent case.
 - [ ] Docs: add an Upgrade section to `docs/guides/install.md` that covers `internal/upgrade` and says how to turn the
   notice off, regenerate the config keys table, and add the term "Upgrade notice" to `GLOSSARY.md`.
