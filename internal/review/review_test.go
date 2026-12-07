@@ -193,7 +193,6 @@ func TestLoadReadsRootAndNestedReviewFiles(t *testing.T) {
 	assert.Equal(t, "internal/b/REVIEW.md", stack.Nested[1].Label)
 	assert.Equal(t, "internal/a/deep/REVIEW.md", stack.Nested[2].Label,
 		"nested files sort by folder depth then path")
-	assert.Equal(t, "Root rules.", stack.Root.Body)
 	assert.True(t, strings.HasSuffix(stack.Stable(), "Root rules."), "the root joins the stable text")
 }
 

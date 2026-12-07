@@ -65,6 +65,12 @@ type promptSet struct {
 	// reloads it when a base sync moves the run base.
 	stack    review.Stack
 	stackRev string
+	// rendersRules records whether each configurable reviewer template uses
+	// .Rules, so a reload after a base sync can re-check the guard against the
+	// new base.
+	reviewerRendersRules bool
+	handoffRendersRules  bool
+	finalRendersRules    bool
 	// lensGuidance is the review-stage lens text that follows the standards.
 	lensGuidance string
 	// finalDocsAsked is true when the final reviewer template renders
@@ -112,7 +118,9 @@ func loadReviewPrompts(
 	if context != "" && !strings.Contains(reviewerSource, ".Context") {
 		return promptSet{}, reviewContextError("implement.prompts.reviewer", policy, lenses)
 	}
-	if rulesError := reviewRulesError("implement.prompts.reviewer", reviewerSource, stack); rulesError != nil {
+	if rulesError := reviewRulesError(
+		"implement.prompts.reviewer", strings.Contains(reviewerSource, ".Rules"), stack,
+	); rulesError != nil {
 		return promptSet{}, rulesError
 	}
 
@@ -127,7 +135,9 @@ func loadReviewPrompts(
 	if context != "" && !strings.Contains(handoffSource, ".Context") {
 		return promptSet{}, reviewContextError("implement.prompts.handoff_reviewer", policy, lenses)
 	}
-	if rulesError := reviewRulesError("implement.prompts.handoff_reviewer", handoffSource, stack); rulesError != nil {
+	if rulesError := reviewRulesError(
+		"implement.prompts.handoff_reviewer", strings.Contains(handoffSource, ".Rules"), stack,
+	); rulesError != nil {
 		return promptSet{}, rulesError
 	}
 
@@ -154,7 +164,7 @@ func loadReviewPrompts(
 		return promptSet{}, fmt.Errorf("implement.prompts.final_reviewer: %w", err)
 	}
 	if rulesError := reviewRulesError(
-		"implement.prompts.final_reviewer", finalReviewerSource, stack,
+		"implement.prompts.final_reviewer", strings.Contains(finalReviewerSource, ".Rules"), stack,
 	); rulesError != nil {
 		return promptSet{}, rulesError
 	}
@@ -190,28 +200,49 @@ func loadReviewPrompts(
 	}
 
 	return promptSet{
-		reviewer:            reviewer,
-		handoff:             handoff,
-		integration:         integration,
-		finalWorker:         finalWorker,
-		finalReviewer:       finalReviewer,
-		finalReviewerSystem: finalReviewerSystem,
-		finalDocs:           finalDocs,
-		finalDocsSystem:     finalDocsSystem,
-		finalReviewerDocs:   finalReviewerDocs,
-		closeout:            closeout,
-		context:             context,
-		stack:               stack,
-		stackRev:            rev,
-		lensGuidance:        guidance,
-		finalDocsAsked:      strings.Contains(finalReviewerSource, ".ImpactDocs"),
+		reviewer:             reviewer,
+		handoff:              handoff,
+		integration:          integration,
+		finalWorker:          finalWorker,
+		finalReviewer:        finalReviewer,
+		finalReviewerSystem:  finalReviewerSystem,
+		finalDocs:            finalDocs,
+		finalDocsSystem:      finalDocsSystem,
+		finalReviewerDocs:    finalReviewerDocs,
+		closeout:             closeout,
+		context:              context,
+		stack:                stack,
+		stackRev:             rev,
+		reviewerRendersRules: strings.Contains(reviewerSource, ".Rules"),
+		handoffRendersRules:  strings.Contains(handoffSource, ".Rules"),
+		finalRendersRules:    strings.Contains(finalReviewerSource, ".Rules"),
+		lensGuidance:         guidance,
+		finalDocsAsked:       strings.Contains(finalReviewerSource, ".ImpactDocs"),
 	}, nil
+}
+
+// checkRules re-runs the .Rules override guard against a newly loaded stack, so
+// a nested REVIEW.md that landed on a synced base is never silently dropped.
+func (p promptSet) checkRules(stack review.Stack) error {
+	for _, check := range []struct {
+		label   string
+		renders bool
+	}{
+		{"implement.prompts.reviewer", p.reviewerRendersRules},
+		{"implement.prompts.handoff_reviewer", p.handoffRendersRules},
+		{"implement.prompts.final_reviewer", p.finalRendersRules},
+	} {
+		if err := reviewRulesError(check.label, check.renders, stack); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // reviewRulesError names a nested REVIEW.md file when an override cannot render
 // .Rules, so the rules are never silently dropped.
-func reviewRulesError(label, source string, stack review.Stack) error {
-	if len(stack.Nested) == 0 || strings.Contains(source, ".Rules") {
+func reviewRulesError(label string, renders bool, stack review.Stack) error {
+	if len(stack.Nested) == 0 || renders {
 		return nil
 	}
 	return fmt.Errorf(

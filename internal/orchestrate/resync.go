@@ -185,9 +185,6 @@ func (r *runner) setupResync(repo *gitx.Repo) error {
 	r.repo = repo
 	r.worktree = worktree
 	r.seq = newRunLane(r, worktree, change.NewStore(filepath.Join(worktree.Dir, cfg.Change.Dir)))
-	r.seq.reviewStack = prompts.stack
-	r.seq.reviewStackRev = prompts.stackRev
-	r.seq.reviewStackSet = true
 	r.seq.roles = r.resyncRoles()
 	if err := r.prepareWorktree(worktree); err != nil {
 		return err

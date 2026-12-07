@@ -73,11 +73,10 @@ type lane struct {
 	lastVerify gate.Result
 	// active is the round loop currently running on this lane.
 	active *roundSpec
-	// reviewStack caches the review standards for reviewStackRev, so every
-	// review of one base commit reads the repo's REVIEW.md files once.
+	// reviewStack holds a reload for a base that moved after prompt load. The
+	// stack loaded at start lives in r.prompts.
 	reviewStack    review.Stack
 	reviewStackRev string
-	reviewStackSet bool
 }
 
 // newRunLane builds the run's single lane on the run worktree.
@@ -90,11 +89,6 @@ func newRunLane(r *runner, worktree *gitx.Worktree, changes *change.Store) *lane
 		warmer:   r.opts.warmer,
 	}
 	l.rec = r.runRecorder()
-	if r.prompts.stackRev != "" && r.run != nil && r.prompts.stackRev == r.run.Base {
-		l.reviewStack = r.prompts.stack
-		l.reviewStackRev = r.prompts.stackRev
-		l.reviewStackSet = true
-	}
 	return l
 }
 
@@ -2150,11 +2144,15 @@ func (l *lane) review(
 		logStem = stem
 		kind = StepPhaseReview
 	}
-	packet, layout, rules, err := l.writeDiffPacket(diff, stem)
+	packet, layout, err := l.writeDiffPacket(diff, stem)
 	if err != nil {
 		return nil, err
 	}
 	view := diffViewFor(packet, layout)
+	rules, err := l.reviewRules(packet.Paths(), layout.Dir)
+	if err != nil {
+		return nil, err
+	}
 	context, err := l.reviewContext()
 	if err != nil {
 		return nil, err

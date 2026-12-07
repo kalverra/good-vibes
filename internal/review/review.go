@@ -176,9 +176,6 @@ func loadRepoFiles(stack *Stack, repo *gitx.Repo, rev string) error {
 
 // countLines counts the lines in a non-empty body.
 func countLines(body string) int {
-	if strings.TrimSpace(body) == "" {
-		return 0
-	}
 	return strings.Count(body, "\n") + 1
 }
 

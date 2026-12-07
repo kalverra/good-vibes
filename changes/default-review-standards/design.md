@@ -295,3 +295,4 @@ Risk: low (read-only output plus one guarded file write, covered by CLI tests)
 ## Reviews
 
 - [x] Phase 1 review: claude@claude-sonnet-5-5
+- [ ] Phase 2 review: claude@claude-sonnet-5-5

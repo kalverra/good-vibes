@@ -92,13 +92,14 @@ func rulesLane(t *testing.T, nested ...review.Source) *lane {
 	t.Helper()
 	dir := t.TempDir()
 	r := &runner{
-		run:  &Run{ID: "run-1"},
+		run:  &Run{ID: "run-1", Base: "base"},
 		opts: Options{ProjectDir: dir},
+		prompts: promptSet{
+			stack:    review.Stack{Nested: nested},
+			stackRev: "base",
+		},
 	}
 	l := &lane{r: r, worktree: &gitx.Worktree{Dir: dir}}
-	l.reviewStack = review.Stack{Nested: nested}
-	l.reviewStackRev = ""
-	l.reviewStackSet = true
 	return l
 }
 

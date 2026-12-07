@@ -1105,29 +1105,67 @@ func TestReviewPromptsReadRootReviewFile(t *testing.T) {
 
 // TestReviewOverrideNeedsRulesWhenNestedReviewFileExists checks the guard: a
 // custom reviewer, handoff, or final template must render .Rules when the base
-// holds a nested REVIEW.md.
+// holds a nested REVIEW.md, and loads without .Rules when it holds none.
 func TestReviewOverrideNeedsRulesWhenNestedReviewFileExists(t *testing.T) {
 	t.Parallel()
-	repo, head := promptReviewRepo(t, map[string]string{
-		"internal/a/REVIEW.md": "A rule.\n",
-	})
-	dir := t.TempDir()
-	template := filepath.Join(dir, "custom.md")
-	require.NoError(t, fsx.WriteFile(template, []byte("{{.Context}}\n")))
+	templates := []struct {
+		name    string
+		label   string
+		prompts func(string) config.PromptConfig
+	}{
+		{
+			name:  "reviewer",
+			label: "implement.prompts.reviewer",
+			prompts: func(path string) config.PromptConfig {
+				return config.PromptConfig{Reviewer: path}
+			},
+		},
+		{
+			name:  "handoff reviewer",
+			label: "implement.prompts.handoff_reviewer",
+			prompts: func(path string) config.PromptConfig {
+				return config.PromptConfig{HandoffReviewer: path}
+			},
+		},
+		{
+			name:  "final reviewer",
+			label: "implement.prompts.final_reviewer",
+			prompts: func(path string) config.PromptConfig {
+				return config.PromptConfig{FinalReviewer: path}
+			},
+		},
+	}
+	for _, tt := range templates {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			template := filepath.Join(dir, "custom.md")
+			require.NoError(t, fsx.WriteFile(template, []byte("{{.Context}}\n")))
+			cfg := config.Config{Implement: config.ImplementConfig{
+				ReviewContext: []string{"@default"},
+				Prompts:       tt.prompts(template),
+			}}
 
-	cfg := config.Config{Implement: config.ImplementConfig{
-		ReviewContext: []string{"@default"},
-		Prompts:       config.PromptConfig{Reviewer: template},
-	}}
-	_, err := loadReviewPrompts(cfg, PolicyFor(nil, cfg), dir, repo, head)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "implement.prompts.reviewer")
-	assert.Contains(t, err.Error(), "internal/a/REVIEW.md")
-	assert.Contains(t, err.Error(), ".Rules")
+			plainRepo, plainHead := promptReviewRepo(t, map[string]string{
+				"REVIEW.md": "Root rule.\n",
+			})
+			_, err := loadReviewPrompts(cfg, PolicyFor(nil, cfg), dir, plainRepo, plainHead)
+			require.NoError(t, err, "a base with no nested file needs no .Rules")
 
-	require.NoError(t, fsx.WriteFile(template, []byte("{{.Context}}\n{{.Rules}}\n")))
-	_, err = loadReviewPrompts(cfg, PolicyFor(nil, cfg), dir, repo, head)
-	require.NoError(t, err, "a template that renders .Rules loads")
+			repo, head := promptReviewRepo(t, map[string]string{
+				"internal/a/REVIEW.md": "A rule.\n",
+			})
+			_, err = loadReviewPrompts(cfg, PolicyFor(nil, cfg), dir, repo, head)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tt.label)
+			assert.Contains(t, err.Error(), "internal/a/REVIEW.md")
+			assert.Contains(t, err.Error(), ".Rules")
+
+			require.NoError(t, fsx.WriteFile(template, []byte("{{.Context}}\n{{.Rules}}\n")))
+			_, err = loadReviewPrompts(cfg, PolicyFor(nil, cfg), dir, repo, head)
+			require.NoError(t, err, "a template that renders .Rules loads")
+		})
+	}
 }
 
 // TestReviewPromptRendersRules pins the turn section for nested REVIEW.md files.

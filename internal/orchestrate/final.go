@@ -601,7 +601,7 @@ func (l *lane) finalFollowUpContext(state *GateState, review int) (finalFollowUp
 	if err != nil {
 		return finalFollowUp{}, err
 	}
-	fixPacket, fixLayout, _, err := l.writeDiffPacket(fixDiff, fmt.Sprintf("final-r%d-fix", review))
+	fixPacket, fixLayout, err := l.writeDiffPacket(fixDiff, fmt.Sprintf("final-r%d-fix", review))
 	if err != nil {
 		return finalFollowUp{}, err
 	}
@@ -648,11 +648,15 @@ func (l *lane) finalReview(
 		return nil, nil, err
 	}
 	stem := fmt.Sprintf("final-r%d", review)
-	packet, layout, rules, err := l.writeDiffPacket(diff, stem)
+	packet, layout, err := l.writeDiffPacket(diff, stem)
 	if err != nil {
 		return nil, nil, err
 	}
 	view := diffViewFor(packet, layout)
+	rules, err := l.reviewRules(packet.Paths(), layout.Dir)
+	if err != nil {
+		return nil, nil, err
+	}
 
 	design, _, err := l.readDesign()
 	if err != nil {

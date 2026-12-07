@@ -14,15 +14,20 @@ import (
 const rulesInlineLimit = 24 * 1024
 
 // loadReviewStack returns the review standards for the run's current base. It
-// reloads when a base sync moved the base, so the final review reads the rules
-// that landed on the base branch, not the ones the run started with. A repo or
-// base that is missing falls back to the stack loaded at start.
+// returns the stack loaded at prompt load when the base has not moved, and
+// reloads after a base sync so the final review reads the rules that landed on
+// the base branch, not the ones the run started with. A reload re-checks the
+// .Rules override guard. A repo or base that is missing falls back to the stack
+// loaded at start.
 func (l *lane) loadReviewStack() (review.Stack, error) {
 	rev := ""
 	if l.r.run != nil {
 		rev = l.r.run.Base
 	}
-	if l.reviewStackSet && l.reviewStackRev == rev {
+	if l.r.prompts.stackRev != "" && l.r.prompts.stackRev == rev {
+		return l.r.prompts.stack, nil
+	}
+	if l.reviewStackRev != "" && l.reviewStackRev == rev {
 		return l.reviewStack, nil
 	}
 	if l.r.repo == nil || strings.TrimSpace(rev) == "" {
@@ -35,9 +40,11 @@ func (l *lane) loadReviewStack() (review.Stack, error) {
 	for _, warning := range stack.Warnings {
 		l.r.report("warning: %s", warning)
 	}
+	if err := l.r.prompts.checkRules(stack); err != nil {
+		return review.Stack{}, err
+	}
 	l.reviewStack = stack
 	l.reviewStackRev = rev
-	l.reviewStackSet = true
 	return stack, nil
 }
 

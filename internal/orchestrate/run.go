@@ -627,11 +627,6 @@ func (r *runner) setup(ctx context.Context, repo *gitx.Repo, resume bool, initia
 	for _, warning := range prompts.stack.Warnings {
 		r.report("warning: %s", warning)
 	}
-	if r.seq != nil {
-		r.seq.reviewStack = prompts.stack
-		r.seq.reviewStackRev = prompts.stackRev
-		r.seq.reviewStackSet = true
-	}
 
 	todo, err := r.setupChange(cfg, resume)
 	if err != nil {
