@@ -469,14 +469,38 @@ good-vibes commit rate-limit-api --checkout
 | `r` | Re-checks the working tree after a manual fix |
 | `b / esc` | Keeps the branch and leaves the tree alone |
 
+### `good-vibes consult`
+
+`good-vibes consult <slug> [question] [--critique] [--effort <name>] [--path <name>] [--print] [--role <name>]`
+
+On a terminal, opens an interactive session with the change's advisor and writes the answer to changes/<slug>/consults/.
+The brief carries the role rules, the high-level docs, the ADRs in the change's area, the docs for each --path, the
+proposal, the design's Key decisions, the question, and the notes path. --critique asks the critic to list gaps as
+questions instead. --print writes the brief to stdout and changes nothing. A missing question opens a one-line prompt on
+a terminal and is an error otherwise.
+
+`consult` builds the brief in a stable order so a harness can reuse its cached prefix: the role rules, the high-level
+docs, the ADRs in the change's area, the docs for each `--path`, the proposal, the design's Key decisions, the question,
+and the notes path. It writes the notes file under `changes/<slug>/consults/`, numbered in order. The session runs with
+edit permission because a read-only session cannot write the notes; after it ends, the command compares `git status` and
+warns about any changed file other than the notes. `--print` writes the brief and changes nothing, and `--role` or
+`--effort` overrides `plan.advisor`, `plan.critic`, or `plan.advisor_effort` for one session.
+
+```sh
+good-vibes consult rate-limit-api "Should limits be per client or per key?"
+good-vibes consult rate-limit-api "What is missing?" --critique
+good-vibes consult rate-limit-api "Which storage?" --path internal/api --path internal/store
+good-vibes consult rate-limit-api "Which storage?" --print
+```
+
 ### `good-vibes design`
 
 `good-vibes design <slug> [--no-prompt]`
 
-With no design.md, writes the template. On a terminal it then asks the Key decisions questions and writes each answer
+With no design.md, writes the template, then on a terminal asks the Key decisions questions and writes each answer
 before showing the next one. With a design.md, asks any Key decisions question still open, then checks the TODO grammar
-and moves the status to designed. It refuses an unfilled proposal or design and names the sections to fill.
-`--no-prompt` scaffolds or validates only, for scripts and agents.
+and moves the status to designed. It refuses an unfilled proposal or design and names the sections to fill. --no-prompt
+scaffolds or validates only, for scripts and agents.
 
 design refuses to move the status to `designed` while a proposal or design section is empty, a lens section has no
 prose, or `## TODO` holds the starter phase; the status stays put.
@@ -812,11 +836,9 @@ remote HEAD and falls back to relative paths offline; pr may query the remote an
 `good-vibes propose <slug> [--amends <name>] [--area <name>] [--breaking <name>] [--depends-on <name>] [--no-prompt] [--replaces <name>] [--ticket <name>] [--title <name>]`
 
 Writes changes/<slug>/proposal.md. On a terminal it then asks the proposal's questions and writes each answer before
-showing the next one. Rerunning it on a proposed change resumes the open questions; a skipped question stays open, and
-prose written by hand counts as an answer. [Write a proposal](../guides/write-a-proposal.md) covers the keys and the
-area, amends, and depends-on pickers. `--no-prompt` scaffolds only, for scripts and agents. When the project declares
-ADR areas and --area is empty or names an undeclared area, the declared names and their summaries print after the new
-file.
+showing the next one. Rerunning it on a proposed change resumes the unanswered questions. --no-prompt scaffolds only,
+for scripts and agents. When the project declares ADR areas and --area is empty or names an undeclared area, the
+declared names and their summaries print after the new file.
 
 --breaking records one sentence naming the user-visible break and what to do about it. A set value marks the change
 breaking for the ADR and release notes, and check reports a breaking error when the note is not one plain sentence under
@@ -855,6 +877,7 @@ good-vibes propose billing-export --ticket jira:PLAT-123
 good-vibes propose guarded-shape --amends architecture,glossary
 good-vibes propose area-rename --area docs --replaces adr-template
 good-vibes propose review-rename --breaking "Rename [review] to [reviews], or run good-vibes update."
+good-vibes propose rate-limit-api --no-prompt
 ```
 
 ### `good-vibes sign`

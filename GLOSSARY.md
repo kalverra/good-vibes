@@ -42,6 +42,17 @@ distills what a worker needs into the design.
 
 _Avoid:_ architect, designer
 
+## Consult
+
+One bounded planning question asked of a strong model in an interactive session, started by `good-vibes consult`. The
+brief carries the role rules, the high-level docs, the ADRs in the change's area, the docs for each requested path, the
+proposal, the design's Key decisions, the question, and the notes path. The session writes its answer under
+`changes/<slug>/consults/`; it may run with edit permission because a read-only session cannot write the notes, and the
+command warns about any other file the session changed. A critique is a consult with the critic role that lists gaps as
+questions instead of rewriting the proposal.
+
+_Avoid:_ review, agent turn
+
 ## Unfilled section
 
 A core proposal or design section that holds only its HTML guidance comment, or a design TODO that still holds the

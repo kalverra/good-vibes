@@ -42,6 +42,7 @@ type Config struct {
 	Quality        QualityConfig            `toml:"quality"`
 	Herdr          HerdrConfig              `toml:"herdr"`
 	Publish        PublishConfig            `toml:"publish"`
+	Plan           PlanConfig               `toml:"plan"`
 	Docs           DocsConfig               `toml:"docs"`
 	Tickets        map[string]TicketSystem  `toml:"tickets"`
 	Lenses         map[string]LensConfig    `toml:"lenses"`
@@ -157,6 +158,19 @@ type HerdrConfig struct {
 	// App is "ask", "on", or "off". Ask offers the setup once inside the app;
 	// on keeps it installed and current; off never asks.
 	App string `toml:"app"`
+}
+
+// PlanConfig names the agents a planning consult uses. The role strings follow
+// the same harness, tier, and model rules as implement roles.
+type PlanConfig struct {
+	// Advisor is the role that answers a consult. Required by `consult`.
+	Advisor string `toml:"advisor"`
+	// Critic is the role that critiques a proposal. Required by
+	// `consult --critique`.
+	Critic string `toml:"critic"`
+	// AdvisorEffort is the reasoning level the advisor asks the harness for.
+	// An empty value uses the harness default; `--effort` overrides it.
+	AdvisorEffort string `toml:"advisor_effort"`
 }
 
 // PublishProviderGitHub selects the GitHub CLI provider for publishing pull
@@ -2837,16 +2851,24 @@ func (c Config) validateFinalSettings() error {
 			return errors.New("implement.final.late_blocking must not list an empty category")
 		}
 	}
+	if err := validateEffortLevel("plan.advisor_effort", c.Plan.AdvisorEffort); err != nil {
+		return err
+	}
 	return validateFinalEffort("implement.final", c.Implement.Final.Effort)
 }
 
 // validateFinalEffort checks the harness effort a final gate may ask for.
 func validateFinalEffort(prefix, effort string) error {
+	return validateEffortLevel(prefix+".effort", effort)
+}
+
+// validateEffortLevel checks a harness effort setting under its full key name.
+func validateEffortLevel(key, effort string) error {
 	switch effort {
 	case "", "low", "medium", "high", "xhigh", "max":
 		return nil
 	default:
-		return fmt.Errorf("%s.effort must be low, medium, high, xhigh, or max", prefix)
+		return fmt.Errorf("%s must be low, medium, high, xhigh, or max", key)
 	}
 }
 

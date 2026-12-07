@@ -42,6 +42,16 @@ draft = true
 # Default trunk branch for pull requests. Empty auto-detects the remote default branch.
 base = ""
 
+[plan]
+# Role that answers `good-vibes consult`: harness, harness:tier, or
+# harness@model. A bare tier uses default_harness.
+advisor = "claude:top"
+# Role that critiques a proposal for `good-vibes consult --critique`.
+critic = "claude:fast"
+# Reasoning level the advisor asks for: low, medium, high, xhigh, or max.
+# Empty uses the harness default, and --effort overrides it for one session.
+advisor_effort = "high"
+
 [implement]
 # session starts one interactive harness. orchestrated starts the worker and
 # reviewer loop in a worktree.

@@ -314,7 +314,7 @@ path into the form)
 Risk: medium (starts real harness sessions with edit permission; the guard and brief are unit-tested, the harness launch
 only through a fake adapter)
 
-- [ ] Add the `consult` package: brief builder in the stable-first order, notes path numbering under
+- [x] Add the `consult` package: brief builder in the stable-first order, notes path numbering under
       `changes/<slug>/consults/`, and the git-status guard. Add `good-vibes consult <slug> [question]` with
       `--critique`, `--role`, `--effort`, `--path`, and `--print`, running the session like `runSingle`. Add the
       `[plan]` config table (`advisor`, `critic`, `advisor_effort`) to `defaults.toml` with its comments. Add the

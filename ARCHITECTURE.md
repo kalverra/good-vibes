@@ -48,6 +48,9 @@ flowchart TD
   TPL[templates: embedded files and skills] --> CLI
   INT[interview: plain questions and answer fills] --> CLI
   INT --> TPL
+  CONS[consult: brief, notes path, edit guard] --> CLI
+  CONS --> DOCS
+  CONS --> GITX[gitx: git and worktrees]
   CHECK --> DOCS[docs: tree, lint, index, and the ADR record]
   CHECK --> GENR[docs/generated: marked regions]
   FIX --> DOCS

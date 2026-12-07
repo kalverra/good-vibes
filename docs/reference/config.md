@@ -32,6 +32,9 @@ environment names, and profile rules.
 | `publish.remote` | `origin` | Git remote to push finished branches to. |
 | `publish.draft` | `true` | Open new pull requests as drafts by default. |
 | `publish.base` | `""` | Default trunk branch for pull requests. Empty auto-detects the remote default branch. |
+| `plan.advisor` | `claude:top` | Role that answers `good-vibes consult`: harness, harness:tier, or harness@model. A bare tier uses default_harness. |
+| `plan.critic` | `claude:fast` | Role that critiques a proposal for `good-vibes consult --critique`. |
+| `plan.advisor_effort` | `high` | Reasoning level the advisor asks for: low, medium, high, xhigh, or max. Empty uses the harness default, and --effort overrides it for one session. |
 | `docs.root` | `docs` | Root folder for living documentation, relative to the project root. |
 | `docs.nav` | `""` | Optional generated site nav file, relative to the project root. Empty means `docs index` writes llms.txt only. |
 | `docs.lint.existing` | `warn` | off, warn, or error. Existing docs get a lighter check than changed ones. |

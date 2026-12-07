@@ -313,6 +313,20 @@ var referenceLong = map[string]string{
 			"one to fill, and writes nothing.",
 		),
 	),
+	"consult": ref(
+		para(
+			"`consult` builds the brief in a stable order so a harness can reuse its",
+			"cached prefix: the role rules, the high-level docs, the ADRs in the",
+			"change's area, the docs for each `--path`, the proposal, the design's",
+			"Key decisions, the question, and the notes path. It writes the notes",
+			"file under `changes/<slug>/consults/`, numbered in order. The session",
+			"runs with edit permission because a read-only session cannot write the",
+			"notes; after it ends, the command compares `git status` and warns about",
+			"any changed file other than the notes. `--print` writes the brief and",
+			"changes nothing, and `--role` or `--effort` overrides `plan.advisor`,",
+			"`plan.critic`, or `plan.advisor_effort` for one session.",
+		),
+	),
 	"status": ref(
 		para(
 			"`status` lists active changes in a table of slug, status, complexity,",
