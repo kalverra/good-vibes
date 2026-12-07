@@ -6913,6 +6913,130 @@ func TestRoleFormPairStartsOnEnter(t *testing.T) {
 	assert.Equal(t, orchestrate.PairSourceHistory, form.resultPair.Source)
 }
 
+// pairGapRoster is a mixed roster a Pair preset can face before the pair is
+// applied to every phase: phase 1 defers its review to the gate and carries no
+// agents of its own, while phase 2 reviews per phase with the pair's lineup.
+func pairGapRoster(roles orchestrate.Roles) []orchestrate.PhaseLineup {
+	phases := rosterPhases()
+	return []orchestrate.PhaseLineup{
+		{Phase: 1, PhaseName: phases[0].Name, Cadence: config.CadenceChange},
+		{
+			Phase:     2,
+			PhaseName: phases[1].Name,
+			Worker:    roles.Worker,
+			Reviewers: append([]orchestrate.Role(nil), roles.Reviewers...),
+			Cadence:   config.CadencePhase,
+		},
+	}
+}
+
+// pairGapForm is a start screen whose selected pair fills a roster that left
+// phase 1 without a worker or reviewers.
+func pairGapForm(t *testing.T) (*roleForm, *orchestrate.PairRecord) {
+	t.Helper()
+	roles := testRoles()
+	plan := testFinalStartPlan(t, roles, pairGapRoster(roles))
+	idx := plan.Initial
+	choice := plan.Choices[idx]
+	choice.Pair = &orchestrate.PairRecord{
+		Name:      "deep",
+		Worker:    roles.Worker,
+		Reviewers: append([]orchestrate.Role(nil), roles.Reviewers...),
+		Rating:    "high",
+		Source:    orchestrate.PairSourceConfig,
+	}
+	plan.Choices[idx] = choice
+	form := newRoleForm(formOptions{
+		catalog: testCatalog(),
+		change:  "rate-limit-api",
+		mode:    "careful",
+		start:   plan,
+		brief:   rosterBrief(),
+	})
+	return form, choice.Pair
+}
+
+func TestRoleFormPairPresetShowsResolvedRoles(t *testing.T) {
+	t.Parallel()
+	form, pair := pairGapForm(t)
+	require.Equal(t, scopeRun, form.scope)
+
+	view := plain(form.View(120))
+	assert.Contains(t, view, "claude · sonnet", "the pair's worker fills the phase the roster left empty")
+	assert.Contains(t, view, "claude · opus", "the pair's reviewer fills the phase that defers to the gate")
+	assert.NotEqual(t, "none", plain(form.launchpadWorkerValue(form.launchpadRoles())),
+		"a Pair preset never displays an empty worker")
+	assert.NotContains(t, plain(form.launchpadReviewerValue(form.launchpadRoles())), "no review",
+		"a Pair preset never claims nothing reviews")
+	assert.Equal(t, "custom", form.launchpadReviewerMeta())
+
+	sel := submitSelection(t, form)
+	require.Len(t, sel.Roster, 2)
+	for _, lineup := range sel.Roster {
+		assert.Equal(t, pair.Worker, lineup.Worker, "phase %d keeps the pair worker", lineup.Phase)
+		assert.Equal(t, pair.Reviewers, lineup.Reviewers, "phase %d keeps the pair reviewers", lineup.Phase)
+	}
+	require.NotNil(t, sel.Pair)
+	assert.Equal(t, "deep", sel.Pair.Name)
+	assert.Equal(t, orchestrate.PairSourceConfig, sel.Pair.Source)
+}
+
+func TestRoleFormMixedCadenceNamesLaterPhaseReviewers(t *testing.T) {
+	t.Parallel()
+	roles := testRoles()
+	phases := rosterPhases()
+	roster := []orchestrate.PhaseLineup{
+		{Phase: 1, PhaseName: phases[0].Name, Worker: roles.Worker, Cadence: config.CadenceChange},
+		{
+			Phase:     2,
+			PhaseName: phases[1].Name,
+			Worker:    roles.Worker,
+			Reviewers: []orchestrate.Role{{Harness: "opencode", Tier: "mid"}},
+			Cadence:   config.CadencePhase,
+		},
+	}
+	plan := testFinalStartPlan(t, roles, roster)
+
+	form := newRoleForm(formOptions{
+		catalog: testCatalog(),
+		change:  "rate-limit-api",
+		mode:    "careful",
+		start:   plan,
+		brief:   rosterBrief(),
+	})
+	require.Equal(t, scopeRun, form.scope)
+
+	row := plain(form.launchpadReviewerValue(form.launchpadRoles()))
+	assert.Contains(t, row, "opencode · gpt-5", "the row names the agent the reviewing phase uses")
+	assert.NotContains(t, row, "no review", "a phase that defers does not hide the phases that review")
+	assert.Equal(t, "custom", form.launchpadReviewerMeta())
+	assert.Contains(t, plain(form.View(120)), "opencode · gpt-5")
+}
+
+func TestRoleFormPairPresetKeepsResolvedSelection(t *testing.T) {
+	t.Parallel()
+	form, pair := pairGapForm(t)
+
+	// Round-trip through the customizer, then submit.
+	openPhaseRow(form, 0)
+	require.True(t, form.customizer)
+	form.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+	require.False(t, form.customizer)
+	require.Equal(t, scopeRun, form.scope)
+
+	sel := submitSelection(t, form)
+	require.NotNil(t, sel.Pair)
+	assert.Equal(t, pair, sel.Pair, "the customizer round-trip keeps the saved pair")
+	require.Len(t, sel.Roster, 2)
+	for _, lineup := range sel.Roster {
+		assert.Equal(t, pair.Worker, lineup.Worker)
+		assert.Equal(t, pair.Reviewers, lineup.Reviewers)
+	}
+	assert.Equal(t, pair.Worker, sel.Roles.Worker)
+	assert.Equal(t, pair.Reviewers, sel.Roles.Reviewers)
+	assert.Equal(t, config.CadenceChange, sel.Roles.Cadence, "the current phase keeps its own cadence")
+}
+
 func TestRoleFormPairWarningsFollowTheReviewLine(t *testing.T) {
 	t.Parallel()
 	roles := testRoles()

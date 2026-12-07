@@ -129,8 +129,8 @@ flowchart TD
   for the plan and live output.
 - **Easier:** Start-screen tests drive the real Launchpad and Phase Customizer key paths, so they assert `Selection` and
   roster behavior instead of a view nobody could reach.
-- **Harder:** More view states now need their keymaps and transitions held together, and reopening the Launchpad after
-  a customizer round trip depends on the single `initScope` reset path.
+- **Harder:** More view states now need their keymaps and transitions held together, and reopening the Launchpad after a
+  customizer round trip depends on the single `initScope` reset path.
 - **Harder:** The customizer compares each cell with a run baseline that it rebuilds on every render, so rendering and
   reset logic are coupled to orchestration defaults.
 - **Harder:** The end-of-run report has no terminal width, so its reading width is fixed rather than measured.
@@ -141,8 +141,8 @@ flowchart TD
 ## Alternatives considered
 
 - **Keep the two-pane start screen and only calm the colors (rejected).** It still repeats defaults on every phase row,
-  wastes space on wide terminals, and truncates phase text on half-screen widths. The split forces per-phase detail
-  onto the 90% case that only needs one worker and one reviewer cadence.
+  wastes space on wide terminals, and truncates phase text on half-screen widths. The split forces per-phase detail onto
+  the 90% case that only needs one worker and one reviewer cadence.
 - **Keep boxed agent cards and restyle them (rejected).** Each card costs six or more vertical lines, squeezing the plan
   and activity log. A one-line strip fits several agents in the same space and aligns statuses vertically.
 - **Keep a permanent right-hand phase detail pane (rejected).** It was replaced by a two-line context footer under the
@@ -190,5 +190,7 @@ flowchart TD
 
 ## Docs checked
 
-- docs/concepts/configuration.md — still true: the fix only rewrites the boundary-picker sentence in the start-screen comment of `internal/config/defaults.toml` (mirrored in `config.md`). It adds or changes no key, default, layer, env rule, or profile rule, and the doc covers only those. (docs:claude@claude-sonnet-5-5)
+- docs/concepts/configuration.md — still true: the fix only rewrites the boundary-picker sentence in the start-screen
+  comment of `internal/config/defaults.toml` (mirrored in `config.md`). It adds or changes no key, default, layer, env
+  rule, or profile rule, and the doc covers only those. (docs:claude@claude-sonnet-5-5)
 - docs/guides/herdr.md — updated

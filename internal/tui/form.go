@@ -164,6 +164,7 @@ func newRoleForm(opts formOptions) *roleForm {
 			phases: append([]change.Phase(nil), phases...),
 		}
 		form.syncFromDraft()
+		form.fillPairGaps()
 		if form.planning && opts.brief != nil {
 			form.phase = form.phaseIndex(opts.brief.Phase.Number)
 		}
@@ -270,17 +271,13 @@ func (f *roleForm) currentMaxRounds() int {
 	return maxRounds
 }
 
-// loadRun snapshots a lineup for the run scope. It reads the first available
-// phase so a mixed roster is not silently unified; the snapshot is a display
-// and editing aid, not the saved plan.
+// loadRun snapshots the effective run-wide lineup. It resolves empty phase
+// roles from the run's pair or selected style, so a Pair preset never leaves
+// the worker or reviewer rows blank. The snapshot is a display and editing aid,
+// not the saved plan.
 func (f *roleForm) loadRun() {
 	maxRounds := f.currentMaxRounds()
-	roles := f.roles
-	if f.planning {
-		if lineup, ok := f.firstRunLineup(); ok {
-			roles = lineup.Roles(maxRounds)
-		}
-	}
+	roles := f.effectiveRunRoles()
 	roles.Reviewers = append([]orchestrate.Role(nil), roles.Reviewers...)
 	if roles.Cadence == "" {
 		roles.Cadence = f.defaultCadence()
@@ -288,6 +285,112 @@ func (f *roleForm) loadRun() {
 	roles.MaxRounds = maxRounds
 	f.runRoles = roles
 	f.refreshRunMixed()
+}
+
+// effectiveRunRoles is the run-wide lineup the Launchpad displays and a
+// run-wide edit starts from. It resolves every phase's saved lineup with the
+// run's pair, then takes the first worker and the first reviewer list a phase
+// carries. A mixed roster whose first phase defers its review to the final gate
+// therefore still names the agents the later phases review with.
+func (f *roleForm) effectiveRunRoles() orchestrate.Roles {
+	roles := f.roles
+	if !f.planning {
+		return f.resolveRoles(roles)
+	}
+	workerFound, reviewersFound := false, false
+	for _, phase := range f.phases {
+		lineup, ok := orchestrate.FindLineup(f.roster, phase.Number)
+		if !ok {
+			continue
+		}
+		lineup = f.resolveLineup(lineup)
+		if !workerFound && !lineup.Worker.IsZero() {
+			roles.Worker = lineup.Worker
+			workerFound = true
+		}
+		if !reviewersFound && len(lineup.Reviewers) > 0 {
+			roles.Reviewers = append([]orchestrate.Role(nil), lineup.Reviewers...)
+			reviewersFound = true
+		}
+		if workerFound && reviewersFound {
+			return roles
+		}
+	}
+	return f.resolveRoles(roles)
+}
+
+// resolveLineup fills a phase's missing worker and reviewers from the run's
+// pair. A pair applies to every phase, so an empty lineup entry means the pair
+// supplies it rather than the phase having no agents.
+func (f *roleForm) resolveLineup(lineup orchestrate.PhaseLineup) orchestrate.PhaseLineup {
+	if pair := f.pairRecord(); pair != nil {
+		if lineup.Worker.IsZero() {
+			lineup.Worker = pair.Worker
+		}
+		if len(lineup.Reviewers) == 0 {
+			lineup.Reviewers = append([]orchestrate.Role(nil), pair.Reviewers...)
+		}
+	}
+	if lineup.Worker.IsZero() {
+		if style, ok := f.selectedStyle(); ok {
+			lineup.Worker = style.Roles.Worker
+		}
+	}
+	return lineup
+}
+
+// resolveRoles fills a run-wide lineup's missing worker from the active style
+// or pair. Reviewers fall back to the pair only; a run without one keeps its
+// empty list so "no review" still means what it says.
+func (f *roleForm) resolveRoles(roles orchestrate.Roles) orchestrate.Roles {
+	if roles.Worker.IsZero() {
+		if pair := f.pairRecord(); pair != nil {
+			roles.Worker = pair.Worker
+		}
+	}
+	if roles.Worker.IsZero() {
+		if style, ok := f.selectedStyle(); ok {
+			roles.Worker = style.Roles.Worker
+		}
+	}
+	if len(roles.Reviewers) == 0 {
+		if pair := f.pairRecord(); pair != nil && len(pair.Reviewers) > 0 {
+			roles.Reviewers = append([]orchestrate.Role(nil), pair.Reviewers...)
+		}
+	}
+	return roles
+}
+
+// fillPairGaps writes the run's pair into any saved phase lineup that has no
+// worker or reviewers. A pair applies to every phase, so a partial roster must
+// not make the screen contradict the pair or make the run fail validation.
+func (f *roleForm) fillPairGaps() {
+	pair := f.pairRecord()
+	if pair == nil || f.draft == nil || !f.planning {
+		return
+	}
+	changed := false
+	for _, phase := range f.phases {
+		lineup, ok := orchestrate.FindLineup(f.roster, phase.Number)
+		if !ok {
+			continue
+		}
+		next := lineup
+		if next.Worker.IsZero() {
+			next.Worker = pair.Worker
+		}
+		if len(next.Reviewers) == 0 && len(pair.Reviewers) > 0 {
+			next.Reviewers = append([]orchestrate.Role(nil), pair.Reviewers...)
+		}
+		if next.Worker == lineup.Worker && slices.Equal(next.Reviewers, lineup.Reviewers) {
+			continue
+		}
+		f.draft.SyncPhase(next)
+		changed = true
+	}
+	if changed {
+		f.syncFromDraft()
+	}
 }
 
 // refreshRunMixed marks a run buffer whose phases do not share one worker or
@@ -687,6 +790,7 @@ func (f *roleForm) changeStyle(delta int) {
 	f.draft = &d
 	f.phases = append([]change.Phase(nil), phases...)
 	f.syncFromDraft()
+	f.fillPairGaps()
 	f.roles = f.draft.Lineup(f.currentPhase().Number)
 	f.normalizeScope()
 	f.cursor = 0
@@ -1762,13 +1866,15 @@ func (f *roleForm) customizerHints(width int) string {
 }
 
 // launchpadRoles is the lineup the Launchpad's worker and reviewer rows show.
-// A resume that stops at the final gate edits that gate instead of the run.
+// The run scope resolves the effective roles across phases, so a pair or a
+// mixed roster never displays none or no review when a worker or reviewer
+// exists. A resume that stops at the final gate edits that gate instead.
 func (f *roleForm) launchpadRoles() orchestrate.Roles {
 	switch {
 	case f.scope == scopeFinal:
 		return f.finalRoles
 	case f.hasRunScope():
-		return f.runRoles
+		return f.effectiveRunRoles()
 	default:
 		return f.roles
 	}
@@ -1816,11 +1922,19 @@ func (f *roleForm) launchpadReviewerValue(roles orchestrate.Roles) string {
 		}
 		return f.rolePills(f.final.Reviewers)
 	}
-	if len(roles.Reviewers) == 0 {
+	reviewers := roles.Reviewers
+	fromFinal := false
+	if len(reviewers) == 0 && f.final != nil && len(f.final.Reviewers) > 0 {
+		// No inline phase reviews on its own, but a deferred phase still
+		// reaches the final gate, so name the agents that will run there.
+		reviewers = f.final.Reviewers
+		fromFinal = true
+	}
+	if len(reviewers) == 0 {
 		return warnStyle.Render("no review")
 	}
-	value := f.rolePills(roles.Reviewers)
-	if overrides := f.reviewerOverrides(roles.Reviewers); overrides > 0 {
+	value := f.rolePills(reviewers)
+	if overrides := f.reviewerOverrides(reviewers); !fromFinal && overrides > 0 {
 		value += subtleStyle.Render(fmt.Sprintf(
 			" + %d override%s",
 			overrides,
@@ -1844,6 +1958,9 @@ func (f *roleForm) launchpadReviewerMeta() string {
 		return "final gate only"
 	}
 	if len(roles.Reviewers) == 0 {
+		if f.final != nil && len(f.final.Reviewers) > 0 {
+			return "final gate only"
+		}
 		return "verify still runs"
 	}
 	return cadenceDisplay(cadence)
