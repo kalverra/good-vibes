@@ -270,7 +270,7 @@ dry run, and the first real cut)
 
 - [x] Add `tools/nexttag` with table tests over temp git repos, printing the next `v*` tag for `patch` or `minor` and
   nothing when HEAD is already tagged.
-- [ ] Add `workflow_call` with a `tag` input to `release.yml`, and add `.github/workflows/cut-release.yml` with the
+- [x] Add `workflow_call` with a `tag` input to `release.yml`, and add `.github/workflows/cut-release.yml` with the
       weekly schedule, the `bump` and `dry_run` dispatch inputs, the CI gate, the breaking-notes check, the tag push,
       and the `release` job that calls `release.yml`.
 - [ ] Docs: rewrite `docs/runbooks/release.md` around the scheduled and dispatched cut, add its Breaking changes
