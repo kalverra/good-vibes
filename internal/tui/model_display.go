@@ -6,6 +6,7 @@ import (
 
 	"charm.land/lipgloss/v2"
 
+	"github.com/kalverra/good-vibes/internal/harness"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
 	"github.com/kalverra/good-vibes/internal/pricing"
 	"github.com/kalverra/good-vibes/internal/quality"
@@ -208,23 +209,52 @@ func rowDetail(price *pricing.Price, score *quality.Score) string {
 	return strings.Join(parts, "  ")
 }
 
+// shownEffort is the effort a role's label should name. A harness that encodes
+// effort in its model slug (agy) has no separate level to show, and an unknown
+// harness cannot apply one, so neither adds a suffix.
+func shownEffort(role orchestrate.Role) string {
+	if !harness.SupportsEffort(role.Harness) {
+		return ""
+	}
+	return role.Effort
+}
+
+// effortSuffix appends a role's reasoning effort to a styled identity. An
+// explicit effort on a harness-default role replaces "default", so the label
+// names the reasoning level instead of repeating that no model is pinned.
+func effortSuffix(identity, effort string) string {
+	if effort == "" {
+		return identity
+	}
+	return identity + subtleStyle.Render(" · "+effort)
+}
+
 // styledRoleLabel renders a role's picker identity: the harness and the
 // concrete model a person will run. A tier resolves through the catalog; an
 // unknown name falls back to a readable id, an unresolved tier says so, and a
-// harness default stays explicit.
+// harness default stays explicit unless an effort names the level instead.
 func styledRoleLabel(role orchestrate.Role, catalog Catalog) string {
-	harness := styledHarness(role.Harness)
+	name := styledHarness(role.Harness)
+	effort := shownEffort(role)
 	switch {
 	case role.Model != "":
-		return harness + " · " + styledModelName(role.Model, catalog.NameFor(role.Harness, role.Model))
+		return effortSuffix(
+			name+" · "+styledModelName(role.Model, catalog.NameFor(role.Harness, role.Model)),
+			effort,
+		)
 	case role.Tier != "":
 		model := catalog.ModelFor(role)
 		if model == "" {
-			return harness + " · " + subtleStyle.Render("model unavailable")
+			return effortSuffix(name+" · "+subtleStyle.Render("model unavailable"), effort)
 		}
-		return harness + " · " + styledModelName(model, catalog.NameFor(role.Harness, model))
+		return effortSuffix(
+			name+" · "+styledModelName(model, catalog.NameFor(role.Harness, model)),
+			effort,
+		)
+	case effort != "":
+		return name + " · " + subtleStyle.Render(effort)
 	default:
-		return harness + " · default"
+		return name + " · default"
 	}
 }
 

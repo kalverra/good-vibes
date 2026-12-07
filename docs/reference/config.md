@@ -353,17 +353,19 @@ matches the run and a `*` marks an override. Select a row with `↑/↓`, edit i
 reset it with `x`, start with `s`, and return with `esc`. A change-cadence phase hides its saved reviewers because the
 final gate reviews it. When the final gate is on, a `Final gate` row follows a divider with its worker and reviewers. A
 run-wide edit sets the worker and reviewers for every phase, keeps each phase's cadence, clears any profile-prefill
-marker, and replans an inherited final gate; an explicitly configured final lineup stays independent. A harness default
-reads `harness · default`, and a saved tier that no longer resolves reads `harness · model unavailable`. The Model
-Picker shows pricing, provider, IQ, and speed. The screen also lists the start styles and profiles, and each lineup
-lists the configured favorites by concrete model name and a custom model field. `--worker`, `--reviewer`, and
-`--no-reviewers` prefill every phase and rule out a single session; `--no-pick` skips the Launchpad and the boundary
-pickers. The roster and final gate lineup are saved in the run state, so boundaries follow them without a prompt.
-`--pick-phases` asks at each boundary instead, including once before the final gate; see [Final gate](#final-gate). A
-boundary picker shows the same Worker and Reviewers rows, `c` cycles the phase's cadence (not offered at the final
-gate), `enter` confirms, and `esc` keeps the current lineup. A resume opens the Launchpad with the saved roster and
-final lineup; changing either starts fresh conversations for the changed roles. A resume without a saved roster keeps
-the boundary picker. `--print` shows the roster, final gate lineup, final verify commands, and ship recipe.
+marker, and replans an inherited final gate; an explicitly configured final lineup stays independent. A role's effort
+follows its model as `· <effort>`. A harness default reads `harness · default`, or `harness · <effort>` when the role
+sets an effort, and a saved tier that no longer resolves reads `harness · model unavailable`. The Model Picker shows
+pricing, provider, IQ, and speed, and `e` cycles the role's effort for harnesses that forward a separate level. The
+screen also lists the start styles and profiles, and each lineup lists the configured favorites by concrete model name
+and a custom model field. `--worker`, `--reviewer`, and `--no-reviewers` prefill every phase and rule out a single
+session; `--no-pick` skips the Launchpad and the boundary pickers. The roster and final gate lineup are saved in the run
+state, so boundaries follow them without a prompt. `--pick-phases` asks at each boundary instead, including once before
+the final gate; see [Final gate](#final-gate). A boundary picker shows the same Worker and Reviewers rows, `c` cycles
+the phase's cadence (not offered at the final gate), `enter` confirms, and `esc` keeps the current lineup. A resume
+opens the Launchpad with the saved roster and final lineup; changing either starts fresh conversations for the changed
+roles. A resume without a saved roster keeps the boundary picker. `--print` shows the roster, final gate lineup, final
+verify commands, and ship recipe.
 
 When `implement.rating_pairs` maps the change's pair rating and `--profile` is not set, the screen starts on that pair.
 It lists every pair it can resolve in order: flag or profile, `rating_pairs`, up to three used lineups from the newest

@@ -709,10 +709,11 @@ optional `--run <id>`. The stop reason names the same command, and the Herdr pan
 
 The live dashboard opens in Overview Mode with a two-column layout: the left pane holds the execution plan, the
 `COMPONENTS` table (one line per worker and reviewer, then a verify row with failure tails), any open `REVIEW ISSUES`,
-and the Cost & Stats band; the right pane gives the Live Inspector the full body height. Press `l` to swap the status
-body for the full Event Log and back. Tool labels stay muted so failures and passes stand out. Focus Mode collapses the
-plan into a Pipeline Minimap and widens the Live Inspector to 70% with full verdict breakdowns. The inspector follows
-the working agent until you pin one. The footer lists keys as plain muted hints.
+and the Cost & Stats band; the right pane gives the Live Inspector the full body height. An agent row names the role's
+model and, when the role sets one, its effort after a `·`. Press `l` to swap the status body for the full Event Log and
+back. Tool labels stay muted so failures and passes stand out. Focus Mode collapses the plan into a Pipeline Minimap and
+widens the Live Inspector to 70% with full verdict breakdowns. The inspector follows the working agent until you pin
+one. The footer lists keys as plain muted hints.
 
 Inside the Herdr desktop app with `implement.runner = "herdr"`, the live dashboard is status-only instead. Native agent
 panes carry the live output, so the dashboard gives its whole width to run status: the plan, active lanes, the

@@ -92,6 +92,61 @@ func TestStyledRoleLabelUsesConcreteModelNames(t *testing.T) {
 	}
 }
 
+func TestStyledRoleLabelShowsEffortLevels(t *testing.T) {
+	t.Parallel()
+	catalog := namedModelCatalog(t)
+
+	tests := []struct {
+		name string
+		role orchestrate.Role
+		want string
+	}{
+		{
+			name: "tier and effort",
+			role: orchestrate.Role{Harness: "claude", Tier: "mid", Effort: "high"},
+			want: "claude · Claude Sonnet 4.5 · high",
+		},
+		{
+			name: "harness default names its effort",
+			role: orchestrate.Role{Harness: "claude", Effort: "medium"},
+			want: "claude · medium",
+		},
+		{
+			name: "harness default without effort",
+			role: orchestrate.Role{Harness: "claude"},
+			want: "claude · default",
+		},
+		{
+			name: "unresolved tier keeps its effort",
+			role: orchestrate.Role{Harness: "claude", Tier: "gone", Effort: "low"},
+			want: "claude · model unavailable · low",
+		},
+		{
+			name: "antigravity slug carries its own effort",
+			role: orchestrate.Role{Harness: "agy", Model: "claude-sonnet-5-5-high", Effort: "high"},
+			want: "agy · claude-sonnet-5-5-high",
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, test.want, plain(styledRoleLabel(test.role, catalog)))
+		})
+	}
+}
+
+func TestRolePillsKeepPerRoleEffort(t *testing.T) {
+	t.Parallel()
+	form := &roleForm{opts: formOptions{catalog: namedModelCatalog(t)}}
+
+	pills := plain(form.rolePills([]orchestrate.Role{
+		{Harness: "claude", Tier: "mid", Effort: "medium"},
+		{Harness: "claude", Tier: "mid", Effort: "high"},
+	}))
+
+	assert.Equal(t, "claude · Claude Sonnet 4.5 · medium + claude · Claude Sonnet 4.5 · high", pills)
+}
+
 func TestRolePillsUseConcreteNamesForMultipleReviewers(t *testing.T) {
 	t.Parallel()
 	form := &roleForm{opts: formOptions{catalog: namedModelCatalog(t)}}

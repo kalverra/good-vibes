@@ -252,5 +252,5 @@ layout bug could obscure labels without data loss)
       when `harness.SupportsEffort` is true, clear effort when switching to a harness without effort support (such as
       `agy`), preserve effort through catalog and custom model selection, and render the active effort and hint in the
       picker with Bubble Tea tests.
-- [ ] Render non-empty role effort on Launchpad rows, Phase Customizer cells, boundary picker rows, and dashboard
+- [x] Render non-empty role effort on Launchpad rows, Phase Customizer cells, boundary picker rows, and dashboard
       component rows, with TUI tests covering new runs, resumed runs, mixed-effort run buffers, and narrow widths.

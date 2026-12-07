@@ -3235,6 +3235,178 @@ func TestRoleEditorShowsOpencodeEffortWarning(t *testing.T) {
 	assert.Contains(t, view, `opencode interactive ignores effort "high"`)
 }
 
+// effortRoster is a two-phase roster whose phases share models but not effort,
+// so run-scope and customizer tests can see the levels next to the names.
+func effortRoster() []orchestrate.PhaseLineup {
+	roster := mixedRoster()
+	roster[0].Worker.Effort = "medium"
+	roster[0].Reviewers[0].Effort = "high"
+	roster[1].Worker = orchestrate.Role{Harness: "claude", Effort: "max"}
+	roster[1].Reviewers[0].Effort = "xhigh"
+	return roster
+}
+
+func TestRoleFormLaunchpadShowsRoleEffort(t *testing.T) {
+	t.Parallel()
+	roles := testRoles()
+	roles.Worker.Effort = "medium"
+	roles.Reviewers[0].Effort = "high"
+	roles.Cadence = config.CadencePhase
+	start := planStart(1)
+	start.Choices[1].Roles = roles
+	form := newRoleForm(formOptions{
+		catalog: testCatalog(),
+		change:  "rate-limit-api",
+		mode:    "careful",
+		start:   start,
+		brief:   rosterBrief(),
+	})
+
+	view := plain(form.View(120))
+	assert.Contains(t, view, "claude · sonnet · medium", "the worker row names its effort")
+	assert.Contains(t, view, "claude · opus · high", "the reviewer row names its effort")
+	assert.Contains(t, view, "sonnet · medium", "the schedule's worker column names its effort")
+	assert.Contains(t, view, "opus · high", "the schedule's review column names its effort")
+
+	for _, width := range []int{60, 80, 120} {
+		for line := range strings.SplitSeq(plain(form.View(width)), "\n") {
+			assert.LessOrEqual(t, ansi.StringWidth(line), width, "no line may overflow %d: %q", width, line)
+		}
+	}
+}
+
+func TestRoleFormBoundaryShowsRoleEffort(t *testing.T) {
+	t.Parallel()
+	form := &roleForm{
+		opts: formOptions{catalog: testCatalog(), change: "rate-limit-api", mode: "careful"},
+		roles: orchestrate.Roles{
+			Worker:    orchestrate.Role{Harness: "claude", Tier: "mid", Effort: "medium"},
+			Reviewers: []orchestrate.Role{{Harness: "claude", Tier: "top", Effort: "high"}},
+			Cadence:   config.CadencePhase,
+		},
+	}
+
+	view := plain(form.View(100))
+	assert.Contains(t, view, "claude · sonnet · medium", "the worker row names its effort")
+	assert.Contains(t, view, "claude · opus · high", "the reviewer row names its effort")
+
+	for _, width := range []int{50, 60, 100} {
+		for line := range strings.SplitSeq(plain(form.View(width)), "\n") {
+			assert.LessOrEqual(t, ansi.StringWidth(line), width, "no line may overflow %d: %q", width, line)
+		}
+	}
+}
+
+func TestRoleFormCustomizerShowsRoleEffort(t *testing.T) {
+	t.Parallel()
+	roster := effortRoster()
+	form := newRoleForm(formOptions{
+		catalog: testCatalog(),
+		change:  "rate-limit-api",
+		mode:    "careful",
+		start:   testFinalStartPlan(t, roster[0].Roles(3), roster),
+		brief:   rosterBrief(),
+	})
+	form.Update(press('p', "p"))
+
+	view := plain(form.View(96))
+	assert.Contains(t, view, "claude · max *", "a harness default override names its effort")
+	assert.Contains(t, view, "xhigh", "the reviewer cell names its effort")
+
+	for _, width := range []int{80, 96} {
+		for line := range strings.SplitSeq(plain(form.View(width)), "\n") {
+			assert.LessOrEqual(t, ansi.StringWidth(line), width, "no line may overflow %d: %q", width, line)
+		}
+	}
+}
+
+func TestRoleFormMixedEffortRosterMarksMixed(t *testing.T) {
+	t.Parallel()
+	roster := effortRoster()
+	form := newRoleForm(formOptions{
+		catalog: testCatalog(),
+		change:  "rate-limit-api",
+		mode:    "careful",
+		start:   testFinalStartPlan(t, roster[0].Roles(3), roster),
+		brief:   rosterBrief(),
+	})
+
+	assert.True(t, form.runWorkerMixed, "the same models at different efforts are a mixed worker buffer")
+	assert.True(t, form.runReviewersMixed, "the same reviewers at different efforts are a mixed reviewer buffer")
+
+	view := plain(form.View(120))
+	assert.Contains(t, view, "Mixed across phases")
+	assert.Contains(t, view, "sonnet · medium", "the first phase's worker effort stays visible")
+	assert.Contains(t, view, "claude · max", "the second phase's harness default names its effort")
+}
+
+func TestRoleFormResumeShowsSavedRoleEffort(t *testing.T) {
+	t.Parallel()
+	roster := effortRoster()
+	plan := &orchestrate.ResumePlan{
+		RunID:  "run-1",
+		Roles:  roster[0].Roles(3),
+		Roster: roster,
+		Teams:  1,
+	}
+	form := newRoleForm(formOptions{
+		catalog: testCatalog(),
+		change:  "rate-limit-api",
+		mode:    "careful",
+		start: &orchestrate.StartPlan{
+			Choices: []orchestrate.StartChoice{{
+				Style:   StyleOrchestrated,
+				Label:   "careful",
+				Profile: "careful",
+				Roles:   plan.Roles,
+			}},
+		},
+		brief:  rosterBrief(),
+		resume: &ResumeInfo{ID: "run-1"},
+		plan:   plan,
+	})
+
+	view := plain(form.View(120))
+	assert.Contains(t, view, "claude · sonnet · medium", "the saved worker effort survives the resume")
+	assert.Contains(t, view, "claude · opus · high", "the saved reviewer effort survives the resume")
+
+	form.Update(press('s', "s"))
+	require.True(t, form.finished, form.errMsg)
+	require.NotNil(t, form.resultPlan)
+	assert.Equal(t, "max", form.resultPlan.Roster[1].Worker.Effort, "the resumed roster keeps its effort")
+	assert.Equal(t, "xhigh", form.resultPlan.Roster[1].Reviewers[0].Effort)
+}
+
+func TestDashboardComponentsShowRoleEffort(t *testing.T) {
+	t.Parallel()
+	roles := testRoles()
+	roles.Worker.Effort = "medium"
+	roles.Reviewers[0].Effort = "high"
+	model := newDashModel(DashboardOptions{
+		Catalog:   testCatalog(),
+		Change:    "rate-limit-api",
+		Roles:     roles,
+		MaxRounds: 3,
+		Now:       time.Now,
+	})
+	model.width = 140
+	model.height = 36
+
+	strip := plain(model.renderComponents(140))
+	worker := dashboardLine(strip, "worker")
+	reviewer := dashboardLine(strip, "reviewer 1")
+	require.NotEmpty(t, worker)
+	require.NotEmpty(t, reviewer)
+	assert.Contains(t, worker, "sonnet · medium", "the worker row names its effort")
+	assert.Contains(t, reviewer, "opus · high", "the reviewer row names its effort")
+
+	for _, width := range []int{60, 80, 140} {
+		for line := range strings.SplitSeq(plain(model.renderComponents(width)), "\n") {
+			assert.LessOrEqual(t, ansi.StringWidth(line), width, "no line may overflow %d: %q", width, line)
+		}
+	}
+}
+
 func TestRoleFormGateMode(t *testing.T) {
 	t.Parallel()
 	form := newRoleForm(formOptions{

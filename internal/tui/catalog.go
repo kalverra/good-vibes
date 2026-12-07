@@ -463,16 +463,29 @@ func (c Catalog) DefaultReviewer(worker orchestrate.Role) orchestrate.Role {
 }
 
 // RoleLabel renders a role for menus and cards. A provider-prefixed model id
-// is shortened to "provider/name"; the editor shows the exact id.
+// is shortened to "provider/name"; the editor shows the exact id. A role's
+// effort follows the model, and a harness default named with an effort shows
+// the level instead of "default".
 func RoleLabel(role orchestrate.Role) string {
+	effort := shownEffort(role)
 	switch {
 	case role.Model != "":
-		return role.Harness + " · " + parseModelID(role.Model).plain()
+		return joinEffort(role.Harness+" · "+parseModelID(role.Model).plain(), effort)
 	case role.Tier != "":
-		return role.Harness + " · " + role.Tier
+		return joinEffort(role.Harness+" · "+role.Tier, effort)
+	case effort != "":
+		return role.Harness + " · " + effort
 	default:
 		return role.Harness + " · default"
 	}
+}
+
+// joinEffort appends an effort level to a plain role label.
+func joinEffort(label, effort string) string {
+	if effort == "" {
+		return label
+	}
+	return label + " · " + effort
 }
 
 // PhaseLabel renders a phase without repeating a name that already starts with

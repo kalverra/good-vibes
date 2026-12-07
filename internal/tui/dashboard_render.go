@@ -2865,7 +2865,8 @@ func (m *dashModel) agentRosterModel(agent agentCard) string {
 }
 
 // roleDisplayName resolves one role's model to a human-readable display name,
-// keeping agent rows and Final gate reviewers in one consistent format.
+// keeping agent rows and Final gate reviewers in one consistent format. A
+// role's effort follows the model.
 func (m *dashModel) roleDisplayName(role orchestrate.Role) string {
 	model := m.opts.Catalog.ModelFor(role)
 	if model == "" {
@@ -2878,10 +2879,11 @@ func (m *dashModel) roleDisplayName(role orchestrate.Role) string {
 			return RoleLabel(role)
 		}
 	}
-	if name := m.opts.Catalog.NameFor(role.Harness, model); name != "" {
-		return name
+	name := m.opts.Catalog.NameFor(role.Harness, model)
+	if name == "" {
+		name = parseModelID(model).plain()
 	}
-	return parseModelID(model).plain()
+	return joinEffort(name, shownEffort(role))
 }
 
 // agentRosterDetail carries the quiet state a card used to show: the worker's

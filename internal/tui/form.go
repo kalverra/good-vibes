@@ -2339,26 +2339,34 @@ func (f *roleForm) launchpadFinalRow() launchpadPlanRow {
 
 // launchpadModelName is a role's friendly model name. The schedule has one
 // model column, so a harness default and an unresolved tier stay explicit
-// instead of rendering an empty cell.
+// instead of rendering an empty cell. An effort follows the model, and a
+// harness default with an effort names the level instead of "default".
 func (f *roleForm) launchpadModelName(role orchestrate.Role) string {
 	if role.IsZero() {
 		return ""
 	}
+	effort := shownEffort(role)
 	model := role.Model
 	if model == "" {
 		if role.Tier == "" {
+			if effort != "" {
+				return styledHarness(role.Harness) + " · " + subtleStyle.Render(effort)
+			}
 			return styledHarness(role.Harness) + subtleStyle.Render(" · default")
 		}
 		model = f.opts.catalog.ModelFor(role)
 		if model == "" {
-			return styledHarness(role.Harness) + subtleStyle.Render(" · model unavailable")
+			return effortSuffix(
+				styledHarness(role.Harness)+subtleStyle.Render(" · model unavailable"),
+				effort,
+			)
 		}
 	}
 	name := f.opts.catalog.NameFor(role.Harness, model)
 	if strings.TrimSpace(name) == "" {
 		name = parseModelID(model).Name
 	}
-	return styledModelName(model, name)
+	return effortSuffix(styledModelName(model, name), effort)
 }
 
 // launchpadReviewerNames names a reviewer list by model.

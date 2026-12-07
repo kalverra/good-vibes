@@ -43,13 +43,13 @@ checks, a `⛔` line shows the remedy, and a `checks from` line names where the 
 
 Below the header, the Launchpad shows the run-wide controls once. `Preset` cycles the start styles, profiles, and
 resolved pairs with `←/→` and notes where a profile came from. `Worker` and `Reviewers` name the run-wide lineup and
-open the Model Picker with `w` and `r`; a role may add an #effort suffix, and the row names an override count when saved
-phases differ. `Cadence` cycles `final gate only`, `every phase`, and `every task` with `c`, and names `custom` when the
-saved phases disagree. `Teams` appears only when a phase in a parallel group is still ahead and changes with `t` or
-`+/-`. On a resume, a `Resume at` line names the phase, task, and round (or the final gate's stage), and a `Progress`
-line adds spent, active time, and task counts; the schedule shows each started phase's task count, duration, and spend
-in place of its ratings, while a queued phase keeps its ratings. A fresh run shows no raw task excerpt. A change-cadence
-run defers review to the final gate, so its reviewer row names the gate instead of reviewers that never run.
+open the Model Picker with `w` and `r`, and the row names an override count when saved phases differ. `Cadence` cycles
+`final gate only`, `every phase`, and `every task` with `c`, and names `custom` when the saved phases disagree. `Teams`
+appears only when a phase in a parallel group is still ahead and changes with `t` or `+/-`. On a resume, a `Resume at`
+line names the phase, task, and round (or the final gate's stage), and a `Progress` line adds spent, active time, and
+task counts; the schedule shows each started phase's task count, duration, and spend in place of its ratings, while a
+queued phase keeps its ratings. A fresh run shows no raw task excerpt. A change-cadence run defers review to the final
+gate, so its reviewer row names the gate instead of reviewers that never run.
 
 The Phase Customizer (`p`) replaces the Launchpad with a single aligned table: #, PHASE, RISK, BUILD, and REVIEW. A cell
 that matches the run baseline reads `default`; a per-phase override is accented and marked `*`. A two-line note below
@@ -58,10 +58,11 @@ the table shows the selected row's task count, ratings, risk reason, and next ta
 baseline, `s` starts, and `esc` returns to the Launchpad. The `Final gate` row appears after a divider when the change
 enables one.
 
-The Model Picker edits one slot at a time. Its header names the target (a phase, the final gate, or the whole run), and
-its lists align models in MODEL, PROVIDER, COST (in/out), IQ, and SPEED columns. A custom model field accepts an exact
-id. Pricing, provider, IQ, and speed live only here. `tab` switches columns, `enter` chooses, `c` opens the custom
-field, and `esc` goes back without writing.
+The Model Picker edits one slot. Its header names the target (a phase, gate, or run), and lists align models in MODEL,
+PROVIDER, COST (in/out), IQ, and SPEED columns. `e` cycles the role's effort when the harness forwards a separate level;
+Antigravity clears it because its model slug encodes effort. A custom field accepts an exact id; pricing, provider, IQ,
+and speed live here. `tab` switches columns, `enter` chooses, `c` opens the custom field, and `esc` goes back without
+writing.
 
 `a` and `d` add and remove reviewers on the Launchpad. `enter` or `s` confirms and starts, and `esc` cancels; canceling
 changes nothing. A boundary picker (`--pick-phases` before a phase or the final gate) uses the same `Worker` and
@@ -218,13 +219,12 @@ exact model, and the ranked candidates.
 OpenCode ids carry their provider first, such as `fireworks-ai/accounts/fireworks/models/glm-5p3`. The Model Picker puts
 the provider in its `PROVIDER` column (a colored source tag in the narrow fallback), a human model name from the
 provider's pricing entry (falling back to the quality source) in `MODEL`, and a `[router]` tag for router endpoints; the
-exact id stays visible under the list. The Launchpad and Phase Customizer rows use the same concrete model name without
-the provider tag; a name the sources do not know falls back to a readable id. No row prints a tier alias or a generic
-`model` badge. A harness default reads `Harness · default`, and a saved tier that no longer resolves reads
-`Harness · model unavailable`. Harnesses and model families keep their brand colors in the model names, such as
-Anthropic's terracotta for Claude and Google blue for Gemini and Antigravity, and providers without a brand color get a
-stable palette color. Long lists scroll with the arrow keys, page keys move a page, and a `N more` note marks hidden
-rows.
+exact id stays visible under the list. The Launchpad, Phase Customizer, and dashboard COMPONENTS rows use the same
+concrete model name without the provider tag; a role's effort follows as `· <effort>`, and unknown names fall back to a
+readable id. A harness default reads `Harness · default`, or names its effort when set, and a saved tier that no longer
+resolves reads `Harness · model unavailable`. Harnesses and model families keep their brand colors in the model names,
+such as Anthropic's terracotta for Claude and Google blue for Gemini and Antigravity, and providers without a brand
+color get a stable palette color.
 
 Prices come from models.dev, the catalog OpenCode uses. The picker matches the provider that serves the model and shows
 the input and output price per million tokens, including that provider's `priority`, `fast`, or `flex` tier when the id
