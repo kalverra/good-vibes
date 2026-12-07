@@ -177,7 +177,7 @@ focus restoration, and crash-resume placeholder cleanup in `internal/runner`)
 Risk: high (interacts with external Herdr desktop-app pane and terminal lifecycle verified only through fake clients in
 unit tests)
 
-- [ ] Update `Wall` (`RunPane`) and `OpenWall` in `internal/runner/wall.go` to locate the run pane without pre-opening
+- [x] Update `Wall` (`RunPane`) and `OpenWall` in `internal/runner/wall.go` to locate the run pane without pre-opening
       placeholder slots, clean up any stale ephemeral placeholders from a prior `Wall`, and remove unused static-grid
       shape/repair code and `wallSlotCount` in `internal/orchestrate/wall.go`, with tests.
 - [ ] Update `Grid` in `internal/runner/grid.go` so `Show` dynamically splits `RunPane` right (or the last active pane

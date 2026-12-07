@@ -651,7 +651,7 @@ func (r *runner) setup(ctx context.Context, repo *gitx.Repo, resume bool, initia
 
 	// The wall is opened before any adapter resolves, so the first agent of the
 	// run has a grid ready. A run outside the desktop app leaves it empty.
-	r.ensureWall(ctx, todo)
+	r.ensureWall(ctx)
 
 	if err := r.applyRunRoles(); err != nil {
 		return err

@@ -1,6 +1,6 @@
 ---
 slug: herdr-dynamic-agent-panes
-status: designed
+status: implementing
 created: "2026-12-07"
 summary: Open native Herdr agent panes to the right of the run terminal only while agents are actively running, and close them when agents deactivate instead of keeping blank placeholder slots open.
 accepted_by:

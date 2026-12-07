@@ -237,8 +237,8 @@ column.
 
 ## Follow-ups
 
-- Merge open findings across parallel rejecting lanes into one `OpenFindings` list, ordering by phase and reviewer, so
-  a second lane's issues are not hidden.
+- Merge open findings across parallel rejecting lanes into one `OpenFindings` list, ordering by phase and reviewer, so a
+  second lane's issues are not hidden.
 - Include final-gate findings held only in the run's gate result in `OpenFindings`, so gate-owned doc findings reach the
   Review Issues section without waiting for a verdict file.
 - Add scroll keys and a scroll offset to the Event Log pane, building on `renderLogBody` and the `logPane` branch of
@@ -250,4 +250,6 @@ column.
 
 ## Docs checked
 
-- docs/concepts/configuration.md — still true: the only change under `internal/config` is a comment edit in `defaults.toml` (the `implement.ui` dashboard wording). The doc covers config layers, order, env naming, and profiles; none of that changed. (docs:claude@claude-sonnet-5-5)
+- docs/concepts/configuration.md — still true: the only change under `internal/config` is a comment edit in
+  `defaults.toml` (the `implement.ui` dashboard wording). The doc covers config layers, order, env naming, and profiles;
+  none of that changed. (docs:claude@claude-sonnet-5-5)

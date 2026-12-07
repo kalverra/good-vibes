@@ -3,7 +3,6 @@ package orchestrate
 import (
 	"context"
 
-	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/herdr"
 	herdrrunner "github.com/kalverra/good-vibes/internal/runner"
@@ -17,36 +16,11 @@ func (r *runner) grid() *herdrrunner.Grid {
 	return r.wallGrid
 }
 
-// wallSlotCount sizes the grid from the widest lineup in the roster or current
-// roles times the widest parallel group. Zero lets OpenWall pick its default.
-func (r *runner) wallSlotCount(todo *change.Todo) int {
-	widest := 0
-	if r.seq != nil && r.seq.roles.Worker.Harness != "" {
-		widest = max(widest, 1+len(r.seq.roles.Reviewers))
-	}
-	for _, entry := range r.run.Roster {
-		widest = max(widest, 1+len(entry.Reviewers))
-	}
-	if r.run.Final != nil {
-		widest = max(widest, 1+len(r.run.Final.Reviewers))
-	}
-	if widest == 0 {
-		return 0
-	}
-	parallel := 1
-	if todo != nil {
-		for _, group := range todo.Groups() {
-			parallel = max(parallel, min(len(group.Phases), r.teams()))
-		}
-	}
-	return widest * parallel
-}
-
 // ensureWall opens the run's wall once in the Herdr desktop app, saves it on
 // the run record, and creates the shared Grid for every lane runner. A failure
 // warns once and leaves the grid nil, so agents start as sub-agents; a display
 // failure never stops a run.
-func (r *runner) ensureWall(ctx context.Context, todo *change.Todo) {
+func (r *runner) ensureWall(ctx context.Context) {
 	if r.opts.Config.Implement.Runner != config.RunnerHerdr {
 		return
 	}
@@ -66,7 +40,6 @@ func (r *runner) ensureWall(ctx context.Context, todo *change.Todo) {
 		Worktree: r.run.Worktree,
 		RunID:    r.run.ID,
 		Change:   r.opts.Slug,
-		Slots:    r.wallSlotCount(todo),
 		Environ:  r.opts.Environ,
 	}
 	wall, err := herdrrunner.OpenWall(ctx, wallOpts, prev)
@@ -86,7 +59,7 @@ func (r *runner) ensureWall(ctx context.Context, todo *change.Todo) {
 		}
 		return
 	}
-	if wall.Space == "" && wall.Tab == "" && len(wall.Slots) == 0 {
+	if wall.Space == "" && wall.Tab == "" && wall.RunPane == "" && len(wall.Slots) == 0 {
 		return
 	}
 	grid := herdrrunner.NewGrid(wall, wallOpts, func(updated herdrrunner.Wall) error {

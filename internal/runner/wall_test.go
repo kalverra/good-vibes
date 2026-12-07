@@ -28,6 +28,9 @@ type wallFakeHC struct {
 	misses int
 	// labelErr fails the label call for one terminal address.
 	labelErr map[string]error
+	// lsTerminals is the reply to `hc ls`.
+	lsTerminals []lsTerminal
+	lsErr       error
 }
 
 func (f *wallFakeHC) command(_ context.Context, args ...string) ([]byte, []byte, error) {
@@ -35,6 +38,11 @@ func (f *wallFakeHC) command(_ context.Context, args ...string) ([]byte, []byte,
 	defer f.mu.Unlock()
 	f.calls = append(f.calls, append([]string(nil), args...))
 	switch args[0] {
+	case "ls":
+		if f.lsErr != nil {
+			return nil, []byte(f.lsErr.Error()), errors.New("exit status 1")
+		}
+		return jsonBytes(lsResult{Terminals: f.lsTerminals}), nil, nil
 	case "get":
 		addr := args[1]
 		if f.misses > 0 {
@@ -310,14 +318,6 @@ func wallTestOptions(fakeHC *wallFakeHC, fakeApp *wallFakeApp) WallOptions {
 	}
 }
 
-// slotLabels are the ownership labels every placeholder carries.
-func slotLabels(runID string) map[string]string {
-	return map[string]string{
-		"gv.run":  runID,
-		"gv.role": "slot",
-	}
-}
-
 func TestShape(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -359,7 +359,7 @@ func TestRunTabShape(t *testing.T) {
 	assert.Equal(t, runTabShape(6), wallShape(true, 6))
 }
 
-func TestOpenWallBuildsGridBesideRunPane(t *testing.T) {
+func TestOpenWallRecordsRunPaneWithoutOpeningSlots(t *testing.T) {
 	t.Parallel()
 	fakeHC := &wallFakeHC{}
 	fakeApp := runTabApp("t16", "p0")
@@ -368,98 +368,74 @@ func TestOpenWallBuildsGridBesideRunPane(t *testing.T) {
 	wall, err := OpenWall(context.Background(), opts, nil)
 	require.NoError(t, err)
 	assert.Equal(t, Wall{
-		Space:  "sp-run",
-		Tab:    "tb-run",
-		RunTab: true,
-		Slots: []Slot{
-			{Pane: "p2", Terminal: "t11"},
-			{Pane: "p4", Terminal: "t13"},
-			{Pane: "p3", Terminal: "t12"},
-			{Pane: "p5", Terminal: "t14"},
-		},
+		Space:   "sp-run",
+		Tab:     "tb-run",
+		RunTab:  true,
+		RunPane: "p0",
 	}, wall)
 
-	splits := fakeApp.splitRequests()
-	require.Len(t, splits, 4)
-	// Slot 0 splits right from the run pane; slot 1 splits down from it, so a
-	// two-slot grid is one column of two rows.
-	assert.Equal(t, splitRequest{Pane: "p0", Direction: "right", Argv: slotArgv(0)}, splits[0])
-	assert.Equal(t, splitRequest{Pane: "p2", Direction: "down", Argv: slotArgv(2)}, splits[1])
-	assert.Equal(t, splitRequest{Pane: "p2", Direction: "right", Argv: slotArgv(1)}, splits[2])
-	assert.Equal(t, splitRequest{Pane: "p3", Direction: "right", Argv: slotArgv(3)}, splits[3])
-
-	// The run terminal gains no space or tab labels, and no terminal is killed.
-	assert.Empty(t, fakeHC.callsMatching("run"))
-	labelCalls := fakeHC.callsMatching("label")
-	require.Len(t, labelCalls, 4)
-	assert.Equal(
-		t,
-		[]string{"label", "t11", "--json", "gv.run=" + opts.RunID, "gv.role=slot", "gv.change=live-run-view"},
-		labelCalls[0],
-	)
-	assert.Empty(t, fakeHC.callsMatching("kill"))
+	assert.Empty(t, fakeApp.splitRequests(), "startup opens no placeholder panes")
+	assert.Empty(t, fakeHC.calls, "startup does not touch hc")
 }
 
-func TestOpenWallOneSlotIsJustTheRunPanesNeighbor(t *testing.T) {
+func TestOpenWallCleansUpStalePlaceholders(t *testing.T) {
 	t.Parallel()
-	fakeHC := &wallFakeHC{}
+	fakeHC := &wallFakeHC{
+		lsTerminals: []lsTerminal{
+			{Address: "t10", Name: "slot-1", State: "live"},
+			{Address: "t11", Name: "slot-2", State: "finished"},
+		},
+	}
 	fakeApp := runTabApp("t16", "p0")
 	opts := wallTestOptions(fakeHC, fakeApp)
-	opts.Slots = 1
+	stale := &Wall{
+		Space:   "sp-old",
+		Tab:     "tb-old",
+		RunTab:  true,
+		RunPane: "p9",
+		Slots:   []Slot{{Pane: "p9", Terminal: "t10"}},
+	}
 
-	wall, err := OpenWall(context.Background(), opts, nil)
+	wall, err := OpenWall(context.Background(), opts, stale)
 	require.NoError(t, err)
-	assert.Equal(t, []Slot{{Pane: "p2", Terminal: "t11"}}, wall.Slots)
+	assert.Equal(t, Wall{
+		Space:   "sp-run",
+		Tab:     "tb-run",
+		RunTab:  true,
+		RunPane: "p0",
+	}, wall, "a prior wall's slots are gone once the stale panes close")
 
-	splits := fakeApp.splitRequests()
-	require.Len(t, splits, 1)
-	assert.Equal(t, "p0", splits[0].Pane)
-	assert.Equal(t, "right", splits[0].Direction)
+	ls := fakeHC.callsMatching("ls")
+	require.Len(t, ls, 1)
+	assert.Equal(t, []string{
+		"ls", "--json", "--all",
+		"--label", "gv.run=" + opts.RunID,
+		"--label", "gv.role=slot",
+	}, ls[0])
+
+	var killed, removed []string
+	for _, call := range fakeHC.callsMatching("kill") {
+		killed = append(killed, call[1])
+	}
+	for _, call := range fakeHC.callsMatching("rm") {
+		removed = append(removed, call[1])
+	}
+	assert.Equal(t, []string{"t10"}, killed, "only live placeholders are killed")
+	assert.Equal(t, []string{"t10", "t11"}, removed)
+	assert.Empty(t, fakeApp.splitRequests(), "cleaning up stale panes opens no new ones")
 }
 
-func TestOpenWallTwoSlotsStackOnTheRight(t *testing.T) {
+func TestOpenWallIgnoresStaleCleanupFailure(t *testing.T) {
 	t.Parallel()
-	fakeHC := &wallFakeHC{}
+	fakeHC := &wallFakeHC{lsErr: errors.New("hc down")}
 	fakeApp := runTabApp("t16", "p0")
 	opts := wallTestOptions(fakeHC, fakeApp)
-	opts.Slots = 2
+	prev := &Wall{Slots: []Slot{{Pane: "p9", Terminal: "t10"}}}
 
-	wall, err := OpenWall(context.Background(), opts, nil)
+	wall, err := OpenWall(context.Background(), opts, prev)
 	require.NoError(t, err)
-	assert.Equal(t, []Slot{
-		{Pane: "p2", Terminal: "t11"},
-		{Pane: "p3", Terminal: "t12"},
-	}, wall.Slots)
-
-	splits := fakeApp.splitRequests()
-	require.Len(t, splits, 2)
-	assert.Equal(t, "p0", splits[0].Pane)
-	assert.Equal(t, "right", splits[0].Direction)
-	assert.Equal(t, "p2", splits[1].Pane)
-	assert.Equal(t, "down", splits[1].Direction)
-}
-
-func TestOpenWallCapsAtSixInRunTab(t *testing.T) {
-	t.Parallel()
-	fakeHC := &wallFakeHC{}
-	fakeApp := runTabApp("t16", "p0")
-	opts := wallTestOptions(fakeHC, fakeApp)
-	opts.Slots = 8
-
-	wall, err := OpenWall(context.Background(), opts, nil)
-	require.NoError(t, err)
-	require.Len(t, wall.Slots, 6)
-
-	// Six slots -> runTabShape [2, 2, 2]: two row splits (down) then three col
-	// splits (right), all inside the right-hand region.
-	splits := fakeApp.splitRequests()
-	require.Len(t, splits, 6)
-	assert.Equal(t, "right", splits[0].Direction)
-	assert.Equal(t, "down", splits[1].Direction)
-	assert.Equal(t, "down", splits[2].Direction)
-	assert.Equal(t, "right", splits[3].Direction)
-	assert.Equal(t, "right", splits[4].Direction)
-	assert.Equal(t, "right", splits[5].Direction)
+	assert.Equal(t, "p0", wall.RunPane)
+	assert.Empty(t, fakeHC.callsMatching("kill"), "a failed sweep leaves stale panes alone")
 }
 
 func TestOpenWallFailsBeforeMutationWithoutRunPane(t *testing.T) {
@@ -492,335 +468,28 @@ func TestOpenWallFailsBeforeMutationWithoutRunPane(t *testing.T) {
 	}
 }
 
-func TestOpenWallCleansUpOnlyCreatedPlaceholders(t *testing.T) {
-	t.Parallel()
-	type failure struct {
-		name       string
-		splitFail  int
-		labelErr   map[string]error
-		wantKills  []string
-		errMessage string
-	}
-	var cases []failure
-	// The four splits of a four-slot grid, each failing in turn.
-	for split := 1; split <= 4; split++ {
-		kills := make([]string, 0, split-1)
-		for created := split - 1; created >= 1; created-- {
-			kills = append(kills, fmt.Sprintf("t%d", created+10))
-		}
-		message := "split wall"
-		if split == 1 {
-			message = "open run wall"
-		}
-		cases = append(cases, failure{
-			name:       fmt.Sprintf("split %d", split),
-			splitFail:  split,
-			wantKills:  kills,
-			errMessage: message,
-		})
-	}
-	// Every placeholder label, in creation order: slot 0, row split, then the
-	// two column splits.
-	creation := []string{"t11", "t12", "t13", "t14"}
-	for i, terminal := range creation {
-		kills := make([]string, 0, i+1)
-		for j := i; j >= 0; j-- {
-			kills = append(kills, creation[j])
-		}
-		cases = append(cases, failure{
-			name:       "label " + terminal,
-			labelErr:   map[string]error{terminal: errors.New("label down")},
-			wantKills:  kills,
-			errMessage: "label wall slot",
-		})
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			fakeHC := &wallFakeHC{labelErr: tc.labelErr}
-			fakeApp := runTabApp("t16", "p0")
-			fakeApp.splitFailAt = tc.splitFail
-			opts := wallTestOptions(fakeHC, fakeApp)
-
-			_, err := OpenWall(context.Background(), opts, nil)
-			require.Error(t, err)
-			assert.Contains(t, err.Error(), tc.errMessage)
-
-			killed := []string{}
-			for _, call := range fakeHC.callsMatching("kill") {
-				killed = append(killed, call[1])
-			}
-			assert.Equal(t, tc.wantKills, killed)
-			// The run terminal and any unrelated terminal are never killed.
-			assert.NotContains(t, killed, "t16")
-		})
-	}
-}
-
-func TestOpenWallReusesLiveSlots(t *testing.T) {
-	t.Parallel()
-	fakeHC := &wallFakeHC{}
-	fakeApp := &wallFakeApp{}
-	opts := wallTestOptions(fakeHC, fakeApp)
-	prev := &Wall{
-		Space:  "sp-real",
-		Tab:    "tb-real",
-		RunTab: true,
-		Slots: []Slot{
-			{Role: "worker", Pane: "p1", Terminal: "t10"},
-			{Role: "reviewer-1", Pane: "p2", Terminal: "t11"},
-		},
-	}
-	fakeHC.getsByAddr = map[string][]terminalInfo{
-		"t10": {
-			{
-				Address: "t10",
-				State:   "live",
-				Labels: map[string]string{
-					"herdr.space": "sp-real",
-					"herdr.tab":   "tb-real",
-					"gv.run":      opts.RunID,
-					"gv.role":     "slot",
-				},
-			},
-		},
-		"t11": {{Address: "t11", State: "live", Labels: slotLabels(opts.RunID)}},
-	}
-
-	wall, err := OpenWall(context.Background(), opts, prev)
-	require.NoError(t, err)
-	assert.Equal(t, *prev, wall)
-	assert.Empty(t, fakeHC.callsMatching("kill"), "a live wall is reused, not reopened")
-	assert.Empty(t, fakeApp.calls, "live slots need no herdr-app calls")
-}
-
-func TestOpenWallRepairsDeadSlotDownTheRunTab(t *testing.T) {
-	t.Parallel()
-	fakeHC := &wallFakeHC{}
-	fakeApp := &wallFakeApp{splits: []paneSplitResult{{Pane: "p9", Terminal: "t99"}}}
-	opts := wallTestOptions(fakeHC, fakeApp)
-	prev := &Wall{
-		Space:  "sp-real",
-		Tab:    "tb-real",
-		RunTab: true,
-		Slots: []Slot{
-			{Role: "worker", Pane: "p1", Terminal: "t10"},
-			{Role: "reviewer-1", Pane: "p2", Terminal: "t11"},
-		},
-	}
-	fakeHC.getsByAddr = map[string][]terminalInfo{
-		"t10": {{Address: "t10", State: "live", Labels: slotLabels(opts.RunID)}},
-		"t11": {{Address: "t11", State: "finished", Labels: slotLabels(opts.RunID)}},
-	}
-
-	wall, err := OpenWall(context.Background(), opts, prev)
-	require.NoError(t, err)
-	assert.Equal(t, Wall{
-		Space:  "sp-real",
-		Tab:    "tb-real",
-		RunTab: true,
-		Slots: []Slot{
-			{Role: "worker", Pane: "p1", Terminal: "t10"},
-			{Pane: "p9", Terminal: "t99"},
-		},
-	}, wall)
-
-	splits := fakeApp.splitRequests()
-	require.Len(t, splits, 1)
-	assert.Equal(t, "p1", splits[0].Pane)
-	assert.Equal(t, "down", splits[0].Direction, "a two-slot run-tab grid repairs downward")
-	assert.Len(t, fakeHC.callsMatching("label", "t99"), 1)
-}
-
-func TestOpenWallRepairsDeadSlotZeroFromNeighbor(t *testing.T) {
-	t.Parallel()
-	fakeHC := &wallFakeHC{}
-	fakeApp := &wallFakeApp{splits: []paneSplitResult{{Pane: "p9", Terminal: "t99"}}}
-	opts := wallTestOptions(fakeHC, fakeApp)
-	prev := &Wall{
-		Space:  "sp-real",
-		Tab:    "tb-real",
-		RunTab: true,
-		Slots: []Slot{
-			{Role: "worker", Pane: "p1", Terminal: "t10"},
-			{Role: "reviewer-1", Pane: "p2", Terminal: "t11"},
-			{Role: "reviewer-2", Pane: "p3", Terminal: "t12"},
-		},
-	}
-	fakeHC.getsByAddr = map[string][]terminalInfo{
-		"t10": {{Address: "t10", State: "finished", Labels: slotLabels(opts.RunID)}},
-		"t11": {{Address: "t11", State: "live", Labels: slotLabels(opts.RunID)}},
-		"t12": {{Address: "t12", State: "live", Labels: slotLabels(opts.RunID)}},
-	}
-
-	wall, err := OpenWall(context.Background(), opts, prev)
-	require.NoError(t, err)
-	assert.Equal(t, "sp-real", wall.Space, "a surviving slot keeps the recorded tab")
-	assert.Equal(t, "tb-real", wall.Tab)
-	assert.True(t, wall.RunTab)
-	assert.Equal(t, "p9", wall.Slots[0].Pane)
-	assert.Equal(t, "p2", wall.Slots[1].Pane)
-	assert.Equal(t, "p3", wall.Slots[2].Pane)
-
-	splits := fakeApp.splitRequests()
-	require.Len(t, splits, 1, "only slot 0 is rebuilt")
-	assert.Equal(t, "p2", splits[0].Pane)
-}
-
-func TestOpenWallNeverTreatsTheRunTerminalAsASlot(t *testing.T) {
-	t.Parallel()
-	fakeHC := &wallFakeHC{}
-	fakeApp := runTabApp("t16", "p0")
-	opts := wallTestOptions(fakeHC, fakeApp)
-	opts.Slots = 2
-	prev := &Wall{
-		Space:  "sp-run",
-		Tab:    "tb-run",
-		RunTab: true,
-		Slots: []Slot{
-			// The run terminal carries gv.run but not gv.role=slot.
-			{Pane: "p0", Terminal: "t16"},
-			// An agent carries its own role, not the slot label.
-			{Pane: "p5", Terminal: "t50"},
-		},
-	}
-	fakeHC.getsByAddr = map[string][]terminalInfo{
-		"t16": {{Address: "t16", State: "live", Labels: map[string]string{"gv.run": opts.RunID, "gv.role": "worker"}}},
-		"t50": {
-			{Address: "t50", State: "live", Labels: map[string]string{"gv.run": opts.RunID, "gv.role": "reviewer-1"}},
-		},
-	}
-
-	wall, err := OpenWall(context.Background(), opts, prev)
-	require.NoError(t, err)
-	assert.Equal(t, []Slot{
-		{Pane: "p2", Terminal: "t11"},
-		{Pane: "p3", Terminal: "t12"},
-	}, wall.Slots, "both impostors are replaced by a fresh grid")
-	assert.Empty(t, fakeHC.callsMatching("kill"), "the run terminal and agent are never cleaned up")
-}
-
-func TestOpenWallStartsFreshWhenEveryRunTabSlotIsGone(t *testing.T) {
-	t.Parallel()
-	fakeHC := &wallFakeHC{}
-	fakeApp := runTabApp("t16", "p0")
-	opts := wallTestOptions(fakeHC, fakeApp)
-	prev := &Wall{
-		Space:  "sp-old",
-		Tab:    "tb-old",
-		RunTab: true,
-		Slots: []Slot{
-			{Role: "worker", Pane: "p1", Terminal: "t10"},
-			{Role: "reviewer-1", Pane: "p2", Terminal: "t11"},
-		},
-	}
-	fakeHC.getsByAddr = map[string][]terminalInfo{
-		"t10": {{Address: "t10", State: "finished", Labels: slotLabels(opts.RunID)}},
-		"t11": {{Address: "t11", State: "finished", Labels: slotLabels(opts.RunID)}},
-	}
-
-	wall, err := OpenWall(context.Background(), opts, prev)
-	require.NoError(t, err)
-	assert.Equal(t, "sp-run", wall.Space)
-	assert.Equal(t, "tb-run", wall.Tab)
-	assert.Equal(t, []Slot{
-		{Pane: "p2", Terminal: "t11"},
-		{Pane: "p4", Terminal: "t13"},
-		{Pane: "p3", Terminal: "t12"},
-		{Pane: "p5", Terminal: "t14"},
-	}, wall.Slots)
-	assert.Equal(t, "p0", fakeApp.splitRequests()[0].Pane, "the fresh grid splits the run pane")
-}
-
-func TestOpenWallReusesLegacyWallUnchanged(t *testing.T) {
-	t.Parallel()
-	fakeHC := &wallFakeHC{}
-	fakeApp := &wallFakeApp{splits: []paneSplitResult{{Pane: "p9", Terminal: "t99"}}}
-	opts := wallTestOptions(fakeHC, fakeApp)
-	prev := &Wall{
-		Space: "sp-legacy",
-		Tab:   "tb-legacy",
-		Slots: []Slot{
-			{Role: "worker", Pane: "p1", Terminal: "t10"},
-			{Role: "reviewer-1", Pane: "p2", Terminal: "t11"},
-			{Role: "reviewer-2", Pane: "p3", Terminal: "t12"},
-		},
-	}
-	fakeHC.getsByAddr = map[string][]terminalInfo{
-		"t10": {
-			{
-				Address: "t10",
-				State:   "live",
-				Labels: map[string]string{
-					"herdr.space": "sp-legacy",
-					"herdr.tab":   "tb-legacy",
-					"gv.run":      opts.RunID,
-					"gv.role":     "slot",
-				},
-			},
-		},
-		"t11": {{Address: "t11", State: "live", Labels: slotLabels(opts.RunID)}},
-		"t12": {{Address: "t12", State: "finished", Labels: slotLabels(opts.RunID)}},
-	}
-
-	wall, err := OpenWall(context.Background(), opts, prev)
-	require.NoError(t, err)
-	assert.False(t, wall.RunTab, "a saved record without run_tab stays a separate-space wall")
-	assert.Equal(t, "sp-legacy", wall.Space)
-	assert.Equal(t, "tb-legacy", wall.Tab)
-	assert.Equal(t, "p1", wall.Slots[0].Pane)
-
-	splits := fakeApp.splitRequests()
-	require.Len(t, splits, 1)
-	assert.Equal(t, "p1", splits[0].Pane)
-	assert.Equal(t, "down", splits[0].Direction, "a legacy wall keeps its two-column rows")
-	for _, call := range fakeApp.calls {
-		assert.NotEqual(t, "ls", call[0], "a legacy wall needs no run-pane lookup")
-	}
-}
-
-func TestOpenWallStartsOverLegacyWallWhoseFirstSlotIsDead(t *testing.T) {
-	t.Parallel()
-	fakeHC := &wallFakeHC{}
-	fakeApp := runTabApp("t16", "p0")
-	opts := wallTestOptions(fakeHC, fakeApp)
-	opts.Slots = 1
-	fakeHC.getsByAddr = map[string][]terminalInfo{
-		"t10": {{Address: "t10", State: "finished", Labels: slotLabels(opts.RunID)}},
-	}
-
-	wall, err := OpenWall(context.Background(), opts, &Wall{
-		Space: "sp-old",
-		Tab:   "tb-old",
-		Slots: []Slot{{Pane: "p0", Terminal: "t10"}},
-	})
-	require.NoError(t, err)
-	assert.True(t, wall.RunTab)
-	assert.Equal(t, "sp-run", wall.Space)
-	assert.Len(t, wall.Slots, 1)
-	assert.Empty(t, fakeHC.callsMatching("run"))
-	assert.Empty(t, fakeHC.callsMatching("kill"))
-}
-
 func TestWallRecordWithoutRunTabDecodesAsLegacy(t *testing.T) {
 	t.Parallel()
 	var wall Wall
 	require.NoError(t, json.Unmarshal(
-		[]byte(`{"space":"sp-old","tab":"tb-old","slots":[{"pane":"p1","terminal":"t10"}]}`),
+		[]byte(`{"space":"sp-old","tab":"tb-old","run_pane":"p0","slots":[{"pane":"p1","terminal":"t10"}]}`),
 		&wall,
 	))
 	assert.False(t, wall.RunTab)
 	assert.Equal(t, "sp-old", wall.Space)
 	assert.Equal(t, "tb-old", wall.Tab)
+	assert.Equal(t, "p0", wall.RunPane)
 	assert.Equal(t, []Slot{{Pane: "p1", Terminal: "t10"}}, wall.Slots)
 
 	encoded, err := json.Marshal(Wall{Space: "sp", Tab: "tb", Slots: []Slot{{Pane: "p1", Terminal: "t10"}}})
 	require.NoError(t, err)
 	assert.NotContains(t, string(encoded), "run_tab")
+	assert.NotContains(t, string(encoded), "run_pane")
 
-	encoded, err = json.Marshal(Wall{Space: "sp", Tab: "tb", RunTab: true})
+	encoded, err = json.Marshal(Wall{Space: "sp", Tab: "tb", RunTab: true, RunPane: "p0"})
 	require.NoError(t, err)
 	assert.Contains(t, string(encoded), `"run_tab":true`)
+	assert.Contains(t, string(encoded), `"run_pane":"p0"`)
 }
 
 func TestOpenWallOutsideDesktopAppIsNoWall(t *testing.T) {
@@ -843,12 +512,12 @@ func TestOpenWallDerivesTerminalFromEnviron(t *testing.T) {
 	fakeApp := runTabApp("t16", "p0")
 	opts := wallTestOptions(fakeHC, fakeApp)
 	opts.Terminal = ""
-	opts.Slots = 1
 
 	wall, err := OpenWall(context.Background(), opts, nil)
 	require.NoError(t, err)
 	assert.True(t, wall.RunTab)
-	assert.Equal(t, "p0", fakeApp.splitRequests()[0].Pane)
+	assert.Equal(t, "p0", wall.RunPane)
+	assert.Empty(t, fakeApp.splitRequests())
 }
 
 func TestAppClientShowTerminal(t *testing.T) {
