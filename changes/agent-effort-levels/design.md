@@ -254,3 +254,7 @@ layout bug could obscure labels without data loss)
       picker with Bubble Tea tests.
 - [x] Render non-empty role effort on Launchpad rows, Phase Customizer cells, boundary picker rows, and dashboard
       component rows, with TUI tests covering new runs, resumed runs, mixed-effort run buffers, and narrow widths.
+
+## Reviews
+
+- [x] Final review: claude@claude-sonnet-5-5

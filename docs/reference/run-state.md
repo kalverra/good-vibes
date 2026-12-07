@@ -444,15 +444,16 @@ is spend per finished task, or null when spend or finished tasks are unknown.
 
 In a parallel group `roles` holds one entry per agent slot per lane: `role` is always the base role (`worker`,
 `reviewer-1`) and `team` is the lane's phase marker (`p3`). Each role also carries `cost_share` and `time_share`, that
-role's fraction of the summed role spend and time, or zero when its cost or time is unknown. Run-wide role usage repeats
-a role name across lanes, so read a lane's or phase's `roles` when you need one agent's numbers. `lanes` holds one entry
-per phase in design order and is `[]` outside a group. Each lane carries its phase number, name, and `team` marker, the
-next `task` and its text, the phase's done and total tasks, the round and limit, a status (`pending`, `running`, `done`,
-or `stopped`), its own `verify` and `pending` role, its worktree, whether it has `landed`, a `usage` block, its newest
-`review`, and the phase's `roles` with per-role usage. A landed lane's worktree is already removed, so its `worktree` is
-empty. When a lane waits on an agent, `run.pending` adds the lane suffix (`reviewer-1-p3`) to the base role so a reader
-can tell two lanes apart. `resume` is the exact command that continues the run. Older runs without `roles` or in-flight
-windows still report checkpoint totals; a missing role split is simply absent.
+role's fraction of the summed role spend and time, or zero when its cost or time is unknown. A role entry carries
+`effort` (`low` through `max`) only when the role names one; it is absent for the harness default. Run-wide role usage
+repeats a role name across lanes, so read a lane's or phase's `roles` when you need one agent's numbers. `lanes` holds
+one entry per phase in design order and is `[]` outside a group. Each lane carries its phase number, name, and `team`
+marker, the next `task` and its text, the phase's done and total tasks, the round and limit, a status (`pending`,
+`running`, `done`, or `stopped`), its own `verify` and `pending` role, its worktree, whether it has `landed`, a `usage`
+block, its newest `review`, and the phase's `roles` with per-role usage. A landed lane's worktree is already removed, so
+its `worktree` is empty. When a lane waits on an agent, `run.pending` adds the lane suffix (`reviewer-1-p3`) to the base
+role so a reader can tell two lanes apart. `resume` is the exact command that continues the run. Older runs without
+`roles` or in-flight windows still report checkpoint totals; a missing role split is simply absent.
 
 A run and each lane also carry an optional `blocker` when the turn waits for a person, and that blocker carries a `hold`
 while the lane waits in place. See [Run state](#pending-and-blocker) for its fields and the old-run fallback.

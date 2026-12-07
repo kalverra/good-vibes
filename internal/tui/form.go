@@ -2349,16 +2349,15 @@ func (f *roleForm) launchpadModelName(role orchestrate.Role) string {
 	model := role.Model
 	if model == "" {
 		if role.Tier == "" {
-			if effort != "" {
-				return styledHarness(role.Harness) + " · " + subtleStyle.Render(effort)
-			}
-			return styledHarness(role.Harness) + subtleStyle.Render(" · default")
+			return roleIdentityLabel(styledHarness(role.Harness), effort, true, subtleStyle.Render)
 		}
 		model = f.opts.catalog.ModelFor(role)
 		if model == "" {
-			return effortSuffix(
+			return roleIdentityLabel(
 				styledHarness(role.Harness)+subtleStyle.Render(" · model unavailable"),
 				effort,
+				false,
+				subtleStyle.Render,
 			)
 		}
 	}
@@ -2366,7 +2365,7 @@ func (f *roleForm) launchpadModelName(role orchestrate.Role) string {
 	if strings.TrimSpace(name) == "" {
 		name = parseModelID(model).Name
 	}
-	return effortSuffix(styledModelName(model, name), effort)
+	return roleIdentityLabel(styledModelName(model, name), effort, false, subtleStyle.Render)
 }
 
 // launchpadReviewerNames names a reviewer list by model.

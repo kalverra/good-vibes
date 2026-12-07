@@ -69,7 +69,12 @@ func (c *command) implementCmd() *cobra.Command {
 			"Use --pick-phases to ask at each boundary instead. --print writes the prompt or run plan and\n" +
 			"changes nothing.\n\n" +
 			"Set implement.style or pass --style to choose without the screen. --profile, --pair, --worker,\n" +
-			"--reviewer, --no-reviewers, --max-rounds, and --teams imply an orchestrated run.",
+			"--reviewer, --no-reviewers, --max-rounds, and --teams imply an orchestrated run.\n\n" +
+			"Pass --effort to set the reasoning level of a single interactive session; it wins over the\n" +
+			"role's own effort. An orchestrated run rejects it, because every role carries its own level:\n" +
+			"add #low, #medium, #high, #xhigh, or #max to --worker and --reviewer, as in claude:top#high.\n" +
+			"A role without a suffix uses the harness default, except final reviewers, which fall back to\n" +
+			"implement.final.effort.",
 		Example: `# One interactive session for the next phase
 good-vibes implement rate-limit-api
 
@@ -214,13 +219,13 @@ good-vibes implement rate-limit-api --style orchestrated --print`,
 		&flags.worker,
 		"worker",
 		"",
-		"worker agent: harness, harness:tier, or harness@model",
+		"worker agent: harness, harness:tier, or harness@model; add #<effort> to set a level",
 	)
 	cmd.Flags().StringArrayVar(
 		&flags.reviewers,
 		"reviewer",
 		nil,
-		"reviewer agent (repeatable): harness, harness:tier, or harness@model",
+		"reviewer agent (repeatable): harness, harness:tier, or harness@model; add #<effort> to set a level",
 	)
 	cmd.Flags().BoolVar(&flags.noReviewers, "no-reviewers", false, "run without reviewers")
 	cmd.Flags().StringVar(

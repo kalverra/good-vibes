@@ -468,24 +468,17 @@ func (c Catalog) DefaultReviewer(worker orchestrate.Role) orchestrate.Role {
 // the level instead of "default".
 func RoleLabel(role orchestrate.Role) string {
 	effort := shownEffort(role)
+	identity := role.Harness
+	harnessDefault := false
 	switch {
 	case role.Model != "":
-		return joinEffort(role.Harness+" · "+parseModelID(role.Model).plain(), effort)
+		identity += " · " + parseModelID(role.Model).plain()
 	case role.Tier != "":
-		return joinEffort(role.Harness+" · "+role.Tier, effort)
-	case effort != "":
-		return role.Harness + " · " + effort
+		identity += " · " + role.Tier
 	default:
-		return role.Harness + " · default"
+		harnessDefault = true
 	}
-}
-
-// joinEffort appends an effort level to a plain role label.
-func joinEffort(label, effort string) string {
-	if effort == "" {
-		return label
-	}
-	return label + " · " + effort
+	return roleIdentityLabel(identity, effort, harnessDefault, plainSuffix)
 }
 
 // PhaseLabel renders a phase without repeating a name that already starts with

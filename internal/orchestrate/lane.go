@@ -1601,7 +1601,6 @@ func (l *lane) workerAttempt(
 		agent:      0,
 		adapter:    l.workerAdapter(),
 		prompt:     prompt,
-		effort:     roleEffort(worker, ""),
 		step:       step,
 		sessionKey: "worker",
 		logName:    logName,
@@ -2235,7 +2234,6 @@ func (l *lane) review(
 			spec:              role,
 			adapter:           adapter,
 			prompt:            prompt,
-			effort:            roleEffort(role, ""),
 			step:              turnStep,
 			sessionKey:        sessionKey,
 			logName:           fmt.Sprintf("%s-%d.log", logStem, i+1),
@@ -2311,7 +2309,6 @@ func (l *lane) reviewHandoff(
 			spec:    role,
 			adapter: adapter,
 			prompt:  prompt,
-			effort:  roleEffort(role, ""),
 			step: harness.Step{
 				Kind:   StepHandoffReview,
 				Phase:  phase.Number,

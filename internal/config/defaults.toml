@@ -1042,8 +1042,9 @@ own_map = true
 # From the second round, the gate diffs from the tree the last review judged and writes a `final-r<k>-fix` packet. The
 # prompt names the last findings and verdict files and asks the reviewer to confirm each fix, review the fix in full, and
 # raise a new issue in untouched code only when it is a Correctness bug. The full-change packet stays available for
-# reference. `final.effort` sets the reasoning level the review turns request; Claude maps it to `--effort` and other
-# harnesses ignore it.
+# reference. `final.effort` is the fallback reasoning level for a final reviewer whose role names no `#<effort>`; a role's
+# own effort wins. Claude passes it as `--effort`, an OpenCode batch turn adds it to --model as a variant, and the generic
+# template expands `{effort}`; Antigravity uses its effort-encoded model slug.
 #
 # Findings block through `final.blocking_after` (default `2`). In a later round only a category in `final.late_blocking`
 # (default `["Correctness", "Docs"]`) keeps the gate open; every other finding moves to the gate's `FollowUps` and the

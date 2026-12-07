@@ -26,8 +26,9 @@ type Policy struct {
 	ReviewContext   []string
 	Prompts         config.PromptConfig
 	FinalVerify     config.VerifyConfig
-	// FinalEffort is the reasoning level final reviewers ask for. Claude maps
-	// it to --effort; other harnesses ignore it.
+	// FinalEffort is the fallback reasoning level for final reviewers whose
+	// role names no effort; a role's own effort wins. Each harness forwards it
+	// when harness.SupportsEffort allows, the same way it forwards a role.
 	FinalEffort string
 	// FinalBlockingAfter is the last review round in which every finding
 	// blocks. Later rounds defer all but FinalLateBlocking categories.

@@ -60,8 +60,9 @@ type turnSpec struct {
 	// system is run-constant role text for this agent, such as the verdict
 	// format and review standards. A turn without it sends none.
 	system string
-	// effort asks the harness for a reasoning level. An empty value uses the
-	// harness default.
+	// effort overrides the role's own effort. Leave it empty to use
+	// spec.spec.Effort; final gate turns set the fallback here. An empty
+	// result means the harness default.
 	effort     string
 	step       harness.Step
 	sessionKey string // key in Cursor.Sessions
@@ -825,8 +826,9 @@ func (l *lane) answerTurn(ctx context.Context, spec turnSpec) (harness.Result, e
 }
 
 // roleEffort returns the role's own effort, or the fallback when it names none.
-// Final reviewers pass implement.final.effort as the fallback; every other
-// turn passes "". An empty result means the harness default.
+// Final gate turns pass implement.final.effort as the fallback; every other
+// turn leaves spec.effort empty and turnRequest reads the role directly. An
+// empty result means the harness default.
 func roleEffort(role Role, fallback string) string {
 	if role.Effort != "" {
 		return role.Effort
@@ -834,8 +836,8 @@ func roleEffort(role Role, fallback string) string {
 	return fallback
 }
 
-// turnRequest builds the harness request for one role turn. A turn with no
-// effort of its own uses the role's effort.
+// turnRequest builds the harness request for one role turn. An explicit
+// spec.effort wins; otherwise the role's own effort applies.
 func (l *lane) turnRequest(spec turnSpec) harness.Request {
 	effort := spec.effort
 	if effort == "" {

@@ -14,6 +14,9 @@ covers:
   - internal/tui/catalog.go
   - internal/tui/model_display.go
   - internal/tui/picker.go
+budget:
+  max_lines: 255
+  reason: The effort controls add picker, adapter, and role-label detail on top of the picker, catalog, and dashboard notes a person needs to read a lineup.
 ---
 
 # Implement sessions
@@ -43,7 +46,7 @@ checks, a `⛔` line shows the remedy, and a `checks from` line names where the 
 
 Below the header, the Launchpad shows the run-wide controls once. `Preset` cycles the start styles, profiles, and
 resolved pairs with `←/→` and notes where a profile came from. `Worker` and `Reviewers` name the run-wide lineup and
-open the Model Picker with `w` and `r`, and the row names an override count when saved phases differ. `Cadence` cycles
+open the Model Picker with `w` and `r`; when the saved phases differ, the row adds an override count. `Cadence` cycles
 `final gate only`, `every phase`, and `every task` with `c`, and names `custom` when the saved phases disagree. `Teams`
 appears only when a phase in a parallel group is still ahead and changes with `t` or `+/-`. On a resume, a `Resume at`
 line names the phase, task, and round (or the final gate's stage), and a `Progress` line adds spent, active time, and
@@ -58,11 +61,11 @@ the table shows the selected row's task count, ratings, risk reason, and next ta
 baseline, `s` starts, and `esc` returns to the Launchpad. The `Final gate` row appears after a divider when the change
 enables one.
 
-The Model Picker edits one slot. Its header names the target (a phase, gate, or run), and lists align models in MODEL,
-PROVIDER, COST (in/out), IQ, and SPEED columns. `e` cycles the role's effort when the harness forwards a separate level;
-Antigravity clears it because its model slug encodes effort. A custom field accepts an exact id; pricing, provider, IQ,
-and speed live here. `tab` switches columns, `enter` chooses, `c` opens the custom field, and `esc` goes back without
-writing.
+The Model Picker edits one slot at a time. Its header names the target (a phase, the final gate, or the whole run), and
+its lists align models in MODEL, PROVIDER, COST (in/out), IQ, and SPEED columns. `e` cycles the role's effort when the
+harness forwards a separate level, and Antigravity clears it because its model slug encodes effort. A custom model field
+accepts an exact id. Pricing, provider, IQ, and speed live only here. `tab` switches columns, `enter` chooses, `c` opens
+the custom field, and `esc` goes back without writing.
 
 `a` and `d` add and remove reviewers on the Launchpad. `enter` or `s` confirms and starts, and `esc` cancels; canceling
 changes nothing. A boundary picker (`--pick-phases` before a phase or the final gate) uses the same `Worker` and
@@ -141,12 +144,12 @@ one `good-vibes docs impact` pass in a session.
 
 ## Harness adapters
 
-`internal/harness` hides how a harness takes a prompt. An adapter receives the directory, prompt, mode, model, session
-id, permissions, system text, effort, and streams, then blocks until the session ends. Claude passes system text with
---append-system-prompt and effort as --effort. OpenCode batch appends effort to --model as a variant and warns
-interactively; the generic template expands the effort placeholder, and Antigravity uses effort-encoded model slugs. All
-but Claude prepend system text to a fresh session's first prompt; [orchestrated runs](orchestrated-runs.md) owns those
-rules.
+`internal/harness` hides how a harness takes a prompt. An adapter receives the project directory, prompt, mode, model,
+session id, permission level, run-constant system text, reasoning effort, and terminal streams, then blocks until the
+session ends. Claude passes system text as --append-system-prompt with --exclude-dynamic-system-prompt-sections and
+effort as --effort. OpenCode batch appends effort to --model as a variant and warns in interactive mode, the generic
+template expands `{effort}`, and Antigravity encodes effort in its model slug. OpenCode, Antigravity, and generic
+prepend it to a fresh session's first prompt. [Orchestrated runs](orchestrated-runs.md) owns the system-text rules.
 
 The default `implement` flow uses interactive mode: Claude Code runs `claude <prompt>` and the terminal stays attached.
 Batch mode runs one turn and exits, which is what orchestrated runs need. `claude -p` is print mode; the default flow
@@ -220,11 +223,12 @@ OpenCode ids carry their provider first, such as `fireworks-ai/accounts/firework
 the provider in its `PROVIDER` column (a colored source tag in the narrow fallback), a human model name from the
 provider's pricing entry (falling back to the quality source) in `MODEL`, and a `[router]` tag for router endpoints; the
 exact id stays visible under the list. The Launchpad, Phase Customizer, and dashboard COMPONENTS rows use the same
-concrete model name without the provider tag; a role's effort follows as `· <effort>`, and unknown names fall back to a
-readable id. A harness default reads `Harness · default`, or names its effort when set, and a saved tier that no longer
-resolves reads `Harness · model unavailable`. Harnesses and model families keep their brand colors in the model names,
-such as Anthropic's terracotta for Claude and Google blue for Gemini and Antigravity, and providers without a brand
-color get a stable palette color.
+concrete model name without the provider tag; a role's effort follows as `· <effort>`, and an unknown name falls back to
+a readable id. No row prints a tier alias or a generic `model` badge. A harness default reads `Harness · default`, or
+names its effort when set, and a saved tier that no longer resolves reads `Harness · model unavailable`. Harnesses and
+model families keep their brand colors in the model names, such as Anthropic's terracotta for Claude and Google blue for
+Gemini and Antigravity, and providers without a brand color get a stable palette color. Long lists scroll with the arrow
+keys, page keys move a page, and an N more note marks hidden rows.
 
 Prices come from models.dev, the catalog OpenCode uses. The picker matches the provider that serves the model and shows
 the input and output price per million tokens, including that provider's `priority`, `fast`, or `flex` tier when the id

@@ -627,6 +627,11 @@ boundary instead. --print writes the prompt or run plan and changes nothing.
 Set implement.style or pass --style to choose without the screen. --profile, --pair, --worker, --reviewer,
 --no-reviewers, --max-rounds, and --teams imply an orchestrated run.
 
+Pass --effort to set the reasoning level of a single interactive session; it wins over the role's own effort. An
+orchestrated run rejects it, because every role carries its own level: add #low, #medium, #high, #xhigh, or #max to
+--worker and --reviewer, as in claude:top#high. A role without a suffix uses the harness default, except final
+reviewers, which fall back to implement.final.effort.
+
 implement runs the next phase with an unfinished task and refuses an unfilled proposal or design section, or a starter
 TODO, naming each. When all `## TODO` tasks are checked but `## Reviews` has unchecked boxes, it refuses to recommend
 `good-vibes done` and points to completing or resuming the open review. It first reads `depends_on` from the main
@@ -665,14 +670,12 @@ picker, resume, and dismissal behavior.
 
 `--profile` selects a saved set of run settings, and `--max-rounds` overrides the round limit for one run (also on
 `--resume` / `--run`). `--teams` sets how many phases of a parallel group run at once for one run. `--worker` and
-`--reviewer` take `harness`, `harness:tier`, or `harness@model`, with an optional `#<effort>` suffix, and prefill every
-phase; either flag also removes the single-session option, and `--no-reviewers` runs verify only and clears the final
-reviewers too. `--effort` sets the reasoning level for a single session and is an error on an orchestrated run, which
-takes effort per role. `--pair <name>` starts from a named pair in `implement.pairs`, setting the worker and reviewers
-for every phase; it implies an orchestrated run and cannot be combined with `--worker`, `--reviewer`, or
-`--no-reviewers`. A profile can name a pair instead, and the change's rating maps to one through
-`implement.rating_pairs`. Agent flags, `--profile`, `--pair`, `--max-rounds`, and `--teams` imply an orchestrated run,
-so combining them with `--style session` is an error.
+`--reviewer` take `harness`, `harness:tier`, or `harness@model` and prefill every phase; either flag also removes the
+single-session option, and `--no-reviewers` runs verify only and clears the final reviewers too. `--pair <name>` starts
+from a named pair in `implement.pairs`, setting the worker and reviewers for every phase; it implies an orchestrated run
+and cannot be combined with `--worker`, `--reviewer`, or `--no-reviewers`. A profile can name a pair instead, and the
+change's rating maps to one through `implement.rating_pairs`. Agent flags, `--profile`, `--pair`, `--max-rounds`, and
+`--teams` imply an orchestrated run, so combining them with `--style session` is an error.
 
 `--print` resolves the run settings and prints the pair and its source when one applies, the roles, roster with each
 phase's badge, cadence, and prefilling profile, the final gate and where its reviewers came from, UI, rounds, team count
@@ -709,11 +712,10 @@ optional `--run <id>`. The stop reason names the same command, and the Herdr pan
 
 The live dashboard opens in Overview Mode with a two-column layout: the left pane holds the execution plan, the
 `COMPONENTS` table (one line per worker and reviewer, then a verify row with failure tails), any open `REVIEW ISSUES`,
-and the Cost & Stats band; the right pane gives the Live Inspector the full body height. An agent row names the role's
-model and, when the role sets one, its effort after a `·`. Press `l` to swap the status body for the full Event Log and
-back. Tool labels stay muted so failures and passes stand out. Focus Mode collapses the plan into a Pipeline Minimap and
-widens the Live Inspector to 70% with full verdict breakdowns. The inspector follows the working agent until you pin
-one. The footer lists keys as plain muted hints.
+and the Cost & Stats band; the right pane gives the Live Inspector the full body height. Press `l` to swap the status
+body for the full Event Log and back. Tool labels stay muted so failures and passes stand out. Focus Mode collapses the
+plan into a Pipeline Minimap and widens the Live Inspector to 70% with full verdict breakdowns. The inspector follows
+the working agent until you pin one. The footer lists keys as plain muted hints.
 
 Inside the Herdr desktop app with `implement.runner = "herdr"`, the live dashboard is status-only instead. Native agent
 panes carry the live output, so the dashboard gives its whole width to run status: the plan, active lanes, the
@@ -776,6 +778,7 @@ good-vibes implement rate-limit-api --style orchestrated --print
 |---|---|
 | `v` | Toggles Overview Mode and Focus Mode |
 | `l` | Swaps the primary status view for the full Event Log and back; ignored in Focus Mode |
+| `s` | Swaps the primary status view for the full Cost & Stats breakdown and back; ignored in Focus Mode |
 | `1-9` | Pins that agent to the Live Inspector and marks it `[PINNED]` without leaving Overview Mode |
 | `f` | Resumes auto-follow (`★ following`) and returns the pane to the newest line |
 | `esc` | Returns to Overview Mode, closes the Event Log, and resumes auto-follow |

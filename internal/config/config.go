@@ -584,8 +584,10 @@ type FinalConfig struct {
 	// LateBlocking names the finding categories that still block after
 	// BlockingAfter.
 	LateBlocking []string `toml:"late_blocking"`
-	// Effort is the reasoning level the final reviewers ask the harness for.
-	// Claude maps it to --effort; other harnesses ignore it.
+	// Effort is the fallback reasoning level for final reviewers whose role
+	// names no effort. Claude passes it as --effort, an OpenCode batch turn
+	// adds it to --model as a variant, and the generic template expands
+	// {effort}; Antigravity uses its effort-encoded model slug.
 	Effort string `toml:"effort"`
 	// Ship is the ordered recipe an approved run follows to leave its branch:
 	// ask, sign, merge, checkout, push, or pr. An empty recipe keeps the

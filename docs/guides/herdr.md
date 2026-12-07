@@ -341,10 +341,10 @@ lineup starts fresh final agents; an unchanged one keeps the conversation it had
 Each agent is named for its change, role, and phase, for example `rate-limit-api-worker-phase1`,
 `rate-limit-api-reviewer-phase2`, or `rate-limit-api-reviewer-1-phase2` when the phase has more than one reviewer. The
 final gate drops the phase suffix: `rate-limit-api-final-worker` and `rate-limit-api-final-reviewer`. A run with no
-change slug falls back to `gv-worker-phase1`. A phase that swaps a role's harness or model keeps the same agent name;
-the runner stops the old agent and starts the new one under that name, so the old conversation does not carry over. The
-same holds for a final lineup changed in the start screen or the boundary picker: changed roles restart under the
-`final-worker` and `final-reviewer` names, and unchanged roles keep their conversations.
+change slug falls back to `gv-worker-phase1`. A phase that swaps a role's harness, model, or effort keeps the same agent
+name; the runner stops the old agent and starts the new one under that name, so the old conversation does not carry
+over. The same holds for a final lineup changed in the start screen or the boundary picker: changed roles restart under
+the `final-worker` and `final-reviewer` names, and unchanged roles keep their conversations.
 
 Herdr caps agent names at 32 characters. When the full name would exceed the cap, the runner shortens the change slug
 and adds a four-character hash of it, keeping the role and phase suffix whole: `tui-implement-view-reviewer-phase1`
@@ -511,9 +511,10 @@ manage it.
 - A failed display report prints one warning and never changes the run. A failed runner call stops the run, because the
   turn did not happen. A mod error or a broken feed leaves the panel empty and does not touch the run.
 - The runner supports `agy`, `claude`, and `opencode`. The `generic` harness has no Herdr agent kind. OpenCode v2's
-  full-screen command has no model or agent flag, so an interactive OpenCode agent runs on OpenCode's configured default
-  model and prints one warning; a read-only OpenCode reviewer stops with an error. Use the headless runner for those
-  roles, or use Claude or Antigravity.
+  full-screen command has no model, agent, or effort flag, so an interactive OpenCode agent runs on OpenCode's
+  configured default model and prints one warning; a read-only OpenCode reviewer stops with an error. A role's
+  `#<effort>` is ignored for an interactive OpenCode agent and the same warning names it; Claude still honors
+  `--effort`. Use the headless runner for those roles, or use Claude or Antigravity when the effort matters.
 - The Herdr runner reads usage from the harness's own store. Claude Code is pinned to the session the runner started.
   OpenCode and Antigravity have no usable pin, so the runner reads the newest session for the worktree; another person
   running the same harness in that worktree at the same time would mix their spend into the run. An Antigravity `/model`

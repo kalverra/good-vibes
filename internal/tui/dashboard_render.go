@@ -2883,7 +2883,7 @@ func (m *dashModel) roleDisplayName(role orchestrate.Role) string {
 	if name == "" {
 		name = parseModelID(model).plain()
 	}
-	return joinEffort(name, shownEffort(role))
+	return roleEffortLabel(name, shownEffort(role), plainSuffix)
 }
 
 // agentRosterDetail carries the quiet state a card used to show: the worker's

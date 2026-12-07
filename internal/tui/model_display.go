@@ -219,43 +219,50 @@ func shownEffort(role orchestrate.Role) string {
 	return role.Effort
 }
 
-// effortSuffix appends a role's reasoning effort to a styled identity. An
-// explicit effort on a harness-default role replaces "default", so the label
-// names the reasoning level instead of repeating that no model is pinned.
-func effortSuffix(identity, effort string) string {
+// roleEffortLabel appends a role's reasoning effort to an identity. render
+// styles the suffix for the calling screen.
+func roleEffortLabel(identity, effort string, render func(...string) string) string {
 	if effort == "" {
 		return identity
 	}
-	return identity + subtleStyle.Render(" · "+effort)
+	return identity + render(" · "+effort)
 }
+
+// roleIdentityLabel renders a role identity with its effort suffix. A harness
+// default says "default" unless the role names an effort, which replaces it.
+// render styles the suffix for the calling screen.
+func roleIdentityLabel(identity, effort string, harnessDefault bool, render func(...string) string) string {
+	if effort == "" && harnessDefault {
+		effort = "default"
+	}
+	return roleEffortLabel(identity, effort, render)
+}
+
+// plainSuffix renders a label suffix as plain text.
+func plainSuffix(text ...string) string { return strings.Join(text, "") }
 
 // styledRoleLabel renders a role's picker identity: the harness and the
 // concrete model a person will run. A tier resolves through the catalog; an
 // unknown name falls back to a readable id, an unresolved tier says so, and a
 // harness default stays explicit unless an effort names the level instead.
 func styledRoleLabel(role orchestrate.Role, catalog Catalog) string {
-	name := styledHarness(role.Harness)
+	identity := styledHarness(role.Harness)
 	effort := shownEffort(role)
+	harnessDefault := false
 	switch {
 	case role.Model != "":
-		return effortSuffix(
-			name+" · "+styledModelName(role.Model, catalog.NameFor(role.Harness, role.Model)),
-			effort,
-		)
+		identity += " · " + styledModelName(role.Model, catalog.NameFor(role.Harness, role.Model))
 	case role.Tier != "":
 		model := catalog.ModelFor(role)
 		if model == "" {
-			return effortSuffix(name+" · "+subtleStyle.Render("model unavailable"), effort)
+			identity += " · " + subtleStyle.Render("model unavailable")
+		} else {
+			identity += " · " + styledModelName(model, catalog.NameFor(role.Harness, model))
 		}
-		return effortSuffix(
-			name+" · "+styledModelName(model, catalog.NameFor(role.Harness, model)),
-			effort,
-		)
-	case effort != "":
-		return name + " · " + subtleStyle.Render(effort)
 	default:
-		return name + " · default"
+		harnessDefault = true
 	}
+	return roleIdentityLabel(identity, effort, harnessDefault, subtleStyle.Render)
 }
 
 // styledHarness colors a harness name with its vendor's brand color.

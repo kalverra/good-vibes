@@ -228,7 +228,7 @@ later round gets those findings and verdict files plus a `final-r<k>-fix` packet
 tree. It confirms each finding is fixed, reviews the fix in full, and raises a new issue in code the fix does not touch
 only when that issue is a Correctness bug; the full-change packet stays beside it for reference. The final reviewers ask
 the harness for their role's `#<effort>`, or `implement.final.effort` (default `high`) when the role names none. Claude
-passes it as --effort, an OpenCode batch turn adds it to `--model` as a variant, and the generic template expands
+passes it as --effort, an OpenCode batch turn adds it to --model as a variant, and the generic template expands
 `{effort}`; Antigravity uses its effort-encoded model slug. When the change has a `high` pair rating and
 `implement.final.worker` is unset, the gate's worker is suggested from the first phase's first reviewer, and the start
 screen marks it `suggested · high-rated change`; a risk `final.worker` overlay or a person's edit wins.
