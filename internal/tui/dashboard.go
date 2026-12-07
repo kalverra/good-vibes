@@ -408,6 +408,21 @@ type dashModel struct {
 	taskClock        time.Time
 	taskClockStopped time.Time
 
+	// stageStarted and stageStopped frame the current pipeline step's timer.
+	// verifyStarted and verifyElapsed time verification separately so its own
+	// duration survives the move on to review.
+	stageStarted  time.Time
+	stageStopped  time.Time
+	verifyStarted time.Time
+	verifyElapsed time.Duration
+	// failedStage remembers the stage a stopped run was in, so the Stage bar
+	// can still point at the step that failed.
+	failedStage stage
+
+	// alertBanner is the newest warning, error, hold, or conflict forecast. It
+	// stays on the primary view when the Event Log is hidden.
+	alertBanner string
+
 	roles  orchestrate.Roles
 	agents []agentCard
 
@@ -453,16 +468,17 @@ func newDashModel(opts DashboardOptions) *dashModel {
 		profile = opts.Mode
 	}
 	model := &dashModel{
-		opts:       opts,
-		change:     opts.Change,
-		profile:    profile,
-		maxRounds:  opts.MaxRounds,
-		inspectors: make(map[int]*agentInspector),
-		autoFollow: true,
-		passing:    -1,
-		started:    opts.Now(),
-		now:        opts.Now,
-		cancel:     opts.Cancel,
+		opts:         opts,
+		change:       opts.Change,
+		profile:      profile,
+		maxRounds:    opts.MaxRounds,
+		inspectors:   make(map[int]*agentInspector),
+		autoFollow:   true,
+		passing:      -1,
+		started:      opts.Now(),
+		stageStarted: opts.Now(),
+		now:          opts.Now,
+		cancel:       opts.Cancel,
 	}
 	model.setRoles(opts.Roles, true)
 	return model
@@ -593,6 +609,7 @@ func (m *dashModel) applyView(msg viewMsg) tea.Cmd {
 		if m.stage != stageVerify {
 			m.checksLive = false
 		}
+		m.refreshViewAlert()
 	}
 	if m.viewStale {
 		return m.loadView(msg.runID)
@@ -765,6 +782,87 @@ func (m *dashModel) resumeFollow() {
 	m.autoFollow = true
 	if index := m.focusIndex(); index >= 0 {
 		m.inspector(index).scrollOffset = 0
+	}
+}
+
+// enterStage moves the pipeline to a stage and restarts its timer when the
+// stage actually changes. A repeated event for the same stage leaves the clock
+// alone, so a spinner update cannot reset the elapsed time.
+func (m *dashModel) enterStage(next stage) {
+	if m.stage != next || m.stageStarted.IsZero() {
+		m.stageStarted = m.now()
+		m.stageStopped = time.Time{}
+	}
+	m.stage = next
+}
+
+// stageElapsed returns time spent in the current stage, frozen once the run
+// stops or finishes.
+func (m *dashModel) stageElapsed() time.Duration {
+	if m.stageStarted.IsZero() {
+		return 0
+	}
+	end := m.now()
+	if !m.stageStopped.IsZero() {
+		end = m.stageStopped
+	}
+	return max(end.Sub(m.stageStarted), 0)
+}
+
+// startVerify starts the verification timer for a fresh attempt.
+func (m *dashModel) startVerify() {
+	m.verifyStarted = m.now()
+	m.verifyElapsed = 0
+}
+
+// stopVerify freezes the verification timer. It leaves an already frozen
+// duration alone, so the first stop wins.
+func (m *dashModel) stopVerify() {
+	if m.verifyStarted.IsZero() || m.verifyElapsed > 0 {
+		return
+	}
+	m.verifyElapsed = max(m.now().Sub(m.verifyStarted), 0)
+}
+
+// verifyStageElapsed returns the current or frozen verification duration.
+func (m *dashModel) verifyStageElapsed() (time.Duration, bool) {
+	if m.verifyElapsed > 0 {
+		return m.verifyElapsed, true
+	}
+	if m.verifyStarted.IsZero() {
+		return 0, false
+	}
+	return max(m.now().Sub(m.verifyStarted), 0), true
+}
+
+// setAlert records the newest actionable message for the primary view.
+func (m *dashModel) setAlert(text string) {
+	text = strings.TrimSpace(text)
+	if text != "" {
+		m.alertBanner = text
+	}
+}
+
+// clearAlert drops a stale banner once the condition it warned about clears.
+func (m *dashModel) clearAlert() {
+	m.alertBanner = ""
+}
+
+// refreshViewAlert raises a loaded hold or conflict forecast onto the primary
+// view, so neither signal hides behind the Event Log. A note-raised alert stays
+// until a later event clears it.
+func (m *dashModel) refreshViewAlert() {
+	if m.runView == nil {
+		return
+	}
+	now := m.now()
+	if m.runView.Held(now) {
+		m.setAlert(m.runView.HoldHeading(now))
+		return
+	}
+	if m.runView.Forecast != nil {
+		summary := strings.TrimPrefix(m.runView.Forecast.Summary(), "⚠ ")
+		m.setAlert(summary)
 	}
 }
 

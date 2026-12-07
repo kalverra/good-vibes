@@ -199,7 +199,7 @@ rendering across `dashModel` and `dashboard_render.go`)
 
 Risk: medium (replaces core dashboard sections verified primarily by model-frame string assertions)
 
-- [ ] Track `stageStarted`, `verifyStarted`/`verifyElapsed`, and `alertBanner` in `dashModel`, add `renderStageBar`
+- [x] Track `stageStarted`, `verifyStarted`/`verifyElapsed`, and `alertBanner` in `dashModel`, add `renderStageBar`
       (phase/task, pipeline step, round, elapsed timer), and compact `renderPlan` to numbered phase rows with folded
       completed tasks and short task summaries, with frame tests.
 - [ ] Replace the `AGENTS` and duplicate `gate` rows with `renderComponents` (aligned worker, reviewer, and verify rows

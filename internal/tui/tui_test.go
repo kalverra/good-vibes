@@ -3290,12 +3290,12 @@ func TestDashboardShowsRatingBadges(t *testing.T) {
 	rendered := plain(model.render())
 	assert.Contains(t, rendered, "Implement  rate-limit-api  c:high r:high",
 		"the dashboard header shows the change complexity and risk badges")
-	assert.Contains(t, rendered, "Phase 1: Storage  c:high r:low",
-		"the active phase row shows its complexity and risk badges")
-	assert.Contains(t, rendered, "Phase 2: API  c:med r:high",
+	assert.Contains(t, rendered, "▸ P1  Storage", "the active phase row names its number and title")
+	assert.Contains(t, rendered, "P2  API", "queued phase rows name their number and title")
+	assert.Contains(t, rendered, "c:med r:high",
 		"queued phase rows show their complexity and risk badges")
-	assert.Contains(t, rendered, "Phase 3: Docs  (1 task)",
-		"unrated phase rows omit rating badges")
+	assert.Contains(t, rendered, "P3  Docs", "unrated phase rows still render")
+	assert.NotContains(t, dashboardLine(rendered, "P3  Docs"), "c:", "unrated phase rows omit rating badges")
 
 	focusSummary := plain(model.renderFocusSummary(160))
 	assert.Contains(t, focusSummary, "Implement  rate-limit-api  c:high r:high",
@@ -3395,7 +3395,8 @@ func TestDashboardShowsCheckRows(t *testing.T) {
 	})
 
 	rendered := plain(model.render())
-	assert.Contains(t, rendered, "lint ✓ 2s · test ● 12s", "the verify chip shows the check line")
+	assert.Contains(t, model.checkLine(), "lint ✓ 2s · test ● 12s",
+		"the sequential cursor shows the live check line")
 	assert.Contains(t, rendered, "verify lint ✓ 2s · test ✗ 3s", "a lane row shows its own check line")
 
 	model.apply(orchestrate.Event{
@@ -3422,10 +3423,8 @@ func TestDashboardShowsCheckRows(t *testing.T) {
 		},
 	})
 	model.apply(orchestrate.Event{Kind: orchestrate.EventVerifyDone, Verify: "passed"})
-	rendered = plain(model.render())
-	assert.Contains(t, rendered, "test ✓ reused", "the check line names the reused pass")
-	assert.Contains(t, rendered, "[↺ verify lint ✓ 2s · test ✓ reused]",
-		"the pipeline marks a reused verify with ↺")
+	assert.Contains(t, model.checkLine(), "test ✓ reused", "the check line names the reused pass")
+	assert.True(t, model.verifyReused(), "a reused pass marks the verify step with ↺")
 }
 
 func TestDashboardRecoversFromOutOfOrderCheckEvents(t *testing.T) {
@@ -3533,7 +3532,7 @@ func TestDashboardShowsSkippedReview(t *testing.T) {
 
 	view := plain(model.render())
 	assert.Contains(t, view, "review skipped · tests and docs only")
-	assert.Contains(t, view, "1 skipped")
+	assert.Contains(t, view, "Approve ✓", "the stage bar shows review and approval complete")
 }
 
 func TestDashboardRendersPhasePlanWithTotals(t *testing.T) {
@@ -3590,21 +3589,20 @@ func TestDashboardRendersPhasePlanWithTotals(t *testing.T) {
 	})
 
 	rendered := plain(model.render())
-	assert.Contains(t, rendered, "Phase 1: Storage")
-	assert.Contains(t, rendered, "(2 tasks complete)")
+	assert.Contains(t, rendered, "✓ P1  Storage")
 	assert.Contains(t, rendered, "$0.24")
 	assert.Contains(t, rendered, "10m2s")
-	assert.Contains(t, rendered, "Phase 2: API")
-	assert.Contains(t, rendered, "(1/3 tasks)")
+	assert.Contains(t, rendered, "▸ P2  API")
+	assert.Contains(t, rendered, "Task 2/3", "the stage bar carries the task position")
 	assert.Contains(t, rendered, "Read the reader")
 	assert.Contains(t, rendered, "working")
-	assert.Contains(t, rendered, "Pipeline (Round 1/3)")
+	assert.Contains(t, rendered, "Round 1/3")
 	assert.Contains(t, rendered, "$0.08")
 	assert.Contains(t, rendered, "2m0s")
 	assert.Contains(t, rendered, "$0.20", "the phase total comes from the view")
 	assert.Contains(t, rendered, "7m0s")
-	assert.Contains(t, rendered, "Phase 3: CLI")
-	assert.Contains(t, rendered, "(1 task)")
+	assert.Contains(t, rendered, "○ P3  CLI")
+	assert.Contains(t, rendered, "1 task")
 }
 
 func TestDashboardPlanShowsSavedTotalsAfterResume(t *testing.T) {
@@ -3637,10 +3635,9 @@ func TestDashboardPlanShowsSavedTotalsAfterResume(t *testing.T) {
 	feedDashboardView(model, view)
 
 	rendered := plain(model.render())
-	assert.Contains(t, rendered, "Serve the row")
-	assert.Contains(t, rendered, "✓ complete")
-	assert.Contains(t, rendered, "$0.12")
-	assert.Contains(t, rendered, "5m0s", "a resume reads the saved task totals from the view")
+	assert.Contains(t, rendered, "✓ 1 done · $0.12 · 5m0s",
+		"a resume folds the completed task totals into one quiet line")
+	assert.Contains(t, rendered, "Add the tests")
 }
 
 func TestDashboardPlanShowsLandedPhaseTotalsAfterResume(t *testing.T) {
@@ -3674,7 +3671,7 @@ func TestDashboardPlanShowsLandedPhaseTotalsAfterResume(t *testing.T) {
 	feedDashboardView(model, view)
 
 	rendered := plain(model.render())
-	assert.Contains(t, rendered, "Phase 1: Storage")
+	assert.Contains(t, rendered, "✓ P1  Storage")
 	assert.Contains(t, rendered, "$0.35")
 	assert.Contains(t, rendered, "6m0s", "a resume shows the landed phase total on the phase line")
 
@@ -3717,11 +3714,13 @@ func TestDashboardPlanWindowsLongRuns(t *testing.T) {
 	feedDashboardView(model, viewOf(phases...))
 
 	rendered := plain(model.render())
-	assert.Contains(t, rendered, "↑ 1 earlier phases")
-	assert.Contains(t, rendered, "↓ 3 later phases")
-	assert.Contains(t, rendered, "… 4 earlier tasks")
-	assert.NotContains(t, rendered, "Task 1.1", "phases before the window are hidden")
-	assert.Contains(t, rendered, "Task 5.12", "the window reaches the end of the current phase")
+	assert.Contains(t, rendered, "P1–P4")
+	assert.Contains(t, rendered, "4 phases · 48 tasks", "queued phases before the run fold into one row")
+	assert.Contains(t, rendered, "▸ P5")
+	assert.Contains(t, rendered, "10. Task 5.10", "the plan shows the active task")
+	assert.Contains(t, rendered, "P6–P10")
+	assert.Contains(t, rendered, "5 phases · 60 tasks", "queued phases after the run fold into one row")
+	assert.NotContains(t, rendered, "Task 1.1", "folded phases hide their task text")
 }
 
 func TestDashboardPlanFitsANarrowTerminal(t *testing.T) {
@@ -3752,7 +3751,7 @@ func TestDashboardPlanFitsANarrowTerminal(t *testing.T) {
 	feedDashboardView(model, view)
 
 	rendered := plain(model.render())
-	assert.Contains(t, rendered, "✓ complete")
+	assert.Contains(t, rendered, "✓ 1 done")
 	assert.Contains(t, rendered, "working")
 	for line := range strings.SplitSeq(rendered, "\n") {
 		assert.LessOrEqual(t, ansi.StringWidth(line), 100)
@@ -4184,23 +4183,14 @@ func TestDashboardPlanAlignsStatusColumn(t *testing.T) {
 	feedDashboardView(model, view)
 
 	lines := strings.Split(plain(model.renderPlan(100)), "\n")
-	complete := statusColumn(t, lines, "✓ complete")
-	working := statusColumn(t, lines, "⠋ working")
-	waiting := statusColumn(t, lines, "○ waiting")
-	assert.Equal(t, complete, working)
-	assert.Equal(t, complete, waiting)
-}
-
-func statusColumn(t *testing.T, lines []string, status string) int {
-	t.Helper()
+	rendered := strings.Join(lines, "\n")
+	assert.Contains(t, rendered, "✓ 1 done", "completed tasks fold into one quiet line")
+	assert.Contains(t, rendered, "2. Serve the row", "only the active task keeps a numbered row")
+	assert.Contains(t, rendered, "⠋ working")
+	assert.NotContains(t, rendered, "Add the tests", "queued tasks stay out of the active phase body")
 	for _, line := range lines {
-		index := strings.Index(line, status)
-		if index >= 0 {
-			return ansi.StringWidth(line[:index+len(status)])
-		}
+		assert.LessOrEqual(t, ansi.StringWidth(line), 100)
 	}
-	t.Fatalf("status %q not found in %q", status, strings.Join(lines, "\n"))
-	return 0
 }
 
 func TestDashboardPlanMarksPhasesFromViewState(t *testing.T) {
@@ -4231,12 +4221,12 @@ func TestDashboardPlanMarksPhasesFromViewState(t *testing.T) {
 
 	lines := strings.Split(plain(model.renderPlan(100)), "\n")
 	rendered := strings.Join(lines, "\n")
-	assert.Contains(t, dashboardLine(rendered, "Phase 3: Export"), "✓",
+	assert.Contains(t, dashboardLine(rendered, "P3  Export"), "✓",
 		"a done phase wins even when a later event names an earlier phase")
-	assert.Contains(t, dashboardLine(rendered, "Phase 2: Store"), "▸")
-	assert.NotContains(t, dashboardLine(rendered, "Phase 2: Store"), "✓",
+	assert.Contains(t, dashboardLine(rendered, "P2  Store"), "▸")
+	assert.NotContains(t, dashboardLine(rendered, "P2  Store"), "✓",
 		"an active phase stays open in the view's state")
-	assert.Contains(t, dashboardLine(rendered, "Phase 1: Storage"), "✓")
+	assert.Contains(t, dashboardLine(rendered, "P1  Storage"), "✓")
 }
 
 func TestDashboardPlanShowsCadenceAndFinalGate(t *testing.T) {
@@ -4305,15 +4295,15 @@ func TestDashboardAgreesWithRunView(t *testing.T) {
 	assert.Contains(t, header, fmt.Sprintf("%d/%d tasks", view.TasksDone, view.TasksTotal))
 	assert.Contains(t, header, formatPlanCost(view.Usage.CostUSD))
 
-	phase2 := dashboardLine(rendered, "Phase 2: Store")
+	phase2 := dashboardLine(rendered, "P2  Store")
 	assert.Contains(t, phase2, formatPlanCost(view.Phases[1].Usage.CostUSD))
 	assert.Contains(t, phase2, formatPlanDuration(
 		time.Duration(view.Phases[1].Usage.DurationMS)*time.Millisecond,
 	))
-	assert.Contains(t, dashboardLine(rendered, "Phase 1: Setup"), "✓")
-	assert.Contains(t, dashboardLine(rendered, "Phase 2: Store"), "▸")
-	phase3 := dashboardLine(rendered, "Phase 3: API")
-	assert.Contains(t, phase3, "(1 task)")
+	assert.Contains(t, dashboardLine(rendered, "P1  Setup"), "✓")
+	assert.Contains(t, dashboardLine(rendered, "P2  Store"), "▸")
+	phase3 := dashboardLine(rendered, "P3  API")
+	assert.Contains(t, phase3, "1 task")
 	assert.NotContains(t, phase3, "✓", "a queued phase stays untouched")
 }
 
@@ -4361,7 +4351,8 @@ func TestDashboardPipelineShowsReviewerLoopback(t *testing.T) {
 	assert.Contains(t, view, "Round 2/3")
 	assert.Contains(t, view, "↺ changes requested")
 	assert.Contains(t, view, "[✗] 3 Issues")
-	assert.Contains(t, view, "◀──", "rework rounds reverse the pipeline connectors")
+	assert.Contains(t, view, "Review ✗", "the stage bar shows the loopback")
+	assert.Contains(t, view, "Fix ", "the stage bar moves the loop to Fix")
 	assert.Contains(t, view, "(Round 2: Fixing)", "the worker card names the fix round")
 }
 
@@ -8709,33 +8700,23 @@ func TestDashboardPlanCollapsesDoneAndQueuedTasksWithInlineCode(t *testing.T) {
 	})
 	feedDashboardView(model, view)
 
-	// Completed and queued tasks collapse to 1 line with inline truncation;
-	// only the active task wraps and renders the pipeline below.
+	// Completed and queued tasks fold away; only the active task keeps one
+	// numbered, truncated line.
 	raw := model.renderPlan(80)
 	lines := strings.Split(plain(raw), "\n")
-	var doneLines, activeLines, queuedLines []string
+	var activeLines []string
 	for _, line := range lines {
-		switch {
-		case strings.Contains(line, "1. Implement"):
-			doneLines = append(doneLines, line)
-		case strings.Contains(line, "2. Wrap"):
+		if strings.Contains(line, "2. Wrap") {
 			activeLines = append(activeLines, line)
-		case strings.Contains(line, "multiple lines") || strings.Contains(line, "dashboard_render.go` across"):
-			activeLines = append(activeLines, line)
-		case strings.Contains(line, "3. Update"):
-			queuedLines = append(queuedLines, line)
 		}
 	}
-	assert.Len(t, doneLines, 1)
-	assert.Contains(t, doneLines[0], "…")
-	assert.Contains(t, raw, codeStyle.Render("fitInline"))
-
-	assert.Len(t, queuedLines, 1)
-	assert.Contains(t, queuedLines[0], "…")
-	assert.Contains(t, raw, codeStyle.Render("renderFinalGate"))
-
-	assert.GreaterOrEqual(t, len(activeLines), 2, "active task should wrap across multiple lines")
-	assert.Contains(t, plain(raw), "└─")
+	assert.Len(t, activeLines, 1, "the active task stays on one line")
+	assert.Contains(t, activeLines[0], "…", "a long active task truncates cleanly")
+	assert.Contains(t, raw, codeStyle.Render("renderTaskLine"))
+	assert.Contains(t, plain(raw), "✓ 1 done", "completed tasks fold into one quiet line")
+	assert.NotContains(t, plain(raw), "Implement `fitInline`", "completed task text is folded away")
+	assert.NotContains(t, plain(raw), "3. Update", "queued tasks stay out of the body")
+	assert.NotContains(t, plain(raw), "└─", "the Stage bar now owns the pipeline")
 }
 
 func TestDashboardPlanRemoves100ColumnCapAndAlignsColumns(t *testing.T) {
@@ -8793,26 +8774,25 @@ func TestDashboardPlanRemoves100ColumnCapAndAlignsColumns(t *testing.T) {
 
 	// Plan and lanes use the full 140-column width rather than capping at 100.
 	plan140 := plain(model.renderPlan(140))
-	assert.Equal(t, 140, ansi.StringWidth(dashboardLine(plan140, "Phase 2: Rendering")))
+	assert.Equal(t, 140, ansi.StringWidth(dashboardLine(plan140, "P2  Rendering")))
 	assert.Equal(t, 140, ansi.StringWidth(dashboardLine(plan140, "Final gate")))
 
 	lanes140 := plain(model.renderLanes(140))
 	assert.Equal(t, 140, ansi.StringWidth(dashboardLine(lanes140, "lane 1")))
 
-	// Cost/duration │ separator aligns vertically across phases, tasks, and Final Gate.
+	// Cost/duration │ separator aligns vertically across phases, the active
+	// task, and the Final Gate.
 	pipeCol := func(sub string) int {
 		line := dashboardLine(plan140, sub)
 		idx := strings.Index(line, "│")
 		require.NotEqual(t, -1, idx, "expected │ in line %q", line)
 		return ansi.StringWidth(line[:idx])
 	}
-	p1Col := pipeCol("Phase 1: Foundation")
-	p2Col := pipeCol("Phase 2: Rendering")
-	t1Col := pipeCol("1. Tiny cost")
+	p1Col := pipeCol("P1  Foundation")
+	p2Col := pipeCol("P2  Rendering")
 	t2Col := pipeCol("2. Active task")
 	gateCol := pipeCol("Final gate")
 	assert.Equal(t, p1Col, p2Col)
-	assert.Equal(t, p1Col, t1Col)
 	assert.Equal(t, p1Col, t2Col)
 	assert.Equal(t, p1Col, gateCol)
 }
@@ -9236,7 +9216,7 @@ func TestDashboardMasterDetailLayoutAndRowBudgeting(t *testing.T) {
 			assert.Contains(t, lines[2], "Live Inspector")
 
 			assert.Contains(t, view, "2. ", "active task must stay visible")
-			assert.Contains(t, view, "Pipeline", "active task pipeline must stay visible")
+			assert.Contains(t, view, "Work ", "the Stage bar must stay visible")
 			assert.Contains(t, view, "AGENTS", "the roster strip must stay visible")
 			assert.NotEmpty(t, dashboardRow(view, func(line string) bool {
 				return strings.Contains(line, " worker ")
@@ -9392,22 +9372,21 @@ func TestDashboardSemanticColorHierarchy(t *testing.T) {
 	m.task = 2
 	m.runView = view
 
-	donePhaseLine := m.renderPhaseLine(donePhase, false, 90)
+	donePhaseLine := m.renderPhaseRow(donePhase, false, 90)
 	assert.Contains(t, donePhaseLine, okStyle.Render("✓ "))
-	assert.Contains(t, donePhaseLine, doneTextStyle.Render("Phase 1: Setup  (2 tasks complete)"))
-	assert.NotContains(t, donePhaseLine, okStyle.Render("Phase 1: Setup"))
+	assert.Contains(t, donePhaseLine, doneTextStyle.Render("P1  Setup"))
+	assert.NotContains(t, donePhaseLine, okStyle.Render("P1  Setup"))
 
-	activePhaseLine := m.renderPhaseLine(activePhase, true, 90)
+	activePhaseLine := m.renderPhaseRow(activePhase, true, 90)
 	assert.Contains(t, activePhaseLine, labelStyle.Render("▸ "))
-	assert.Contains(t, activePhaseLine, activeTextStyle.Render("Phase 2: Execution  (1/2 tasks)"))
+	assert.Contains(t, activePhaseLine, activeTextStyle.Render("P2  Execution"))
 
-	doneTaskLine := m.renderTaskLine(activePhase, 1, activePhase.Tasks[0], 90)
-	assert.Contains(t, doneTaskLine, okStyle.Render("✓")+doneTextStyle.Render(" complete"))
-	assert.Contains(t, doneTaskLine, doneTextStyle.Render("Update"))
-	assert.Contains(t, doneTaskLine, codeStyle.Render("styles.go"))
+	doneTaskLine := m.renderDoneTaskFold(activePhase, 2)
+	assert.Contains(t, doneTaskLine, doneTextStyle.Render("✓ 1 done · $0.10 · 12s"))
 
-	activeTaskLine := m.renderTaskLine(activePhase, 2, activePhase.Tasks[1], 90)
-	assert.Contains(t, activeTaskLine, activeTextStyle.Render("Implement"))
+	activeTaskLine := m.renderPlanTask(activePhase, 2, 90)
+	assert.Contains(t, activeTaskLine, labelStyle.Render("  2. "))
+	assert.Contains(t, activeTaskLine, labelStyle.Render("Implement"))
 	assert.Contains(t, activeTaskLine, labelStyle.Render(spinnerFrame(m.frame)+" working"))
 
 	finalVerify := m.renderFinalGate(90)
@@ -9736,4 +9715,214 @@ func TestDashboardEventLogWrapsWarningNotes(t *testing.T) {
 	out := plain(m.renderActivityLimit(80, 10))
 	assert.Contains(t, out, "⚠ warning: worker:")
 	assert.Contains(t, out, "https://github.com/anomalyco/opencode/issues/56218")
+}
+
+func TestDashboardStageBarTracksPipelineRoundAndStageTimer(t *testing.T) {
+	t.Parallel()
+	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	clock := start
+	roles := testRoles()
+	view := viewOf(
+		viewPhase(1, "Phase 1: Storage", runview.PhaseDone, orchestrate.Usage{},
+			doneTask("Add the table", time.Minute, 0.10, true),
+		),
+		viewPhase(2, "Phase 2: API", runview.PhaseActive, orchestrate.Usage{},
+			doneTask("Serve the row", time.Minute, 0.10, true),
+			openTask("Read the reader"),
+			openTask("Add the tests"),
+		),
+		viewPhase(3, "Phase 3: CLI", runview.PhaseQueued, orchestrate.Usage{},
+			openTask("Wire the command"),
+		),
+	)
+	model := newDashModel(DashboardOptions{
+		Catalog:   testCatalog(),
+		Change:    "rate-limit-api",
+		Roles:     roles,
+		MaxRounds: 3,
+		Now:       func() time.Time { return clock },
+	})
+	model.apply(orchestrate.Event{Kind: orchestrate.EventTaskStarted, Phase: 2, Task: 2, Round: 1})
+	feedDashboardView(model, view)
+
+	clock = clock.Add(5 * time.Second)
+	model.apply(orchestrate.Event{Kind: orchestrate.EventVerifyStarted})
+	clock = clock.Add(17 * time.Second)
+
+	wide := plain(model.renderStageBar(140))
+	assert.Contains(t, wide, "Phase 2/3")
+	assert.Contains(t, wide, "Task 2/3")
+	assert.Contains(t, wide, "Work ✓")
+	assert.Contains(t, wide, "Verify ⠋")
+	assert.Contains(t, wide, "Review ○")
+	assert.Contains(t, wide, "Round 1/3")
+	assert.Contains(t, wide, "17s")
+
+	narrow := plain(model.renderStageBar(72))
+	assert.Contains(t, narrow, "P2/3")
+	assert.Contains(t, narrow, "Verify")
+	assert.Contains(t, narrow, "17s")
+	assert.Contains(t, narrow, "R1/3")
+	assert.NotContains(t, narrow, "→", "the narrow Stage bar drops the pipeline")
+}
+
+func TestDashboardVerifyTimerFreezesOnDone(t *testing.T) {
+	t.Parallel()
+	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	clock := start
+	model := newDashModel(DashboardOptions{
+		Catalog: testCatalog(),
+		Change:  "rate-limit-api",
+		Roles:   testRoles(),
+		Now:     func() time.Time { return clock },
+	})
+	model.apply(orchestrate.Event{Kind: orchestrate.EventTaskStarted, Phase: 1, Task: 1})
+	clock = clock.Add(4 * time.Second)
+	model.apply(orchestrate.Event{Kind: orchestrate.EventVerifyStarted})
+	clock = clock.Add(21 * time.Second)
+
+	elapsed, ok := model.verifyStageElapsed()
+	require.True(t, ok)
+	assert.Equal(t, 21*time.Second, elapsed)
+
+	model.apply(orchestrate.Event{Kind: orchestrate.EventVerifyDone, Verify: "passed"})
+	clock = clock.Add(30 * time.Second)
+	frozen, ok := model.verifyStageElapsed()
+	require.True(t, ok)
+	assert.Equal(t, 21*time.Second, frozen, "the verify timer stops when verification ends")
+	assert.Equal(t, 30*time.Second, model.stageElapsed(),
+		"the stage timer restarts for the next stage")
+}
+
+func TestDashboardPlanFoldsConsecutivePhasesAndTasks(t *testing.T) {
+	t.Parallel()
+	roles := testRoles()
+	phase := func(number int, state runview.PhaseState, tasks ...runview.Task) runview.Phase {
+		return viewPhase(
+			number,
+			fmt.Sprintf("Phase %d: Work %d", number, number),
+			state,
+			orchestrate.Usage{HasCost: true, CostUSD: 0.20, DurationMS: 60_000},
+			tasks...,
+		)
+	}
+	view := viewOf(
+		phase(1, runview.PhaseDone, doneTask("One", time.Minute, 0.10, true), doneTask("Two", time.Minute, 0.10, true)),
+		phase(2, runview.PhaseDone, doneTask("One", time.Minute, 0.10, true), doneTask("Two", time.Minute, 0.10, true)),
+		phase(3, runview.PhaseDone, doneTask("One", time.Minute, 0.10, true), doneTask("Two", time.Minute, 0.10, true)),
+		phase(4, runview.PhaseActive,
+			doneTask("One", time.Minute, 0.10, true),
+			doneTask("Two", time.Minute, 0.10, true),
+			openTask("Third task with a long description that stays on one truncated line"),
+		),
+		phase(5, runview.PhaseQueued, openTask("One")),
+		phase(6, runview.PhaseQueued, openTask("One")),
+		phase(7, runview.PhaseQueued, openTask("One")),
+	)
+	model := newDashModel(DashboardOptions{
+		Catalog:   testCatalog(),
+		Change:    "rate-limit-api",
+		Roles:     roles,
+		MaxRounds: 3,
+		Now:       time.Now,
+	})
+	model.apply(orchestrate.Event{Kind: orchestrate.EventTaskStarted, Phase: 4, Task: 3})
+	feedDashboardView(model, view)
+
+	rendered := plain(model.renderPlan(120))
+	assert.Contains(t, rendered, "✓ P1–P3  (6 tasks)", "done phases fold into one row")
+	assert.Contains(t, rendered, "▸ P4  Work 4")
+	assert.Contains(t, rendered, "✓ 1–2 done", "done tasks fold into one quiet line")
+	assert.Contains(t, rendered, "3. Third task", "only the active task keeps a numbered row")
+	assert.Contains(t, rendered, "○ P5–P7", "queued phases fold into one row")
+	assert.NotContains(t, rendered, "P1  Work 1", "folded phases hide their own rows")
+	for line := range strings.SplitSeq(rendered, "\n") {
+		assert.LessOrEqual(t, ansi.StringWidth(line), 120)
+	}
+}
+
+func TestDashboardAlertBannerSurvivesTheEventLogPane(t *testing.T) {
+	t.Parallel()
+	roles := testRoles()
+	model := newDashModel(DashboardOptions{
+		Catalog:   testCatalog(),
+		Change:    "rate-limit-api",
+		Roles:     roles,
+		MaxRounds: 3,
+		Now:       time.Now,
+	})
+	model.apply(orchestrate.Event{Kind: orchestrate.EventTaskStarted, Phase: 1, Task: 1})
+	model.apply(orchestrate.Event{
+		Kind:   orchestrate.EventLog,
+		Detail: "worker",
+		Note:   harness.NoteWarn,
+		Log:    "verify output is stale",
+	})
+	assert.Equal(t, "verify output is stale", model.alertBanner)
+	bar := plain(model.renderStageBlock(100))
+	assert.Contains(t, bar, "⚠ verify output is stale")
+
+	model.apply(orchestrate.Event{Kind: orchestrate.EventApproved})
+	assert.Empty(t, model.alertBanner, "approval clears the warning it resolved")
+
+	model.applyView(viewMsg{view: &runview.View{
+		Forecast: &runview.Forecast{BaseTip: "main", Conflicts: []string{"docs/a.md"}},
+	}})
+	assert.Contains(t, model.alertBanner, "conflicts with the base branch",
+		"a conflict forecast reaches the primary view")
+	assert.Contains(t, plain(model.renderStageBlock(100)), "⚠ conflicts with the base branch")
+}
+
+func TestDashboardFramesShowStageBarAndFoldedPlan(t *testing.T) {
+	t.Parallel()
+	roles := testRoles()
+	setup := func(width, height int) *dashModel {
+		model := newDashModel(DashboardOptions{
+			Catalog:      testCatalog(),
+			Change:       "rate-limit-api",
+			Roles:        roles,
+			MaxRounds:    3,
+			HostedAgents: true,
+			Now:          time.Now,
+		})
+		model.width = width
+		model.height = height
+		model.apply(orchestrate.Event{Kind: orchestrate.EventTaskStarted, Phase: 2, Task: 2, Round: 1})
+		feedDashboardView(model, viewOf(
+			viewPhase(1, "Phase 1: Storage", runview.PhaseDone, orchestrate.Usage{},
+				doneTask("Add the table", time.Minute, 0.10, true),
+			),
+			viewPhase(2, "Phase 2: API", runview.PhaseActive, orchestrate.Usage{},
+				doneTask("Serve the row", time.Minute, 0.10, true),
+				openTask("Read the reader"),
+			),
+		))
+		return model
+	}
+
+	hosted := setup(140, 40)
+	view := plain(hosted.render())
+	lines := strings.Split(strings.TrimRight(view, "\n"), "\n")
+	require.Greater(t, len(lines), 3)
+	assert.Contains(t, lines[2], "Phase 2/2", "the Stage bar sits directly under the header")
+	assert.Contains(t, view, "Task 2/2")
+	assert.Contains(t, view, "→ Verify", "a wide hosted Stage bar keeps the pipeline")
+	assert.Contains(t, view, "Round 1/3")
+	assert.Contains(t, view, "✓ 1 done")
+	assert.Contains(t, view, "2. Read the reader")
+	for _, line := range lines {
+		assert.LessOrEqual(t, ansi.StringWidth(line), 140)
+	}
+	assert.LessOrEqual(t, len(lines), 40)
+
+	compact := setup(72, 18)
+	compactView := plain(compact.render())
+	compactLines := strings.Split(strings.TrimRight(compactView, "\n"), "\n")
+	assert.Contains(t, compactView, "P2/2")
+	assert.Contains(t, compactView, "R1/3")
+	assert.NotContains(t, compactView, "→", "a compact Stage bar drops the pipeline")
+	for _, line := range compactLines {
+		assert.LessOrEqual(t, ansi.StringWidth(line), 72)
+	}
+	assert.LessOrEqual(t, len(compactLines), 18, "the compact frame keeps its height budget")
 }

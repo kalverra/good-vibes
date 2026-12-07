@@ -140,12 +140,21 @@ func (m *dashModel) applyPosition(event orchestrate.Event) {
 func (m *dashModel) applyLineup(event orchestrate.Event) {
 	switch event.Kind {
 	case orchestrate.EventRunStarted:
+		m.resetStageClock()
 		m.pushLog("gv", "run started · "+rolesSummary(event.Roles))
 	case orchestrate.EventRoles:
 		m.pushLog("gv", "agents changed · "+rolesSummary(event.Roles))
 	case orchestrate.EventPhaseStarted:
+		m.resetStageClock()
 		m.pushLog("gv", "phase started · "+PhaseLabel(event.Phase, event.PhaseName))
 	}
+}
+
+// resetStageClock restarts the stage timer at a run or phase boundary without
+// claiming a pipeline step before its first event arrives.
+func (m *dashModel) resetStageClock() {
+	m.stageStarted = m.now()
+	m.stageStopped = time.Time{}
 }
 
 // applyTask handles one step of a task.
@@ -154,19 +163,21 @@ func (m *dashModel) applyTask(event orchestrate.Event) {
 	case orchestrate.EventTaskStarted:
 		m.startTaskClock()
 		m.resetAgents()
-		m.stage = stageWorker
+		m.clearAlert()
+		m.enterStage(stageWorker)
 		m.verify = ""
 		m.changesRequested = false
 		m.passing = -1
 	case orchestrate.EventWorkerStarted:
 		m.setAgent(event.Agent, orchestrate.AgentWorking, event.Detail)
-		m.stage = stageWorker
+		m.enterStage(stageWorker)
 		m.passing = -1
 	case orchestrate.EventWorkerDone:
 		m.setAgent(event.Agent, orchestrate.AgentPassed, event.Detail)
 		m.startPassing(0)
 	case orchestrate.EventVerifyStarted:
-		m.stage = stageVerify
+		m.startVerify()
+		m.enterStage(stageVerify)
 		m.verify = "running"
 		if event.Lane > 0 {
 			delete(m.laneChecks, event.Lane)
@@ -179,28 +190,31 @@ func (m *dashModel) applyTask(event orchestrate.Event) {
 		m.applyVerify(event)
 	case orchestrate.EventReviewStarted:
 		m.setAgent(event.Agent, orchestrate.AgentWorking, event.Detail)
-		m.stage = stageReview
+		m.enterStage(stageReview)
 		m.startPassing(1)
 	case orchestrate.EventReviewDone:
 		m.applyReview(event)
 	case orchestrate.EventApproved:
 		m.stopTaskClock()
-		m.stage = stageApproved
+		m.enterStage(stageApproved)
 		m.changesRequested = false
+		m.clearAlert()
 		m.resetAgentsToPassed()
 		m.startPassing(2)
 		m.pushLog("gv", "task approved")
 	case orchestrate.EventFeedback:
-		m.stage = stageWorker
+		m.enterStage(stageWorker)
 		m.verify = event.Verify
 		m.changesRequested = true
 		m.passing = -1
+		m.setAlert(fmt.Sprintf("round %d did not pass; sending feedback", m.round))
 		m.pushLog("gv", fmt.Sprintf("round %d did not pass; sending feedback", m.round))
 	}
 }
 
 // applyVerify records a verify result and moves the pipeline.
 func (m *dashModel) applyVerify(event orchestrate.Event) {
+	m.stopVerify()
 	m.verify = event.Verify
 	if line := m.checkLine(); line != "" {
 		m.pushLog("gv", "verify: "+line)
@@ -210,10 +224,12 @@ func (m *dashModel) applyVerify(event orchestrate.Event) {
 		m.pushLog("gv", "verify passed")
 	}
 	if strings.HasPrefix(event.Verify, "failed") {
-		m.stage = stageVerify
+		m.enterStage(stageVerify)
+		m.setAlert("verify " + event.Verify)
 		return
 	}
-	m.stage = stageReview
+	m.clearAlert()
+	m.enterStage(stageReview)
 	m.checksLive = false
 	m.startPassing(1)
 }
@@ -343,13 +359,15 @@ func (m *dashModel) applyReview(event orchestrate.Event) {
 			fmt.Sprintf("%d issue(s)", event.Issues))
 	}
 	if event.State == orchestrate.AgentPassed && m.allReviewersPassed() {
-		m.stage = stageApproved
+		m.enterStage(stageApproved)
+		m.clearAlert()
 		m.startPassing(2)
 	}
 	if event.State == orchestrate.AgentFailed {
-		m.stage = stageReview
+		m.enterStage(stageReview)
 		m.changesRequested = true
 		m.passing = -1
+		m.setAlert(fmt.Sprintf("reviewer %d requested changes · %s", event.Agent, issueCount(event.Issues)))
 	}
 }
 
@@ -358,7 +376,7 @@ func (m *dashModel) applyReview(event orchestrate.Event) {
 // skip is visible instead of looking like a stall.
 func (m *dashModel) applyReviewSkip(event orchestrate.Event) {
 	m.skippedReviews++
-	m.stage = stageApproved
+	m.enterStage(stageApproved)
 	m.startPassing(2)
 	reason := event.Detail
 	if reason == "" {
@@ -427,11 +445,11 @@ func issueCount(count int) string {
 func (m *dashModel) applyHandoff(event orchestrate.Event) {
 	switch event.Kind {
 	case orchestrate.EventHandoffStart:
-		m.stage = stageHandoff
+		m.enterStage(stageHandoff)
 		m.passing = -1
 		m.pushLog("gv", "writing the phase handoff")
 	case orchestrate.EventHandoffDone:
-		m.stage = stageApproved
+		m.enterStage(stageApproved)
 		m.pushLog("gv", "handoff written")
 	}
 }
@@ -478,13 +496,20 @@ func (m *dashModel) applyFinish(event orchestrate.Event) {
 		m.stopReason = event.Detail
 		m.blocker = blockerFromEvent(event)
 		m.stopTaskClock()
+		m.stopVerify()
+		m.failedStage = m.stage
+		m.stageStopped = m.now()
 		m.stage = stageFailed
 		m.passing = -1
+		m.setAlert("stopped · " + event.Detail)
 		m.pushLog("gv", "stopped · "+event.Detail)
 	case orchestrate.EventDone:
 		m.finished = true
+		m.stopVerify()
+		m.stageStopped = m.now()
 		m.stage = stageApproved
 		m.passing = -1
+		m.clearAlert()
 		m.pushLog("gv", "run complete")
 	}
 }
@@ -661,6 +686,9 @@ func (m *dashModel) pushNote(role string, kind harness.NoteKind, text string) {
 	m.logs = append(m.logs, activityLine{at: m.now(), role: role, kind: kind, text: text, count: 1})
 	if len(m.logs) > 40 {
 		m.logs = m.logs[len(m.logs)-40:]
+	}
+	if kind == harness.NoteWarn || kind == harness.NoteError {
+		m.setAlert(text)
 	}
 }
 

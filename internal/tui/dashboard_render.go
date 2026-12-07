@@ -109,12 +109,19 @@ func (m *dashModel) overviewBodyHeightWith(header, footer string) int {
 	return max(m.height-used, 6)
 }
 
-// renderMasterPane draws Plan, active Lanes, the AGENTS strip, and Event Log
-// (or Usage), with explicit row budgets so the strip and Event Log/Usage never
-// clip off short terminals.
+// renderMasterPane draws the Stage bar, Plan, active Lanes, the AGENTS strip,
+// and Event Log (or Usage), with explicit row budgets so the strip and Event
+// Log/Usage never clip off short terminals.
 func (m *dashModel) renderMasterPane(width, height int) string {
 	if height <= 0 {
 		return ""
+	}
+	stage := m.renderStageBlock(width)
+	if lines := lineCount(stage); lines > 0 {
+		if lines >= height {
+			return trimBlockLines(stage, height)
+		}
+		height -= lines
 	}
 	plan := m.renderPlan(width)
 	lanes := m.renderLanes(width)
@@ -163,6 +170,9 @@ func (m *dashModel) renderMasterPane(width, height int) string {
 	}
 
 	var sections []string
+	if stage != "" {
+		sections = append(sections, stage)
+	}
 	if plan != "" {
 		sections = append(sections, plan)
 	}
@@ -276,6 +286,9 @@ func (m *dashModel) renderCompact(width int) string {
 	layout := m.compactLayout(width)
 
 	blocks := []string{header}
+	if stage := m.renderStageBlock(width); stage != "" {
+		blocks = append(blocks, stage)
+	}
 	if layout.showPlan {
 		if plan := m.renderCompactPlan(width); plan != "" {
 			blocks = append(blocks, plan)
@@ -399,6 +412,7 @@ func (m *dashModel) compactLayout(width int) compactLayout {
 	}
 
 	remaining := max(m.height-lineCount(m.renderHeader(width))-lineCount(m.renderFooter(width)), 1)
+	remaining = max(remaining-lineCount(m.renderStageBlock(width)), 1)
 	stripFloor := min(m.agentStripMinRows(), max(remaining-2, 0))
 	if remaining > 2 && remaining-2-1 >= stripFloor {
 		if m.renderCompactPlan(width) != "" {
@@ -809,36 +823,388 @@ func (m *dashModel) runStats() string {
 	return strings.Join(parts, " · ")
 }
 
-// renderPlan draws the phases around the run's position. Finished phases fold
-// to one line, the current phase opens into its tasks, and future phases stay
-// one line each.
+// planFoldRun is the shortest run of consecutive done or queued phases that
+// collapses into one summary row.
+const planFoldRun = 3
+
+// renderPlan draws numbered phase rows around the run's position. Consecutive
+// done or queued phases fold into one line, and only the active phase opens to
+// show its completed tasks as one quiet line plus the active task summary.
 func (m *dashModel) renderPlan(width int) string {
 	if m.runView == nil || len(m.runView.Phases) == 0 {
 		return ""
 	}
 	phases := m.runView.Phases
 	current := m.currentPhaseIndex()
-	start, end := windowRange(len(phases), current, m.planPhaseLimit())
-	var b strings.Builder
-	if start > 0 {
-		b.WriteString(subtleStyle.Render(fmt.Sprintf("  ↑ %d earlier phases", start)))
-		b.WriteByte('\n')
-	}
-	for i := start; i < end; i++ {
-		b.WriteString(m.renderPhaseLine(phases[i], i == current, width))
-		b.WriteByte('\n')
-		if i == current {
-			b.WriteString(m.renderPhaseTasks(phases[i], width))
+	lines := make([]string, 0, len(phases)+3)
+	for i := 0; i < len(phases); {
+		phase := phases[i]
+		if i != current && (phase.State == runview.PhaseDone || phase.State == runview.PhaseQueued) {
+			end := i
+			for end < len(phases) && end != current && phases[end].State == phase.State {
+				end++
+			}
+			if end-i >= planFoldRun {
+				lines = append(lines, m.renderFoldedPhases(phases[i:end], width))
+				i = end
+				continue
+			}
 		}
-	}
-	if end < len(phases) {
-		b.WriteString(subtleStyle.Render(fmt.Sprintf("  ↓ %d later phases", len(phases)-end)))
-		b.WriteByte('\n')
+		lines = append(lines, m.renderPhaseRow(phase, i == current, width))
+		if i == current {
+			lines = append(lines, m.renderPhaseTasks(phase, width)...)
+		}
+		i++
 	}
 	if m.runView.Final != nil {
-		b.WriteString(m.renderFinalGate(width))
+		lines = append(lines, m.renderFinalGate(width))
 	}
-	return strings.TrimRight(b.String(), "\n")
+	return strings.Join(lines, "\n")
+}
+
+// renderPhaseRow draws one phase as a single numbered row.
+func (m *dashModel) renderPhaseRow(phase runview.Phase, current bool, width int) string {
+	title := fmt.Sprintf("P%d", phase.Number)
+	if name := phaseShortName(phase); name != "" {
+		title += "  " + name
+	}
+	switch {
+	case current:
+		return planLine(
+			labelStyle.Render("▸ ")+activeTextStyle.Render(title),
+			subtleStyle.Render(m.phaseCluster(phase, true)),
+			width,
+		)
+	case phase.State == runview.PhaseDone:
+		return planLine(
+			okStyle.Render("✓ ")+doneTextStyle.Render(title),
+			doneTextStyle.Render(m.phaseCluster(phase, false)),
+			width,
+		)
+	default:
+		right := taskCount(phase.TasksTotal)
+		if badges := ratingBadges(phaseRatings(phase)); badges != "" {
+			right += "  " + badges
+		}
+		return subtleStyle.Render(planLine("○ "+title, right, width))
+	}
+}
+
+// renderFoldedPhases collapses a run of phases with the same state into one
+// row, summing their tasks, spend, and time.
+func (m *dashModel) renderFoldedPhases(phases []runview.Phase, width int) string {
+	first, last := phases[0], phases[len(phases)-1]
+	tasks := 0
+	usage := orchestrate.Usage{}
+	for _, phase := range phases {
+		tasks += phase.TasksTotal
+		usage = usage.Add(phase.Usage)
+	}
+	span := fmt.Sprintf("P%d–P%d", first.Number, last.Number)
+	if first.State == runview.PhaseDone {
+		left := okStyle.Render("✓ ") + doneTextStyle.Render(span+fmt.Sprintf("  (%s)", taskCount(tasks)))
+		right := ""
+		if costDur := planCostDurFromUsage(usage); costDur != "" {
+			right = doneTextStyle.Render(costDur)
+		}
+		return planLine(left, right, width)
+	}
+	left := subtleStyle.Render("○ " + span)
+	right := fmt.Sprintf("%d phases · %s", len(phases), taskCount(tasks))
+	return subtleStyle.Render(planLine(left, right, width))
+}
+
+// phaseShortName drops a redundant "Phase N:" prefix from a phase title.
+func phaseShortName(phase runview.Phase) string {
+	name := strings.TrimSpace(phase.Name)
+	prefix := fmt.Sprintf("Phase %d:", phase.Number)
+	if strings.HasPrefix(strings.ToLower(name), strings.ToLower(prefix)) {
+		return strings.TrimSpace(name[len(prefix):])
+	}
+	return name
+}
+
+// stageBarNarrowWidth is the width below which the Stage bar drops the pipeline
+// to the active step alone.
+const stageBarNarrowWidth = 80
+
+// pipelineStep is one node of the work-to-approve loop.
+type pipelineStep struct {
+	label string
+	state chipState
+}
+
+// renderStageBlock draws the Stage bar and any live alert strip beneath it.
+func (m *dashModel) renderStageBlock(width int) string {
+	bar := m.renderStageBar(width)
+	alert := m.renderAlert(width)
+	switch {
+	case bar == "":
+		return alert
+	case alert == "":
+		return bar
+	default:
+		return bar + "\n" + alert
+	}
+}
+
+// renderStageBar draws the current phase and task, the pipeline loop, the
+// round, and the live stage timer directly under the header.
+func (m *dashModel) renderStageBar(width int) string {
+	if width < stageBarNarrowWidth {
+		return m.renderNarrowStageBar(width)
+	}
+	left := subtleStyle.Render(m.stageContext()) + "  " + m.renderPipeline()
+	right := subtleStyle.Render(m.stageMeta())
+	return planLine(left, right, width)
+}
+
+// renderNarrowStageBar collapses the Stage bar to one active-step badge.
+func (m *dashModel) renderNarrowStageBar(width int) string {
+	context := m.stageShortContext()
+	parts := []string{context}
+	if step, ok := m.activePipelineStep(); ok {
+		glyph, style := m.pipelineGlyph(step.state)
+		parts = append(parts, style.Render(step.label+" "+glyph))
+	}
+	if elapsed := formatPlanDuration(m.stageElapsed()); elapsed != "" {
+		parts = append(parts, elapsed)
+	}
+	if round := m.stageRound(); round != "" {
+		parts = append(parts, "R"+strings.TrimPrefix(round, "Round "))
+	}
+	return subtleStyle.Render(fit(strings.Join(parts, " · "), width))
+}
+
+// stageContext names the run's position: the active phase and task, the phase
+// activity, the final gate, or the closing wrap-up.
+func (m *dashModel) stageContext() string {
+	if m.finished && !m.stopped {
+		return "Closing"
+	}
+	if m.inFinalGate() {
+		return "Final gate"
+	}
+	total := m.phaseTotal()
+	if total == 0 {
+		return "Starting"
+	}
+	context := fmt.Sprintf("Phase %d/%d", m.phase, total)
+	if m.phase <= 0 {
+		context = fmt.Sprintf("Phase –/%d", total)
+	}
+	if task := m.stageTaskContext(); task != "" {
+		context += " · " + task
+	}
+	return context
+}
+
+// stageShortContext is the narrow Stage bar's position badge.
+func (m *dashModel) stageShortContext() string {
+	if m.finished && !m.stopped {
+		return "Closing"
+	}
+	if m.inFinalGate() {
+		return "Gate"
+	}
+	total := m.phaseTotal()
+	if total == 0 || m.phase <= 0 {
+		return "Starting"
+	}
+	context := fmt.Sprintf("P%d/%d", m.phase, total)
+	return context
+}
+
+// phaseTotal is the view's phase count, falling back to the live position.
+func (m *dashModel) phaseTotal() int {
+	if m.runView != nil && len(m.runView.Phases) > 0 {
+		return len(m.runView.Phases)
+	}
+	return max(m.phase, 0)
+}
+
+// stageTaskContext names the active task or phase-level activity.
+func (m *dashModel) stageTaskContext() string {
+	if m.inFinalGate() {
+		return ""
+	}
+	if phase := m.runViewPhase(m.phase); phase != nil {
+		if phase.Activity != nil && phase.Activity.Kind != "" {
+			kind := strings.ToLower(phase.Activity.Kind)
+			switch {
+			case strings.Contains(kind, "handoff"):
+				return "Handoff"
+			case strings.Contains(kind, "review"):
+				return "Phase review"
+			default:
+				return "Phase work"
+			}
+		}
+		if phase.TasksTotal > 0 {
+			task := m.task
+			if task <= 0 {
+				task = phase.TasksDone
+			}
+			return fmt.Sprintf("Task %d/%d", task, phase.TasksTotal)
+		}
+	}
+	if m.task > 0 {
+		return fmt.Sprintf("Task %d", m.task)
+	}
+	return ""
+}
+
+// inFinalGate reports whether the run has reached the whole-change gate.
+func (m *dashModel) inFinalGate() bool {
+	return m.runView != nil && m.runView.Final != nil && m.runView.Final.Stage != ""
+}
+
+// renderPipeline draws the work-to-approve loop with each step's state.
+func (m *dashModel) renderPipeline() string {
+	steps := m.pipelineSteps()
+	parts := make([]string, 0, len(steps))
+	for _, step := range steps {
+		glyph, style := m.pipelineGlyph(step.state)
+		parts = append(parts, style.Render(step.label+" "+glyph))
+	}
+	return strings.Join(parts, subtleStyle.Render(" → "))
+}
+
+// pipelineSteps maps the current stage onto the five loop nodes.
+func (m *dashModel) pipelineSteps() []pipelineStep {
+	steps := []pipelineStep{
+		{label: "Work", state: chipPending},
+		{label: "Verify", state: chipPending},
+		{label: "Review", state: chipPending},
+		{label: "Fix", state: chipPending},
+		{label: "Approve", state: chipPending},
+	}
+	doneThrough := func(index int) {
+		for i := 0; i <= index && i < len(steps); i++ {
+			steps[i].state = chipDone
+		}
+	}
+	if m.stopped {
+		index := stageStepIndex(m.failedStage)
+		if m.failedStage == stageWorker && m.changesRequested {
+			index = 3
+		}
+		doneThrough(index - 1)
+		steps[index].state = chipFailed
+		return steps
+	}
+	switch m.stage {
+	case stageWorker:
+		if m.changesRequested {
+			doneThrough(1)
+			steps[2].state = chipFailed
+			steps[3].state = chipActive
+		} else {
+			steps[0].state = chipActive
+		}
+	case stageVerify:
+		doneThrough(0)
+		steps[1].state = chipActive
+	case stageReview:
+		doneThrough(1)
+		if m.changesRequested {
+			steps[3].state = chipDone
+		}
+		steps[2].state = chipActive
+	case stageApproved, stageHandoff:
+		doneThrough(3)
+		steps[4].state = chipDone
+	case stageFailed:
+		steps[0].state = chipFailed
+	}
+	if m.finished && !m.stopped {
+		doneThrough(4)
+	}
+	return steps
+}
+
+// stageStepIndex maps a pipeline stage onto its step index.
+func stageStepIndex(s stage) int {
+	switch s {
+	case stageVerify:
+		return 1
+	case stageReview:
+		return 2
+	case stageHandoff, stageApproved:
+		return 4
+	default:
+		return 0
+	}
+}
+
+// activePipelineStep returns the step the run is working on.
+func (m *dashModel) activePipelineStep() (pipelineStep, bool) {
+	steps := m.pipelineSteps()
+	for _, step := range steps {
+		if step.state == chipActive || step.state == chipFailed || step.state == chipChanges {
+			return step, true
+		}
+	}
+	return pipelineStep{}, false
+}
+
+// pipelineGlyph maps a step state to its glyph and style.
+func (m *dashModel) pipelineGlyph(state chipState) (string, lipgloss.Style) {
+	switch state {
+	case chipActive:
+		return spinnerFrame(m.frame), selectedStyle
+	case chipDone:
+		return "✓", okStyle
+	case chipFailed:
+		return "✗", failStyle
+	case chipChanges:
+		return "↺", warnStyle
+	case chipReused:
+		return "↺", okStyle
+	default:
+		return "○", subtleStyle
+	}
+}
+
+// stageMeta is the right edge of the Stage bar: round and live elapsed time.
+func (m *dashModel) stageMeta() string {
+	parts := make([]string, 0, 2)
+	if round := m.stageRound(); round != "" {
+		parts = append(parts, round)
+	}
+	parts = append(parts, formatPlanDuration(m.stageElapsed()))
+	return strings.Join(parts, " · ")
+}
+
+// stageRound names the current round from the gate or the task cursor.
+func (m *dashModel) stageRound() string {
+	if m.inFinalGate() {
+		gate := m.runView.Final
+		switch {
+		case gate.MaxRounds > 0 && gate.Round > 0:
+			return fmt.Sprintf("Round %d/%d", gate.Round, gate.MaxRounds)
+		case gate.Round > 0:
+			return fmt.Sprintf("Round %d", gate.Round)
+		default:
+			return ""
+		}
+	}
+	if m.round <= 0 {
+		return ""
+	}
+	if m.maxRounds > 0 {
+		return fmt.Sprintf("Round %d/%d", m.round, m.maxRounds)
+	}
+	return fmt.Sprintf("Round %d", m.round)
+}
+
+// renderAlert draws the newest actionable warning as one strip.
+func (m *dashModel) renderAlert(width int) string {
+	text := strings.TrimSpace(m.alertBanner)
+	if text == "" {
+		return ""
+	}
+	return warnStyle.Render(fit("⚠ "+text, width))
 }
 
 // renderFinalGate draws the whole-change gate, expanding active stages with
@@ -1070,57 +1436,50 @@ func (m *dashModel) currentPhaseIndex() int {
 	return -1
 }
 
-// planPhaseLimit keeps the plan from crowding out the rest of the frame.
-func (m *dashModel) planPhaseLimit() int {
-	if m.height <= 0 {
-		return 6
+const (
+	planCostWidth   = 7
+	planDurWidth    = 7
+	planStatusWidth = 15
+)
+
+// planCostDur formats cost and duration into fixed-width right-aligned cells.
+func planCostDur(cost string, hasCost bool, dur string, hasDur bool) string {
+	if !hasCost && !hasDur {
+		return ""
 	}
-	return min(max(m.height/6, 3), 8)
+	costText := ""
+	if hasCost {
+		costText = cost
+	}
+	durText := ""
+	if hasDur {
+		durText = dur
+	}
+	return fmt.Sprintf("%*s │ %*s", planCostWidth, costText, planDurWidth, durText)
 }
 
-// planTaskLimit keeps a long phase readable.
-func (m *dashModel) planTaskLimit() int {
-	if m.height <= 0 {
-		return 8
+// planTrailingCluster joins the cost/duration cell and status cell with a fixed gap.
+func planTrailingCluster(costDur, statusCell string) string {
+	if costDur == "" {
+		return statusCell
 	}
-	return min(max(m.height/5, 4), 12)
+	if statusCell == "" {
+		return costDur
+	}
+	return costDur + "  " + statusCell
 }
 
-// renderPhaseLine draws one phase and its totals.
-func (m *dashModel) renderPhaseLine(phase runview.Phase, current bool, width int) string {
-	count := "(" + taskCount(phase.TasksTotal) + ")"
-	switch {
-	case current:
-		count = fmt.Sprintf("(%d/%d tasks)", phase.TasksDone, phase.TasksTotal)
-	case phase.State == runview.PhaseDone:
-		count = "(" + taskCount(phase.TasksTotal) + " complete)"
-	case phase.TasksDone > 0:
-		count = fmt.Sprintf("(%d/%d tasks)", phase.TasksDone, phase.TasksTotal)
+// planCostDurFromUsage renders a usage total as the fixed cost/duration cell.
+func planCostDurFromUsage(usage orchestrate.Usage) string {
+	costText, hasCost := "", false
+	if usage.HasCost {
+		costText, hasCost = formatPlanCost(usage.CostUSD), true
 	}
-	title := PhaseLabel(phase.Number, phase.Name)
-	badges := ratingBadges(phaseRatings(phase))
-	countText := "  " + count
-	right := m.phaseCluster(phase, current)
-	switch {
-	case current:
-		left := activeTextStyle.Render(title + countText)
-		if badges != "" {
-			left = activeTextStyle.Render(title) + "  " + badges + activeTextStyle.Render(countText)
-		}
-		return planLine(labelStyle.Render("▸ ")+left, subtleStyle.Render(right), width)
-	case phase.State == runview.PhaseDone:
-		left := doneTextStyle.Render(title + countText)
-		if badges != "" {
-			left = doneTextStyle.Render(title) + "  " + badges + doneTextStyle.Render(countText)
-		}
-		return planLine(okStyle.Render("✓ ")+left, doneTextStyle.Render(right), width)
-	default:
-		if badgeText := phaseRatings(phase).Badges(); badgeText != "" {
-			title += "  " + badgeText
-		}
-		title += countText
-		return subtleStyle.Render(planLine("  "+title, right, width))
+	durText, hasDur := "", false
+	if usage.DurationMS > 0 {
+		durText, hasDur = formatPlanDuration(time.Duration(usage.DurationMS)*time.Millisecond), true
 	}
+	return planCostDur(costText, hasCost, durText, hasDur)
 }
 
 // phaseCluster renders a phase's saved spend and time.
@@ -1157,86 +1516,106 @@ func (m *dashModel) phaseCluster(phase runview.Phase, current bool) string {
 	)
 }
 
-// renderPhaseTasks draws the current phase's tasks with a window around the
-// running task.
-func (m *dashModel) renderPhaseTasks(phase runview.Phase, width int) string {
-	cursor := -1
-	if phase.Number == m.phase {
-		cursor = m.task - 1
+// renderPhaseTasks folds the active phase's completed tasks into one quiet
+// line and shows only the active or next task as a short numbered summary.
+func (m *dashModel) renderPhaseTasks(phase runview.Phase, width int) []string {
+	index := m.planTaskIndex(phase)
+	if index <= 0 {
+		return nil
 	}
-	start, end := windowRange(len(phase.Tasks), cursor, m.planTaskLimit())
-	var b strings.Builder
-	if start > 0 {
-		b.WriteString(subtleStyle.Render(fmt.Sprintf("    … %d earlier tasks", start)))
-		b.WriteByte('\n')
+	lines := make([]string, 0, 2)
+	if fold := m.renderDoneTaskFold(phase, index); fold != "" {
+		lines = append(lines, fold)
 	}
-	for i := start; i < end; i++ {
-		b.WriteString(m.renderTaskLine(phase, i+1, phase.Tasks[i], width))
-		b.WriteByte('\n')
-	}
-	if end < len(phase.Tasks) {
-		b.WriteString(subtleStyle.Render(fmt.Sprintf(
-			"    … %d more tasks", len(phase.Tasks)-end,
-		)))
-		b.WriteByte('\n')
-	}
-	return b.String()
+	lines = append(lines, m.renderPlanTask(phase, index, width))
+	return lines
 }
 
-const (
-	planCostWidth   = 7
-	planDurWidth    = 7
-	planStatusWidth = 15
-)
+// planTaskIndex picks the task the active phase should show: the live cursor,
+// else the first unfinished task, else the last task.
+func (m *dashModel) planTaskIndex(phase runview.Phase) int {
+	if len(phase.Tasks) == 0 {
+		return 0
+	}
+	if phase.Number == m.phase && m.task > 0 && m.task <= len(phase.Tasks) {
+		return m.task
+	}
+	for i, task := range phase.Tasks {
+		if !task.Done {
+			return i + 1
+		}
+	}
+	return len(phase.Tasks)
+}
 
-// planCostDur formats cost and duration into fixed-width right-aligned cells.
-func planCostDur(cost string, hasCost bool, dur string, hasDur bool) string {
-	if !hasCost && !hasDur {
+// renderDoneTaskFold summarizes the completed tasks before the active one.
+func (m *dashModel) renderDoneTaskFold(phase runview.Phase, active int) string {
+	positions := make([]int, 0, len(phase.Tasks))
+	usage := orchestrate.Usage{}
+	for i := 0; i < active-1 && i < len(phase.Tasks); i++ {
+		task := phase.Tasks[i]
+		if !task.Done {
+			continue
+		}
+		positions = append(positions, i+1)
+		usage = usage.Add(task.Usage)
+	}
+	if len(positions) == 0 {
 		return ""
 	}
-	costText := ""
-	if hasCost {
-		costText = cost
+	parts := []string{"✓ " + compactTaskRange(positions) + " done"}
+	if usage.HasCost {
+		parts = append(parts, formatPlanCost(usage.CostUSD))
 	}
-	durText := ""
-	if hasDur {
-		durText = dur
+	if usage.DurationMS > 0 {
+		parts = append(parts, formatPlanDuration(time.Duration(usage.DurationMS)*time.Millisecond))
 	}
-	return fmt.Sprintf("%*s │ %*s", planCostWidth, costText, planDurWidth, durText)
+	return "  " + doneTextStyle.Render(strings.Join(parts, " · "))
 }
 
-// planTrailingCluster joins the cost/duration cell and status cell with a fixed gap.
-func planTrailingCluster(costDur, statusCell string) string {
-	if costDur == "" {
-		return statusCell
+// compactTaskRange words a set of task numbers, collapsing a contiguous run.
+func compactTaskRange(positions []int) string {
+	if len(positions) == 0 {
+		return ""
 	}
-	if statusCell == "" {
-		return costDur
+	contiguous := true
+	for i, position := range positions {
+		if position != positions[0]+i {
+			contiguous = false
+			break
+		}
 	}
-	return costDur + "  " + statusCell
+	if contiguous {
+		if len(positions) == 1 {
+			return strconv.Itoa(positions[0])
+		}
+		return fmt.Sprintf("%d–%d", positions[0], positions[len(positions)-1])
+	}
+	parts := make([]string, 0, len(positions))
+	for _, position := range positions {
+		parts = append(parts, strconv.Itoa(position))
+	}
+	return strings.Join(parts, ",")
 }
 
-// renderTaskLine draws one task, its status, and its totals. Completed and
-// queued tasks collapse to one truncated inline-styled line; only the active
-// task wraps and shows the live pipeline below.
-func (m *dashModel) renderTaskLine(
-	phase runview.Phase,
-	index int,
-	task runview.Task,
-	width int,
-) string {
+// shortTaskText keeps a plan row to its first clause so one task never wraps.
+func shortTaskText(text string) string {
+	text = strings.TrimSpace(text)
+	for _, separator := range []string{". ", "; ", ": "} {
+		if index := strings.Index(text, separator); index >= 12 {
+			return strings.TrimSpace(text[:index])
+		}
+	}
+	return text
+}
+
+// renderPlanTask draws the active or next task as one numbered line.
+func (m *dashModel) renderPlanTask(phase runview.Phase, index, width int) string {
+	task := phase.Tasks[index-1]
 	current := phase.Number == m.phase && index == m.task
-	done := task.Done
-	var statusCell string
-	if done {
-		statusCell = taskStatusCell(okStyle.Render("✓") + doneTextStyle.Render(" complete"))
-	} else {
-		status, taskStyle := m.taskStatus(done, current)
-		statusCell = taskStatusCell(taskStyle.Render(status))
-	}
-
+	status, style := m.taskStatus(task.Done, current)
 	right := ""
-	if done || current {
+	if task.Done || current {
 		duration, cost, hasTime, hasCost := m.taskTotals(task, current)
 		costText, showCost := "", false
 		switch {
@@ -1253,37 +1632,18 @@ func (m *dashModel) renderTaskLine(
 			durText, showDur = "0s", true
 		}
 		if costDur := planCostDur(costText, showCost, durText, showDur); costDur != "" {
-			if done {
+			if task.Done {
 				right = doneTextStyle.Render(costDur)
 			} else {
 				right = subtleStyle.Render(costDur)
 			}
 		}
 	}
-	rightCluster := planTrailingCluster(right, statusCell)
-
-	prefix := fmt.Sprintf("    %d. ", index)
+	rightCluster := planTrailingCluster(right, taskStatusCell(style.Render(status)))
+	prefix := fmt.Sprintf("  %d. ", index)
 	room := width - lipgloss.Width(prefix) - lipgloss.Width(rightCluster) - 2
-	if !current || done {
-		textStyle := subtleStyle
-		if done {
-			textStyle = doneTextStyle
-		}
-		text := fitInlineStyled(task.Text, max(room, 12), textStyle)
-		return planLine(textStyle.Render(prefix)+text, rightCluster, width)
-	}
-	wrapped := wrapInlineStyled(task.Text, max(room, 12), activeTextStyle)
-	if len(wrapped) == 0 {
-		wrapped = []string{""}
-	}
-	indent := strings.Repeat(" ", lipgloss.Width(prefix))
-	lines := make([]string, 0, len(wrapped)+1)
-	lines = append(lines, planLine(activeTextStyle.Render(prefix)+wrapped[0], rightCluster, width))
-	for _, line := range wrapped[1:] {
-		lines = append(lines, fit(indent+line, width))
-	}
-	lines = append(lines, m.pipelineLine(indent, width))
-	return strings.Join(lines, "\n")
+	text := fitInlineStyled(shortTaskText(task.Text), max(room, 12), style)
+	return planLine(style.Render(prefix)+text, rightCluster, width)
 }
 
 // taskStatusCell right-aligns a styled state inside the fixed status column.
