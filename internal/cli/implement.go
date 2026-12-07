@@ -572,6 +572,7 @@ func (c *command) chooseResume(
 			Round:      pos.Round,
 			Stage:      pos.Stage,
 			StopReason: run.StopReason,
+			DocsPass:   cfg.Implement.Final.DocsPass,
 		},
 		Stdin:  c.app.Stdin,
 		Stdout: c.app.Stdout,

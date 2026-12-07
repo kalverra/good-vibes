@@ -346,7 +346,10 @@ and carries the phase count, task progress, change ratings, and round limit; res
 line names the pair, where it came from, and why it ranked; its worker and reviewers live on the control rows. The
 Launchpad shows the run-wide preset, worker, reviewer, and cadence rows once, plus a team count when a parallel group is
 ahead, and a resume adds the current task it stopped at. It widens to 140 columns so the change slug and full model
-names fit; below 80 columns it drops ratings and the pair reason before shortening names. `w` and `r` open the Model
+names fit; below 80 columns it drops ratings and the pair reason before shortening names. An inline phase schedule lists
+every phase with its worker model and review timing (`final gate`, `per phase`, or `per task`), and a `Final gate` row
+names the gate's worker, reviewers, and docs pass. A plan taller than the terminal folds behind a
+`+N more (press p for all)` line, and a resume marks completed, active, and queued phases. `w` and `r` open the Model
 Picker, `c` cycles the shared cadence, and `p` opens the Phase Customizer. In that table, `#`, `PHASE`, `RISK`, `BUILD`,
 and `REVIEW` line up every phase; a `default` cell matches the run and a `*` marks an override. Select a row with `↑/↓`,
 edit it with `w`/`r`, cycle its cadence with `c`, reset it with `x`, start with `s`, and return with `esc`. A

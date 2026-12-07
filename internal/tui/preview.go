@@ -54,4 +54,6 @@ type ResumeInfo struct {
 	Round      int
 	Stage      string
 	StopReason string
+	// DocsPass reports whether the resume's final gate runs the docs review.
+	DocsPass bool
 }

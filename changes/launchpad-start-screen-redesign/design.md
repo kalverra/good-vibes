@@ -154,7 +154,7 @@ aligned inline phase-and-final-gate schedule across fresh and resumed runs)
 
 Risk: medium (touches CLI resume preview wiring and start-screen height budgets, verified by CLI and TUI frame tests)
 
-- [ ] Add `renderLaunchpadPlan` in `internal/tui/form.go` showing every phase's worker model, review timing (`final
+- [x] Add `renderLaunchpadPlan` in `internal/tui/form.go` showing every phase's worker model, review timing (`final
       gate`, `per phase`, `per task`), reviewer model, and an explicit Final Gate row, with height-budget folding for
       long plans and frame tests.
 - [ ] Pass `runview.View` through `tui.ResumeInfo` in `internal/cli/implement.go`, render completed phases with status,

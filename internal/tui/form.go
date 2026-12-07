@@ -1102,8 +1102,14 @@ func (f *roleForm) viewLaunchpad(width int) string {
 	b.WriteString("\n\n")
 	b.WriteString(f.renderLaunchpadControls(content))
 	b.WriteByte('\n')
+	if plan := f.renderLaunchpadPlan(content); plan != "" {
+		b.WriteByte('\n')
+		b.WriteString(plan)
+		b.WriteByte('\n')
+	}
 	if f.opts.resume != nil {
 		if next := f.renderNextUp(content); next != "" {
+			b.WriteByte('\n')
 			b.WriteString(next)
 			b.WriteByte('\n')
 		}
@@ -2139,6 +2145,399 @@ func (f *roleForm) renderLaunchpadControls(width int) string {
 		))
 	}
 	return strings.Join(lines, "\n")
+}
+
+// launchpadPlanRow is one phase or final-gate row on the start screen.
+type launchpadPlanRow struct {
+	marker string
+	number string
+	title  string
+	meta   string
+	worker string
+	review string
+}
+
+// launchpadPlanWidths are the aligned schedule columns.
+type launchpadPlanWidths struct {
+	number   int
+	title    int
+	meta     int
+	worker   int
+	review   int
+	showMeta bool
+}
+
+// renderLaunchpadPlan draws the inline phase and final-gate schedule. Every row
+// names the worker and when its review runs, so a person sees the whole run
+// without opening the Phase Customizer. A long plan folds behind a quiet count.
+func (f *roleForm) renderLaunchpadPlan(width int) string {
+	rows := f.launchpadPlanRows()
+	if len(rows) == 0 {
+		return ""
+	}
+	widths := launchpadPlanWidthsFor(width, rows)
+	lines := make([]string, len(rows))
+	for i, row := range rows {
+		lines[i] = renderLaunchpadPlanRow(row, widths, width)
+	}
+	if budget := f.launchpadPlanBudget(); budget > 0 && len(lines) > budget {
+		lines = foldLaunchpadPlan(lines, budget, f.final != nil)
+	}
+	return strings.Join(lines, "\n")
+}
+
+// launchpadPlanRows builds one row per phase and the final gate. The rows read
+// the same resolved lineups the controls do, so a pair fills empty phases and a
+// mixed cadence shows each phase's own review timing.
+func (f *roleForm) launchpadPlanRows() []launchpadPlanRow {
+	if !f.planning || f.opts.brief == nil || len(f.phases) == 0 {
+		return nil
+	}
+	rows := make([]launchpadPlanRow, 0, len(f.phases)+1)
+	for _, phase := range f.phases {
+		lineup := f.launchpadPhaseLineup(phase)
+		rows = append(rows, launchpadPlanRow{
+			marker: f.launchpadPlanMarker(phase),
+			number: fmt.Sprintf("P%d", phase.Number),
+			title:  valueStyle.Render(launchpadPhaseTitle(phase)),
+			meta:   f.launchpadPhaseMeta(phase),
+			worker: f.launchpadModelName(lineup.Worker),
+			review: f.launchpadReviewTiming(lineup, f.effectiveCadence(lineup.Cadence)),
+		})
+	}
+	if f.final != nil {
+		rows = append(rows, f.launchpadFinalRow())
+	}
+	return rows
+}
+
+// launchpadPhaseLineup is a phase's saved lineup with the run's pair and style
+// filling any gap, the same resolution the Launchpad controls use.
+func (f *roleForm) launchpadPhaseLineup(phase change.Phase) orchestrate.PhaseLineup {
+	lineup, ok := orchestrate.FindLineup(f.roster, phase.Number)
+	if !ok {
+		lineup = f.roles.ForPhase(phase.Number, phase.Name)
+	}
+	return f.resolveLineup(lineup)
+}
+
+// launchpadPlanMarker marks a phase's resume state. A fresh run has no marker,
+// so the schedule reads as a plan rather than a progress table.
+func (f *roleForm) launchpadPlanMarker(phase change.Phase) string {
+	resume := f.opts.resume
+	if resume == nil {
+		return "  "
+	}
+	if resume.Stage != "" || phase.Number < resume.Phase {
+		return okStyle.Render("✓ ")
+	}
+	if phase.Number == resume.Phase {
+		return selectedStyle.Render("▸ ")
+	}
+	return subtleStyle.Render("○ ")
+}
+
+// launchpadFinalMarker marks the final gate on a resume. It is active while a
+// run is stopped in the gate and done once the run moves past it.
+func (f *roleForm) launchpadFinalMarker() string {
+	resume := f.opts.resume
+	switch {
+	case resume == nil:
+		return "  "
+	case resume.Stage == StageFinalGate:
+		return selectedStyle.Render("▸ ")
+	case resume.Stage != "":
+		return okStyle.Render("✓ ")
+	default:
+		return subtleStyle.Render("○ ")
+	}
+}
+
+// launchpadFinalRow is the schedule's final-gate row. It names the worker that
+// fixes findings, the reviewers, and whether the docs pass runs, so phase
+// review and gate review read differently at a glance.
+func (f *roleForm) launchpadFinalRow() launchpadPlanRow {
+	if f.final == nil {
+		return launchpadPlanRow{}
+	}
+	worker := f.launchpadModelName(f.final.Worker)
+	if worker == "" {
+		worker = subtleStyle.Render("inherits last phase")
+	}
+	return launchpadPlanRow{
+		marker: f.launchpadFinalMarker(),
+		number: "FG",
+		title:  valueStyle.Render("Final gate"),
+		meta:   subtleStyle.Render("whole change"),
+		worker: worker,
+		review: f.launchpadFinalReview(),
+	}
+}
+
+// launchpadModelName is a role's friendly model name. The schedule has one
+// model column, so a harness default and an unresolved tier stay explicit
+// instead of rendering an empty cell.
+func (f *roleForm) launchpadModelName(role orchestrate.Role) string {
+	if role.IsZero() {
+		return ""
+	}
+	model := role.Model
+	if model == "" {
+		if role.Tier == "" {
+			return styledHarness(role.Harness) + subtleStyle.Render(" · default")
+		}
+		model = f.opts.catalog.ModelFor(role)
+		if model == "" {
+			return styledHarness(role.Harness) + subtleStyle.Render(" · model unavailable")
+		}
+	}
+	name := f.opts.catalog.NameFor(role.Harness, model)
+	if strings.TrimSpace(name) == "" {
+		name = parseModelID(model).Name
+	}
+	return styledModelName(model, name)
+}
+
+// launchpadReviewerNames names a reviewer list by model.
+func (f *roleForm) launchpadReviewerNames(roles []orchestrate.Role) string {
+	parts := make([]string, 0, len(roles))
+	for _, role := range roles {
+		if name := f.launchpadModelName(role); name != "" {
+			parts = append(parts, name)
+		}
+	}
+	if len(parts) == 0 {
+		return warnStyle.Render("no review")
+	}
+	return strings.Join(parts, subtleStyle.Render(" + "))
+}
+
+// launchpadPhaseMeta is the phase's ratings and task progress. A narrow screen
+// drops this column before it shortens a model name.
+func (f *roleForm) launchpadPhaseMeta(phase change.Phase) string {
+	var parts []string
+	if badges := ratingBadges(phase.Ratings()); badges != "" {
+		parts = append(parts, badges)
+	}
+	done, total := phaseCounts(phase)
+	if total > 0 {
+		parts = append(parts, subtleStyle.Render(fmt.Sprintf("%d/%d", done, total)))
+	}
+	return strings.Join(parts, subtleStyle.Render(" · "))
+}
+
+// launchpadReviewTiming says where a phase's review happens and with which
+// models. A change-cadence phase defers to the gate; a phase with no reviewers
+// warns instead of implying a review that will not run.
+func (f *roleForm) launchpadReviewTiming(lineup orchestrate.PhaseLineup, cadence string) string {
+	switch cadence {
+	case config.CadencePhase, config.CadenceTask:
+		if len(lineup.Reviewers) == 0 {
+			return warnStyle.Render("no review")
+		}
+		label := "per phase"
+		if cadence == config.CadenceTask {
+			label = "per task"
+		}
+		return subtleStyle.Render(label+" · ") + f.launchpadReviewerNames(lineup.Reviewers)
+	default:
+		if f.final != nil && len(f.final.Reviewers) > 0 {
+			return subtleStyle.Render("final gate")
+		}
+		if f.final != nil && f.finalDocsPass() {
+			return subtleStyle.Render("final gate · docs")
+		}
+		return warnStyle.Render("no review")
+	}
+}
+
+// launchpadFinalReview names the gate's reviewers and the docs pass.
+func (f *roleForm) launchpadFinalReview() string {
+	if f.final == nil {
+		return ""
+	}
+	parts := make([]string, 0, 2)
+	if len(f.final.Reviewers) > 0 {
+		parts = append(parts, f.launchpadReviewerNames(f.final.Reviewers))
+	}
+	if f.finalDocsPass() {
+		parts = append(parts, subtleStyle.Render("docs"))
+	}
+	if len(parts) == 0 {
+		return warnStyle.Render("no review")
+	}
+	return strings.Join(parts, subtleStyle.Render(" + "))
+}
+
+// finalDocsPass reports whether the selected run style runs the final docs
+// review. A resume carries the saved run's config through ResumeInfo, and a
+// fresh run reads the chosen start choice.
+func (f *roleForm) finalDocsPass() bool {
+	if f.opts.resume != nil {
+		return f.opts.resume.DocsPass
+	}
+	choice, ok := f.selectedStyle()
+	if !ok || choice.FinalConfig == nil {
+		return false
+	}
+	return choice.FinalConfig.DocsPass
+}
+
+// launchpadPlanWidthsFor splits the schedule across aligned columns. It starts
+// from each column's natural width and gives up a title before a model name and
+// drops ratings before either. A very narrow screen still shortens the review
+// cell so no row overflows.
+func launchpadPlanWidthsFor(width int, rows []launchpadPlanRow) launchpadPlanWidths {
+	const (
+		markerWidth = 2
+		numberWidth = 3
+		columnGap   = 2
+		minTitle    = 10
+		minWorker   = 12
+		minReview   = 12
+	)
+	showMeta := width >= narrowLaunchpadWidth
+	metaIdeal := 0
+	if showMeta {
+		for _, row := range rows {
+			metaIdeal = max(metaIdeal, lipgloss.Width(row.meta))
+		}
+		metaIdeal = min(metaIdeal, 24)
+		showMeta = metaIdeal > 0
+	}
+	titleIdeal, workerIdeal, reviewIdeal := 0, 0, 0
+	for _, row := range rows {
+		titleIdeal = max(titleIdeal, lipgloss.Width(row.title))
+		workerIdeal = max(workerIdeal, lipgloss.Width(row.worker))
+		reviewIdeal = max(reviewIdeal, lipgloss.Width(row.review))
+	}
+	titleIdeal = min(titleIdeal, 34)
+
+	for {
+		columns := 4
+		meta := 0
+		if showMeta {
+			columns = 5
+			meta = metaIdeal
+		}
+		remaining := width - markerWidth - numberWidth - columnGap*(columns-1) - meta
+		title := min(titleIdeal, max(remaining, minTitle))
+		worker, review := workerIdeal, reviewIdeal
+		excess := title + worker + review - remaining
+		if excess > 0 {
+			cut := min(excess, max(title-minTitle, 0))
+			title -= cut
+			excess -= cut
+		}
+		if excess > 0 && showMeta {
+			showMeta = false
+			continue
+		}
+		if excess > 0 {
+			cut := min(excess, max(worker-minWorker, 0))
+			worker -= cut
+			excess -= cut
+		}
+		if excess > 0 {
+			cut := min(excess, max(review-minReview, 0))
+			review -= cut
+		}
+		return launchpadPlanWidths{
+			number:   numberWidth,
+			title:    title,
+			meta:     meta,
+			worker:   worker,
+			review:   review,
+			showMeta: showMeta,
+		}
+	}
+}
+
+// renderLaunchpadPlanRow draws one aligned schedule row.
+func renderLaunchpadPlanRow(row launchpadPlanRow, widths launchpadPlanWidths, width int) string {
+	cells := []string{
+		row.marker + padCell(row.number, widths.number),
+		padCell(fit(row.title, widths.title), widths.title),
+	}
+	if widths.showMeta {
+		cells = append(cells, padCell(fit(row.meta, widths.meta), widths.meta))
+	}
+	cells = append(cells,
+		padCell(fit(row.worker, widths.worker), widths.worker),
+		fit(row.review, widths.review),
+	)
+	return fit(strings.TrimRight(strings.Join(cells, "  "), " "), width)
+}
+
+// launchpadPlanBudget is how many schedule rows fit before the footer. A zero
+// height means the screen has not seen a window size, so it shows every row.
+func (f *roleForm) launchpadPlanBudget() int {
+	if f.height <= 0 {
+		return 0
+	}
+	reserve := 13
+	if f.pairRecord() != nil {
+		reserve++
+	}
+	if style, ok := f.selectedStyle(); ok && style.ChecksFrom != "" {
+		reserve++
+	}
+	if f.opts.resume != nil {
+		reserve += 3
+	}
+	if f.runWorkerMixed || f.runReviewersMixed {
+		reserve++
+	}
+	if f.errMsg != "" {
+		reserve++
+	}
+	if f.discoveryNote != "" {
+		reserve++
+	}
+	return max(f.height-reserve, 4)
+}
+
+// foldLaunchpadPlan caps a long schedule and keeps the final gate row visible.
+// The count points at `p`, which opens the full table.
+func foldLaunchpadPlan(lines []string, budget int, hasFinal bool) []string {
+	if budget <= 0 || len(lines) <= budget {
+		return lines
+	}
+	if hasFinal && len(lines) > 1 {
+		head := lines[:len(lines)-1]
+		visible := min(len(head), max(budget-2, 1))
+		out := append([]string(nil), head[:visible]...)
+		out = append(out, launchpadPlanMore(len(lines)-visible-1))
+		return append(out, lines[len(lines)-1])
+	}
+	visible := max(budget-1, 1)
+	out := append([]string(nil), lines[:visible]...)
+	return append(out, launchpadPlanMore(len(lines)-visible))
+}
+
+// launchpadPlanMore is the folded-plan summary line.
+func launchpadPlanMore(hidden int) string {
+	return subtleStyle.Render(fmt.Sprintf("  +%d more (press p for all)", hidden))
+}
+
+// launchpadPhaseTitle drops a leading "Phase N:" from a heading so the
+// schedule's title column starts with the work, not a repeated number.
+func launchpadPhaseTitle(phase change.Phase) string {
+	name := strings.TrimSpace(phase.Name)
+	lower := strings.ToLower(name)
+	for _, prefix := range []string{
+		fmt.Sprintf("phase %d:", phase.Number),
+		fmt.Sprintf("phase %d ", phase.Number),
+	} {
+		if strings.HasPrefix(lower, prefix) {
+			name = strings.TrimSpace(name[len(prefix):])
+			break
+		}
+	}
+	if name == "" {
+		return fmt.Sprintf("Phase %d", phase.Number)
+	}
+	return name
 }
 
 // renderPresetRow draws the run preset switcher and its source note.

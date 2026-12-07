@@ -623,6 +623,213 @@ func TestRoleFormLaunchpadNarrowDropsSecondaryMetadata(t *testing.T) {
 	}
 }
 
+// planSchedulePhases is a three-phase TODO with one review cadence per timing.
+func planSchedulePhases() []change.Phase {
+	return []change.Phase{
+		{
+			Name: "Phase 1: Expose parsed review findings", Number: 1,
+			Complexity: change.LevelLow, Risk: change.LevelLow,
+			Tasks: []change.Task{
+				{Text: "Parse findings", Line: 10},
+				{Text: "Show findings", Line: 11},
+			},
+		},
+		{
+			Name: "Phase 2: Stage bar and active components", Number: 2,
+			Complexity: change.LevelMedium, Risk: change.LevelMedium,
+			Tasks: []change.Task{{Text: "Stage the bar", Line: 20}},
+		},
+		{
+			Name: "Phase 3: Cost and stats, responsive", Number: 3,
+			Complexity: change.LevelMedium, Risk: change.LevelLow,
+			Tasks: []change.Task{{Text: "Show costs", Line: 30}},
+		},
+	}
+}
+
+// planScheduleBrief is the start-screen brief for the schedule tests.
+func planScheduleBrief(phases []change.Phase) *implement.Brief {
+	total := 0
+	for _, phase := range phases {
+		total += len(phase.Tasks)
+	}
+	return &implement.Brief{
+		Phase:  phases[0],
+		Next:   phases[0].Tasks[0],
+		Phases: phases,
+		Total:  total,
+	}
+}
+
+// planScheduleForm builds a start screen whose final gate runs the docs pass.
+func planScheduleForm(
+	t *testing.T,
+	phases []change.Phase,
+	roster []orchestrate.PhaseLineup,
+) *roleForm {
+	t.Helper()
+	roles := testRoles()
+	plan := testFinalStartPlan(t, roles, roster)
+	idx := plan.Initial
+	plan.Choices[idx].FinalConfig = &config.FinalConfig{DocsPass: true}
+	return newRoleForm(formOptions{
+		catalog: testCatalog(),
+		change:  "launchpad-start-screen-redesign",
+		mode:    "careful",
+		start:   plan,
+		brief:   planScheduleBrief(phases),
+	})
+}
+
+func TestRoleFormLaunchpadPlanShowsSchedule(t *testing.T) {
+	t.Parallel()
+	worker := orchestrate.Role{
+		Harness: "opencode",
+		Model:   "accounts/fireworks/models/deepseek-v4p1-flash-1017",
+	}
+	reviewer := orchestrate.Role{
+		Harness: "claude",
+		Model:   "accounts/opencode/models/claude-sonnet-5-5",
+	}
+	phases := planSchedulePhases()
+	roster := []orchestrate.PhaseLineup{
+		{
+			Phase: 1, PhaseName: phases[0].Name, Worker: worker,
+			Reviewers: []orchestrate.Role{reviewer}, Cadence: config.CadenceChange,
+		},
+		{
+			Phase: 2, PhaseName: phases[1].Name, Worker: worker,
+			Reviewers: []orchestrate.Role{reviewer}, Cadence: config.CadencePhase,
+		},
+		{
+			Phase: 3, PhaseName: phases[2].Name, Worker: worker,
+			Reviewers: []orchestrate.Role{reviewer}, Cadence: config.CadenceTask,
+		},
+	}
+	form := planScheduleForm(t, phases, roster)
+	require.True(t, form.planning)
+
+	view := plain(form.View(130))
+	for _, want := range []string{
+		"P1", "Expose parsed review findings",
+		"P2", "Stage bar and active components",
+		"P3", "Cost and stats, responsive",
+		"FG", "Final gate", "whole change",
+		"final gate", "per phase", "per task",
+		"deepseek-v4p1-flash-1017", "claude-sonnet-5-5", "docs",
+	} {
+		assert.Contains(t, view, want)
+	}
+	assert.NotContains(t, view, "Phase 1:", "the schedule title drops the repeated phase number")
+	assert.NotContains(t, view, "Next up", "a fresh start screen has no raw task excerpt")
+
+	for _, width := range []int{130, 100, 72} {
+		for line := range strings.SplitSeq(plain(form.View(width)), "\n") {
+			assert.LessOrEqual(t, ansi.StringWidth(line), width,
+				"no line may overflow %d columns: %q", width, line)
+		}
+	}
+}
+
+func TestRoleFormLaunchpadPlanFoldsLongPlans(t *testing.T) {
+	t.Parallel()
+	worker := orchestrate.Role{
+		Harness: "opencode",
+		Model:   "accounts/fireworks/models/deepseek-v4p1-flash-1017",
+	}
+	reviewer := orchestrate.Role{
+		Harness: "claude",
+		Model:   "accounts/opencode/models/claude-sonnet-5-5",
+	}
+	const count = 10
+	phases := make([]change.Phase, count)
+	roster := make([]orchestrate.PhaseLineup, count)
+	for i := range phases {
+		number := i + 1
+		phases[i] = change.Phase{
+			Name:   fmt.Sprintf("Phase %d: Task %d", number, number),
+			Number: number,
+			Tasks:  []change.Task{{Text: fmt.Sprintf("Do task %d", number), Line: number}},
+		}
+		cadence := config.CadencePhase
+		if number == count {
+			cadence = config.CadenceChange
+		}
+		roster[i] = orchestrate.PhaseLineup{
+			Phase: number, PhaseName: phases[i].Name, Worker: worker,
+			Reviewers: []orchestrate.Role{reviewer}, Cadence: cadence,
+		}
+	}
+	form := planScheduleForm(t, phases, roster)
+	form.Update(tea.WindowSizeMsg{Width: 130, Height: 20})
+
+	view := plain(form.View(130))
+	assert.Contains(t, view, "+5 more (press p for all)", "a long plan folds behind a count")
+	assert.Contains(t, view, "Final gate", "the final gate stays visible")
+	assert.Contains(t, view, "FG")
+	assert.NotContains(t, view, "P6", "rows past the height budget fold away")
+	for line := range strings.SplitSeq(view, "\n") {
+		assert.LessOrEqual(t, ansi.StringWidth(line), 130, "no line may overflow: %q", line)
+	}
+}
+
+func TestRoleFormLaunchpadPlanMarksResumePosition(t *testing.T) {
+	t.Parallel()
+	worker := orchestrate.Role{
+		Harness: "opencode",
+		Model:   "accounts/fireworks/models/deepseek-v4p1-flash-1017",
+	}
+	reviewer := orchestrate.Role{
+		Harness: "claude",
+		Model:   "accounts/opencode/models/claude-sonnet-5-5",
+	}
+	phases := planSchedulePhases()
+	roster := []orchestrate.PhaseLineup{
+		{
+			Phase: 1, PhaseName: phases[0].Name, Worker: worker,
+			Reviewers: []orchestrate.Role{reviewer}, Cadence: config.CadenceChange,
+		},
+		{
+			Phase: 2, PhaseName: phases[1].Name, Worker: worker,
+			Reviewers: []orchestrate.Role{reviewer}, Cadence: config.CadencePhase,
+		},
+		{
+			Phase: 3, PhaseName: phases[2].Name, Worker: worker,
+			Reviewers: []orchestrate.Role{reviewer}, Cadence: config.CadenceTask,
+		},
+	}
+	roles := orchestrate.Roles{
+		Worker: worker, Reviewers: []orchestrate.Role{reviewer}, MaxRounds: 3,
+	}
+	plan := &orchestrate.ResumePlan{
+		RunID:  "20261207-160721-launchpad-start-screen-redesign",
+		Roles:  roles,
+		Roster: roster,
+		Final: &orchestrate.FinalLineup{
+			Worker: worker, Reviewers: []orchestrate.Role{reviewer}, MaxRounds: 3,
+		},
+	}
+	form := newRoleForm(formOptions{
+		catalog: testCatalog(),
+		change:  "launchpad-start-screen-redesign",
+		mode:    "careful",
+		start: &orchestrate.StartPlan{Choices: []orchestrate.StartChoice{{
+			Style: StyleOrchestrated, Label: "resume", Roles: roles,
+		}}},
+		brief:  planScheduleBrief(phases),
+		plan:   plan,
+		resume: &ResumeInfo{ID: plan.RunID, Phase: 2, Task: 1, Round: 1, DocsPass: true},
+	})
+	require.True(t, form.planning)
+
+	view := plain(form.View(130))
+	assert.Contains(t, view, "✓", "completed phases carry a check")
+	assert.Contains(t, view, "▸", "the phase a resume continues is marked")
+	assert.Contains(t, view, "○", "queued phases stay quiet")
+	assert.Contains(t, view, "FG")
+	assert.Contains(t, view, "docs", "a resumed gate still names the docs pass")
+}
+
 func TestRoleFormBoundaryUsesWideLaunchpadWidth(t *testing.T) {
 	t.Parallel()
 	worker := orchestrate.Role{
