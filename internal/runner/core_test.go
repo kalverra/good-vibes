@@ -788,16 +788,21 @@ func TestCoreLaneAgentsShowInGrid(t *testing.T) {
 	}
 
 	shows := fakeApp.showRequests()
-	require.Len(t, shows, 3)
+	require.Len(t, shows, len(cases)*2)
 	for i, tc := range cases {
-		assert.Equal(t, "t-"+tc.name, shows[i].Terminal)
-		assert.Equal(t, tc.pane, shows[i].Pane)
+		open := shows[i*2]
+		assert.Equal(t, "t-"+tc.name, open.Terminal)
+		assert.Equal(t, tc.pane, open.Pane)
+		detach := shows[i*2+1]
+		assert.Empty(t, detach.Terminal, "a clean turn closes its pane")
+		assert.Equal(t, tc.pane, detach.Pane)
 	}
 }
 
-// TestCoreReplacementShowsInSameSlot checks the agent that replaces a stopped
-// one starts without herdr.* labels and shows in the same pane.
-func TestCoreReplacementShowsInSameSlot(t *testing.T) {
+// TestCoreReplacementShowsAfterCleanTurn checks the agent that replaces a
+// stopped one starts without herdr.* labels, in a fresh pane because the clean
+// previous turn closed its own.
+func TestCoreReplacementShowsAfterCleanTurn(t *testing.T) {
 	t.Parallel()
 	fake := newFakeHC()
 	fake.killDelay = 2
@@ -835,9 +840,11 @@ func TestCoreReplacementShowsInSameSlot(t *testing.T) {
 		assert.Empty(t, labelValue(call, "herdr.tab"), "start %d", i)
 	}
 	shows := fakeApp.showRequests()
-	require.Len(t, shows, 2)
+	require.Len(t, shows, 4)
 	assert.Equal(t, "p1", shows[0].Pane)
-	assert.Equal(t, "p1", shows[1].Pane)
+	assert.Empty(t, shows[1].Terminal, "the clean first turn closed its pane")
+	assert.Equal(t, "p2", shows[2].Pane, "the replacement opens a fresh pane")
+	assert.Empty(t, shows[3].Terminal)
 	assert.Equal(t, [][]string{{
 		"kill", agentName("rate-limit-api", "worker", 2), "--json",
 	}}, fake.callsMatching("kill"))

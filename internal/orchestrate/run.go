@@ -220,6 +220,7 @@ func Start(ctx context.Context, opts Options) (*Run, error) {
 		}
 		err := r.loop(runCtx)
 		if err == nil {
+			r.closeWall(runCtx)
 			return r.run, nil
 		}
 		if errors.Is(err, ErrStopped) {

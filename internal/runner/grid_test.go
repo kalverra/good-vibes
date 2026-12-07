@@ -521,14 +521,18 @@ func TestCoreWarmSpareUnplacedUntilAdopted(t *testing.T) {
 	adapter, err := runner.Wrap(inner, "worker")
 	require.NoError(t, err)
 
-	// Start a live agent first so worker has an open pane.
+	// Start a live agent first: its clean turn opens and closes one pane.
 	first, err := adapter.Run(context.Background(), harness.Request{
 		Dir: runner.worktree, Prompt: "one", Model: "top",
 	})
 	require.NoError(t, err)
 	require.NotEmpty(t, first.Session)
-	require.Len(t, fakeApp.showRequests(), 1)
+	shows := fakeApp.showRequests()
+	require.Len(t, shows, 2)
+	assert.Equal(t, "p1", shows[0].Pane)
+	assert.Empty(t, shows[1].Terminal, "a clean turn closes its pane")
 	require.Equal(t, 1, fakeApp.statusCalls())
+	require.Len(t, fakeApp.splitRequests(), 1)
 
 	// Warm a spare; it must not call terminal.show while waiting.
 	runner.Warm(context.Background(), "worker", inner, harness.Request{
@@ -538,23 +542,24 @@ func TestCoreWarmSpareUnplacedUntilAdopted(t *testing.T) {
 	require.NotNil(t, spare)
 	<-spare.ready
 	require.NoError(t, spare.err)
-	assert.Len(t, fakeApp.showRequests(), 1, "warm spare must stay unplaced until adopted")
+	assert.Len(t, fakeApp.showRequests(), 2, "warm spare must stay unplaced until adopted")
 	assert.Equal(t, 1, fakeApp.statusCalls(), "a warm spare takes no focus snapshot")
 
-	// Adopt the spare in the next turn; it must swap into worker's pane and
-	// put the person's view back.
+	// Adopt the spare in the next turn; it opens a fresh pane and shows the
+	// spare there, then closes the pane when the turn settles.
 	_, err = adapter.Run(context.Background(), harness.Request{
 		Dir: runner.worktree, Prompt: "two", Model: "top",
 	})
 	require.NoError(t, err)
 
-	shows := fakeApp.showRequests()
-	require.Len(t, shows, 2)
-	assert.Equal(t, "p1", shows[1].Pane)
-	assert.Equal(t, spare.info.Pane, shows[1].Terminal)
+	shows = fakeApp.showRequests()
+	require.Len(t, shows, 4)
+	assert.Equal(t, "p2", shows[2].Pane)
+	assert.Equal(t, spare.info.Pane, shows[2].Terminal)
+	assert.Empty(t, shows[3].Terminal)
 	assert.Equal(t, 2, fakeApp.statusCalls())
 	assert.Len(t, fakeApp.focusRequests(), 2*3)
-	assert.Len(t, fakeApp.splitRequests(), 1, "adopting a spare reuses the open pane")
+	assert.Len(t, fakeApp.splitRequests(), 2, "the closed pane needs a fresh split for the adopted spare")
 }
 
 func TestCoreKeptAgentOnResumeOpensPane(t *testing.T) {
@@ -576,7 +581,8 @@ func TestCoreKeptAgentOnResumeOpensPane(t *testing.T) {
 	adapter, err := runner.Wrap(fakeAdapter{name: "claude"}, "worker")
 	require.NoError(t, err)
 
-	// First turn after resume keeps the live agent and opens its pane.
+	// First turn after resume keeps the live agent, opens its pane, and closes
+	// the pane again once the turn settles.
 	res, err := adapter.Run(context.Background(), harness.Request{
 		Dir:           runner.worktree,
 		Prompt:        "continue",
@@ -585,21 +591,111 @@ func TestCoreKeptAgentOnResumeOpensPane(t *testing.T) {
 	})
 	require.NoError(t, err)
 	shows := fakeApp.showRequests()
-	require.Len(t, shows, 1)
+	require.Len(t, shows, 2)
 	assert.Equal(t, "p1", shows[0].Pane)
 	assert.Equal(t, "t-"+name, shows[0].Terminal)
+	assert.Empty(t, shows[1].Terminal, "a clean resume closes its pane")
 
-	// Second turn keeping the same agent hits the memo and skips terminal.show,
-	// so it takes no focus snapshot and restores nothing.
+	// Second turn keeping the same agent opens a fresh pane, because the clean
+	// first turn closed the earlier one.
 	_, err = adapter.Run(context.Background(), harness.Request{
 		Dir:     runner.worktree,
 		Prompt:  "next",
 		Session: res.Session,
 	})
 	require.NoError(t, err)
-	assert.Len(t, fakeApp.showRequests(), 1)
-	assert.Equal(t, 1, fakeApp.statusCalls())
-	assert.Len(t, fakeApp.focusRequests(), 2)
+	shows = fakeApp.showRequests()
+	require.Len(t, shows, 4)
+	assert.Equal(t, "p2", shows[2].Pane)
+	assert.Equal(t, "t-"+name, shows[2].Terminal)
+	assert.Empty(t, shows[3].Terminal)
+	assert.Equal(t, 2, fakeApp.statusCalls())
+	assert.Len(t, fakeApp.focusRequests(), 2*2)
+}
+
+// TestCoreCleanTurnClosesPane pins the turn lifecycle: a clean turn closes its
+// pane while the agent keeps running as a hidden sub-agent.
+func TestCoreCleanTurnClosesPane(t *testing.T) {
+	t.Parallel()
+	fake := newFakeHC()
+	fakeApp := &wallFakeApp{}
+	fakeHC := &wallFakeHC{}
+	grid := NewGrid(testWall(), WallOptions{
+		RunID:       "run-1",
+		CoreCommand: fakeHC.command,
+		AppCommand:  fakeApp.command,
+	}, nil)
+	runner := newCoreRunnerInGrid(t, fake, grid)
+	adapter, err := runner.Wrap(fakeAdapter{name: "claude"}, "worker")
+	require.NoError(t, err)
+
+	result, err := adapter.Run(context.Background(), harness.Request{
+		Dir: runner.worktree, Prompt: "go",
+	})
+	require.NoError(t, err)
+	assert.False(t, result.Blocked)
+	assert.Empty(t, grid.Wall().Slots, "a clean turn closes its pane")
+
+	shows := fakeApp.showRequests()
+	require.Len(t, shows, 2)
+	assert.Equal(t, "t-"+result.Agent, shows[0].Terminal)
+	assert.Equal(t, "p1", shows[0].Pane)
+	assert.Equal(t, "p1", shows[1].Pane)
+	assert.Empty(t, shows[1].Terminal, "hide detaches the agent from the pane")
+	assert.Equal(t, []string{"t11"}, killedPlaceholders(fakeHC), "only the placeholder terminal is closed")
+
+	fake.mu.Lock()
+	_, alive := fake.terminals[result.Agent]
+	fake.mu.Unlock()
+	assert.True(t, alive, "the agent keeps running as a hidden sub-agent")
+}
+
+// TestCoreBlockedTurnKeepsPaneUntilAnswered pins that a blocked turn leaves its
+// pane open for a person, and the answer turn closes it once it settles.
+func TestCoreBlockedTurnKeepsPaneUntilAnswered(t *testing.T) {
+	t.Parallel()
+	fake := newFakeHC()
+	fake.startStatus = statusBlocked
+	fakeApp := &wallFakeApp{}
+	fakeHC := &wallFakeHC{}
+	grid := NewGrid(testWall(), WallOptions{
+		RunID:       "run-1",
+		CoreCommand: fakeHC.command,
+		AppCommand:  fakeApp.command,
+	}, nil)
+	runner := newCoreRunnerInGrid(t, fake, grid)
+	adapter, err := runner.Wrap(fakeAdapter{name: "claude"}, "worker")
+	require.NoError(t, err)
+
+	result, err := adapter.Run(context.Background(), harness.Request{
+		Dir: runner.worktree, Prompt: "go",
+	})
+	require.NoError(t, err)
+	assert.True(t, result.Blocked)
+	slots := grid.Wall().Slots
+	require.Len(t, slots, 1, "a blocked turn keeps its pane open")
+	assert.Equal(t, "worker", slots[0].Role)
+
+	// The person answers the dialog; the answer turn settles cleanly.
+	fake.mu.Lock()
+	terminal := fake.terminals[result.Agent]
+	terminal.status = statusIdle
+	fake.terminals[result.Agent] = terminal
+	fake.mu.Unlock()
+
+	answered, err := adapter.(harness.Holder).Answered(context.Background(), harness.Request{})
+	require.NoError(t, err)
+	assert.False(t, answered.Blocked)
+	assert.Empty(t, grid.Wall().Slots, "the settled answer turn closes its pane")
+}
+
+// killedPlaceholders lists the placeholder terminals Hide closed.
+func killedPlaceholders(fake *wallFakeHC) []string {
+	var killed []string
+	for _, call := range fake.callsMatching("kill") {
+		killed = append(killed, call[1])
+	}
+	return killed
 }
 
 func TestCorePlaceFailureWarnsOnceAndContinues(t *testing.T) {
@@ -686,18 +782,21 @@ func TestCoreFocusRestoreFailureWarnsAndKeepsRunSemantics(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.NotEmpty(t, first.Session)
-	assert.Equal(t, "worker", grid.Wall().Slots[0].Role)
-	require.Len(t, fakeApp.showRequests(), 1, "the agent is visible despite the restore warning")
+	require.Len(t, fakeApp.showRequests(), 2, "the agent is visible despite the restore warning")
+	assert.Equal(t, "p1", fakeApp.showRequests()[0].Pane)
+	assert.Empty(t, fakeApp.showRequests()[1].Terminal, "a clean turn closes its pane")
+	assert.Empty(t, grid.Wall().Slots)
 
-	// The continued turn reuses the agent and the memoized pane, so it makes
-	// no new app call and adds no warning.
+	// The continued turn reuses the agent and opens a fresh pane, which closes
+	// again. The restore warning is only reported once.
 	second, err := adapter.Run(context.Background(), harness.Request{
 		Dir: runner.worktree, Prompt: "two", Session: first.Session,
 	})
 	require.NoError(t, err)
 	assert.NotEmpty(t, second.Session)
-	assert.Len(t, fakeApp.showRequests(), 1)
-	assert.Equal(t, 1, fakeApp.statusCalls())
+	require.Len(t, fakeApp.showRequests(), 4)
+	assert.Equal(t, "p2", fakeApp.showRequests()[2].Pane)
+	assert.Equal(t, 2, fakeApp.statusCalls())
 
 	lines := strings.Split(strings.TrimSpace(stderr.String()), "\n")
 	require.Len(t, lines, 1)
@@ -781,12 +880,18 @@ func TestRunnerRetireStopsAgentsSpareAndClosesSlot(t *testing.T) {
 	require.NoError(t, err)
 	_, err = rev2.Run(ctx, harness.Request{Dir: runner.worktree, Prompt: "r2"})
 	require.NoError(t, err)
+	assert.Empty(t, grid.Wall().Slots, "each clean turn closed its pane")
 
 	// Start a warm spare for reviewer-2 (under its -b alternate name).
 	runner.Warm(ctx, "reviewer-2", inner, harness.Request{Dir: runner.worktree, Model: "top"})
 	spare := runner.pendingSpare("reviewer-2")
 	require.NotNil(t, spare)
 	<-spare.ready
+
+	// Show the live reviewer beside the worker, as a held turn would.
+	require.NoError(t, grid.Show(ctx, "worker", "t-w"))
+	require.NoError(t, grid.Show(ctx, "reviewer-2", "t-r2"))
+	require.Len(t, grid.Wall().Slots, 2)
 
 	// Simulate shrinking the lineup before retiring reviewer-2; hosted names
 	// must still stop the original base and spare names.
@@ -807,12 +912,12 @@ func TestRunnerRetireStopsAgentsSpareAndClosesSlot(t *testing.T) {
 	slots := grid.Wall().Slots
 	require.Len(t, slots, 1)
 	assert.Equal(t, "worker", slots[0].Role)
-	assert.Equal(t, "p1", slots[0].Pane)
+	assert.Equal(t, "p3", slots[0].Pane)
 
 	// A new role opens a fresh pane beside the remaining one.
 	require.NoError(t, grid.Show(ctx, "final-worker", "t-fw"))
 	slots = grid.Wall().Slots
 	require.Len(t, slots, 2)
 	assert.Equal(t, "final-worker", slots[1].Role)
-	assert.Equal(t, "p3", slots[1].Pane)
+	assert.Equal(t, "p5", slots[1].Pane)
 }

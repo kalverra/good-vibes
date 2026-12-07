@@ -2,11 +2,15 @@ package orchestrate
 
 import (
 	"context"
+	"time"
 
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/herdr"
 	herdrrunner "github.com/kalverra/good-vibes/internal/runner"
 )
+
+// wallCloseTimeout bounds closing a run's open agent panes at completion.
+const wallCloseTimeout = 5 * time.Second
 
 // grid returns the run's shared slot grid, if one was opened. The lock keeps a
 // parallel lane's first resolve from racing the save that published it.
@@ -14,6 +18,18 @@ func (r *runner) grid() *herdrrunner.Grid {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.wallGrid
+}
+
+// closeWall closes every open agent pane when a run completes cleanly. A stop
+// keeps its panes open, so a person can see where the run stopped.
+func (r *runner) closeWall(ctx context.Context) {
+	grid := r.grid()
+	if grid == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, wallCloseTimeout)
+	defer cancel()
+	grid.Close(ctx)
 }
 
 // ensureWall opens the run's wall once in the Herdr desktop app, saves it on

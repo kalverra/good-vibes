@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/kalverra/good-vibes/internal/config"
 )
@@ -29,6 +30,23 @@ func TestEnsureWallWarnsAndLeavesNoGridWhenTheAppIsUnavailable(t *testing.T) {
 	assert.Nil(t, r.wallGrid, "agents fall back to sub-agents")
 	assert.Contains(t, stdout.String(), "warning: open the run wall")
 	assert.Contains(t, stdout.String(), "herdr-app")
+}
+
+func TestCloseWallClosesEveryOpenPane(t *testing.T) {
+	t.Parallel()
+	grid := newTestGrid(t)
+	ctx := context.Background()
+	require.NoError(t, grid.Show(ctx, "worker", "t-w"))
+	require.NoError(t, grid.Show(ctx, "reviewer-1", "t-r1"))
+	require.Len(t, grid.Wall().Slots, 2)
+
+	r := &runner{wallGrid: grid}
+	r.closeWall(ctx)
+
+	assert.Empty(t, grid.Wall().Slots, "a clean finish closes every pane")
+
+	// A run with no wall closes nothing and does not panic.
+	(&runner{}).closeWall(ctx)
 }
 
 func TestEnsureWallStaysQuietOutsideTheDesktopApp(t *testing.T) {
