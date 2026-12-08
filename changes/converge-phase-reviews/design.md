@@ -246,3 +246,7 @@ though policy and whole-run tests exercise every branch)
       `internal/orchestrate/summary.go` so task and phase follow-ups appear in close-out and run summaries alongside
       final-gate follow-ups, update `GLOSSARY.md` (`## Follow-up`) and `docs/concepts/orchestrated-runs.md` to cover
       task and phase late-round narrowing and follow-ups, and add close-out and summary tests.
+
+## Reviews
+
+- [x] Final review: claude@claude-sonnet-5-5

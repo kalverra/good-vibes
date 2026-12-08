@@ -233,7 +233,7 @@ func TestTaskReviewSelectsRulesByDiff(t *testing.T) {
 	captureReviewer(t, l, &prompt)
 
 	verdicts, err := l.review(
-		context.Background(), taskOne(), 1, passingGate(), l.r.run.Base, reviewScopeTask,
+		context.Background(), taskOne(), 1, passingGate(), l.r.run.Base, reviewScopeTask, reviewHistoryOn,
 	)
 	require.NoError(t, err)
 	require.Len(t, verdicts, 1)
@@ -262,7 +262,7 @@ func TestTaskReviewSelectsRulesInProjectSubfolder(t *testing.T) {
 	captureReviewer(t, l, &prompt)
 
 	verdicts, err := l.review(
-		context.Background(), taskOne(), 1, passingGate(), base, reviewScopeTask,
+		context.Background(), taskOne(), 1, passingGate(), base, reviewScopeTask, reviewHistoryOn,
 	)
 	require.NoError(t, err)
 	require.Len(t, verdicts, 1)

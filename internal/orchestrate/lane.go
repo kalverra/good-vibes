@@ -529,7 +529,7 @@ func (l *lane) task(
 	var reviewFn func(ctx context.Context, v gate.Result) (reviewOutcome, error)
 	if l.reviewsPerTask() {
 		reviewFn = func(ctx context.Context, v gate.Result) (reviewOutcome, error) {
-			verdicts, err := l.review(ctx, task, global, v, l.lastCheckpointBase(), reviewScopeTask)
+			verdicts, err := l.review(ctx, task, global, v, l.lastCheckpointBase(), reviewScopeTask, reviewHistoryOn)
 			if err != nil {
 				return reviewOutcome{}, err
 			}
@@ -969,6 +969,7 @@ func (l *lane) reviewPhase(ctx context.Context, phase change.Phase) error {
 					l.lastVerify,
 					l.phaseStartBase(phase.Number),
 					reviewScopePhase,
+					reviewHistoryOn,
 				)
 				return reviewErr
 			})
@@ -2219,6 +2220,17 @@ func verdictPaths(verdicts []Verdict) []string {
 	return paths
 }
 
+// reviewHistory says whether a review scope keeps follow-up history across
+// rounds. Task and phase reviews do. Integration reviews reuse the task prompt
+// but sit outside that lifecycle, so every integration round starts fresh and
+// leaves Cursor.Review alone for the next task or phase.
+type reviewHistory bool
+
+const (
+	reviewHistoryOff reviewHistory = false
+	reviewHistoryOn  reviewHistory = true
+)
+
 // review runs every reviewer against the diff since base and returns their
 // verdicts. The scope is the prompt kind, "task" or "phase".
 func (l *lane) review(
@@ -2228,6 +2240,7 @@ func (l *lane) review(
 	verification gate.Result,
 	base string,
 	scope string,
+	history reviewHistory,
 ) ([]Verdict, error) {
 	diff, err := l.worktree.DiffSince(base)
 	if err != nil {
@@ -2257,7 +2270,11 @@ func (l *lane) review(
 		return nil, err
 	}
 	view := diffViewFor(packet, layout)
-	followUp, err := l.reviewFollowUpContext(l.cur().Review, stem)
+	var prior *ReviewState
+	if history == reviewHistoryOn {
+		prior = l.cur().Review
+	}
+	followUp, err := l.reviewFollowUpContext(prior, stem)
 	if err != nil {
 		return nil, err
 	}
@@ -2332,8 +2349,10 @@ func (l *lane) review(
 	if err != nil {
 		return nil, l.recorder().Stop(err.Error())
 	}
-	if err := l.recordReview(verdicts); err != nil {
-		return nil, err
+	if history == reviewHistoryOn {
+		if err := l.recordReview(verdicts); err != nil {
+			return nil, err
+		}
 	}
 	return verdicts, nil
 }

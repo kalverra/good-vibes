@@ -117,7 +117,8 @@ Findings block through `implement.blocking_after` (default `2`). In a later roun
 becomes a follow-up on the lane and a round with none blocking approves. A finding without a readable `[Category]`
 always blocks. The cumulative `rounds` decides the cutoff, so a finding raised after a resume still counts as late. The
 close-out and run summary list task, phase, and final-gate follow-ups together, so a deferred finding appears even when
-the final gate raised none.
+the final gate raised none. Integration reviews reuse the task reviewer prompt but keep no history: every round starts
+fresh, and an approved integration leaves no saved review behind.
 
 ### The run environment
 

@@ -1,6 +1,8 @@
 package orchestrate_test
 
 import (
+	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -37,6 +39,21 @@ func reviewPromptContaining(f *fakeHarness, marker string) harness.Request {
 		}
 	}
 	return harness.Request{}
+}
+
+// lastReviewPrompt returns the last reviewer request whose verdict path
+// contains marker. Integration rounds reuse one verdict path, so the newest
+// request is the one that shows the current round's prompt.
+func lastReviewPrompt(f *fakeHarness, marker string) harness.Request {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var last harness.Request
+	for _, req := range f.reviewerRequests {
+		if strings.Contains(req.Step.Output, marker) {
+			last = req
+		}
+	}
+	return last
 }
 
 // TestRunTaskFollowUpRoundReadsFixDiff checks that a task review that rejects
@@ -143,6 +160,60 @@ func TestRunPhaseFollowUpRoundReadsFixDiff(t *testing.T) {
 	assert.Contains(t, fixSource, "work.txt", "the fix packet holds the file the fix changed")
 	assert.NotContains(t, fixSource, "phase-first.txt", "the fix packet leaves the reviewed tree's files out")
 	assert.Nil(t, run.Review, "approval clears the saved review")
+}
+
+// TestRunIntegrationReviewKeepsNoFollowUpHistory pins integration reviews as
+// outside the task and phase follow-up lifecycle. A rejected integration round
+// saves no review history, so the next round starts fresh and an approved
+// integration leaves nothing behind for the next task or phase.
+func TestRunIntegrationReviewKeepsNoFollowUpHistory(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProjectWithDesign(t, runParallelDesign)
+	cfg.Implement.Teams = 2
+	cfg.Implement.ReviewCadence = config.CadencePhase
+	cfg.Implement.MaxRounds = 3
+	cfg.Implement.Reviewers = []string{"fake@alpha"}
+	cfg.Implement.Final.Reviewers = nil
+	cfg.Implement.Verify = gateConfig(`test "$(ls lane-p*.txt 2>/dev/null | wc -l | tr -d ' ')" -le 1`)
+
+	fake := &fakeHarness{skipWorkWrite: true}
+	fake.onWorker = func(_ *fakeHarness, req harness.Request) error {
+		if req.Step.Kind == orchestrate.StepIntegrate {
+			err := os.Remove(filepath.Join(req.Dir, "lane-p1.txt"))
+			if err != nil && !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+			return nil
+		}
+		return laneWork(req)
+	}
+	integrationReviews := 0
+	fake.onReviewer = func(f *fakeHarness, path string) error {
+		if strings.Contains(path, "review-t0-") {
+			f.mu.Lock()
+			integrationReviews++
+			first := integrationReviews == 1
+			f.mu.Unlock()
+			if first {
+				return writeVerdict(path, "changes",
+					"- [Correctness] lane-p2.txt:1 — the combined tree drops a lane. Fix: keep it.")
+			}
+		}
+		return writeVerdict(path, "approve", "")
+	}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	require.Equal(t, orchestrate.Done, run.Status)
+	require.Equal(t, 2, integrationReviews, "the integration review ran two rounds")
+
+	second := lastReviewPrompt(fake, "review-t0-")
+	require.NotEmpty(t, second.Prompt, "the integration review ran a second round")
+	assert.NotContains(t, second.Prompt, "## Follow-up round",
+		"an integration round starts fresh instead of following up its last rejection")
+	assert.NotContains(t, second.Prompt, "the combined tree drops a lane",
+		"a fresh integration round does not repeat the prior findings")
+	assert.Nil(t, run.Review, "an approved integration leaves no saved review behind")
 }
 
 // TestRunTaskFollowUpSurvivesClearedReviewerSession checks that a resume in a

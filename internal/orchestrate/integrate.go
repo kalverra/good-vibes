@@ -287,6 +287,7 @@ func (r *runner) integrateTree(ctx context.Context, scope integrationScope) (Usa
 				v,
 				l.lastCheckpointBase(),
 				reviewScopeTask,
+				reviewHistoryOff,
 			)
 			if err != nil {
 				l.clearTask()
