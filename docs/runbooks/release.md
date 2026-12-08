@@ -2,7 +2,7 @@
 id: release
 title: Release
 type: runbook
-summary: Cut a release on a weekly schedule, by dispatch, or by tag, and recover one that goes wrong.
+summary: Cut a release on a daily schedule, by dispatch, or by tag, and recover one that goes wrong.
 tags: [release]
 covers:
   - .goreleaser.yaml
@@ -17,10 +17,12 @@ Publish one version of good-vibes: GitHub release archives, `checksums.txt` and 
 (`checksums.txt.sigstore.json`), a GitHub build provenance attestation for each archive and the checksums file, and an
 updated Homebrew cask in the tap.
 
-A release normally starts on its own. `cut-release.yml` computes the next tag from the commits since the last one,
-checks that CI is green, and publishes through `release.yml`. The weekly schedule cuts a patch every Tuesday at 14:00
-UTC. A dispatch cuts a patch or a minor by hand, either to ship sooner or to carry a breaking change. A person can still
-push a `v*` tag, and the same `release.yml` publishes it.
+A release normally starts on its own. `cut-release.yml` resolves the next bump from the release notes since the last
+tag, computes the next tag from the commits since the last one, checks that CI is green, and publishes through
+`release.yml`. The daily schedule cuts at 14:00 UTC and takes a `minor` when the range holds a breaking change,
+otherwise a `patch`. A dispatch defaults to `auto`, which applies the same rule, and can force a `patch` or a `minor` by
+hand, either to ship sooner or to override the computed bump. A person can still push a `v*` tag, and the same
+`release.yml` publishes it.
 
 ## Preconditions
 
@@ -41,18 +43,21 @@ push a `v*` tag, and the same `release.yml` publishes it.
 
 ### Cut on the schedule
 
-1. Do nothing. Every Tuesday at 14:00 UTC, `cut-release.yml` runs against `main`.
+1. Do nothing. Every day at 14:00 UTC, `cut-release.yml` runs against `main`.
 
-2. The `tag` job checks out `main` with full history and tags, then runs `go run ./tools/nexttag --bump patch`. The tool
-   reads the release tags merged into `HEAD` and prints the next tag. When `HEAD` already carries the latest release tag
-   it prints nothing, the run writes "nothing to release" to its summary, and neither a tag nor a release is created.
+2. The `tag` job checks out `main` with full history and tags, then resolves the bump. With no `v*` tag merged into
+   `HEAD` this is the first release, so the bump stays `patch` and the breaking-change check is skipped. Otherwise the
+   job runs `good-vibes release notes --to HEAD`; a `## Breaking changes` section makes the bump `minor`, and its
+   absence leaves it `patch`. See [Breaking changes](#breaking-changes).
 
-3. Before pushing, the job gates on the latest `test.yml`, `lint.yml`, and `release-check.yml` run for the exact commit
+3. The job runs `go run ./tools/nexttag --bump <resolved>` with that bump. The tool reads the release tags merged into
+   `HEAD` and prints the next tag. When `HEAD` already carries the latest release tag it prints nothing, the run writes
+   "nothing to release" to its summary, and neither a tag nor a release is created. A no-change day exits before the CI
+   gate.
+
+4. Before pushing, the job gates on the latest `test.yml`, `lint.yml`, and `release-check.yml` run for the exact commit
    it would tag. All three must be `completed` and `success`. A pending run counts as not green: the schedule writes a
-   skipped summary and tries again next week. The summary names the workflow that held it back.
-
-4. For a patch cut, the job also runs `good-vibes release notes --to HEAD` and refuses the cut when the body holds a
-   Breaking changes section. See [Breaking changes](#breaking-changes).
+   skipped summary and tries again the next day. The summary names the workflow that held it back.
 
 5. A green run pushes the annotated tag with `GITHUB_TOKEN`. A tag pushed that way does not start another workflow, so
    the `push: tags` trigger in `release.yml` never fires. Instead the `release` job calls `release.yml` through
@@ -60,14 +65,16 @@ push a `v*` tag, and the same `release.yml` publishes it.
 
 ### Dispatch a cut by hand
 
-Dispatch when you want to ship sooner than the schedule, or when the range holds a breaking change:
+Dispatch when you want to ship sooner than the schedule, or to override the computed bump:
 
 ```sh
 gh workflow run cut-release.yml --field bump=minor
 ```
 
-`bump` is `patch` or `minor`. A dispatch always works from `main`, even when you start it from another branch or ref, so
-it cannot tag an unmerged commit. Preview the tag with a dry run, which prints it and pushes nothing:
+`bump` is `auto` (the default), `patch`, or `minor`. `auto` takes the same `minor`-on-breaking-change rule as the
+schedule. An explicit `minor` forces a minor bump, and an explicit `patch` fails when the range holds a breaking change.
+A dispatch always works from `main`, even when you start it from another branch or ref, so it cannot tag an unmerged
+commit. Preview the tag with a dry run, which prints the resolved bump and tag and pushes nothing:
 
 ```sh
 gh workflow run cut-release.yml --field dry_run=true
@@ -105,10 +112,11 @@ breaking-change check, so the person pushing owns those steps:
 
 ## Breaking changes
 
-A change that breaks something a user depends on carries a `breaking` note. It ships in a hand-dispatched `minor`
-release, never in a scheduled patch: the schedule cannot tell a break from a fix, so it always cuts a patch, and the
-`tag` job fails when the range holds one. The first release is exempt: with no earlier tag every ADR is in range and the
-first tag is always `v0.1.0`, so the check is skipped and the cut writes that to its summary.
+A change that breaks something a user depends on carries a `breaking` note. It ships in a `minor` release: the schedule
+and an `auto` dispatch read the release notes and resolve the bump to `minor` when the range holds one, so a break does
+not freeze releases and never slips into a `patch`. An explicit `patch` dispatch still fails when the range holds one.
+The first release is exempt: with no earlier tag every ADR is in range and the first tag is always `v0.1.0`, so the
+check is skipped and the cut writes that to its summary.
 
 - Mark the proposal with `breaking` (`good-vibes propose <slug> --breaking "..."`) and say what to do in one sentence.
   `good-vibes done` copies the note into the ADR, and release notes print it under Breaking changes.
@@ -119,18 +127,18 @@ first tag is always `v0.1.0`, so the check is skipped and the cut writes that to
 
 ## Check for a stalled schedule
 
-GitHub disables a scheduled workflow after 60 days without repository activity, and a pending CI run skips a week
-without failing anything. Check the last cut:
+GitHub disables a scheduled workflow after 60 days without repository activity, and a pending CI run skips a day without
+failing anything. Check the last cut:
 
 ```sh
 gh run list --workflow cut-release.yml --limit 5
 ```
 
-If the newest run is older than about eight days, re-enable the workflow and dispatch a cut:
+If the newest run is older than about two days, re-enable the workflow and dispatch a cut:
 
 ```sh
 gh workflow enable cut-release.yml
-gh workflow run cut-release.yml --field bump=patch
+gh workflow run cut-release.yml --field bump=auto
 ```
 
 ## Fix a wrong note

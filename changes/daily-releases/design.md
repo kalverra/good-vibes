@@ -145,6 +145,10 @@ actionlint rather than a live scheduled run)
       `Resolve bump` step using `good-vibes release notes --to HEAD` (skipping notes before the first `v*` tag and
       refusing breaking ranges on explicit `patch`), update the scheduled CI skip summary to `"Skipped today."`, and
       verify with `actionlint`.
-- [ ] Update `docs/runbooks/release.md` and `AGENTS.md` to document the daily schedule, `auto` bump default and
+- [x] Update `docs/runbooks/release.md` and `AGENTS.md` to document the daily schedule, `auto` bump default and
   overrides, automatic `minor` bumps for breaking changes, and the ~2-day stalled-schedule check, then verify with
   `good-vibes docs lint` and `rumdl check`.
+
+## Reviews
+
+- [x] Final review: claude@claude-sonnet-5-5

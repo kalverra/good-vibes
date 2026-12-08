@@ -4,8 +4,8 @@
 compatibility freely whenever that improves quality.
 
 A break still ships on purpose. Mark the proposal `breaking` with the sentence a user needs, and give
-`good-vibes update` the migration or put the manual steps in that sentence. A breaking change ships in a hand-dispatched
-`minor` release, never in a scheduled patch.
+`good-vibes update` the migration or put the manual steps in that sentence. A breaking change bumps the next scheduled
+or dispatched release to `minor` automatically and never ships in a `patch`.
 
 ## Core Philosophy
 
