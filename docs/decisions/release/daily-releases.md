@@ -28,12 +28,12 @@ The cost is batch size and stalled cuts. This repo merges changes daily, and eve
 `main` bundles many changes together before teammates see them. Worse, any breaking change silently freezes the weekly
 schedule until someone remembers to dispatch a minor by hand.
 
-The [release cadence ADR](../../docs/decisions/release/release-cadence.md) rejected releasing on every merge to avoid
-flooding Homebrew users with tiny releases. That still holds, and as a solo maintainer serving a small team of
-teammates, a full multi-channel canary pipeline is more machinery than the team needs. A daily cut when `main` has new
-green commits—matching the rhythm of tools like Claude Code—keeps batches small without adding prerelease channels. This
-change revises the cadence and breaking-change dispatch rule of that ADR; the release config check, the `min_version`
-floor, the upgrade notice, and manual dispatch stay.
+The [release cadence ADR](release-cadence.md) rejected releasing on every merge to avoid flooding Homebrew users with
+tiny releases. That still holds, and as a solo maintainer serving a small team of teammates, a full multi-channel canary
+pipeline is more machinery than the team needs. A daily cut when `main` has new green commits—matching the rhythm of
+tools like Claude Code—keeps batches small without adding prerelease channels. This change revises the cadence and
+breaking-change dispatch rule of that ADR; the release config check, the `min_version` floor, the upgrade notice, and
+manual dispatch stay.
 
 ## Goals and non-goals
 
@@ -147,19 +147,20 @@ flowchart LR
 - A canary or prerelease channel with a soak window: there is no separate canary audience for a solo maintainer with a
   small team, and it would add prerelease tag management, promotion logic, and version-alignment edge cases for little
   signal.
-- Keep the manual gate on breaking changes and only change the schedule: `good-vibes` already forces the breaking note and
-  migration at proposal and ADR time, so a second gate only stalls daily cuts until a person intervenes.
-- Push ADR parsing into `tools/nexttag`: it would duplicate `good-vibes release notes` and couple a standalone git/semver
-  helper to `internal/docs`.
+- Keep the manual gate on breaking changes and only change the schedule: `good-vibes` already forces the breaking note
+  and migration at proposal and ADR time, so a second gate only stalls daily cuts until a person intervenes.
+- Push ADR parsing into `tools/nexttag`: it would duplicate `good-vibes release notes` and couple a standalone
+  git/semver helper to `internal/docs`.
 - Leave `Refuse a breaking patch` in place beside `Resolve bump`: two steps would read the same notes and could disagree
   after a note-format change. The guard moved into the resolver instead.
 
 ## Implementation notes
 
-- The plan did not anticipate shellcheck (through `actionlint`) flagging a bare `patch` assignment as a command reference
-  (SC2209), since `patch` is also an executable. The resolver quotes `resolved="patch"`.
-- An explicit `minor` short-circuits before the first-tag check, so dispatching `minor` on an untagged `HEAD` is accepted
-  but still yields `v0.1.0`, because `tools/nexttag` returns that for any bump when no tag is merged into `HEAD`.
+- The plan did not anticipate shellcheck (through `actionlint`) flagging a bare `patch` assignment as a command
+  reference (SC2209), since `patch` is also an executable. The resolver quotes `resolved="patch"`.
+- An explicit `minor` short-circuits before the first-tag check, so dispatching `minor` on an untagged `HEAD` is
+  accepted but still yields `v0.1.0`, because `tools/nexttag` returns that for any bump when no tag is merged into
+  `HEAD`.
 - The resolver runs before `tools/nexttag` and before the CI gate, so a no-change day (notes empty, resolved `patch`,
   `nexttag` prints nothing) exits without gating or pushing.
 - Scheduled runs carry no inputs, so the job env uses `inputs.bump || 'auto'` and `DRY_RUN` stays empty, which the push
@@ -179,5 +180,5 @@ flowchart LR
 - Add an alert (issue, Slack, or a check) when `cut-release.yml` skips or the schedule stops, so a silent stall does not
   depend on someone reading job summaries.
 - Extend `tools/nexttag` to accept `major` before any 1.0 work, so a major release does not need a hand-pushed tag.
-- Add a test or check that ties the `## Breaking changes` heading match in `cut-release.yml` to the notes generator, so a
-  format change fails loudly instead of quietly downgrading a breaking release to a `patch`.
+- Add a test or check that ties the `## Breaking changes` heading match in `cut-release.yml` to the notes generator, so
+  a format change fails loudly instead of quietly downgrading a breaking release to a `patch`.
