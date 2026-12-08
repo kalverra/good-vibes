@@ -105,6 +105,15 @@ reviewer_session = "task"
 # change reviews once after the last phase against the whole change diff;
 # phase reviews at each phase boundary; task reviews after every task.
 review_cadence = "change"
+# The last task or phase review round in which every finding blocks. After it,
+# only findings whose category is in late_blocking keep the review open; the
+# rest become follow-ups for the close-out. A finding without a readable
+# category always blocks, so a parse miss costs a round rather than a lost bug.
+blocking_after = 2
+# Finding categories that still block after blocking_after in task and phase
+# reviews. The categories are the bracketed labels a verdict puts first, such as
+# "Correctness" or "Docs".
+late_blocking = ["Correctness", "Docs"]
 # Files whose contents every reviewer prompt includes, in order. The default
 # `["@default"]` is the built-in coding standards. Keep @default in a list to
 # place it beside your own files; leave it out and the files replace it. Add

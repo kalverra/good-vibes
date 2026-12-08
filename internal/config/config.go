@@ -236,6 +236,14 @@ type ImplementConfig struct {
 	// each phase. Change reviews once after the last phase against the whole
 	// diff; phase reviews once per phase; task reviews after every task.
 	ReviewCadence string `toml:"review_cadence"`
+	// BlockingAfter is the last task or phase review round in which every
+	// finding blocks. After it, only LateBlocking categories keep the review
+	// open; the rest become follow-ups. A finding without a readable category
+	// always blocks.
+	BlockingAfter int `toml:"blocking_after"`
+	// LateBlocking names the finding categories that still block after
+	// BlockingAfter in task and phase reviews.
+	LateBlocking []string `toml:"late_blocking"`
 	// Teams bounds how many phases of a parallel group run at once. One runs
 	// a group's phases in order in the run worktree.
 	Teams int `toml:"teams"`
@@ -2135,7 +2143,7 @@ func (c Config) Validate() error {
 	if c.Implement.MaxRounds < 0 {
 		return errors.New("implement.max_rounds must not be negative")
 	}
-	if err := c.validateFinalSettings(); err != nil {
+	if err := c.validateReviewSettings(); err != nil {
 		return err
 	}
 	if err := c.validateVerifyGates(); err != nil {
@@ -2842,6 +2850,20 @@ func (f FinalConfig) validate(prefix string) error {
 		return fmt.Errorf("%s.ship %w", prefix, err)
 	}
 	return nil
+}
+
+// validateReviewSettings checks the task and phase late-round narrowing, then
+// the final gate's round budget and effort.
+func (c Config) validateReviewSettings() error {
+	if c.Implement.BlockingAfter < 0 {
+		return errors.New("implement.blocking_after must not be negative")
+	}
+	for _, category := range c.Implement.LateBlocking {
+		if strings.TrimSpace(category) == "" {
+			return errors.New("implement.late_blocking must not list an empty category")
+		}
+	}
+	return c.validateFinalSettings()
 }
 
 // validateFinalSettings checks the plain final gate's round budget and effort.

@@ -1418,6 +1418,41 @@ func TestLoadRejectsBadFinalBlocking(t *testing.T) {
 	assert.Contains(t, err.Error(), "implement.final.late_blocking must not list an empty category")
 }
 
+func TestLoadReviewBlockingDefaults(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+
+	got := load(t, config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
+	assert.Equal(t, 2, got.Config.Implement.BlockingAfter)
+	assert.Equal(t, []string{"Correctness", "Docs"}, got.Config.Implement.LateBlocking)
+
+	write(t, filepath.Join(dir, config.ProjectFile), `
+[implement]
+blocking_after = 4
+late_blocking = ["Tests"]
+`)
+	custom := load(t, config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
+	assert.Equal(t, 4, custom.Config.Implement.BlockingAfter)
+	assert.Equal(t, []string{"Tests"}, custom.Config.Implement.LateBlocking)
+}
+
+func TestLoadRejectsBadReviewBlocking(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, config.ProjectFile),
+		"[implement]\nblocking_after = -1\n")
+
+	_, err := config.Load(config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "implement.blocking_after must not be negative")
+
+	write(t, filepath.Join(dir, config.ProjectFile),
+		"[implement]\nlate_blocking = [\"\"]\n")
+	_, err = config.Load(config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "implement.late_blocking must not list an empty category")
+}
+
 func TestLoadVerifyGateDefaults(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

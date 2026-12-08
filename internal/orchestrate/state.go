@@ -612,6 +612,13 @@ type RunSettings struct {
 	ReviewCadence   string              `json:"review_cadence,omitempty"`
 	ReviewContext   []string            `json:"review_context,omitempty"`
 	Prompts         config.PromptConfig `json:"prompts"`
+	// BlockingAfter is the saved task and phase review cutoff. Nil keeps
+	// reading config, which also covers a run saved before the field existed.
+	BlockingAfter *int `json:"blocking_after,omitempty"`
+	// LateBlocking is the saved task and phase late-blocking list. Nil keeps
+	// reading config. Unlike the scalar settings it has no omitempty, so an
+	// empty list a run saved means no category blocks late.
+	LateBlocking []string `json:"late_blocking"`
 	// FinalVerify is the gate the final run executes. A resume keeps it even
 	// when config changed since the run started.
 	FinalVerify config.VerifyConfig `json:"final_verify"`
@@ -719,11 +726,14 @@ func (s RunSettings) ShipRecipe() ([]string, bool) {
 // settingsFromConfig captures the settings a resume should not re-read.
 func settingsFromConfig(cfg config.Config) RunSettings {
 	blockingAfter := cfg.Implement.Final.BlockingAfter
+	reviewBlockingAfter := cfg.Implement.BlockingAfter
 	return RunSettings{
 		ReviewerSession:    cfg.Implement.ReviewerSession,
 		ReviewCadence:      cfg.Implement.ReviewCadence,
 		ReviewContext:      append([]string(nil), cfg.Implement.ReviewContext...),
 		Prompts:            cfg.Implement.Prompts,
+		BlockingAfter:      &reviewBlockingAfter,
+		LateBlocking:       slices.Clone(cfg.Implement.LateBlocking),
 		FinalVerify:        cfg.Implement.Final.Verify.Clone(),
 		FinalEffort:        cfg.Implement.Final.Effort,
 		FinalBlockingAfter: &blockingAfter,

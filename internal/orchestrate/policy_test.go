@@ -21,6 +21,8 @@ func configPolicy() orchestrate.Policy {
 		ReviewContext:      []string{"@default"},
 		FinalVerify:        config.VerifyConfig{MaxFails: 5, Parallel: true, AutoFix: true},
 		FinalEffort:        "high",
+		BlockingAfter:      2,
+		LateBlocking:       []string{"Correctness", "Docs"},
 		FinalBlockingAfter: 2,
 		FinalLateBlocking:  []string{"Correctness", "Docs"},
 		DocsPass:           true,
@@ -57,6 +59,8 @@ func TestPolicyFor(t *testing.T) {
 				cfg.Implement.Teams = 3
 				cfg.Implement.Verify.MaxFails = 4
 				cfg.Implement.Final.Ship = []string{config.ShipMerge}
+				cfg.Implement.BlockingAfter = 1
+				cfg.Implement.LateBlocking = []string{"Correctness"}
 			},
 			want: func() orchestrate.Policy {
 				want := configPolicy()
@@ -65,6 +69,8 @@ func TestPolicyFor(t *testing.T) {
 				want.MaxVerifyFails = 4
 				want.Ship = []string{config.ShipMerge}
 				want.ReviewerSession = "phase"
+				want.BlockingAfter = 1
+				want.LateBlocking = []string{"Correctness"}
 				// Saved settings win even when they are empty, so an old run
 				// that saved no standards keeps reviewing without them.
 				want.ReviewContext = nil
@@ -81,6 +87,8 @@ func TestPolicyFor(t *testing.T) {
 					Land:           config.LandCheckout,
 					Teams:          6,
 					VerifyMaxFails: 4,
+					BlockingAfter:  new(4),
+					LateBlocking:   []string{"Tests"},
 				},
 			},
 			edit: func(cfg *config.Config) {
@@ -95,6 +103,8 @@ func TestPolicyFor(t *testing.T) {
 				want.Ship = []string{config.ShipCheckout}
 				want.Teams = 6
 				want.MaxVerifyFails = 4
+				want.BlockingAfter = 4
+				want.LateBlocking = []string{"Tests"}
 				return want
 			}(),
 		},
@@ -114,6 +124,8 @@ func TestPolicyFor(t *testing.T) {
 						MaxFails: 2,
 					},
 					FinalEffort:        "low",
+					BlockingAfter:      new(4),
+					LateBlocking:       []string{"Tests"},
 					FinalBlockingAfter: new(4),
 					FinalLateBlocking:  []string{"Tests"},
 					VerifyMaxFails:     4,
@@ -126,6 +138,8 @@ func TestPolicyFor(t *testing.T) {
 				cfg.Implement.ReviewCadence = config.CadencePhase
 				cfg.Implement.ReviewContext = []string{"new.md"}
 				cfg.Implement.Prompts = config.PromptConfig{Reviewer: "new-reviewer"}
+				cfg.Implement.BlockingAfter = 1
+				cfg.Implement.LateBlocking = []string{"Correctness"}
 				cfg.Implement.Final.Verify = config.VerifyConfig{
 					Checks:   []config.CheckConfig{{Name: "new", Run: "false"}},
 					MaxFails: 9,
@@ -150,6 +164,8 @@ func TestPolicyFor(t *testing.T) {
 					MaxFails: 2,
 				},
 				FinalEffort:        "low",
+				BlockingAfter:      4,
+				LateBlocking:       []string{"Tests"},
 				FinalBlockingAfter: 4,
 				FinalLateBlocking:  []string{"Tests"},
 				DocsPass:           true,

@@ -30,6 +30,13 @@ type Policy struct {
 	// role names no effort; a role's own effort wins. Each harness forwards it
 	// when harness.SupportsEffort allows, the same way it forwards a role.
 	FinalEffort string
+	// BlockingAfter is the last task or phase review round in which every
+	// finding blocks. Later rounds defer all but LateBlocking categories.
+	BlockingAfter int
+	// LateBlocking names the finding categories that still block after
+	// BlockingAfter in task and phase reviews. A finding without a category
+	// always blocks.
+	LateBlocking []string
 	// FinalBlockingAfter is the last review round in which every finding
 	// blocks. Later rounds defer all but FinalLateBlocking categories.
 	FinalBlockingAfter int
@@ -59,6 +66,8 @@ func PolicyFor(run *Run, cfg config.Config) Policy {
 		Prompts:            cfg.Implement.Prompts,
 		FinalVerify:        cfg.Implement.Final.Verify.Clone(),
 		FinalEffort:        cfg.Implement.Final.Effort,
+		BlockingAfter:      cfg.Implement.BlockingAfter,
+		LateBlocking:       append([]string(nil), cfg.Implement.LateBlocking...),
 		FinalBlockingAfter: cfg.Implement.Final.BlockingAfter,
 		FinalLateBlocking:  append([]string(nil), cfg.Implement.Final.LateBlocking...),
 		DocsPass:           cfg.Implement.Final.DocsPass,
@@ -97,6 +106,12 @@ func PolicyFor(run *Run, cfg config.Config) Policy {
 	}
 	if settings.FinalEffort != "" {
 		policy.FinalEffort = settings.FinalEffort
+	}
+	if settings.BlockingAfter != nil {
+		policy.BlockingAfter = *settings.BlockingAfter
+	}
+	if settings.LateBlocking != nil {
+		policy.LateBlocking = append([]string(nil), settings.LateBlocking...)
 	}
 	if settings.FinalBlockingAfter != nil {
 		policy.FinalBlockingAfter = *settings.FinalBlockingAfter
@@ -137,14 +152,32 @@ func (p Policy) FinalMaxVerifyFails() int {
 	return max(1, p.FinalVerify.MaxFails)
 }
 
+// splitReviewFindings separates a task or phase review round's findings into
+// the ones that keep the review open and the ones it defers to the follow-ups
+// list. Through BlockingAfter every finding blocks. After it, only a
+// LateBlocking category blocks. A finding without a readable category always
+// blocks, so a parse miss costs a round rather than a lost bug.
+func (p Policy) splitReviewFindings(findings []GateFinding, round int) (blocking, deferred []GateFinding) {
+	return splitFindings(findings, round, p.BlockingAfter, p.LateBlocking)
+}
+
 // splitFinalFindings separates a review round's findings into the ones that keep
-// the gate open and the ones it defers to the close-out. Through
-// FinalBlockingAfter every finding blocks. After it, only a FinalLateBlocking
-// category blocks. A finding without a readable category always blocks, so a
-// parse miss costs a round rather than a lost bug.
+// the gate open and the ones it defers to the close-out. It uses the final
+// gate's own cutoff and category list.
 func (p Policy) splitFinalFindings(findings []GateFinding, round int) (blocking, deferred []GateFinding) {
+	return splitFindings(findings, round, p.FinalBlockingAfter, p.FinalLateBlocking)
+}
+
+// splitFindings is the one late-round rule for every review scope. Through
+// blockingAfter every finding blocks. After it, only a lateBlocking category
+// blocks. A finding without a readable category always blocks.
+func splitFindings(
+	findings []GateFinding,
+	round, blockingAfter int,
+	lateBlocking []string,
+) (blocking, deferred []GateFinding) {
 	for _, finding := range findings {
-		if p.blocksFinalFinding(finding, round) {
+		if blocksFinding(finding, round, blockingAfter, lateBlocking) {
 			blocking = append(blocking, finding)
 			continue
 		}
@@ -153,15 +186,15 @@ func (p Policy) splitFinalFindings(findings []GateFinding, round int) (blocking,
 	return blocking, deferred
 }
 
-// blocksFinalFinding reports whether one finding keeps the gate open in round.
-func (p Policy) blocksFinalFinding(finding GateFinding, round int) bool {
-	if round <= p.FinalBlockingAfter {
+// blocksFinding reports whether one finding keeps a review open in round.
+func blocksFinding(finding GateFinding, round, blockingAfter int, lateBlocking []string) bool {
+	if round <= blockingAfter {
 		return true
 	}
 	if finding.Category == "" {
 		return true
 	}
-	for _, late := range p.FinalLateBlocking {
+	for _, late := range lateBlocking {
 		if strings.EqualFold(strings.TrimSpace(late), finding.Category) {
 			return true
 		}

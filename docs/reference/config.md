@@ -92,6 +92,8 @@ environment names, and profile rules.
 | `implement.permissions` | `edit` | edit or yolo. yolo skips the harness's permission checks; opt in deliberately. |
 | `implement.reviewer_session` | `task` | task keeps reviewer sessions for one task; phase keeps them for a whole phase. |
 | `implement.review_cadence` | `change` | change reviews once after the last phase against the whole change diff; phase reviews at each phase boundary; task reviews after every task. |
+| `implement.blocking_after` | `2` | The last task or phase review round in which every finding blocks. After it, only findings whose category is in late_blocking keep the review open; the rest become follow-ups for the close-out. A finding without a readable category always blocks, so a parse miss costs a round rather than a lost bug. |
+| `implement.late_blocking` | `["Correctness", "Docs"]` | Finding categories that still block after blocking_after in task and phase reviews. The categories are the bracketed labels a verdict puts first, such as "Correctness" or "Docs". |
 | `implement.teams` | `1` | How many phases of a parallel group run at once. One runs them in order in the run worktree. |
 | `implement.commit` | `checkpoint` | How a run records approved tasks: checkpoint (hidden refs only), unsigned (also a real unsigned commit), sign (also a signed commit), or none. |
 | `implement.runner` | `auto` | auto uses herdr inside the desktop app when herdr.app = "on", else headless. headless spawns a child process per turn. herdr runs each agent in a pane and needs good-vibes to run inside Herdr. |

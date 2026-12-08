@@ -232,7 +232,7 @@ phase-review checkbox ticking, parallel-lane merging, close-out, and run summary
 Risk: medium (a bug in category filtering or checkbox ticking could drop a correctness bug or block `good-vibes done`,
 though policy and whole-run tests exercise every branch)
 
-- [ ] Add `implement.blocking_after` (default `2`) and `implement.late_blocking` (default `["Correctness", "Docs"]`) to
+- [x] Add `implement.blocking_after` (default `2`) and `implement.late_blocking` (default `["Correctness", "Docs"]`) to
       `internal/config/config.go` and `internal/config/defaults.toml` with validation, save them on `RunSettings` in
       `internal/orchestrate/state.go`, and wire `Policy.splitReviewFindings` alongside `Policy.splitFinalFindings` via a
       shared `splitFindings` helper in `internal/orchestrate/policy.go` with config and policy tests.
