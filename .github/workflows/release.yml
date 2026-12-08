@@ -14,8 +14,14 @@ on:
         required: true
         type: string
 
+# contents: write publishes the release. id-token: write lets cosign and the
+# attestation action fetch a short-lived OIDC token; attestations: write stores
+# the build provenance. A reusable workflow cannot ask for more than its caller
+# grants, so cut-release.yml grants the same three.
 permissions:
   contents: write
+  id-token: write
+  attestations: write
 
 jobs:
   goreleaser:
@@ -43,6 +49,10 @@ jobs:
           RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
         run: go run ./cmd/good-vibes release notes --to "$RELEASE_TAG" > "$RUNNER_TEMP/release-notes.md"
 
+      # Keyless cosign: the binary is on PATH for the GoReleaser sign pipe.
+      - name: Install cosign
+        uses: sigstore/cosign-installer@v4
+
       - name: Run GoReleaser
         uses: goreleaser/goreleaser-action@v7
         with:
@@ -56,3 +66,14 @@ jobs:
           # Write access to kalverra/homebrew-tap. GITHUB_TOKEN cannot
           # publish to another repository.
           HOMEBREW_TAP_GITHUB_TOKEN: ${{ secrets.HOMEBREW_TAP_GITHUB_TOKEN }}
+
+      # Build provenance over the published files. The tarballs and the checksum
+      # file each get a digest and a signed SLSA statement, so a downloader can
+      # trace them to this workflow run without trusting the release page.
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: |
+            dist/*.tar.gz
+            dist/checksums.txt
+

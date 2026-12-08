@@ -180,8 +180,8 @@ flowchart LR
   ordering is documented on `turnSpec.effort`.
 - Role labels initially grew two suffix helpers. They were collapsed into `roleEffortLabel` and `roleIdentityLabel`, so
   the "harness default with an effort" case is named once.
-- `config.EffortLevels` is an exported mutable slice shared by validation, parsing, flags, and the TUI. It is meant to be
-  read-only; use `config.ValidateEffort`.
+- `config.EffortLevels` is an exported mutable slice shared by validation, parsing, flags, and the TUI. It is meant to
+  be read-only; use `config.ValidateEffort`.
 - The OpenCode adapter resolves its default model from the process environment itself, so callers that pass a custom
   environment still get the fallback from the adapter.
 - Restoring the picker notes that Phase 2 had trimmed pushed `docs/concepts/implement-sessions.md` one line over its
@@ -204,5 +204,7 @@ flowchart LR
 
 ## Docs checked
 
-- docs/concepts/configuration.md — still true: the fix only reworded the `FinalConfig.Effort` comment in `config.go` and the final-gate prose in `defaults.toml`. The doc covers config merge order and names no effort or role keys, so nothing in it changed. (docs:claude@claude-sonnet-5-5)
+- docs/concepts/configuration.md — still true: the fix only reworded the `FinalConfig.Effort` comment in `config.go` and
+  the final-gate prose in `defaults.toml`. The doc covers config merge order and names no effort or role keys, so
+  nothing in it changed. (docs:claude@claude-sonnet-5-5)
 - docs/guides/herdr.md — updated

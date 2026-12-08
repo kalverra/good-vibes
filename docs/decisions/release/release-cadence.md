@@ -136,8 +136,8 @@ flowchart LR
 
 ## Consequences
 
-- Easier: Release day holds no surprises. Every PR builds the release config, and a weekly cut ships small releases
-  with no one remembering to tag.
+- Easier: Release day holds no surprises. Every PR builds the release config, and a weekly cut ships small releases with
+  no one remembering to tag.
 - Easier: An urgent or breaking release is one dispatch of `cut-release.yml`, with `dry_run` to preview the tag.
 - Easier: A teammate on an old binary hears about a new release, and one on an old minor gets an error that names
   `good-vibes.toml` and the fix.
@@ -180,8 +180,8 @@ flowchart LR
   `min_version` line when deciding whether the config is untouched.
 - `Notify` returns false when no user cache dir exists, since it could not record `notified_at` and would nag on every
   command.
-- The notice shows only on a successful command with real terminals on stdout and stderr, no `CI` or `GITHUB_ACTIONS`,
-  a clean release build, and a non-nil `App.Environ`. `--help`, `--version`, and failed commands never show it.
+- The notice shows only on a successful command with real terminals on stdout and stderr, no `CI` or `GITHUB_ACTIONS`, a
+  clean release build, and a non-nil `App.Environ`. `--help`, `--version`, and failed commands never show it.
 - Tag pushes made with `GITHUB_TOKEN` do not start `push: tags` workflows, so the `release` job calls `release.yml`
   directly. A hand-pushed tag still takes the old path but skips the automated gates.
 - `cut-release.yml` always checks out `main`, even when dispatched from another branch, so a dispatch cannot tag an
@@ -194,14 +194,19 @@ flowchart LR
 
 ## Follow-ups
 
-- Run `cut-release.yml` with `dry_run: true`, then a first real dispatch, and confirm the release body is the ADR
-  notes, the tap gets a cask commit, and no second `release.yml` run starts from the tag push.
+- Run `cut-release.yml` with `dry_run: true`, then a first real dispatch, and confirm the release body is the ADR notes,
+  the tap gets a cask commit, and no second `release.yml` run starts from the tag push.
 - Fix the missing keybinding row in `docs/reference/commands.md` so `good-vibes check` passes again.
 - Raise this repo's own `min_version` as part of the first breaking `minor` release, following the runbook.
-- Add a scheduled alert (for example an issue or Slack message) when `cut-release.yml` skips or the schedule stops,
-  so a silent stall does not rely on someone reading job summaries.
+- Add a scheduled alert (for example an issue or Slack message) when `cut-release.yml` skips or the schedule stops, so a
+  silent stall does not rely on someone reading job summaries.
 
 ## Docs checked
 
-- docs/concepts/configuration.md — still true: it covers layer order, env naming, profiles, and file locations. The change adds a top-level `upgrade_notice` key and reworks the `min_version` error text and what `init` writes. None of that touches layering, and `GOOD_VIBES_UPGRADE_NOTICE` follows the documented env rule. The key list lives in the config reference, which the change updated. (docs:claude@claude-sonnet-5-5)
-- docs/guides/docs-site.md — still true: the `init.go` change only renders `good-vibes.toml` with a `min_version` value. The `--site` flow, the generated files, and the skip-without-`--force` rule are unchanged. (docs:claude@claude-sonnet-5-5)
+- docs/concepts/configuration.md — still true: it covers layer order, env naming, profiles, and file locations. The
+  change adds a top-level `upgrade_notice` key and reworks the `min_version` error text and what `init` writes. None of
+  that touches layering, and `GOOD_VIBES_UPGRADE_NOTICE` follows the documented env rule. The key list lives in the
+  config reference, which the change updated. (docs:claude@claude-sonnet-5-5)
+- docs/guides/docs-site.md — still true: the `init.go` change only renders `good-vibes.toml` with a `min_version` value.
+  The `--site` flow, the generated files, and the skip-without-`--force` rule are unchanged.
+  (docs:claude@claude-sonnet-5-5)

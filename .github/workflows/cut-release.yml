@@ -144,3 +144,7 @@ jobs:
     secrets: inherit
     permissions:
       contents: write
+      # release.yml signs with cosign and attests provenance through OIDC. A
+      # reusable workflow cannot exceed its caller's grant, so pass both.
+      id-token: write
+      attestations: write

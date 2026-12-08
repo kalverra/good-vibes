@@ -25,6 +25,21 @@ archives:
 checksum:
   name_template: checksums.txt
 
+# Keyless signing: cosign gets a short-lived certificate from Fulcio through the
+# workflow's OIDC token, so no long-lived key is stored. Signing the checksum
+# file covers every archive through its SHA-256. The bundle is one
+# self-contained file instead of separate .sig and .pem assets.
+signs:
+  - cmd: cosign
+    signature: "${artifact}.sigstore.json"
+    args:
+      - sign-blob
+      - "--bundle=${signature}"
+      - "${artifact}"
+      - "--yes"
+    artifacts: checksum
+    output: true
+
 # The release workflow passes --release-notes with the ADR-written body, so
 # these commit-subject filters no longer decide what a release says.
 changelog:
