@@ -168,6 +168,37 @@ func (p Policy) splitFinalFindings(findings []GateFinding, round int) (blocking,
 	return splitFindings(findings, round, p.FinalBlockingAfter, p.FinalLateBlocking)
 }
 
+// splitReviewVerdicts applies the late-round rule to a task or phase review
+// round's verdicts. It returns copies that keep only the issues that block and
+// the findings it deferred. Intent and Good stay on each copy, so the worker's
+// feedback keeps the reviewer's context. A reviewer whose every issue was
+// deferred reads as approved, so a phase review ticks its box.
+func (p Policy) splitReviewVerdicts(verdicts []Verdict, round int) ([]Verdict, []GateFinding) {
+	kept := make([]Verdict, 0, len(verdicts))
+	var deferred []GateFinding
+	for _, verdict := range verdicts {
+		copied := verdict
+		copied.Issues = nil
+		for _, issue := range verdict.Issues {
+			finding := GateFinding{
+				Category: findingCategory(issue),
+				Reviewer: verdict.Reviewer,
+				Text:     issue,
+			}
+			if !blocksFinding(finding, round, p.BlockingAfter, p.LateBlocking) {
+				deferred = append(deferred, finding)
+				continue
+			}
+			copied.Issues = append(copied.Issues, issue)
+		}
+		if len(copied.Issues) == 0 && len(verdict.Issues) > 0 {
+			copied.Approved = true
+		}
+		kept = append(kept, copied)
+	}
+	return kept, deferred
+}
+
 // splitFindings is the one late-round rule for every review scope. Through
 // blockingAfter every finding blocks. After it, only a lateBlocking category
 // blocks. A finding without a readable category always blocks.

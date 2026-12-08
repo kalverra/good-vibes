@@ -236,7 +236,7 @@ though policy and whole-run tests exercise every branch)
       `internal/config/config.go` and `internal/config/defaults.toml` with validation, save them on `RunSettings` in
       `internal/orchestrate/state.go`, and wire `Policy.splitReviewFindings` alongside `Policy.splitFinalFindings` via a
       shared `splitFindings` helper in `internal/orchestrate/policy.go` with config and policy tests.
-- [ ] Apply `Policy.splitReviewFindings` using cumulative `Cursor.Review.Rounds` in task and phase reviews in
+- [x] Apply `Policy.splitReviewFindings` using cumulative `Cursor.Review.Rounds` in task and phase reviews in
       `internal/orchestrate/lane.go`: move deferred findings to `Cursor.FollowUps`, filter `feedback.md` to blocking
       findings only, tick `## Reviews` boxes for phase reviewers with zero blocking findings on deferred approval, and
       merge lane `FollowUps` into `Run.FollowUps` when parallel groups land in `internal/orchestrate/group.go`, with

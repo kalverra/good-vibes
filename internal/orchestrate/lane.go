@@ -533,7 +533,7 @@ func (l *lane) task(
 			if err != nil {
 				return reviewOutcome{}, err
 			}
-			return reviewOutcome{verdicts: verdicts, issues: issues(verdicts)}, nil
+			return l.splitReviewOutcome(verdicts), nil
 		}
 	}
 
@@ -976,10 +976,11 @@ func (l *lane) reviewPhase(ctx context.Context, phase change.Phase) error {
 			if err != nil {
 				return reviewOutcome{}, err
 			}
-			if err := l.tickApprovedReviews(scope, l.lineup().Reviewers, verdicts); err != nil {
+			outcome := l.splitReviewOutcome(verdicts)
+			if err := l.tickApprovedReviews(scope, l.lineup().Reviewers, outcome.verdicts); err != nil {
 				return reviewOutcome{}, err
 			}
-			return reviewOutcome{verdicts: verdicts, issues: issues(verdicts)}, nil
+			return outcome, nil
 		},
 		approve: func(_ context.Context, _ gate.Result) error {
 			l.r.report("phase %d review approved", phase.Number)
@@ -2188,6 +2189,22 @@ func (l *lane) recordReview(verdicts []Verdict) error {
 	state.Verdicts = verdictPaths(verdicts)
 	l.cur().Review = state
 	return nil
+}
+
+// splitReviewOutcome applies the late-round rule to one task or phase review
+// round. It keeps the blocking findings in the saved review, appends the
+// deferred ones to the lane's follow-ups, and returns only the blocking issues
+// so feedback.md sends the worker after what still blocks. The cumulative
+// round survives a resume, so a late deferral does not restart at round one.
+func (l *lane) splitReviewOutcome(verdicts []Verdict) reviewOutcome {
+	cur := l.cur()
+	if cur.Review == nil || len(verdicts) == 0 {
+		return reviewOutcome{verdicts: verdicts, issues: issues(verdicts)}
+	}
+	kept, deferred := l.r.policy.splitReviewVerdicts(verdicts, cur.Review.Rounds)
+	cur.Review.Findings = gateFindings(kept, nil)
+	appendFollowUps(&cur.FollowUps, deferred)
+	return reviewOutcome{verdicts: kept, issues: issues(kept)}
 }
 
 // verdictPaths lists the verdict files a review round wrote, for the next

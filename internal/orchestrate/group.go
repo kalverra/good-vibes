@@ -601,6 +601,9 @@ func (r *runner) landLane(
 	}); err != nil {
 		return nil, nil, err
 	}
+	// The lane is part of the run now, so its deferred findings join the run's.
+	// Resuming a replayed landing dedupes them.
+	appendFollowUps(&r.run.FollowUps, saved.FollowUps)
 	r.report("landed phase %d (%s)", phase.Number, displayPhaseName(phase))
 	return worktree, nil, nil
 }

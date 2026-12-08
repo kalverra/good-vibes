@@ -860,13 +860,21 @@ func (g *GateState) nextReviewRound() {
 // deferFindings adds findings to the gate's follow-ups, skipping one it already
 // carries, so a repeated finding does not show twice in the close-out.
 func (g *GateState) deferFindings(findings []GateFinding) {
+	appendFollowUps(&g.FollowUps, findings)
+}
+
+// appendFollowUps adds findings to a follow-up list, skipping one it already
+// carries. A task or phase review and the final gate both use it, and landing a
+// parallel lane merges its list into the run's with the same rule, so a
+// repeated finding never shows twice in the close-out or summary.
+func appendFollowUps(into *[]GateFinding, findings []GateFinding) {
 	for _, finding := range findings {
-		if slices.ContainsFunc(g.FollowUps, func(existing GateFinding) bool {
+		if slices.ContainsFunc(*into, func(existing GateFinding) bool {
 			return existing.Text == finding.Text && existing.Category == finding.Category
 		}) {
 			continue
 		}
-		g.FollowUps = append(g.FollowUps, finding)
+		*into = append(*into, finding)
 	}
 }
 
