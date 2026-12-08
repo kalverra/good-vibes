@@ -140,7 +140,7 @@ with no Go package seams or state changes)
 Risk: medium (the workflow publishes directly to GitHub Releases and Homebrew, and automated checks cover syntax via
 actionlint rather than a live scheduled run)
 
-- [ ] Update `.github/workflows/cut-release.yml` to run daily at 14:00 UTC (`0 14 * * *`), add `auto` as the default
+- [x] Update `.github/workflows/cut-release.yml` to run daily at 14:00 UTC (`0 14 * * *`), add `auto` as the default
       `bump` for scheduled runs and `workflow_dispatch` (keeping `patch` and `minor` as explicit overrides), add the
       `Resolve bump` step using `good-vibes release notes --to HEAD` (skipping notes before the first `v*` tag and
       refusing breaking ranges on explicit `patch`), update the scheduled CI skip summary to `"Skipped today."`, and

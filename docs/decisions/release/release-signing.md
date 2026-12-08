@@ -124,8 +124,8 @@ flowchart LR
   file instead of four.
 - **Easier:** the install guide holds the only copy of the verification commands, and the runbook links to it, so a
   workflow identity change has one doc to edit.
-- **Harder:** publishing now depends on Fulcio, Rekor, and GitHub's attestation service. An outage fails the release
-  job after the tag exists; re-running the workflow retries signing.
+- **Harder:** publishing now depends on Fulcio, Rekor, and GitHub's attestation service. An outage fails the release job
+  after the tag exists; re-running the workflow retries signing.
 - **Harder:** `cut-release.yml` and `release.yml` must grant the same `id-token` and `attestations` permissions. Drift
   breaks scheduled cuts while direct tag pushes keep working, so the break can stay hidden until a Tuesday.
 - **Harder:** the verification commands pin a regexp over `release.yml`'s path. Moving or renaming that workflow breaks
@@ -156,16 +156,16 @@ flowchart LR
 
 ## Implementation notes
 
-- The design pinned `sigstore/cosign-installer@v3` and `actions/attest-build-provenance@v2`; both majors were stale.
-  The change uses v4 for each, matching every other action in the repo. The v4 attestation action accepts a
+- The design pinned `sigstore/cosign-installer@v3` and `actions/attest-build-provenance@v2`; both majors were stale. The
+  change uses v4 for each, matching every other action in the repo. The v4 attestation action accepts a
   newline-delimited `subject-path`, so the archives and the checksum file share one step.
 - cosign v3 only emits signatures through `--bundle`, so the release ships `checksums.txt.sigstore.json` alone. This
   also removed the design's assumption that verification could use `--signature` and `--certificate`.
 - None of the signing path has run live. `goreleaser check`, a snapshot build, and `actionlint` prove the config and
   workflows parse; the first tagged release is the first exercise of Fulcio, Rekor, and attestation publishing, since
   `release-check.yml` skips the sign pipe by design.
-- A reusable workflow cannot exceed its caller's permissions, so the `cut-release.yml` grant is load-bearing even
-  though the file changes look small. Keep the runbook's "change the two files together" note accurate.
+- A reusable workflow cannot exceed its caller's permissions, so the `cut-release.yml` grant is load-bearing even though
+  the file changes look small. Keep the runbook's "change the two files together" note accurate.
 - `gh attestation verify` checks one file per call. The docs say to run it once per downloaded archive rather than
   implying one call covers all four.
 - mise trusts the GitHub attestation and `checksums.txt`, not the cosign bundle. The bundle stays published for people
@@ -175,9 +175,9 @@ flowchart LR
 
 ## Follow-ups
 
-- After the first signed release, run the full verification set against it: `cosign verify-blob` over
-  `checksums.txt`, `gh attestation verify` on each archive, `shasum -a 256 -c`, and
-  `mise use -g github:kalverra/good-vibes`. Fix asset naming or mise backend assumptions if reality differs.
+- After the first signed release, run the full verification set against it: `cosign verify-blob` over `checksums.txt`,
+  `gh attestation verify` on each archive, `shasum -a 256 -c`, and `mise use -g github:kalverra/good-vibes`. Fix asset
+  naming or mise backend assumptions if reality differs.
 - Register good-vibes in the mise tool registry so users can install without the `github:` prefix.
 - Add a check that keeps the install guide's identity regexp aligned with `release.yml`'s path, so a workflow rename
   cannot silently break the documented verification commands.

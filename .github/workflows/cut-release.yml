@@ -1,23 +1,25 @@
 name: cut-release
 
-# Cuts a release without a person tagging: the weekly schedule takes the next
-# patch, and a dispatch picks patch or minor and can preview the tag first.
+# Cuts a release without a person tagging: the daily schedule and a dispatch both
+# resolve the bump from the release notes, and a dispatch can preview the tag
+# first.
 #
 # A tag pushed with GITHUB_TOKEN does not start other workflows, so this calls
 # release.yml through workflow_call instead of relying on the push: tags trigger.
 on:
   schedule:
-    # Weekly, Tuesday 14:00 UTC.
-    - cron: "0 14 * * 2"
+    # Daily, 14:00 UTC.
+    - cron: "0 14 * * *"
   workflow_dispatch:
     inputs:
       bump:
-        description: Version part to bump
+        description: Version part to bump ("auto" takes minor when the range holds a breaking change)
         type: choice
         options:
+          - auto
           - patch
           - minor
-        default: patch
+        default: auto
       dry_run:
         description: Print the next tag without pushing it
         type: boolean
@@ -36,8 +38,6 @@ jobs:
     outputs:
       tag: ${{ steps.push.outputs.tag }}
     env:
-      # A scheduled run carries no inputs, so it cuts a patch.
-      BUMP: ${{ inputs.bump || 'patch' }}
       DRY_RUN: ${{ inputs.dry_run }}
     steps:
       - name: Check out main
@@ -52,20 +52,59 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - name: Find the next tag
-        id: next
+      # Resolve the requested mode to the bump nexttag takes. Auto takes a minor
+      # when the range holds a breaking change, and an explicit patch refuses one.
+      # Before the first tag every ADR is in range, so the notes say nothing
+      # about this release and the first cut is always v0.1.0.
+      - name: Resolve bump
+        id: bump
+        env:
+          MODE: ${{ inputs.bump || 'auto' }}
         run: |
           set -euo pipefail
-          tag="$(go run ./tools/nexttag --bump "$BUMP")"
+          case "$MODE" in
+            auto|patch|minor) ;;
+            *)
+              echo "::error::Unknown bump mode: $MODE"
+              exit 1
+              ;;
+          esac
+          if [ "$MODE" = "minor" ]; then
+            resolved=minor
+          elif [ -z "$(git tag --list 'v*' --merged HEAD)" ]; then
+            resolved="patch"
+            echo "First release: no earlier tag, so the breaking-change check is skipped and the bump stays patch." >> "$GITHUB_STEP_SUMMARY"
+          else
+            notes="$(go run ./cmd/good-vibes release notes --to HEAD)"
+            if grep -q '^## Breaking changes$' <<<"$notes"; then
+              if [ "$MODE" = "patch" ]; then
+                echo "::error::This range holds a breaking change, which a patch cut must not ship. Dispatch cut-release with bump=minor or bump=auto."
+                exit 1
+              fi
+              resolved=minor
+            else
+              resolved="patch"
+            fi
+          fi
+          echo "Bump: \`$MODE\` resolved to \`$resolved\`." >> "$GITHUB_STEP_SUMMARY"
+          echo "bump=$resolved" >> "$GITHUB_OUTPUT"
+
+      - name: Find the next tag
+        id: next
+        env:
+          RESOLVED_BUMP: ${{ steps.bump.outputs.bump }}
+        run: |
+          set -euo pipefail
+          tag="$(go run ./tools/nexttag --bump "$RESOLVED_BUMP")"
           if [ -z "$tag" ]; then
             echo "HEAD already carries the latest release tag; nothing to release." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          echo "Next tag: \`$tag\` ($BUMP bump)" >> "$GITHUB_STEP_SUMMARY"
+          echo "Next tag: \`$tag\` ($RESOLVED_BUMP bump)" >> "$GITHUB_STEP_SUMMARY"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
       # Gate on green CI for the exact commit this run would tag. A pending run
-      # counts as not green: the schedule waits a week, a dispatch fails loudly.
+      # counts as not green: the schedule skips today, a dispatch fails loudly.
       - name: Gate on CI
         id: gate
         if: steps.next.outputs.tag != ''
@@ -85,7 +124,7 @@ jobs:
             message="CI is not green on $sha: $workflow is $state."
             if [ "$EVENT" = "schedule" ]; then
               {
-                echo "Skipped this week. $message"
+                echo "Skipped today. $message"
                 echo "The next scheduled run tries again; dispatch cut-release by hand to cut sooner."
               } >> "$GITHUB_STEP_SUMMARY"
               echo "skip=true" >> "$GITHUB_OUTPUT"
@@ -94,24 +133,6 @@ jobs:
             echo "::error::$message Re-run the cut once CI passes."
             exit 1
           done
-
-      # A patch cut must not carry a breaking change: the release would be
-      # labelled wrong. The notes for the range say when to dispatch a minor.
-      - name: Refuse a breaking patch
-        if: steps.next.outputs.tag != '' && steps.gate.outputs.skip != 'true' && env.BUMP == 'patch'
-        run: |
-          set -euo pipefail
-          # Before the first tag every ADR is in range, so the check has nothing
-          # to protect and the first release is always v0.1.0.
-          if [ -z "$(git tag --list 'v*' --merged HEAD)" ]; then
-            echo "First release: no earlier tag, so the breaking-change check is skipped." >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          notes="$(go run ./cmd/good-vibes release notes --to HEAD)"
-          if grep -q '^## Breaking changes$' <<<"$notes"; then
-            echo "::error::This range holds a breaking change, which a patch cut must not ship. Dispatch cut-release with bump=minor."
-            exit 1
-          fi
 
       - name: Push the tag
         id: push

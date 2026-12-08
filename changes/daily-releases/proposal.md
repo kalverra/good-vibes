@@ -1,6 +1,6 @@
 ---
 slug: daily-releases
-status: designed
+status: implementing
 created: "2026-12-07"
 summary: Cut a stable release daily when main has green changes, computing patch or minor from the ADR range.
 accepted_by:
