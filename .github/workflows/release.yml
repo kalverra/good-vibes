@@ -50,8 +50,9 @@ jobs:
         run: go run ./cmd/good-vibes release notes --to "$RELEASE_TAG" > "$RUNNER_TEMP/release-notes.md"
 
       # Keyless cosign: the binary is on PATH for the GoReleaser sign pipe.
+      # cosign-installer publishes no floating v4 tag, so pin the release.
       - name: Install cosign
-        uses: sigstore/cosign-installer@v4
+        uses: sigstore/cosign-installer@v4.1.4
 
       - name: Run GoReleaser
         uses: goreleaser/goreleaser-action@v7
