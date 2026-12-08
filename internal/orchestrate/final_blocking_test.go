@@ -66,7 +66,7 @@ func TestRunFinalLateFindingsBecomeFollowUps(t *testing.T) {
 
 	turns := closeoutRequests(fake)
 	require.Len(t, turns, 1)
-	assert.Contains(t, turns[0].Prompt, "Follow-ups the final gate deferred")
+	assert.Contains(t, turns[0].Prompt, "Follow-ups the reviews deferred")
 	assert.Contains(t, turns[0].Prompt, "name the constant")
 	assert.Contains(t, turns[0].Prompt, "split the seam")
 

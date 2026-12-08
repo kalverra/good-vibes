@@ -842,6 +842,21 @@ type DocCheck struct {
 	Reasons []string `json:"reasons,omitempty"`
 }
 
+// AllFollowUps returns every finding a task, phase, or final review approved
+// with but deferred, one entry per finding. The close-out and summary read it
+// so a task or phase follow-up still shows when the final gate raised none.
+func (r *Run) AllFollowUps() []GateFinding {
+	if r == nil {
+		return nil
+	}
+	var all []GateFinding
+	appendFollowUps(&all, r.FollowUps)
+	if r.Gate != nil {
+		appendFollowUps(&all, r.Gate.FollowUps)
+	}
+	return all
+}
+
 // CanAcceptFindings reports whether the final gate stopped because its review
 // budget was spent with open findings. It is the one rule behind the accept
 // remedy: a verify failure, an interrupted fix, or an approved gate does not

@@ -112,6 +112,13 @@ the task or phase has spent, while the retry budget resets on a resume, so a fre
 instead of starting over. Approval clears the saved review, so the next task or phase starts at round 1. A custom
 reviewer template that omits `.FollowUp` loses the follow-up block but still reviews the current tree.
 
+Findings block through `implement.blocking_after` (default `2`). In a later round only a category in
+`implement.late_blocking` (default `Correctness` and `Docs`) keeps a task or phase review open; every other finding
+becomes a follow-up on the lane and a round with none blocking approves. A finding without a readable `[Category]`
+always blocks. The cumulative `rounds` decides the cutoff, so a finding raised after a resume still counts as late. The
+close-out and run summary list task, phase, and final-gate follow-ups together, so a deferred finding appears even when
+the final gate raised none.
+
 ### The run environment
 
 Every check runs with one environment per lane: the binary's `PATH`, temp variables pointed at a folder beside the

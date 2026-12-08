@@ -296,6 +296,55 @@ func TestRunStoppedGateWritesSummaryOnlyToRunFolder(t *testing.T) {
 		"a stopped run keeps the summary in the run folder, not the change folder")
 }
 
+func TestBuildSummaryListsTaskAndPhaseFollowUps(t *testing.T) {
+	t.Parallel()
+	run := summaryDoneRun()
+	run.FollowUps = []orchestrate.GateFinding{
+		{Category: "Tests", Text: "[Tests] cover the cache path"},
+		{Category: "Naming/Comments", Text: "[Naming/Comments] name the limit"},
+	}
+
+	summary := orchestrate.BuildSummary(run, summaryTodo(), summaryDoneHandoffs())
+
+	assert.Contains(t, summary,
+		"- Follow-ups:\n  - [Tests] cover the cache path\n  - [Naming/Comments] name the limit\n",
+		"a task or phase follow-up shows even when the final gate deferred none")
+	assert.NotContains(t, summary, "- Open issues: none")
+}
+
+func TestBuildSummaryMergesTaskPhaseAndFinalFollowUps(t *testing.T) {
+	t.Parallel()
+	run := summaryDoneRun()
+	run.FollowUps = []orchestrate.GateFinding{
+		{Category: "Tests", Text: "[Tests] cover the cache path"},
+	}
+	run.Gate.FollowUps = []orchestrate.GateFinding{
+		{Category: "Tests", Text: "[Tests] cover the cache path"},
+		{Category: "Architecture/Design", Text: "[Architecture/Design] split the seam"},
+	}
+
+	summary := orchestrate.BuildSummary(run, summaryTodo(), summaryDoneHandoffs())
+
+	assert.Contains(t, summary, "  - [Tests] cover the cache path\n")
+	assert.Contains(t, summary, "  - [Architecture/Design] split the seam\n")
+	assert.Equal(t, 1, strings.Count(summary, "[Tests] cover the cache path"),
+		"a finding both scopes deferred is listed once")
+}
+
+func TestBuildSummaryListsFollowUpsWithoutFinalGate(t *testing.T) {
+	t.Parallel()
+	run := summaryDoneRun()
+	run.Gate = nil
+	run.FollowUps = []orchestrate.GateFinding{
+		{Category: "Tests", Text: "[Tests] cover the cache path"},
+	}
+
+	summary := orchestrate.BuildSummary(run, summaryTodo(), summaryDoneHandoffs())
+
+	assert.Contains(t, summary, "The final gate did not run.")
+	assert.Contains(t, summary, "- Follow-ups:\n  - [Tests] cover the cache path\n")
+}
+
 func TestBuildSummaryDocsChecked(t *testing.T) {
 	t.Parallel()
 	run := summaryDoneRun()

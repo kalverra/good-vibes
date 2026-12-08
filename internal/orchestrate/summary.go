@@ -356,21 +356,22 @@ func countCheckpointPrefix(checkpoints []Checkpoint, prefix string) int {
 }
 
 // writeSummaryGate renders the gate's rounds, verify failures, verify result,
-// and issues.
+// and issues. A task or phase review's deferred findings show here too, even
+// when the final gate deferred none.
 func writeSummaryGate(b *strings.Builder, run *Run) {
+	followUps := run.AllFollowUps()
 	b.WriteString("## Final gate\n\n")
 	if run.Gate == nil {
-		b.WriteString("The final gate did not run.\n\n")
+		b.WriteString("The final gate did not run.\n")
+		writeSummaryFollowUps(b, followUps)
+		b.WriteString("\n")
 		return
 	}
 	fmt.Fprintf(b, "- Rounds used: %d; verify failures: %d\n", run.Gate.Round, run.Gate.VerifyTotal)
 	fmt.Fprintf(b, "- Final verify: %s\n", summaryVerify(run))
 	switch {
-	case run.Gate.Stage == GateStageApproved && len(run.Gate.FollowUps) > 0:
-		b.WriteString("- Follow-ups:\n")
-		for _, finding := range run.Gate.FollowUps {
-			fmt.Fprintf(b, "  - %s\n", finding.Text)
-		}
+	case run.Gate.Stage == GateStageApproved && len(followUps) > 0:
+		writeSummaryFollowUps(b, followUps)
 	case len(run.Gate.Issues) == 0:
 		b.WriteString("- Open issues: none\n")
 	default:
@@ -380,6 +381,17 @@ func writeSummaryGate(b *strings.Builder, run *Run) {
 		}
 	}
 	b.WriteString("\n")
+}
+
+// writeSummaryFollowUps renders every deferred finding as one bullet.
+func writeSummaryFollowUps(b *strings.Builder, followUps []GateFinding) {
+	if len(followUps) == 0 {
+		return
+	}
+	b.WriteString("- Follow-ups:\n")
+	for _, finding := range followUps {
+		fmt.Fprintf(b, "  - %s\n", finding.Text)
+	}
 }
 
 // writeSummaryShip renders the ship section: the base sync, the recipe or its

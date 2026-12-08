@@ -119,11 +119,13 @@ gone. It is not the [close-out](#close-out), the file the close reads.
 
 ## Follow-up
 
-A finding the final gate approved with but did not fix. Once a review round passes `implement.final.blocking_after`,
-only categories in `implement.final.late_blocking` keep the gate open; the rest move to the gate's `FollowUps`. A person
-can also accept a spent gate's open findings with `good-vibes implement <slug> --accept-findings`. The close-out lists
-every follow-up under `## Follow-ups`, and the run summary names them. A follow-up is not an unfixed blocking finding:
-the gate kept that round open until the budget or the person's acceptance intervened.
+A finding a task, phase, or final review approved with but did not fix. Once a task or phase review round passes
+`implement.blocking_after`, only categories in `implement.late_blocking` keep the review open; the rest move to the
+lane's `FollowUps`. The final gate applies the same rule with `implement.final.blocking_after` and
+`implement.final.late_blocking`, and a person can accept a spent gate's open findings with
+`good-vibes implement <slug> --accept-findings`. The close-out lists every follow-up under `## Follow-ups`, and the run
+summary names them. A follow-up is not an unfixed blocking finding: the review kept that round open until the budget or
+the person's acceptance intervened.
 
 _Avoid:_ nit, backlog item, tech debt
 

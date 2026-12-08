@@ -242,7 +242,7 @@ though policy and whole-run tests exercise every branch)
       merge lane `FollowUps` into `Run.FollowUps` when parallel groups land in `internal/orchestrate/group.go`, with
       tests for late deferral, blocking correctness/uncategorized findings, resume across `max_rounds`, and parallel
       lane merging.
-- [ ] Add `Run.AllFollowUps()` in `internal/orchestrate/state.go`, wire it into `internal/orchestrate/closeout.go` and
+- [x] Add `Run.AllFollowUps()` in `internal/orchestrate/state.go`, wire it into `internal/orchestrate/closeout.go` and
       `internal/orchestrate/summary.go` so task and phase follow-ups appear in close-out and run summaries alongside
       final-gate follow-ups, update `GLOSSARY.md` (`## Follow-up`) and `docs/concepts/orchestrated-runs.md` to cover
       task and phase late-round narrowing and follow-ups, and add close-out and summary tests.

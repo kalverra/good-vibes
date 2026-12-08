@@ -11,6 +11,7 @@ import (
 
 	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/closing"
+	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/docshape"
 	"github.com/kalverra/good-vibes/internal/fsx"
 	"github.com/kalverra/good-vibes/internal/harness"
@@ -498,6 +499,43 @@ func stopAfterCloseout(t *testing.T, dir string, run *orchestrate.Run) {
 	run.Status = orchestrate.Stopped
 	run.StopReason = "test stop"
 	require.NoError(t, orchestrate.NewStore(dir).Save(run))
+}
+
+// TestCloseoutPromptListsTaskAndPhaseFollowUps checks that a close-out names a
+// finding a phase review deferred, even when the final gate deferred none.
+func TestCloseoutPromptListsTaskAndPhaseFollowUps(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProjectWithDesign(t, runOnePhaseDesign)
+	cfg.Implement.Closeout.Enabled = true
+	cfg.Implement.Closeout.AutoClose = false
+	cfg.Implement.ReviewCadence = config.CadencePhase
+	cfg.Implement.Reviewers = []string{"fake"}
+	cfg.Implement.Final.Reviewers = nil
+	cfg.Implement.BlockingAfter = 0
+	cfg.Implement.LateBlocking = []string{"Correctness", "Docs"}
+	finding := "- [Naming/Comments] work.txt:1 — name the constant. Fix: rename it."
+	fake := &fakeHarness{onReviewer: func(_ *fakeHarness, path string) error {
+		return writeVerdict(path, "changes", finding)
+	}}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	require.Equal(t, orchestrate.Done, run.Status)
+	require.Len(t, run.FollowUps, 1, "the phase review deferred its late finding")
+	assert.Nil(t, run.Review, "the deferred approval clears the review")
+
+	turns := closeoutRequests(fake)
+	require.Len(t, turns, 1)
+	assert.Contains(t, turns[0].Prompt, "Follow-ups the reviews deferred")
+	assert.Contains(t, turns[0].Prompt, "name the constant")
+
+	summary := readFile(t, filepath.Join(runWorktree(t, dir), "changes", runSlug, change.SummaryFile))
+	assert.Contains(
+		t,
+		summary,
+		"- Follow-ups:\n  - [Naming/Comments] work.txt:1 — name the constant. Fix: rename it.\n",
+		"the summary lists the phase follow-up without a final-gate follow-up",
+	)
 }
 
 // TestCloseoutPromptNamesEveryPhase checks that the close-out prompt carries
