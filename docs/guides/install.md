@@ -27,10 +27,12 @@ You need one of:
 1. Install with Homebrew on macOS:
 
    ```sh
+   brew trust kalverra/tap
    brew install kalverra/tap/good-vibes
    ```
 
-   The cask comes from `kalverra/homebrew-tap` and points at the latest GitHub release.
+   Homebrew treats a third-party tap as untrusted until you trust it. The cask comes from `kalverra/homebrew-tap` and
+   points at the latest GitHub release.
 
 2. Or install a prebuilt binary with mise:
 
