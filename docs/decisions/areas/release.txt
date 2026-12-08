@@ -4,6 +4,7 @@
 
 ## Live
 
+- [Cut a stable release daily and compute the bump from ADRs](../release/daily-releases.md) (2026-12-08): Cut a stable release daily when main has green changes, computing patch or minor from the ADR range.
 - [Sign releases with keyless attestations and cosign](../release/release-signing.md) (2026-12-08): Sign release artifacts with GitHub build provenance attestations and keyless Cosign, and document prebuilt mise installs.
 - [A steady, safe release cadence](../release/release-cadence.md) (2026-12-07): Add a scheduled workflow that tags the next patch version weekly when there is something to release, and a manual dispatch for patch or minor releases.
 - [Report the real version from every install](../release/build-version.md) (2026-12-04): Keep the ldflags value when it is set.
