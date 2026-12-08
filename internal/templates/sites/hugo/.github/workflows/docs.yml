@@ -27,10 +27,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - id: pages
+        uses: actions/configure-pages@v6
       - uses: peaceiris/actions-hugo@v3
         with:
           hugo-version: "latest"
-      - run: hugo --minify
+      - run: hugo --minify --baseURL "${{ steps.pages.outputs.base_url }}/"
       - uses: actions/upload-pages-artifact@v5
         with:
           path: ./public

@@ -47,7 +47,9 @@ your setup. On a repo with existing generator files, `init` skips them unless yo
    cannot change that setting.
 
 4. Watch the `docs` workflow. It builds on changes under `docs/`, the generator config, and the workflow file itself,
-   then deploys the Pages artifact.
+   then deploys the Pages artifact. The workflow reads the live URL from Pages and passes it to Hugo as `baseURL`, so a
+   project site under `/repo/`, a user site, and a custom domain all get working links. The `baseURL` in `hugo.toml` is
+   only the default for local builds.
 
 ## Preview locally
 

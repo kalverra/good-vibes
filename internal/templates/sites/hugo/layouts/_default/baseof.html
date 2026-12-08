@@ -9,7 +9,7 @@
 <body>
   <div class="layout">
     <aside class="sidebar">
-      <a class="brand" href="{{ "/" | relURL }}">{{ .Site.Title }}</a>
+      <a class="brand" href="{{ .Site.Home.RelPermalink }}">{{ .Site.Title }}</a>
       {{ partial "sidebar.html" . }}
     </aside>
     <main class="content">
