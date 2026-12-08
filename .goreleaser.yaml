@@ -58,8 +58,9 @@ homebrew_casks:
     hooks:
       post:
         # Unsigned downloads can carry the quarantine flag. Homebrew strips it
-        # so the binary runs without a Gatekeeper warning.
-        install: |
-          if OS.mac?
-            system_command "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "#{staged_path}/good-vibes"]
+        # so the binary runs without a Gatekeeper warning. The steps DSL is the
+        # replacement for the deprecated Ruby install hook.
+        install_steps: |
+          on_macos do
+            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/good-vibes"]
           end
