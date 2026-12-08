@@ -48,6 +48,10 @@ const (
 // limit.
 const defaultFeedbackLines = 60
 
+// shellWaitDelay bounds how long a canceled check may hold the gate after its
+// process is killed, so a process that escaped the group cannot hang it.
+const shellWaitDelay = 2 * time.Second
+
 // Options is one gate run.
 type Options struct {
 	// Dir is the worktree the commands run in.
@@ -467,6 +471,10 @@ func runShell(ctx context.Context, dir string, env []string, command string) (st
 	cmd := exec.CommandContext(ctx, "sh", "-c", command) //nolint:gosec // the project's own check command
 	cmd.Dir = dir
 	cmd.Env = env
+	isolateProcessGroup(cmd)
+	// Bound the wait for a process that escaped the group and still holds the
+	// output pipe, so a canceled check cannot hang the gate.
+	cmd.WaitDelay = shellWaitDelay
 	output, err := cmd.CombinedOutput()
 	return string(output), err
 }

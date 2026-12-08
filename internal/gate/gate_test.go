@@ -181,6 +181,28 @@ func TestRunCancellationStopsChecks(t *testing.T) {
 	assert.Equal(t, gate.Failed, result.Checks[0].Status)
 }
 
+// A shell may fork its command instead of execing it, so the child holds the
+// output pipe open after a cancel kills the shell. The gate must stop the whole
+// process group, or it waits for a check that no longer has a parent.
+func TestRunCancellationStopsSpawnedCommands(t *testing.T) {
+	t.Parallel()
+	dir := newRepo(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+
+	started := time.Now()
+	result := gate.Run(ctx, gate.Options{
+		Dir: dir,
+		Config: config.VerifyConfig{
+			Checks: []config.CheckConfig{check("spawns", "sleep 5 & wait")},
+		},
+	})
+
+	assert.Less(t, time.Since(started), 3*time.Second)
+	require.Len(t, result.Checks, 1)
+	assert.Equal(t, gate.Failed, result.Checks[0].Status)
+}
+
 func TestFingerprintIgnoresDurations(t *testing.T) {
 	t.Parallel()
 	first := gate.Result{Checks: []gate.CheckResult{{
