@@ -13,7 +13,9 @@ covers:
 
 ## Purpose
 
-Publish one version of good-vibes: GitHub release archives, `checksums.txt`, and an updated Homebrew cask in the tap.
+Publish one version of good-vibes: GitHub release archives, `checksums.txt` and its keyless Cosign signature
+(`checksums.txt.sigstore.json`), a GitHub build provenance attestation for each archive and the checksums file, and an
+updated Homebrew cask in the tap.
 
 A release normally starts on its own. `cut-release.yml` computes the next tag from the commits since the last one,
 checks that CI is green, and publishes through `release.yml`. The weekly schedule cuts a patch every Tuesday at 14:00
@@ -31,6 +33,9 @@ push a `v*` tag, and the same `release.yml` publishes it.
 - `test.yml`, `lint.yml`, and `release-check.yml` pass on `main`, which is the only commit a cut will tag.
 - `release-check.yml` runs `goreleaser check` and `goreleaser build --snapshot --clean` on every pull request and push
   to `main`, so a broken release config fails before it merges. Run both commands locally while editing the config.
+- `release.yml` asks for `id-token: write` and `attestations: write` so cosign can sign and GitHub can store the
+  attestations. `cut-release.yml` grants the same two permissions on `jobs.release`, because a called workflow cannot
+  ask for more than its caller allows. Change the two files together when you change permissions.
 
 ## Steps
 
@@ -95,7 +100,8 @@ breaking-change check, so the person pushing owns those steps:
 
 3. Watch the `release` workflow. Its `Build release notes` step writes the notes from the tagged source, so an
    uncommitted fix does not ship. The workflow then builds darwin and linux binaries for amd64 and arm64, writes the
-   checksums, publishes the GitHub release, and pushes the cask to the tap.
+   checksums, signs them with cosign, attests the archives, publishes the GitHub release, and pushes the cask to the
+   tap.
 
 ## Breaking changes
 
@@ -161,10 +167,37 @@ matches the one the step wrote.
 
 ## Verify
 
-- The release page lists four archives (darwin and linux, amd64 and arm64) plus `checksums.txt`.
+- The release page lists four archives (darwin and linux, amd64 and arm64), `checksums.txt`, and
+  `checksums.txt.sigstore.json`.
+
 - The release body matches the preview: ADRs added since the previous tag, breaking changes first, grouped by area. If
   it does not, edit the page as [Fix a wrong note](#fix-a-wrong-note) describes.
+
+- The signature over `checksums.txt` verifies against the release workflow identity. Download `checksums.txt` and
+  `checksums.txt.sigstore.json`, then run:
+
+  ```sh
+  cosign verify-blob \
+    --bundle checksums.txt.sigstore.json \
+    --certificate-identity-regexp "^https://github\.com/kalverra/good-vibes/\.github/workflows/release\.yml@" \
+    --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+    checksums.txt
+  ```
+
+- Each archive carries a build provenance attestation. Run this once per downloaded archive:
+
+  ```sh
+  gh attestation verify "good-vibes_<version>_<os>_<arch>.tar.gz" --repo kalverra/good-vibes
+  ```
+
+- `shasum -a 256 -c checksums.txt --ignore-missing` passes for the archives you downloaded.
+
 - `brew update && brew upgrade good-vibes` installs the new version, and `good-vibes --version` prints the tag.
+
+- `mise use -g github:kalverra/good-vibes` installs the prebuilt binary. mise checks the archive against `checksums.txt`
+  and the GitHub attestation before it installs.
+
 - `go install github.com/kalverra/good-vibes/cmd/good-vibes@<tag>` in a clean `GOBIN` prints that tag from
   `good-vibes --version`, which proves the published module stamps its version.
+
 - `good-vibes check` passes in a repo that uses the release.

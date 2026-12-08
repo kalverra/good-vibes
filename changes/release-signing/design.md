@@ -144,7 +144,7 @@ cut; local checks cover schema, snapshot build, and workflow syntax)
       (covering `dist/*.tar.gz` and `dist/checksums.txt`) to `.github/workflows/release.yml`, grant `id-token: write`
       and `attestations: write` on `jobs.release` in `.github/workflows/cut-release.yml`, and verify with
       `goreleaser check`, `goreleaser build --snapshot --clean`, and `actionlint`.
-- [ ] Update `docs/guides/install.md` to document `mise` prebuilt binary installation (`github:kalverra/good-vibes`)
+- [x] Update `docs/guides/install.md` to document `mise` prebuilt binary installation (`github:kalverra/good-vibes`)
   alongside Homebrew and Go plus `gh attestation verify` and `cosign verify-blob` verification steps, and update
   `docs/runbooks/release.md` to include the signed bundle and attestation verification checks; verify with
   `good-vibes docs lint` and `rumdl check`.
