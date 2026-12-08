@@ -148,3 +148,7 @@ cut; local checks cover schema, snapshot build, and workflow syntax)
   alongside Homebrew and Go plus `gh attestation verify` and `cosign verify-blob` verification steps, and update
   `docs/runbooks/release.md` to include the signed bundle and attestation verification checks; verify with
   `good-vibes docs lint` and `rumdl check`.
+
+## Reviews
+
+- [x] Final review: claude@claude-sonnet-5-5

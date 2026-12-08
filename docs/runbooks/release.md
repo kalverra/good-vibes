@@ -173,29 +173,13 @@ matches the one the step wrote.
 - The release body matches the preview: ADRs added since the previous tag, breaking changes first, grouped by area. If
   it does not, edit the page as [Fix a wrong note](#fix-a-wrong-note) describes.
 
-- The signature over `checksums.txt` verifies against the release workflow identity. Download `checksums.txt` and
-  `checksums.txt.sigstore.json`, then run:
-
-  ```sh
-  cosign verify-blob \
-    --bundle checksums.txt.sigstore.json \
-    --certificate-identity-regexp "^https://github\.com/kalverra/good-vibes/\.github/workflows/release\.yml@" \
-    --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
-    checksums.txt
-  ```
-
-- Each archive carries a build provenance attestation. Run this once per downloaded archive:
-
-  ```sh
-  gh attestation verify "good-vibes_<version>_<os>_<arch>.tar.gz" --repo kalverra/good-vibes
-  ```
-
-- `shasum -a 256 -c checksums.txt --ignore-missing` passes for the archives you downloaded.
+- A downloaded archive passes the checks in [Install](../guides/install.md#check-your-work): the Cosign signature over
+  `checksums.txt`, one build provenance attestation per archive, and the `shasum` comparison against `checksums.txt`.
+  That guide owns the commands; update them there and in `release.yml` together.
 
 - `brew update && brew upgrade good-vibes` installs the new version, and `good-vibes --version` prints the tag.
 
-- `mise use -g github:kalverra/good-vibes` installs the prebuilt binary. mise checks the archive against `checksums.txt`
-  and the GitHub attestation before it installs.
+- `mise use -g github:kalverra/good-vibes` installs the prebuilt binary.
 
 - `go install github.com/kalverra/good-vibes/cmd/good-vibes@<tag>` in a clean `GOBIN` prints that tag from
   `good-vibes --version`, which proves the published module stamps its version.
