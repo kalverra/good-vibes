@@ -218,7 +218,7 @@ tests cover state transitions and prompts)
       clear, clear it on task approval, phase-review approval, and `beginPhase`, clone it in
       `internal/orchestrate/group.go`, and generalize `finalFollowUp` into `reviewFollowUp` in
       `internal/orchestrate/prompt.go` with unit tests for state persistence and reset.
-- [ ] Build `-fix` follow-up diff packets from `Cursor.Review.Reviewed` in `internal/orchestrate/lane.go`, pass
+- [x] Build `-fix` follow-up diff packets from `Cursor.Review.Reviewed` in `internal/orchestrate/lane.go`, pass
       `FollowUp` into `reviewerPrompt`, add `## Follow-up round` to `internal/orchestrate/prompts/reviewer.md` after
       `## Verify`, record `Rounds`, `Reviewed`, `Findings`, and `Verdicts` after each task and phase review, update
       `docs/concepts/orchestrated-runs.md` for task and phase follow-up rounds across resumes, and add lane and run

@@ -78,6 +78,30 @@ The design lives at {{.DesignPath}}.
 ## Verify
 
 {{.Verify}}
+{{if .FollowUp.Active}}
+
+## Follow-up round
+
+The last round's verdict files are:
+
+{{.FollowUp.VerdictList}}
+
+{{if .FollowUp.Findings}}Its findings were:
+
+{{.FollowUp.FindingsList}}
+
+{{end}}Read the fix diff in full under {{.FollowUp.FixDiff.Dir}}/files/, or all of it at once in
+{{.FollowUp.FixDiff.SourcePath}}. It runs from the tree the last round judged to the current tree:
+{{.FollowUp.FixDiff.Files}} files changed, {{.FollowUp.FixDiff.Generated}} marked generated.
+
+```text
+{{.FollowUp.FixDiff.Index}}
+```
+
+Confirm every finding above is fixed. Review the fix diff in full. Raise a new issue in code the fix diff does not touch
+only when it is a Correctness bug. The full-scope packet below is for reference; do not repeat a finding the fix already
+resolved.
+{{end}}
 {{if .Rules}}
 
 ## Review files

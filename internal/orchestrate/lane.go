@@ -2143,6 +2143,65 @@ func checkTail(output string, maxLines int) string {
 	return strings.Join(lines, "\n")
 }
 
+// reviewFollowUpContext builds the follow-up context from the tree the last
+// review judged. Round 1 has no saved tree, so it gets the zero value.
+func (l *lane) reviewFollowUpContext(state *ReviewState, stem string) (reviewFollowUp, error) {
+	round := 1
+	if state != nil {
+		round = state.Rounds + 1
+	}
+	followUp := reviewFollowUp{Active: state != nil && state.Reviewed != "", Round: round, Prior: round - 1}
+	if !followUp.Active {
+		return followUp, nil
+	}
+	followUp.Findings = state.Findings
+	followUp.Verdicts = slices.Clone(state.Verdicts)
+	fixDiff, err := l.worktree.DiffSince(state.Reviewed)
+	if err != nil {
+		return reviewFollowUp{}, err
+	}
+	fixPacket, fixLayout, err := l.writeDiffPacket(fixDiff, stem+"-fix")
+	if err != nil {
+		return reviewFollowUp{}, err
+	}
+	followUp.FixDiff = diffViewFor(fixPacket, fixLayout)
+	return followUp, nil
+}
+
+// recordReview records one task or phase review round's history so a later
+// round or a fresh session can follow up on it. Rounds counts every review the
+// scope has spent, including rounds before a resume, while Cursor.Round resets.
+// The caller's round loop saves after it decides, so a rejection and an approval
+// each persist this state once.
+func (l *lane) recordReview(verdicts []Verdict) error {
+	tree, err := l.worktree.Tree()
+	if err != nil {
+		return err
+	}
+	state := l.cur().Review
+	if state == nil {
+		state = &ReviewState{}
+	}
+	state.Rounds++
+	state.Reviewed = tree
+	state.Findings = gateFindings(verdicts, nil)
+	state.Verdicts = verdictPaths(verdicts)
+	l.cur().Review = state
+	return nil
+}
+
+// verdictPaths lists the verdict files a review round wrote, for the next
+// round's prompt.
+func verdictPaths(verdicts []Verdict) []string {
+	paths := make([]string, 0, len(verdicts))
+	for _, verdict := range verdicts {
+		if verdict.Path != "" {
+			paths = append(paths, verdict.Path)
+		}
+	}
+	return paths
+}
+
 // review runs every reviewer against the diff since base and returns their
 // verdicts. The scope is the prompt kind, "task" or "phase".
 func (l *lane) review(
@@ -2181,6 +2240,10 @@ func (l *lane) review(
 		return nil, err
 	}
 	view := diffViewFor(packet, layout)
+	followUp, err := l.reviewFollowUpContext(l.cur().Review, stem)
+	if err != nil {
+		return nil, err
+	}
 	rules, err := l.reviewRules(packet.Paths(), layout.Dir)
 	if err != nil {
 		return nil, err
@@ -2222,6 +2285,7 @@ func (l *lane) review(
 			VerdictPath: path,
 			Context:     reviewContext,
 			Rules:       rules,
+			FollowUp:    followUp,
 		})
 		if err != nil {
 			return nil, l.recorder().Stop(err.Error())
@@ -2250,6 +2314,9 @@ func (l *lane) review(
 	verdicts, err := l.runReviewers(ctx, turns)
 	if err != nil {
 		return nil, l.recorder().Stop(err.Error())
+	}
+	if err := l.recordReview(verdicts); err != nil {
+		return nil, err
 	}
 	return verdicts, nil
 }

@@ -11,8 +11,8 @@ covers:
   - internal/publish
   - internal/ship
 budget:
-  max_lines: 275
-  reason: The final gate section records the fresh-once cache, its resume and failure rules, and the run-scoped cache a reference table cannot explain as a concept.
+  max_lines: 285
+  reason: The final gate section records the fresh-once cache, its resume and failure rules, and the run-scoped cache a reference table cannot explain as a concept. The follow-up review section covers task and phase rounds across resumes.
 ---
 
 # Orchestrated runs
@@ -101,6 +101,16 @@ the highest-rated phases off `change` until only that many defer to the final ga
 suggestion as `suggested · <reason>`, and `--print` and `status` print the same suffix. Three rules outrank it: a
 person's edit (`edit`), an `implement.risk.<level>.review_cadence` entry (`risk`), and an explicit
 `implement.review_cadence` in any config layer (`config`). A resume keeps the saved cadence and its source.
+
+### Follow-up review rounds
+
+A task or phase review that rejects saves the tree it judged, its findings, and its verdict files on the lane's cursor.
+The next round, including a fresh reviewer session after `--resume`, gets those findings and verdict files plus a
+`<stem>-fix` packet from the saved tree to the current tree. It confirms each finding against the fix and reviews the
+fix in full, raising a new issue in untouched code only for a `Correctness` bug. The saved `rounds` counts every review
+the task or phase has spent, while the retry budget resets on a resume, so a fresh session continues the follow-up
+instead of starting over. Approval clears the saved review, so the next task or phase starts at round 1. A custom
+reviewer template that omits `.FollowUp` loses the follow-up block but still reviews the current tree.
 
 ### The run environment
 
