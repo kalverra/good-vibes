@@ -674,6 +674,8 @@ func cloneLaneState(state LaneState) LaneState {
 	if state.InFlight != nil {
 		state.InFlight = cloneUsage(state.InFlight)
 	}
+	state.Review = state.Review.clone()
+	state.FollowUps = slices.Clone(state.FollowUps)
 	return state
 }
 

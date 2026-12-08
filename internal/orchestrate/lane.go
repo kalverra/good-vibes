@@ -881,6 +881,7 @@ func (l *lane) approve(
 	// starts fresh so earlier tool output does not pile up in its context.
 	delete(l.cur().Sessions, "worker")
 	l.cur().NoteAsked = false
+	l.cur().Review = nil
 
 	if err := l.save(); err != nil {
 		return err
@@ -982,6 +983,7 @@ func (l *lane) reviewPhase(ctx context.Context, phase change.Phase) error {
 		},
 		approve: func(_ context.Context, _ gate.Result) error {
 			l.r.report("phase %d review approved", phase.Number)
+			cur.Review = nil
 			return nil
 		},
 		nextRound: cur.nextReviewRound,

@@ -608,8 +608,8 @@ func (l *lane) finalWorkerTurn(
 
 // finalFollowUpContext builds the follow-up context from the tree the last
 // review judged. Round 1 has no saved tree, so it gets the zero value.
-func (l *lane) finalFollowUpContext(state *GateState, review int) (finalFollowUp, error) {
-	followUp := finalFollowUp{Active: state != nil && state.Reviewed != "", Round: review, Prior: review - 1}
+func (l *lane) finalFollowUpContext(state *GateState, review int) (reviewFollowUp, error) {
+	followUp := reviewFollowUp{Active: state != nil && state.Reviewed != "", Round: review, Prior: review - 1}
 	if !followUp.Active {
 		return followUp, nil
 	}
@@ -617,11 +617,11 @@ func (l *lane) finalFollowUpContext(state *GateState, review int) (finalFollowUp
 	followUp.Verdicts = gateVerdictPaths(state.Verdicts)
 	fixDiff, err := l.worktree.DiffSince(state.Reviewed)
 	if err != nil {
-		return finalFollowUp{}, err
+		return reviewFollowUp{}, err
 	}
 	fixPacket, fixLayout, err := l.writeDiffPacket(fixDiff, fmt.Sprintf("final-r%d-fix", review))
 	if err != nil {
-		return finalFollowUp{}, err
+		return reviewFollowUp{}, err
 	}
 	followUp.FixDiff = diffViewFor(fixPacket, fixLayout)
 	return followUp, nil
@@ -630,7 +630,7 @@ func (l *lane) finalFollowUpContext(state *GateState, review int) (finalFollowUp
 // ensureFollowUpVerdicts names the review files by round when the saved state
 // predates recorded verdict paths, so the follow-up prompt never goes without
 // them.
-func (l *lane) ensureFollowUpVerdicts(followUp *finalFollowUp) {
+func (l *lane) ensureFollowUpVerdicts(followUp *reviewFollowUp) {
 	if !followUp.Active || len(followUp.Verdicts) > 0 || followUp.Prior <= 0 {
 		return
 	}
@@ -870,7 +870,7 @@ func (l *lane) finalDocsPass(
 	touched []string,
 	impact []docs.ImpactDoc,
 	review int,
-	followUp finalFollowUp,
+	followUp reviewFollowUp,
 ) (Verdict, error) {
 	role := l.lineup().Reviewers[0]
 	reviewer := "docs:" + role.String()

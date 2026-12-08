@@ -533,10 +533,27 @@ func TestClearHerdrSessionsOnResume(t *testing.T) {
 			"integrator":    "keep",
 		}
 	}
+	review := func() *ReviewState {
+		return &ReviewState{
+			Rounds:   2,
+			Reviewed: "tree-1",
+			Findings: []GateFinding{{Category: "Tests", Text: "[Tests] add a resume case"}},
+			Verdicts: []string{"review-t1-a1-1.md"},
+		}
+	}
+	followUps := func() []GateFinding {
+		return []GateFinding{{Category: "Naming/Comments", Text: "[Naming/Comments] rename it"}}
+	}
 	newRunner := func(runnerKind string) *runner {
 		r := &runner{run: &Run{
-			Sessions: sessions(),
-			Group:    &GroupState{Lanes: []LaneState{{Sessions: sessions()}}},
+			Sessions:  sessions(),
+			Review:    review(),
+			FollowUps: followUps(),
+			Group: &GroupState{Lanes: []LaneState{{
+				Sessions:  sessions(),
+				Review:    review(),
+				FollowUps: followUps(),
+			}}},
 		}}
 		r.opts.Config.Implement.Runner = runnerKind
 		return r
@@ -547,11 +564,43 @@ func TestClearHerdrSessionsOnResume(t *testing.T) {
 	want := map[string]string{"integrator": "keep"}
 	assert.Equal(t, want, herdr.run.Sessions, "worker and reviewer tokens are dropped")
 	assert.Equal(t, want, herdr.run.Group.Lanes[0].Sessions, "group lanes drop them too")
+	assert.Equal(t, review(), herdr.run.Review, "a lost session keeps its saved review history")
+	assert.Equal(t, followUps(), herdr.run.FollowUps)
+	assert.Equal(t, review(), herdr.run.Group.Lanes[0].Review)
+	assert.Equal(t, followUps(), herdr.run.Group.Lanes[0].FollowUps)
 
 	headless := newRunner(config.RunnerHeadless)
 	headless.clearHerdrSessions()
 	assert.Equal(t, sessions(), headless.run.Sessions, "headless keeps real harness sessions")
 	assert.Equal(t, sessions(), headless.run.Group.Lanes[0].Sessions)
+}
+
+// TestCloneLaneStateCopiesReviewAndFollowUps pins that a saved lane snapshot
+// never shares the review slices with the live lane.
+func TestCloneLaneStateCopiesReviewAndFollowUps(t *testing.T) {
+	t.Parallel()
+
+	saved := LaneState{
+		Review: &ReviewState{
+			Rounds:   1,
+			Reviewed: "tree-1",
+			Findings: []GateFinding{{Category: "Tests", Text: "[Tests] one"}},
+			Verdicts: []string{"review-1.md"},
+		},
+		FollowUps: []GateFinding{{Category: "Tests", Text: "[Tests] follow"}},
+	}
+	cloned := cloneLaneState(saved)
+	require.NotNil(t, cloned.Review)
+	assert.Equal(t, saved.Review, cloned.Review)
+	assert.Equal(t, saved.FollowUps, cloned.FollowUps)
+
+	cloned.Review.Findings[0].Text = "changed"
+	cloned.Review.Verdicts[0] = "changed.md"
+	cloned.FollowUps[0].Text = "changed"
+	assert.Equal(t, "[Tests] one", saved.Review.Findings[0].Text)
+	assert.Equal(t, "review-1.md", saved.Review.Verdicts[0])
+	assert.Equal(t, "[Tests] follow", saved.FollowUps[0].Text)
+	assert.Nil(t, cloneLaneState(LaneState{}).Review, "a lane with no review stays nil")
 }
 
 func TestSnapshotRunMetadata(t *testing.T) {

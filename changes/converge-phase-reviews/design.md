@@ -213,7 +213,7 @@ rendering across task, phase, and resume paths while preserving cache-friendly p
 Risk: medium (touches persistent run state and the active task/phase review loop; fake-adapter and real-git orchestrator
 tests cover state transitions and prompts)
 
-- [ ] Add `ReviewState` (`Rounds`, `Reviewed`, `Findings`, `Verdicts`) and `FollowUps` to `Cursor` in
+- [x] Add `ReviewState` (`Rounds`, `Reviewed`, `Findings`, `Verdicts`) and `FollowUps` to `Cursor` in
       `internal/orchestrate/state.go`, preserve `Cursor.Review` across resume when `Round` resets and Herdr sessions
       clear, clear it on task approval, phase-review approval, and `beginPhase`, clone it in
       `internal/orchestrate/group.go`, and generalize `finalFollowUp` into `reviewFollowUp` in

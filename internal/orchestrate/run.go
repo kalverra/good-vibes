@@ -1328,6 +1328,7 @@ func (r *runner) beginPhase(phase change.Phase) {
 	r.run.TaskText = ""
 	r.lane().resetMarkers()
 	r.run.PhaseReview = false
+	r.run.Review = nil
 	r.run.Step = ""
 	r.run.clearWorkerReviewerSessions()
 	r.observePhase(EventPhaseStarted, phase)

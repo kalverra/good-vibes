@@ -687,6 +687,9 @@ type reviewerPrompt struct {
 	VerdictPath string
 	// Scope is "task" or "phase", so a custom template can tell them apart.
 	Scope string
+	// FollowUp is set from round 2 on, when the reviewer checks the last
+	// round's findings against a fix diff.
+	FollowUp reviewFollowUp
 	// Context is the resolved review standards from config.
 	Context string
 	// Rules are the nested REVIEW.md files that cover the changed paths.
@@ -832,9 +835,10 @@ func (p finalWorkerPrompt) HandRunsText() string {
 	return handRunsSection(p.HandRuns)
 }
 
-// finalFollowUp is the extra context a final reviewer or docs pass gets from
-// round 2 on. Its zero Active value keeps the first-round prompt unchanged.
-type finalFollowUp struct {
+// reviewFollowUp is the extra context a reviewer gets from round 2 on, at the
+// final gate and at task and phase reviews. Its zero Active value keeps the
+// first-round prompt unchanged.
+type reviewFollowUp struct {
 	Active bool
 	// Round is the current review round number and Prior names the round whose
 	// findings these are.
@@ -850,7 +854,7 @@ type finalFollowUp struct {
 }
 
 // FindingsList is one bullet per previous finding.
-func (f finalFollowUp) FindingsList() string {
+func (f reviewFollowUp) FindingsList() string {
 	lines := make([]string, 0, len(f.Findings))
 	for _, finding := range f.Findings {
 		line := "- " + finding.Text
@@ -863,7 +867,7 @@ func (f finalFollowUp) FindingsList() string {
 }
 
 // VerdictList is one bullet per previous verdict file.
-func (f finalFollowUp) VerdictList() string {
+func (f reviewFollowUp) VerdictList() string {
 	lines := make([]string, 0, len(f.Verdicts))
 	for _, verdict := range f.Verdicts {
 		lines = append(lines, "- "+verdict)
@@ -885,7 +889,7 @@ type finalReviewerPrompt struct {
 	Rules string
 	// FollowUp is set from round 2 on, when the reviewer checks the last round's
 	// findings against a fix diff.
-	FollowUp finalFollowUp
+	FollowUp reviewFollowUp
 	// DocsMap is the docs map (llms.txt) as of the worktree. It is sent only on
 	// a fresh session, like the other static documents.
 	DocsMap string
@@ -941,7 +945,7 @@ type finalDocsPrompt struct {
 	ImpactDocs []docs.ImpactDoc
 	// FollowUp is set from round 2 on, when the docs pass reads the fix diff
 	// and keeps the previous verdict for docs the fix did not touch.
-	FollowUp    finalFollowUp
+	FollowUp    reviewFollowUp
 	Diff        diffView
 	VerdictPath string
 	// Fresh is true when the docs pass starts a new conversation, so only then

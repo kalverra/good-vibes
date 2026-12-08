@@ -451,6 +451,44 @@ type Cursor struct {
 	// resume between turns still nudges and a parallel lane nudges only its own
 	// worker.
 	HandRuns []HandRun `json:"hand_runs,omitempty"`
+	// Review is the active task or phase review's cumulative history. It is nil
+	// at the first round, outside a review, and after approval. A resume keeps
+	// it, so a fresh reviewer session still starts in follow-up mode.
+	Review *ReviewState `json:"review,omitempty"`
+	// FollowUps are the task and phase review findings this lane deferred past
+	// its late-round cutoff. The close-out and summary list them. They stay for
+	// the whole lane, so a phase boundary does not clear them.
+	FollowUps []GateFinding `json:"follow_ups,omitempty"`
+}
+
+// ReviewState is one task or phase review's saved history across rounds and
+// resumes. Rounds counts every round the scope has spent, including rounds
+// before a resume, while Cursor.Round resets to give a resumed run a fresh
+// retry window.
+type ReviewState struct {
+	// Rounds is how many review rounds the task or phase has spent.
+	Rounds int `json:"rounds,omitempty"`
+	// Reviewed is the tree id the last round judged. A later round diffs from
+	// it, so it reads only the fix.
+	Reviewed string `json:"reviewed,omitempty"`
+	// Findings are the last round's blocking findings, each tagged with its
+	// category and reviewer.
+	Findings []GateFinding `json:"findings,omitempty"`
+	// Verdicts are the last round's verdict file paths, so a follow-up round can
+	// point the reviewer back at them.
+	Verdicts []string `json:"verdicts,omitempty"`
+}
+
+// clone copies a review state, including its slices, so a saved lane snapshot
+// never shares memory with a running lane.
+func (s *ReviewState) clone() *ReviewState {
+	if s == nil {
+		return nil
+	}
+	cloned := *s
+	cloned.Findings = slices.Clone(s.Findings)
+	cloned.Verdicts = slices.Clone(s.Verdicts)
+	return &cloned
 }
 
 // clearWorkerReviewerSessions drops every worker and reviewer conversation,

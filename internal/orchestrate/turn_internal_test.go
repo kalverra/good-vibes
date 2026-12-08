@@ -262,10 +262,28 @@ func TestBeginPhaseResetsMarkers(t *testing.T) {
 	l.r.seq = l
 	l.cur().Pending = "worker"
 	l.cur().Blocker = &Blocker{Role: "worker", Question: "Which way?"}
+	l.cur().Review = &ReviewState{Rounds: 1, Reviewed: "tree-1"}
+	l.cur().FollowUps = []GateFinding{{Category: "Tests", Text: "[Tests] one"}}
 
 	l.r.beginPhase(change.Phase{Number: 2})
 	assert.Empty(t, l.cur().Pending)
 	assert.Nil(t, l.cur().Blocker)
+	assert.Nil(t, l.cur().Review, "a phase boundary ends the previous phase's review")
+	assert.Len(t, l.cur().FollowUps, 1, "deferred findings survive a phase boundary")
+}
+
+// TestTaskApprovalClearsReview pins that a new task never starts in follow-up
+// mode with the previous task's findings and reviewed tree.
+func TestTaskApprovalClearsReview(t *testing.T) {
+	t.Parallel()
+
+	l, _, _ := newTurnLane(t)
+	l.cur().Review = &ReviewState{Rounds: 2, Reviewed: "tree-1", Verdicts: []string{"review-t1-a1-1.md"}}
+	l.cur().FollowUps = []GateFinding{{Category: "Tests", Text: "[Tests] one"}}
+
+	require.NoError(t, l.approve(change.Task{Text: "Do the thing"}, change.Phase{Number: 1, Name: "One"}, 1))
+	assert.Nil(t, l.cur().Review, "approval clears the task's review history")
+	assert.Len(t, l.cur().FollowUps, 1)
 }
 
 // TestTakeTurnWorkerPolicy pins that the work policy undoes ticks and commits

@@ -268,6 +268,61 @@ func TestFinalGateStateRoundTrip(t *testing.T) {
 	}, loaded.Gate.Verdicts)
 }
 
+func TestTaskReviewStateRoundTrip(t *testing.T) {
+	t.Parallel()
+	store, _ := newStore(t)
+
+	run, err := store.New("rate-limit-api", "careful", fixedNow)
+	require.NoError(t, err)
+	run.Review = &orchestrate.ReviewState{
+		Rounds:   2,
+		Reviewed: "tree-1",
+		Findings: []orchestrate.GateFinding{{
+			Category: "Tests",
+			Reviewer: "opencode:top",
+			Text:     "[Tests] add a resume case",
+		}},
+		Verdicts: []string{"review-t1-a1-1.md"},
+	}
+	run.FollowUps = []orchestrate.GateFinding{{
+		Category: "Naming/Comments",
+		Text:     "[Naming/Comments] rename the helper",
+	}}
+	run.Group = &orchestrate.GroupState{Lanes: []orchestrate.LaneState{{
+		Phase:     2,
+		Review:    &orchestrate.ReviewState{Rounds: 1, Reviewed: "tree-2", Verdicts: []string{"review-p2-a1-1.md"}},
+		FollowUps: []orchestrate.GateFinding{{Category: "Tests", Text: "[Tests] add another"}},
+	}}}
+	require.NoError(t, store.Save(run))
+
+	loaded, err := store.Load(run.ID)
+	require.NoError(t, err)
+	require.NotNil(t, loaded.Review)
+	assert.Equal(t, 2, loaded.Review.Rounds)
+	assert.Equal(t, "tree-1", loaded.Review.Reviewed)
+	assert.Equal(t, []orchestrate.GateFinding{{
+		Category: "Tests",
+		Reviewer: "opencode:top",
+		Text:     "[Tests] add a resume case",
+	}}, loaded.Review.Findings)
+	assert.Equal(t, []string{"review-t1-a1-1.md"}, loaded.Review.Verdicts)
+	assert.Equal(t, []orchestrate.GateFinding{{
+		Category: "Naming/Comments",
+		Text:     "[Naming/Comments] rename the helper",
+	}}, loaded.FollowUps)
+	require.NotNil(t, loaded.Group)
+	require.Len(t, loaded.Group.Lanes, 1)
+	lane := loaded.Group.Lanes[0]
+	require.NotNil(t, lane.Review)
+	assert.Equal(t, 1, lane.Review.Rounds)
+	assert.Equal(t, "tree-2", lane.Review.Reviewed)
+	assert.Equal(t, []string{"review-p2-a1-1.md"}, lane.Review.Verdicts)
+	assert.Equal(t, []orchestrate.GateFinding{{
+		Category: "Tests",
+		Text:     "[Tests] add another",
+	}}, lane.FollowUps)
+}
+
 func TestRunSettingsShipRecipeRoundTrip(t *testing.T) {
 	t.Parallel()
 	store, _ := newStore(t)
