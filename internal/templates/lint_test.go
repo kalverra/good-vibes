@@ -106,40 +106,6 @@ func TestRumdlConfigAllowsUnwrappableLines(t *testing.T) {
 	}
 }
 
-// TestRootAgentsBlockMatchesTemplate keeps the good-vibes block in the repo's
-// own AGENTS.md in step with the template shipped to other projects.
-func TestRootAgentsBlockMatchesTemplate(t *testing.T) {
-	t.Parallel()
-	root := moduleRoot(t)
-	content, err := os.ReadFile(filepath.Join(root, "AGENTS.md")) //nolint:gosec // fixed repo path
-	require.NoError(t, err)
-
-	got, err := templates.Render(templates.TemplateAgents, templates.Data{})
-	require.NoError(t, err)
-
-	const (
-		begin = "<!-- good-vibes:begin -->"
-		end   = "<!-- good-vibes:end -->"
-	)
-	text := string(content)
-	start := strings.Index(text, begin)
-	require.NotEqual(t, -1, start, "AGENTS.md missing %s", begin)
-	rest := text[start+len(begin):]
-	stop := strings.Index(rest, end)
-	require.NotEqual(t, -1, stop, "AGENTS.md missing %s", end)
-	block := strings.TrimSpace(rest[:stop])
-	notice, body, found := strings.Cut(block, "\n")
-	require.True(t, found, "AGENTS.md block has no notice line")
-	require.True(t, strings.HasPrefix(notice, "<!-- Managed by "), "AGENTS.md block missing managed notice")
-	require.Contains(t, notice, "good-vibes")
-	body = strings.TrimSpace(body)
-
-	normalize := func(s string) string {
-		return strings.Join(strings.Fields(s), " ")
-	}
-	assert.Equal(t, normalize(string(got)), normalize(body))
-}
-
 // moduleRoot walks up from the test's working directory to the module root.
 func moduleRoot(t *testing.T) string {
 	t.Helper()

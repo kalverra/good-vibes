@@ -1,6 +1,7 @@
 package managed
 
 import (
+	"fmt"
 	"os"
 	"path"
 	"path/filepath"
@@ -308,6 +309,41 @@ func TestNeedsWrite(t *testing.T) {
 	assert.False(t, NeedsWrite(Stamp(block.Want, "v0.5.0"), block))
 	assert.True(t, NeedsWrite(block.Want, block))
 	assert.True(t, NeedsWrite(Stamp(changedBlock, "v0.5.0"), block))
+}
+
+// TestRepoCopiesAreCurrent guards the dogfood: this repo ships the same managed
+// copies it writes into other projects, so its AGENTS.md block and
+// .agents/skills must be what the source builds. A stale installed binary
+// running `good-vibes update` can quietly rewrite them with older text, and
+// this test is the hard stop. Inspect is the product's own comparison, so the
+// guard cannot disagree with what `check` and `update` consider current.
+func TestRepoCopiesAreCurrent(t *testing.T) {
+	t.Parallel()
+	root := filepath.Join("..", "..")
+	report, err := Inspect(root, "dev")
+	require.NoError(t, err)
+
+	var stale []string
+	for _, res := range report.Results {
+		// A copied harness folder is a local install detail, not repo content.
+		if IsHarnessPath(res.Copy.Path) {
+			continue
+		}
+		switch {
+		case res.State != Current:
+			stale = append(stale, fmt.Sprintf("%s is %s", res.Copy.Path, res.State))
+		case res.Stamp == "":
+			stale = append(stale, res.Copy.Path+" has no managed stamp")
+		}
+	}
+	if len(stale) == 0 {
+		return
+	}
+	t.Fatalf(
+		"this repo's generated copies are not what the source writes:\n  %s\n"+
+			"run `go run ./cmd/good-vibes update` from the repo root and commit the result",
+		strings.Join(stale, "\n  "),
+	)
 }
 
 // TestStampLeavesGuideTextClean checks the embedded skill body the guide prints
