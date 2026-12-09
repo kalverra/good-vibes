@@ -27,7 +27,7 @@ var LintRules = []LintRule{
 	{"diagram", "every section in the type's `diagram_sections` holds a fenced `mermaid` block"},
 	{
 		"prose",
-		"no high-level doc section exceeds its `max_prose_lines` visible prose lines under one heading; headings, fences, HTML comments, generated regions, and indented code do not count",
+		"no high-level doc section exceeds `max_prose_lines` visible prose lines under one heading, and the doc stays within `max_prose_words` visible prose words; headings, fences, HTML comments, generated regions, and indented code do not count",
 	},
 	{
 		"entries",

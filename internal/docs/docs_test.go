@@ -2576,6 +2576,77 @@ Three.
 				cfg.HighLevel["architecture"] = doc
 			},
 		},
+		{
+			name: "word cap over the limit is named",
+			body: `---
+id: architecture
+title: Architecture
+type: architecture
+summary: How the parts fit.
+---
+
+# Architecture
+
+## Overview
+
+` + "```mermaid\nflowchart LR\n  A --> B\n```" + `
+
+` + strings.Repeat("word ", 701) + `
+`,
+			cfg: func(cfg *config.DocsConfig) {
+				doc := cfg.HighLevel["architecture"]
+				doc.MaxProseWords = 700
+				cfg.HighLevel["architecture"] = doc
+			},
+			rule:    "prose",
+			message: "doc has 701 prose words, max 700",
+		},
+		{
+			name: "word cap at the limit passes",
+			body: `---
+id: architecture
+title: Architecture
+type: architecture
+summary: How the parts fit.
+---
+
+# Architecture
+
+## Overview
+
+` + "```mermaid\nflowchart LR\n  A --> B\n```" + `
+
+` + strings.Repeat("word ", 700) + `
+`,
+			cfg: func(cfg *config.DocsConfig) {
+				doc := cfg.HighLevel["architecture"]
+				doc.MaxProseWords = 700
+				cfg.HighLevel["architecture"] = doc
+			},
+		},
+		{
+			name: "zero word cap is off",
+			body: `---
+id: architecture
+title: Architecture
+type: architecture
+summary: How the parts fit.
+---
+
+# Architecture
+
+## Overview
+
+` + "```mermaid\nflowchart LR\n  A --> B\n```" + `
+
+` + strings.Repeat("word ", 701) + `
+`,
+			cfg: func(cfg *config.DocsConfig) {
+				doc := cfg.HighLevel["architecture"]
+				doc.MaxProseWords = 0
+				cfg.HighLevel["architecture"] = doc
+			},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

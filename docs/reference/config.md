@@ -66,7 +66,8 @@ environment names, and profile rules.
 | `docs.high_level.<name>.template` | per doc | Embedded starter file `init` writes when the path is missing |
 | `docs.high_level.<name>.required_sections` | per doc | Level-two sections lint requires |
 | `docs.high_level.<name>.diagram_sections` | per doc | Sections that must each hold at least one Mermaid fence |
-| `docs.high_level.<name>.max_prose_lines` | per doc | Non-blank lines a section may hold outside code fences; `0` means no cap |
+| `docs.high_level.<name>.max_prose_lines` | per doc | Visible prose lines under one heading; `0` means no cap |
+| `docs.high_level.<name>.max_prose_words` | per doc | Visible prose words across the whole doc; `0` means no cap |
 | `docs.high_level.<name>.guard` | per doc | `file`, `entries`, or `off`; see [high-level docs](#high-level-docs) |
 | `docs.generated.<name>.run` | `[]` | Argv, run from the project root, whose stdout replaces the marked region body |
 | `docs.generated.<name>.timeout` | `60s` | Limit for one generator run |
@@ -1040,6 +1041,7 @@ template = ""
 required_sections = []
 diagram_sections = []
 max_prose_lines = 0
+max_prose_words = 0
 guard = "file"
 
 [docs.high_level.architecture]
@@ -1048,8 +1050,10 @@ template = "architecture.md"
 required_sections = ["Overview", "Code map", "Invariants", "Cross-cutting concerns"]
 # Sections that must contain at least one Mermaid diagram.
 diagram_sections = ["Overview", "Code map", "Invariants", "Cross-cutting concerns"]
-# Non-blank lines a section may hold outside code fences. 0 means no cap.
+# Visible prose lines under one heading. 0 means no cap.
 max_prose_lines = 10
+# Visible prose words across the whole doc. 0 means no cap.
+max_prose_words = 700
 # file: any edit needs an accepted change that amends it.
 # entries: adding an entry is free; changing or removing one needs it.
 # off: no guard.
@@ -1061,6 +1065,7 @@ template = "glossary.md"
 required_sections = []
 diagram_sections = []
 max_prose_lines = 0
+max_prose_words = 0
 guard = "entries"
 ```
 
@@ -1076,9 +1081,9 @@ uses, so `check` and the final gate cannot disagree.
 
 YAML front matter is optional on high-level docs. When present, lint checks front matter fields as usual; when omitted,
 lint skips front-matter checks and `llms.txt` / `docs list` omit the doc, while `required_sections`, `diagram_sections`,
-`max_prose_lines`, and body checks still run. A missing file is not a finding. With `guard = "entries"`, lint also
-checks that each `##` term is unique ignoring case and has a definition. `llms.txt` lists high-level docs with front
-matter first, under `## High-level`.
+`max_prose_lines`, `max_prose_words`, and body checks still run. A missing file is not a finding. With
+`guard = "entries"`, lint also checks that each `##` term is unique ignoring case and has a definition. `llms.txt` lists
+high-level docs with front matter first, under `## High-level`.
 
 Two names must not share a path. Paths must be relative and stay inside the project, and `guard` must be one of the
 three values; a bad table fails to load. See [doc front matter](doc-front-matter.md#high-level-docs) for the file shape.

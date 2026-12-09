@@ -171,7 +171,7 @@ Risk: low (lint-only behavior pinned by table tests; a miscount fails loudly as 
       `prose` lint to it so `max_prose_lines` applies per heading, and delete `ProseLines` if nothing else calls it.
       Update the `prose` entry in `docs.LintRules` and the high-level text in `internal/docs/docgen.go`. Table tests
       cover the counter, and lint tests cover findings moving from `##` to per-heading.
-- [ ] Add `max_prose_words` to `config.HighLevelDoc` with negative-value validation, and report one `prose` finding when
+- [x] Add `max_prose_words` to `config.HighLevelDoc` with negative-value validation, and report one `prose` finding when
   a doc's total visible words exceed it. Add the key to every live high-level table and the commented example in
   `defaults.toml` (architecture 700, glossary and readme 0), plus its `docgen:keys` row, and reword the
   `max_prose_lines` row. Tests cover the 700/701 boundary, `0` off, and the validation error.

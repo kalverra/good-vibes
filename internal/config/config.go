@@ -1043,6 +1043,11 @@ type HighLevelDoc struct {
 	// code fences, HTML comments, generated regions, and indented code do not
 	// count. Zero means no cap.
 	MaxProseLines int `toml:"max_prose_lines"`
+	// MaxProseWords caps the visible prose words across the whole doc. It
+	// counts the same text as MaxProseLines, so headings, code fences, HTML
+	// comments, generated regions, and indented code do not count. Zero means
+	// no cap.
+	MaxProseWords int `toml:"max_prose_words"`
 	// Guard is file, entries, or off. It decides what protects the doc.
 	Guard string `toml:"guard"`
 }
@@ -3364,6 +3369,9 @@ func (c Config) validateHighLevelDocs() error {
 		}
 		if doc.MaxProseLines < 0 {
 			return fmt.Errorf("%s.max_prose_lines must not be negative", key)
+		}
+		if doc.MaxProseWords < 0 {
+			return fmt.Errorf("%s.max_prose_words must not be negative", key)
 		}
 		if doc.Path == "" {
 			continue

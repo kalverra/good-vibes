@@ -591,8 +591,9 @@ func lintHighLevelDoc(doc *Doc, cfg config.HighLevelDoc, add func(rule, message 
 	}
 	lintSections(doc.Body, cfg.RequiredSections, add)
 	lintDiagrams(doc.Body, cfg.RequiredSections, cfg.DiagramSections, add)
+	sections := markdown.ProseSections(doc.Body)
 	if cfg.MaxProseLines > 0 {
-		for _, section := range markdown.ProseSections(doc.Body) {
+		for _, section := range sections {
 			if section.Lines <= cfg.MaxProseLines {
 				continue
 			}
@@ -605,6 +606,19 @@ func lintHighLevelDoc(doc *Doc, cfg config.HighLevelDoc, add func(rule, message 
 				name,
 				section.Lines,
 				cfg.MaxProseLines,
+			))
+		}
+	}
+	if cfg.MaxProseWords > 0 {
+		words := 0
+		for _, section := range sections {
+			words += section.Words
+		}
+		if words > cfg.MaxProseWords {
+			add("prose", fmt.Sprintf(
+				"doc has %d prose words, max %d",
+				words,
+				cfg.MaxProseWords,
 			))
 		}
 	}

@@ -96,7 +96,7 @@ it matters, and a bare-bones quickstart.
 
 The architecture doc has four sections: Overview, Code map, Invariants, and Cross-cutting concerns. Each one leads with
 a Mermaid diagram, and prose only adds what the diagram cannot carry. Lint requires a diagram in every section and caps
-the prose lines per section, so the doc stays a map instead of an essay.
+the prose lines per section and the prose words across the whole doc, so the doc stays a map instead of an essay.
 
 The glossary holds one `##` heading per term. The body is the definition, then an optional `_Avoid:_` line. Adding a
 term is free; redefining or removing one needs a change that amends the glossary. Lint checks that terms are unique
