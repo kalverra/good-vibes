@@ -34,7 +34,8 @@ The `gv-analyze` skill sits outside the five steps and reads finished run histor
 - `README.md`, `ARCHITECTURE.md`, and `GLOSSARY.md` are high-level docs: read them before a change. A change that alters
   a module's responsibility, an invariant, or a cross-cutting concern amends `architecture`; one that redefines or
   removes a term amends `glossary`; one that alters the project's top-level overview, positioning, or quickstart amends
-  `readme`. Add a glossary term when you coin it. Keep `README.md` a Diátaxis front door (orient and link into `docs/`)
+  `readme`. Add a glossary term only when a reader will meet the word in docs, command output, or config; a name that
+  lives only in code belongs in a code comment. Keep `README.md` a Diátaxis front door (orient and link into `docs/`)
   structured as an inverted pyramid (what it is, why it matters, and a bare-bones quickstart first).
 - Every doc has YAML front matter. Run `good-vibes docs lint` after writing, and `good-vibes docs index` after adding or
   renaming a doc.

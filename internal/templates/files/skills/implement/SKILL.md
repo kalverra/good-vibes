@@ -14,7 +14,9 @@ description: Implement one phase of a good-vibes change, following changes/<slug
    works.
 4. Do any `Docs:` task in the phase. Work from the design and the code, and edit only the docs a task names. If the doc
    the change needs does not exist, write it. When the work coins a domain term, add it to `GLOSSARY.md` under its own
-   `##` heading with a plain definition and, when useful, an `_Avoid:_` line naming the words not to use.
+   `##` heading with a plain definition and, when useful, an `_Avoid:_` line naming the words not to use. Add a glossary
+   term only when a reader will meet the word in docs, command output, or config; a name that lives only in code belongs
+   in a code comment.
 5. At the end of the phase, write `changes/<slug>/handoffs/phase-N.md` with:
    - **Done** — what landed
    - **Deviations** — where the design was wrong, and what you did instead

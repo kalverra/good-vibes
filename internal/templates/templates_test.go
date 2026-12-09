@@ -480,14 +480,16 @@ func TestDocsAndDocsPruneSkills(t *testing.T) {
 
 	docsBody, err := templates.SkillBody("docs")
 	require.NoError(t, err)
-	docsText := string(docsBody)
+	docsText := strings.Join(strings.Fields(string(docsBody)), " ")
 	for _, want := range []string{
 		"One home per fact",
 		"Docs vs. code comments",
 		"Code comment",
 		"Living doc",
 		"ADR",
-		"not internal helper or struct names",
+		"Add a glossary term only when a reader will meet the word in docs, command output, or config; " +
+			"a name that lives only in code belongs in a code comment.",
+		"60-word cap",
 	} {
 		assert.Contains(t, docsText, want)
 	}

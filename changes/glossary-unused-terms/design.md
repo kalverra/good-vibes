@@ -134,8 +134,9 @@ One sentence, word for word, in every place an agent decides to add a term:
 | `internal/templates/files/skills/docs-prune/SKILL.md` | Step 8: read `entries-unused`, `entries-length`, and `prose` findings on high-level docs; when any exist, run `good-vibes propose <slug> --amends <doc> --no-prompt` and draft the Context from the finding counts instead of editing the doc |
 | `internal/templates/files/glossary.md` | Guidance comment states the sentence and the word cap |
 
-The same edits reach this repo's `.agents/skills/gv-*`, `AGENTS.md` block, and `CLAUDE.md` through `good-vibes update`,
-not by hand. The embedded glossary template only affects new repos; this repo's `GLOSSARY.md` is untouched.
+The same edits reach this repo's `.agents/skills/gv-*` and `AGENTS.md` block through `good-vibes update`, not by hand;
+the `.claude/skills` symlinks follow the repo skills, and this repo has no `CLAUDE.md`. The embedded glossary template
+only affects new repos; this repo's `GLOSSARY.md` is untouched.
 
 ### This repo's warnings
 
@@ -211,7 +212,7 @@ copies)
 
 Risk: low (guidance text only; `check` flags any managed copy left out of sync)
 
-- [ ] Put the keep sentence in the `AGENTS.md` block template and the design, implement, and docs skills, and the
+- [x] Put the keep sentence in the `AGENTS.md` block template and the design, implement, and docs skills, and the
   sentence plus the 60-word cap in the glossary template's guidance comment. Rewrite docs-prune step 8 to read the
   `entries-unused`, `entries-length`, and `prose` findings and draft a proposal that amends the doc. Run
   `good-vibes update` so the repo's `.agents/skills`, `AGENTS.md`, and `CLAUDE.md` copies match, and confirm `check`

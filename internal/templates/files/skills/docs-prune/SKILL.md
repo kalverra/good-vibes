@@ -32,8 +32,9 @@ so every edit and deletion is reviewed.
      code comments next to the code they protect.
    - Replace restated cross-doc rules with links to the owning doc.
    - Drop or tighten stale `budget` overrides once the doc fits within default limits.
-8. Check `GLOSSARY.md` for internal helper or struct names that are not shared domain vocabulary, and check
-   `ARCHITECTURE.md` and `README.md` for prose that duplicates `docs/`.
+8. Read the `entries-unused`, `entries-length`, and `prose` findings on high-level docs. When any exist, run
+   `good-vibes propose <slug> --amends <doc> --no-prompt` and draft the proposal's Context from the finding counts
+   instead of editing the doc.
 9. Run `good-vibes docs lint --all`, `good-vibes docs index`, and `good-vibes docs generate` (when generators exist) to
    verify the tree is clean and every map matches.
 
