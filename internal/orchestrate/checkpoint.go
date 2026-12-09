@@ -8,7 +8,10 @@ import (
 	"github.com/kalverra/good-vibes/internal/change"
 )
 
-// checkpointKind names why a checkpoint is written.
+// checkpointKind names why a checkpoint is written: task, phase-fix, handoff,
+// landing, integration, sync, final, close, summary, or resync-verify. The kind
+// decides the record's name, ref, message, usage source, forecast refresh, and
+// whether it commits at once.
 type checkpointKind string
 
 const (

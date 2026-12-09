@@ -18,7 +18,7 @@ func WriteFile(path string, content []byte) error {
 	if err := MkdirAll(filepath.Dir(path)); err != nil {
 		return err
 	}
-	return os.WriteFile(path, content, fileMode)
+	return os.WriteFile(path, content, fileMode) //nolint:gosec // project files are 0644 by design
 }
 
 // WriteFileAtomic writes a file through a temporary sibling and a rename, so a
@@ -41,7 +41,7 @@ func WriteFileAtomic(path string, content []byte) error {
 	if err := temp.Close(); err != nil {
 		return err
 	}
-	if err := os.Chmod(name, fileMode); err != nil {
+	if err := os.Chmod(name, fileMode); err != nil { //nolint:gosec // project files are 0644 by design
 		return err
 	}
 	return os.Rename(name, path)
@@ -49,5 +49,5 @@ func WriteFileAtomic(path string, content []byte) error {
 
 // MkdirAll creates a project folder and its parents.
 func MkdirAll(path string) error {
-	return os.MkdirAll(path, dirMode)
+	return os.MkdirAll(path, dirMode) //nolint:gosec // project dirs are 0755 by design
 }

@@ -22,7 +22,7 @@ import (
 // instead of showing it as running forever. It is never saved.
 const CheckCanceled = "canceled"
 
-// PhaseState is where one phase stands in a run.
+// PhaseState is where one phase stands in a run: done, active, or queued.
 type PhaseState string
 
 // Phase states. A done phase is ticked or its lane landed, an active phase is

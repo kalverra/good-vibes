@@ -29,7 +29,7 @@ const (
 )
 
 // mayTouch is a turn's may-touch policy: what it may leave changed in the lane
-// worktree. The Turn guard enforces it on every outcome.
+// worktree. The turn guard enforces it on every outcome.
 type mayTouch struct {
 	kind touchKind // touchWork, touchPath, touchNothing
 	path string    // touchPath: the one file the turn may write
@@ -859,7 +859,9 @@ func (l *lane) turnRequest(spec turnSpec) harness.Request {
 }
 
 // turnGuard is the state a turn may not change, read before the call and
-// checked after it.
+// checked after it on every outcome: success, block, or failure. It undoes
+// whatever the turn's may-touch policy forbids. A guard stop ends the run; a
+// repaired turn continues with a warning.
 type turnGuard struct {
 	touch      mayTouch
 	before     string // path turns and reviewer batches: the worktree tree before the turn

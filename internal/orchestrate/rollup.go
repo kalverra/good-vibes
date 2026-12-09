@@ -83,7 +83,11 @@ func (lane LaneState) Usage() Usage {
 	return totals
 }
 
-// Usage returns the aggregated spend, active time, and tokens for the given scope.
+// Usage returns the aggregated spend, active time, and tokens for the given
+// scope. It is the one rollup for a run, phase, lane, or task, and it holds the
+// rules: a landed lane's spend is already in the run's checkpoints, an open
+// in-flight window counts only where the scope owns it, and unknown cost adds
+// nothing.
 func (run *Run) Usage(scope Scope) Usage {
 	if run == nil {
 		return Usage{}

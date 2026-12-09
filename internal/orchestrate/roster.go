@@ -228,7 +228,10 @@ func ReviewLabel(cadence string, hasReviewers bool) string {
 	return CadenceLabel(cadence)
 }
 
-// ReviewPlan says where review happens in a run.
+// ReviewPlan says where review happens in a run: which phases review per phase
+// or per task, and whether the final gate reviews. Status and the feed name it
+// with ReviewLabel's labels: final review, review per phase, review per task,
+// or no review.
 type ReviewPlan struct {
 	// Phases are the phases whose own reviewers run after the phase.
 	Phases []int

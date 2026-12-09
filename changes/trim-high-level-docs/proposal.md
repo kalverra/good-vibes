@@ -1,6 +1,6 @@
 ---
 slug: trim-high-level-docs
-status: designed
+status: implementing
 created: "2026-12-09"
 summary: Cut the glossary to words a reader meets outside the code and shrink the architecture prose to what its diagrams cannot say.
 accepted_by:

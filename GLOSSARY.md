@@ -339,18 +339,6 @@ runner clears it before a prompt and treats the turn as finished when the file e
 agent idle on the same turn. Its contents are not parsed. A turn that needs a person writes the
 [Block request](#blocker) instead.
 
-## Turn guard
-
-The check that runs after every role turn, on success, block, or failure. It reads the lane worktree before the call and
-then undoes whatever the turn's may-touch policy forbids: reverted TODO ticks, a rewound branch, a reviewer's edit, or a
-close-out's stray files. A guard stop ends the run, while a repaired turn continues with a warning.
-
-## May-touch policy
-
-What one turn may leave changed in its lane worktree. A worker may change anything but TODO ticks and the branch; a
-reviewer may change nothing; the close-out may write its own file and nothing else. The Turn guard enforces the policy
-on every outcome.
-
 ## Hold
 
 A lane waiting in place for a person or a pause, saved on its cursor as a `kind`, `since`, and `until`. A hosted agent
@@ -390,18 +378,6 @@ binary may prepend a built-in fixing check, `gv-fix`, that runs `good-vibes fix`
 gate runs its full form. A project check named `gv-fix` keeps its own. The gate feeds its log to the worker and the
 reviewers.
 
-## Whole-run test
-
-A test that drives a whole orchestrated run, or a whole `implement`, `ship`, or `pr` flow, through a real repository. It
-calls `testkit.WholeRun`, which skips it under `-short`; the scoped `test-runs` check runs those tests again when a
-change touches the run loop.
-
-## Failure fingerprint
-
-A hash of the failing check names and their normalized output. Each check's lines are trimmed, deduplicated, and sorted,
-and timing and `(cached)` markers are dropped, so a tool that reorders output or prints the same failure twice hashes
-the same. The run uses it to count identical gate failures and to tell the worker a failure matches its last attempt.
-
 ## Fixing check
 
 A check configured with `fix = true`. The gate runs it before the reading checks, one at a time in config order. It may
@@ -425,12 +401,6 @@ that runs a fix round and passes writes the `final` checkpoint.
 
 A saved record of one finished task or handoff, with its commit and usage. The binary writes it.
 
-## Checkpoint kind
-
-The reason a checkpoint is written: `task`, `phase-fix`, `handoff`, `landing`, `integration`, `sync`, `final`, `close`,
-or `summary`. The kind decides the record's name, ref, message, usage source, forecast refresh, and whether it commits
-at once.
-
 ## Provenance trailers
 
 The keyed lines at the end of a run commit that tie it back to its change: `Change`, `ADR`, `Phase`, `Task`, and
@@ -440,19 +410,10 @@ survives after the design is deleted. `internal/provenance` owns the keys and th
 
 _Avoid:_ commit metadata, git notes
 
-## Materialize
-
-The one operation that writes a run's checkpoints to its branch: it groups the checkpoints, replays them, and saves the
-grouping and new branch tip on the run. `commit`, `sign`, landing, and the run loop all materialize.
-
 ## Transcript
 
 The complete terminal output of one harness turn, saved under `.good-vibes/runs/<id>/`, for diagnosing that turn. The
 phase handoff has no transcript: the binary assembles it into the Markdown note from the task notes.
-
-## In-flight
-
-Usage from turns that have run but are not yet in a checkpoint.
 
 ## Worktree
 
@@ -516,12 +477,6 @@ The saved lineup for every phase of a run. Phase boundaries follow it.
 When a phase's reviewers run: `change` defers the phase to the final gate, `phase` reviews after the phase, and `task`
 reviews after every task.
 
-## Review plan
-
-Where a run reviews, from the roster and the final gate: which phases review per phase or per task, and whether the
-final gate reviews. The Phase Customizer's `REVIEW` cell and the `Cadence` row say when review happens, and `status` and
-the feed use `final review`, `review per phase`, `review per task`, or `no review`.
-
 ## Suggested cadence
 
 The review cadence a new run proposes from a phase's ratings. A phase starts from its risk's entry in
@@ -574,23 +529,6 @@ next to the role.
 The spend of one or more turns: active time, cost (and whether cost is known), and input, output, and cached tokens,
 with a per-role split.
 
-## Time ledger
-
-Where a run's active time went: model streaming, tool commands, gate checks, review, and other. It rides on `Usage` as
-`model_ms`, `command_ms`, and `verify_ms`, and a role entry keeps its own model and command time. A harness that reports
-no split leaves the model and command parts zero.
-
-## Usage rollup
-
-The one function that totals usage for a run, phase, lane, or task scope. It holds the rules for unknown cost, in-flight
-turns, and lanes that have or have not landed.
-
-## Run policy
-
-The one effective set of limits and choices a run uses: the saved run settings, with config filling any field the run
-saved before it existed. Round budgets, verify-failure budgets, review cadence, ship recipe, and team count come from
-it, so the loop, a resume, and every view agree after a config edit.
-
 ## Run view
 
 The one read-only answer to "what is this run doing": run record, which copy of the change to show, task and phase
@@ -602,10 +540,6 @@ the TUI dashboard all render it.
 The status-only dashboard a desktop Herdr run draws when the Herdr runner puts each agent in its own native pane. It
 shows the plan, lanes, the `COMPONENTS` table (agent and verify rows), any open `REVIEW ISSUES`, and the Cost & Stats
 band, with no Live Inspector. The full Event Log sits behind the `l` toggle.
-
-## Phase state
-
-Done, active, or queued. Decided by the run view.
 
 ## Status feed
 

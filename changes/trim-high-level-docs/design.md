@@ -159,7 +159,7 @@ Complexity: low (local prose edits against an explicit term list and sentence ca
 Risk: low (one doc and comment-only code edits; an anchor grep catches moved headings, and a word count proves the
 target)
 
-- [ ] Remove the twelve code-only terms from `GLOSSARY.md` (Turn guard, May-touch policy, Whole-run test, Failure
+- [x] Remove the twelve code-only terms from `GLOSSARY.md` (Turn guard, May-touch policy, Whole-run test, Failure
       fingerprint, Checkpoint kind, Materialize, Time ledger, Usage rollup, Run policy, Phase state, In-flight, Review
       plan). Before each removal, make sure the code comment beside its type or function holds the fact, using the table
       in the design, and add comment lines where it does not. Re-search each term in living docs first; keep and shorten
