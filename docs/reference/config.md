@@ -904,8 +904,8 @@ that is missing is a `section` finding; one with no Mermaid fence is a `diagram`
 Overview; empty requires none. A budget override does not lift this rule: a doc that cannot draw its parts belongs in
 another type.
 
-Budgets and diagrams apply to docs in the tree; high-level docs keep their own `max_prose_lines`, `max_prose_words`, and
-`diagram_sections`.
+Budgets and diagrams apply to docs in the tree; high-level docs keep their own `max_prose_lines`,
+`max_prose_words`, and `diagram_sections`.
 
 `own_map` moves a type out of the main docs map and into `<dir>/llms.txt`, with one link in its place in
 `docs/llms.txt`. The default sets it on `decision`, so ADRs live in `docs/decisions/llms.txt` while the main map keeps

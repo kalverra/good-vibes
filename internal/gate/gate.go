@@ -523,9 +523,10 @@ var (
 )
 
 // Fingerprint hashes the failing check names and their normalized output, so a
-// repeat is visible even when tools print fresh durations. Each check's output
-// is reduced to sorted, unique, non-blank lines, so a tool that reorders or
-// repeats the same failures still hashes the same.
+// repeat is visible even when tools print fresh durations. NormalizeOutput drops
+// durations, `ok <pkg> 0.3s` package timing lines, and `(cached)` markers. Each
+// check's output is then reduced to sorted, unique, non-blank lines, so a tool
+// that reorders or repeats the same failures still hashes the same.
 func (r Result) Fingerprint() string {
 	failed := r.Failed()
 	if len(failed) == 0 {

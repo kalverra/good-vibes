@@ -181,3 +181,7 @@ the markdown check verifies)
 - [x] Set `max_prose_lines = 10` in the `[docs.high_level.architecture]` table of `good-vibes.toml` and rewrite the
       comment above it to say the cap keeps the doc a map. Touch nothing else in that file. `good-vibes docs lint`
       passes.
+
+## Reviews
+
+- [x] Final review: claude@claude-sonnet-5-5
