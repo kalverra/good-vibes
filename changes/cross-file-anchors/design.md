@@ -184,7 +184,7 @@ Complexity: medium (resolves links across files with a cache, a decision-doc sev
 Risk: low (lint reads docs only; fixture tests and a clean run over this repo's 99 links cover it, and a false positive
 fails loudly)
 
-- [ ] Add `Scan.lintAnchors` in `internal/docs/anchors.go` and call it from `Scan.Lint`, with the resolution, skip,
+- [x] Add `Scan.lintAnchors` in `internal/docs/anchors.go` and call it from `Scan.Lint`, with the resolution, skip,
   decode, and severity rules from the design. Add the `anchor` row to `LintRules` after `related` and run
   `good-vibes fix` to regenerate the reference list. Cover the renamed-heading, skip, repeat, decode, and
   unscanned-target fixtures in tests, and confirm `good-vibes docs lint --all` on this repo reports no `anchor`

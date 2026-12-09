@@ -47,6 +47,10 @@ var LintRules = []LintRule{
 		"every `related` id resolves on non-decision docs (decision docs keep historical ids even after a living doc is retired)",
 	},
 	{
+		"anchor",
+		"a link into another Markdown file's heading names an anchor that heading produces (GitHub style, case ignored); always a warning in decision docs",
+	},
+	{
 		"covers",
 		"every `covers` entry is a plain project-relative path, listed once, and exists; a decision doc carries none",
 	},

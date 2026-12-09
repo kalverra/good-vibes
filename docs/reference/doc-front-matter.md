@@ -213,6 +213,8 @@ skips the doc too: the drift check already proves it true, so nobody spends a tu
 - `id`: ids are unique
 - `related`: every `related` id resolves on non-decision docs (decision docs keep historical ids even after a living doc
   is retired)
+- `anchor`: a link into another Markdown file's heading names an anchor that heading produces (GitHub style, case
+  ignored); always a warning in decision docs
 - `covers`: every `covers` entry is a plain project-relative path, listed once, and exists; a decision doc carries none
 - `covers-overlap`: non-decision docs do not have overlapping `covers` entries: same-type docs with identical or nested
   `covers` always report, and cross-type docs report unless either names the other in `related`
