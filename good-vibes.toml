@@ -207,12 +207,10 @@ summary = "The terminal views for watching and inspecting a run."
 [docs.areas.release]
 summary = "PRs, CI, hooks, releases, and site starters."
 
-# The architecture doc wraps its prose at 120 columns, and docs lint counts
-# physical lines. The default cap of 10 fits only unwrapped paragraphs, so the
-# cap here leaves room for the same content reflowed, plus the fix command's
-# line in the code map.
+# The cap keeps the architecture doc a map: enough for the rules a diagram
+# cannot draw, not enough for a second guide.
 [docs.high_level.architecture]
-max_prose_lines = 25
+max_prose_lines = 10
 
 # The coverage report skips test fixtures, vendored code, and the two folders
 # this repo leaves unmapped on purpose: the filesystem helper and the e2e
