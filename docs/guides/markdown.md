@@ -55,21 +55,15 @@ staging.
 
 ## Where it runs
 
-- `good-vibes check` lints a change's `proposal.md` and `design.md` with rumdl when rumdl is on `PATH` and the project
-  has a `rumdl.toml`. A project without either skips the lint, so the binary does not require rumdl.
-- `good-vibes fix` reflows the changed Markdown files and every change document with `rumdl check --fix`, under the same
-  optional-tool gate. A project without rumdl or its config gets a note, not a failure.
-- `check --fast` leaves the lint to `good-vibes fix` in the pre-commit hook, which runs rumdl on the staged Markdown
-  files.
-- The pre-commit hook runs `good-vibes fix --fast --stage`, which reflows the staged Markdown with `rumdl check --fix`
-  and stages the rewrite.
+rumdl is optional for projects that use good-vibes: with no rumdl on `PATH` or no `rumdl.toml`, the lint is skipped with
+a note, not a failure.
+
+- `good-vibes check` lints a change's `proposal.md` and `design.md`. `check --fast` leaves that to `good-vibes fix`.
+- `good-vibes fix` reflows the changed Markdown files and every change document with `rumdl check --fix`. The
+  [pre-commit hook](git-hooks.md#what-runs-when) runs it on the staged files.
 - The implement verify gate runs `rumdl check --fix .` as its Markdown fixer, so a worker turn leaves the tree clean.
 - The `lint` workflow runs `rumdl check .` on every push to `main` and on every pull request.
-- `good-vibes init` writes the same `rumdl.toml` into a new project, and the hook snippets it prints run
-  `good-vibes fix`, which runs rumdl.
-- The templates test renders every template and lints the output, so a scaffolded project starts clean.
+- `good-vibes init` writes the same `rumdl.toml` into a new project, and a test lints every rendered template, so a
+  scaffolded project starts clean.
 
-## Related
-
-- [Git hooks](git-hooks.md) prints the hook snippets.
-- [Doc front matter](../reference/doc-front-matter.md) describes the fields and the blank line.
+See [doc front matter](../reference/doc-front-matter.md) for the fields and the blank line after them.

@@ -48,14 +48,13 @@ good-vibes guide analyze
 
 Each one prints its embedded skill without the front matter. `guide` takes the bare name or the name a harness shows, so
 `good-vibes guide propose` and `good-vibes guide gv-propose` print the same text. An unknown name fails and lists the
-valid names unprefixed. `configure` is the setup skill, `docs-prune` compacts living docs across the repo, `areas`
-reorganizes the ADR area list, and `analyze` reads the finished run history; none is a lifecycle step. `guide` reads no
-config and works outside a repo; outside one it also skips the repo notes below.
+valid names. `configure`, `docs-prune`, `areas`, and `analyze` are not lifecycle steps: they set up checks, compact
+living docs, reorganize the ADR area list, and read finished run history. `guide` reads no config and works outside a
+repo.
 
-The scaffolding commands meet the agent halfway. After `good-vibes propose` or `good-vibes design` scaffolds a file, or
-`good-vibes design` confirms one, it prints one `Next:` line that points at the matching guide step and the command to
-run after it. A repo with its own skill for that step gets the old output, so scripts and orchestrated runs see no extra
-line.
+After `good-vibes propose` or `good-vibes design` scaffolds or confirms a file, it prints one `Next:` line that points
+at the matching guide step. A repo with its own skill for that step gets no such line, so scripts and orchestrated runs
+see nothing extra.
 
 ## Install the stubs
 
@@ -73,8 +72,8 @@ good-vibes skills install --harness claude,codex
 good-vibes skills install --dir ~/.config/my-harness/skills
 ```
 
-`--harness` and `--dir` are mutually exclusive. `--dir` is the escape hatch for harnesses the table does not cover; it
-accepts `~` and relative paths. Each folder comes from the harness's own docs:
+`--harness` and `--dir` are mutually exclusive. `--dir` covers harnesses the table does not list. Each folder comes from
+the harness's own docs:
 
 | Harness | User skills folder |
 |---|---|
@@ -86,23 +85,13 @@ accepts `~` and relative paths. Each folder comes from the harness's own docs:
 OpenCode also reads `~/.claude/skills` and `~/.agents/skills` for compatibility. The table uses its own global folder so
 one install does not write the same stub twice.
 
-Each stub is a `gv-<skill>/SKILL.md` file for an embedded skill: the five lifecycle steps plus `gv-configure` for
-project setup, `gv-adopt` for fitting an existing repo, `gv-docs-prune` for whole-tree doc pruning, `gv-areas` for ADR
-area reorganization, and `gv-analyze` for review-history analysis. Its front matter carries the same name and
-description as the embedded skill, so the trigger text stays in one place. Its body carries a managed marker and one
-instruction: run `good-vibes guide gv-<skill>` and follow the output. If the repo has
-`.agents/skills/gv-<skill>/SKILL.md`, the stub says to read that instead.
+Each stub is a `gv-<skill>/SKILL.md` file for one embedded skill. Its front matter carries the embedded skill's name and
+description, so the trigger text stays in one place. Its body carries a managed marker and one instruction: run
+`good-vibes guide gv-<skill>` and follow the output, or read `.agents/skills/gv-<skill>/SKILL.md` when the repo has one.
+A stub and a repo skill share one name on purpose, so an agent asks for one thing; a harness that finds both should
+prefer the project copy, as Claude Code does.
 
-A stub and a repo skill share one name on purpose: the skill is `gv-propose` in both places, so an agent asks for one
-thing. A harness that finds both should prefer the project copy, as Claude Code does, and both point at the same rules,
-so either one works.
-
-An older install wrote stubs named `good-vibes-<step>`. `install` and `remove` delete such a stub when it carries the
-managed marker and prune the empty folder. One without the marker is left alone and reported, like any other foreign
-file.
-
-The stub holds no flow text, so a binary upgrade never makes it wrong and a stale install cannot teach old rules.
-Rerunning `install` only refreshes descriptions.
+The stub holds no flow text, so a binary upgrade never makes it wrong. Rerunning `install` only refreshes descriptions.
 
 Install reports one line per file:
 
@@ -118,11 +107,10 @@ Install reports one line per file:
 
 A repo that ran `init` or wrote its own skills keeps control. When `.agents/skills/gv-<skill>/SKILL.md` exists,
 `guide <skill>` names that file on the first line and says it takes precedence, then prints the embedded text below for
-reference. The stub says the same. A repo skill also silences that step's `Next:` hint, so `init`'d repos see the output
-they saw before.
+reference. The stub says the same, and the step's `Next:` hint goes quiet.
 
-On an `install` or `remove`, the rule applies per file. A hand-written `gv-propose/SKILL.md` without the marker is never
-touched; only `--force` replaces it.
+On `install` or `remove`, a hand-written `gv-propose/SKILL.md` without the marker is never touched; only `--force`
+replaces it.
 
 ## Claude Code imports AGENTS.md
 
@@ -138,29 +126,20 @@ managed block in `CLAUDE.md`:
 ```
 
 `@AGENTS.md` is Claude Code's import line, so Claude reads the block init owns in `AGENTS.md` instead of a second copy
-that could drift. The same markers and the same rule apply: text outside the block is never rewritten. A missing
-`CLAUDE.md` is created holding only the block, a file that already has a hand-written `@AGENTS.md` line is left alone,
-and a `CLAUDE.md` symlink to `AGENTS.md` is skipped because it already holds the instructions. Half a block stops the
-command with an error naming `CLAUDE.md`. Without `--harness claude`, neither `init` nor `update` touches `CLAUDE.md`.
+that could drift. Text outside the block is never rewritten. A missing `CLAUDE.md` is created holding only the block, a
+file with a hand-written `@AGENTS.md` line is left alone, and a symlink to `AGENTS.md` is skipped. Half a block stops
+the command with an error. Without `--harness claude`, neither `init` nor `update` touches `CLAUDE.md`.
 
 ## Version stamps
 
-A repo copy records the release that wrote its text. A repo skill carries one HTML comment on the first line after its
-front matter, `<!-- good-vibes v0.5.0 -->`. The `AGENTS.md` and `CLAUDE.md` blocks carry the version in their managed
-notice, `<!-- Managed by good-vibes v0.5.0. Edits inside this block are overwritten. -->`. Both comments are inert in
-rendered Markdown, and the embedded skill text and `good-vibes guide` output carry no stamp.
+A repo skill carries an HTML comment, `<!-- good-vibes v0.5.0 -->`, on the first line after its front matter. The
+`AGENTS.md` and `CLAUDE.md` blocks carry the version in their managed notice. The comments are inert in rendered
+Markdown.
 
-The stamp is a fallback, not the first test. To decide whether a repo skill or the `AGENTS.md` block is out of date,
-`good-vibes check` compares the text above the stamp with the running binary's text. Equal text is current whatever the
-stamp says, so a commit build and a release that ship the same wording never warn. Only a differing body reads the
-stamp, to say which side is newer: a release tag, a pseudo-version, and the binary's own version are compared as
-semantic versions. A build Go cannot stamp, such as a commit hash or `dev`, reports that the copies differ instead of
-guessing a direction. `check` does not inspect the `CLAUDE.md` block; `init --harness claude` and
-`update --harness claude` keep it current.
-
-`good-vibes update` writes a new stamp when it changes the text, creates a missing copy, or finds a matching copy with
-no stamp. A release whose skill text did not change leaves an existing stamp in place, so the stamp names the version
-that last changed the copy or first stamped it.
+`good-vibes check` decides whether a repo skill or the `AGENTS.md` block is out of date by comparing its text with the
+running binary's. Equal text is current whatever the stamp says. Only a differing body reads the stamp, to say which
+side is newer; a build Go cannot stamp, such as `dev`, reports that the copies differ. `good-vibes update` writes a new
+stamp when it changes the text. See [managed copy](../../GLOSSARY.md#managed-copy).
 
 ## Remove
 
@@ -173,9 +152,8 @@ good-vibes skills remove --dir ~/.config/my-harness/skills
 ```
 
 `remove` takes the same selectors as `install`. It deletes only files that carry the managed marker, prunes their empty
-`gv-*` folders, and reports a foreign file while leaving it in place. An old marked `good-vibes-<step>` stub goes with
-it. Removing stubs does not affect a repo's own skills or the `guide` command; to remove those repo files as well, run
-`good-vibes uninstall` as described in [remove good-vibes](getting-started.md#remove-good-vibes).
+`gv-*` folders, and reports a foreign file while leaving it in place. It does not affect a repo's own skills or the
+`guide` command; to remove those too, see [remove good-vibes](getting-started.md#remove-good-vibes).
 
 ## The loop in a bare repo
 
@@ -185,17 +163,15 @@ it. Removing stubs does not affect a repo's own skills or the `guide` command; t
    `good-vibes check rate-limit-api`.
 4. The change waits for a person to accept it, then continues through design, implement, docs, and close.
 
-Without the stub, the person's sentence still names good-vibes, and the agent can find the flow through
-`good-vibes --help`, which points at `guide` first.
+Without the stub, the agent can still find the flow through `good-vibes --help`, which points at `guide` first.
 
 ## Check your work
 
 ```sh
-good-vibes guide propose
 good-vibes skills install --harness claude
 good-vibes skills install --harness claude
 ```
 
-The first install prints `created` for each skill; the second prints `unchanged`. Then `good-vibes skills remove`
-deletes them and prints `removed`. See [getting started](getting-started.md) for the full flow and
-[commands](../reference/commands.md) for the flags.
+The first run prints `created` for each skill; the second prints `unchanged`. `good-vibes skills remove` then deletes
+them. See [getting started](getting-started.md) for the full flow and [commands](../reference/commands.md) for the
+flags.

@@ -79,9 +79,8 @@ Reworking the list changes every reader's map, so do it inside a change and let 
    ```
 
    Both check the area and every id before writing, then rewrite the `area` line and move each ADR into its new area
-   folder, fixing the relative links in the moved file and in every doc that linked to it. Renaming onto an area that
-   already holds ADRs merges the two. To split an area, declare the new one and `set` the ids that move. Drop the old
-   table after a rename.
+   folder, fixing relative links. Renaming onto an area that already holds ADRs merges the two. To split an area,
+   declare the new one and `set` the ids that move. Drop the old table after a rename.
 
 6. Mark supersession by hand. When a newer ADR's prose says it replaces an older one, set `replaces` on the newer ADR
    with the older ADR id:
@@ -100,10 +99,8 @@ Reworking the list changes every reader's map, so do it inside a change and let 
    ```
 
    `sync` moves each ADR to `docs/decisions/<area>/<slug>.md`, a replaced ADR to `<area>/replaced/`, and an ADR with no
-   declared area to `unsorted/`. It rewrites relative links in the docs tree, the changes folder, and root-level
-   Markdown, removes a folder a move emptied, and regenerates the maps. This is the migration from a flat decisions
-   folder and the repair after a hand move; a second run reports `nothing to move`. `--dry-run` prints the moves and
-   writes nothing.
+   declared area to `unsorted/`, then rewrites links and regenerates the maps. It also repairs a hand move; a second run
+   reports `nothing to move`. `--dry-run` prints the moves and writes nothing.
 
 8. Rewrite the maps and check the tree:
 
@@ -117,10 +114,9 @@ Reworking the list changes every reader's map, so do it inside a change and let 
 
 ## Agent flow
 
-The `gv-areas` skill walks the same steps. Ask an agent to reorganize the ADR areas, or run `good-vibes guide areas` to
-print its rules. The skill reads the status, reads the ADRs, proposes the list, waits for a person's approval, edits the
-config, applies with `docs area set` and `docs area rename`, and finishes with `docs index` and `docs lint`. It touches
-only the `area` and `replaces` front matter lines and the file moves those commands make.
+The `gv-areas` skill walks the same steps, and waits for a person's approval before it edits the config. Ask an agent to
+reorganize the ADR areas, or run `good-vibes guide areas` to print its rules. It touches only the `area` and `replaces`
+front matter lines and the file moves those commands make.
 
 ## Check your work
 

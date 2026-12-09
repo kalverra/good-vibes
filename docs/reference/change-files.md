@@ -4,6 +4,7 @@ title: Change files
 type: reference
 summary: The proposal front matter fields and the design TODO, parallel group, and complexity/risk grammar a change must follow.
 tags: [changes, reference]
+handwritten: The proposal and design grammar is prose rules for human-written files; no code path prints it as one source of truth.
 ---
 
 # Change files
@@ -42,13 +43,11 @@ A slug is lowercase letters, digits, and single hyphens, never prefixed with a n
 body carries three sections, in order: `## Context`, `## Goals and non-goals` (a `## Goals` heading is also accepted),
 and `## Decision`.
 
-A proposal section's scaffold comment, and the design's Key decisions comment, are a plain question and a one-line
-example written for the person answering it. A comment is guidance only: it never counts as prose, and `done` drops it
-from the ADR. A section must hold text outside its comment. `good-vibes check` reports an `unfilled` error naming each
-proposal or design section that still holds only the scaffold's comment, such as
-`"## Context" holds only its guidance comment`. A missing section is a separate `missing` finding, and an unclosed
-comment runs to the end of its section. `accept`, `design`, and `implement` also refuse an unfilled proposal or design
-and name the sections to fill; see the [commands reference](commands.md).
+A section's scaffold comment is guidance only: it never counts as prose, and `done` drops it from the ADR. A section
+must hold text outside its comment. `good-vibes check` reports an `unfilled` error naming each proposal or design
+section that still holds only the comment, and a missing section is a separate `missing` finding. An unclosed comment
+runs to the end of its section. `accept`, `design`, and `implement` also refuse an unfilled proposal or design; see the
+[commands reference](commands.md).
 
 A repo can configure [lenses](config.md#lenses) that add sections after the three standard ones. `propose` writes every
 proposal-stage lens after `## Decision`, in name order, and `design` writes every design-stage lens after `## Risks` and
@@ -87,9 +86,8 @@ list the ADR under Breaking:
 breaking: Rename [review] to [reviews] in good-vibes.toml, or run good-vibes update.
 ```
 
-Write one sentence naming the break and the fix. `good-vibes check` applies the same rules docs lint applies to a doc
-summary: one plain sentence, no code fence or second line, no trailing colon or list marker, and no more than
-`docs.lint.summary_max` characters. `good-vibes propose <slug> --breaking "..."` writes the key.
+Write one sentence naming the break and the fix. `check` applies the same sentence rules as [`summary`](#summary).
+`good-vibes propose <slug> --breaking "..."` writes the key.
 
 ### `depends_on`
 
@@ -104,11 +102,10 @@ depends_on: [usage-rollup, rate-limit-api]
 missing or rejected change, and a cycle such as `a -> b -> a`. An open dependency that resolves is waiting, not a
 finding.
 
-`good-vibes implement` refuses a change with an unmet dependency before the start screen, a resume picker, a session, or
-an orchestrated run begins. The error names each dependency and its state, such as `a (designed)`, and points at
-`depends_on` as the override. A dependency is met when it reaches `done` or `good-vibes done` writes its ADR. The gate
-reads the main checkout, not a run worktree, so closing a dependency on main unblocks a resume even though the worktree
-still holds the old copy. `--print` never stops: it adds a `waits on: a (designed)` line to the plan and writes nothing.
+`good-vibes implement` refuses a change with an unmet dependency before anything starts. The error names each dependency
+and its state, such as `a (designed)`. A dependency is met when it reaches `done` or `good-vibes done` writes its ADR.
+The gate reads the main checkout, not a run worktree, so closing a dependency on main unblocks a resume. `--print` never
+stops: it adds a `waits on: a (designed)` line to the plan.
 
 ### `tickets`
 
@@ -120,13 +117,8 @@ tickets: [jira:PLAT-123, linear:ENG-1]
 ```
 
 `good-vibes propose <slug> --ticket jira:PLAT-123` writes the list, and `good-vibes ticket <slug> --add` / `--remove`
-edits it. The command validates and de-duplicates the list, and refuses to remove a link that is not there. The list can
-also be edited by hand at any point.
-
-`good-vibes check` reports a `tickets` error for a malformed reference and warns when a linked system has no fetch
-command. `good-vibes status <slug>` prints the links. `good-vibes ticket <slug>` fetches each linked ticket's context
-and prints it under a `## <ref>` heading; a failed fetch prints in place and still exits 0. `propose`, `status`, and
-`check` never fetch a ticket.
+edits it. `good-vibes check` reports a `tickets` error for a malformed reference and warns when a linked system has no
+fetch command. Only `good-vibes ticket <slug>` fetches; see the [ticket fetchers guide](../guides/tickets.md).
 
 ### `amends`
 
@@ -139,27 +131,24 @@ amends: [readme, architecture, glossary]
 
 The list is how a person accepts an edit to a guarded page. `good-vibes check` fails an edit to `README.md` or
 `ARCHITECTURE.md` (`guard = "file"`) that no accepted change amends, and the same for a change to or removal of a
-`GLOSSARY.md` term (`guard = "entries"`). A [starter doc](config.md#high-level-docs) is the exception: while the
-committed copy is missing or still matches the template `init` rendered, the guard skips it, so the first real fill
-needs no `amends`. Once a filled copy is committed, the guard applies to every edit. Adding a glossary term is free;
-amending `readme` is for changes that alter the project's top-level overview, positioning, or quickstart. A `proposed`
-or `rejected` change does not unlock a doc, even with `flow.require_accept` off: the guard exists to require a person.
-The rule runs under `--fast` too, so the pre-commit hook catches a session-style edit.
-`good-vibes propose <slug> --amends architecture,glossary` writes the list, and it can be edited by hand at any point.
-`check` reports an `amends` error for a name that is not a configured high-level doc.
+`GLOSSARY.md` term (`guard = "entries"`). Adding a glossary term is free. A [starter doc](config.md#high-level-docs) is
+exempt until its first filled copy is committed. A `proposed` or `rejected` change does not unlock a doc, even with
+`flow.require_accept` off: the guard exists to require a person. The rule runs under `--fast` too.
+`good-vibes propose <slug> --amends architecture,glossary` writes the list. `check` reports an `amends` error for a name
+that is not a configured high-level doc.
 
 ### `area`
 
 `area` names the [ADR area](config.md#adr-areas) the ADR joins when the change closes:
 
 ```yaml
-area: hedr
+area: herdr
 ```
 
 The value must be a declared `[docs.areas.<name>]` table. When a repo declares no areas, the key is optional and unused.
-Once it declares any, `good-vibes check` fails an active proposal with a missing or undeclared area. `good-vibes done`
-also fails a missing area, with an `area` check that `--force` skips, so an orchestrated close never silently writes an
-unsorted ADR. `good-vibes propose <slug> --area hedr` writes the key.
+Once it declares any, `good-vibes check` fails an active proposal with a missing or undeclared area, and
+`good-vibes done` fails a missing one unless `--force` skips the `area` check. `good-vibes propose <slug> --area herdr`
+writes the key.
 
 ### `replaces`
 
@@ -192,8 +181,7 @@ one-sentence reason per axis in Decision. Leave either key out to leave that axi
 ## Design sections
 
 Every design opens with `## Key decisions`, then `## Context`, `## Approach`, `## Verification`, and `## Risks`, and
-ends with `## TODO`. Each section except TODO needs text outside its guidance comment; `good-vibes check` reports an
-`unfilled` error naming any that still holds only the comment, and a missing section is a separate `missing` finding.
+ends with `## TODO`. Each section except TODO needs text outside its guidance comment, as for a proposal.
 
 `## Key decisions` holds the choices a person makes before an agent plans the work. The template's comment asks three
 questions, and the guided flow writes one paragraph per answer:
@@ -217,8 +205,7 @@ counts as filled. An agent fills the section only when it is empty and says so i
 `design.md` ends with a `## TODO` section. Every `###` heading in it starts a phase, and every task line is a checkbox
 under one. Phases run in order, and each phase should leave the repo green. Prose and fences between tasks are ignored.
 A TODO that still holds the scaffold's starter phase name or task text (`Name the first phase`,
-`Describe the first task`) is unfilled. `good-vibes check` reports it as an `unfilled` error, and `design` and
-`implement` refuse it; see the [commands reference](commands.md).
+`Describe the first task`) is unfilled: `check` reports it, and `design` and `implement` refuse it.
 
 - A task line starts with `-`, `*`, or `+`, a space, then `[ ]`, `[x]`, or `[X]`, then a space and the text.
 - An indented line directly under a task continues it. The parser joins the lines with a space, so a task the Markdown
@@ -276,8 +263,7 @@ rules:
 - A group's phases must be next to each other in the TODO. Reusing a name for a second run of phases breaks this rule;
   give each group its own name.
 
-Only a line before the phase's first task marks a group. A TODO without `Parallel:` lines reads as it always did: every
-phase runs in order.
+Only a line before the phase's first task marks a group. A TODO without `Parallel:` lines runs every phase in order.
 
 ## Complexity and risk ratings
 

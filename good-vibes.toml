@@ -288,12 +288,6 @@ timeout = "120s"
 run = ["go", "run", "./tools/docgen", "doc-front-matter"]
 timeout = "120s"
 
-[docs.generated.example-code-spans]
-# A Go example test prints its own body and expected output, so the sample in
-# the doc is the one `go test ./internal/markdown` runs.
-run = ["go", "run", "./tools/docgen", "example", "./internal/markdown", "ExampleCodeSpans"]
-timeout = "120s"
-
 # The fence checks parse a sample; they never run it. `docgen sample toml`
 # loads a snippet as one config layer over the defaults, and `docgen sample sh`
 # parses each good-vibes command line against the CLI tree without calling it.

@@ -45,6 +45,11 @@ func isGenerated(name string) bool {
 	return false
 }
 
+// modContent embeds the bundled mod. Never run `herdr-app check` on
+// internal/herdr/mod itself: it writes herdr.d.ts, gpui-kit.d.ts, and
+// jsconfig.json into the folder it checks, and this directive would embed them.
+// The `mod` verify check installs into a temp home and checks that copy.
+//
 //go:embed mod
 var modContent embed.FS
 

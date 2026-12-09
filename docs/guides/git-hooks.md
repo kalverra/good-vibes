@@ -56,13 +56,12 @@ anyone remembering. `good-vibes hooks print` writes the snippet for the manager 
 
 The split keeps a commit quick and still catches drift before the branch leaves the machine.
 
-Both checks also warn when a repo skill or the `AGENTS.md` block came from another release. The `managed-<state>`
-warning runs under `--fast` too, so a pre-commit hook prints one line per drift state. Run `good-vibes update` to
+Both checks also warn when a repo skill or the `AGENTS.md` block came from another release. Run `good-vibes update` to
 refresh older, missing, or edited copies, and upgrade good-vibes when the repo copies are newer.
 
-The pre-commit fix step runs `rumdl check --fix` on the staged Markdown files and stages the rewrite, so the standard in
-[the Markdown guide](markdown.md) holds before a commit lands. A path with an unstaged edit is left out and printed as
-`left unstaged`, so a partial `git add -p` never enters the commit.
+The fix step also runs `rumdl check --fix` on the staged Markdown, so the standard in [the Markdown guide](markdown.md)
+holds before a commit lands. A path with an unstaged edit is left out and printed as `left unstaged`, so a partial
+`git add -p` never enters the commit.
 
 ## Bypass and CI
 

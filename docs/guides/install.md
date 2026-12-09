@@ -16,11 +16,7 @@ pins its tools.
 
 ## Before you start
 
-You need one of:
-
-- Homebrew, on macOS
-- [mise](https://mise.jdx.dev), for a prebuilt binary or a source build
-- a Go toolchain, for `go install`, the project `tool` directive, or a mise source build
+You need Homebrew (macOS), [mise](https://mise.jdx.dev), or a Go toolchain, depending on the path below.
 
 ## Steps
 
@@ -84,14 +80,9 @@ You need one of:
 good-vibes --version
 ```
 
-The version names the build you are running:
-
-- A GoReleaser release prints its tag without the `v`, for example `0.3.0`.
-- `go install ...@v0.3.0` prints the tag verbatim, `v0.3.0`.
-- A build from a git checkout prints Go's pseudo-version, which carries the commit:
-  `v0.3.1-0.20261201195411-bb781e028b5b`, with `+dirty` when the tree has changes. A checkout with no tags yet reports
-  `v0.0.0-...`.
-- `dev` means the build carries no version at all, such as a `go build -buildvcs=false` where Go cannot read the VCS.
+A release prints its tag, such as `0.3.0` (`v0.3.0` from `go install ...@v0.3.0`). A build from a git checkout prints
+Go's pseudo-version with its commit, plus `+dirty` when the tree has changes. `dev` means the build carries no version
+at all.
 
 Every release also ships `checksums.txt`, a keyless Cosign signature of it in `checksums.txt.sigstore.json`, and a
 GitHub build provenance attestation for each archive and for `checksums.txt`. To verify a manual download, get the
@@ -126,18 +117,12 @@ good-vibes v0.5.0 is out (you have v0.4.2). Upgrade, then run good-vibes update 
 ```
 
 The check runs in the background and the command waits at most 300ms for it, so a slow network never holds up your work.
-The latest tag and the last attempt are cached in `good-vibes/upgrade.json` under the platform's user cache directory,
-so a normal command stays offline. A failed fetch still records the attempt, so an offline machine tries once a day
-rather than once per command.
+The result is cached in `good-vibes/upgrade.json` under the platform's user cache directory, so a normal command stays
+offline, and an offline machine tries once a day.
 
-The notice needs all of these:
-
-- a clean release build, such as `0.5.0`; `dev`, pseudo-version, and `+dirty` builds never qualify
-- stdout and stderr on a terminal
-- no `CI` or `GITHUB_ACTIONS` variable
-
-A piped command, a command that exits non-zero, `good-vibes --version`, and `good-vibes --help` print nothing. The line
-shows once a day, and only when the latest release is newer than the running binary.
+The notice needs a clean release build (`dev`, pseudo-version, and `+dirty` builds never qualify), stdout and stderr on
+a terminal, and no `CI` or `GITHUB_ACTIONS` variable. A piped command, a command that exits non-zero,
+`good-vibes --version`, and `good-vibes --help` print nothing.
 
 Turn it off in the project or user config:
 

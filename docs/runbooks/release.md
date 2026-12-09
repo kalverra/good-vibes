@@ -17,12 +17,9 @@ Publish one version of good-vibes: GitHub release archives, `checksums.txt` and 
 (`checksums.txt.sigstore.json`), a GitHub build provenance attestation for each archive and the checksums file, and an
 updated Homebrew cask in the tap.
 
-A release normally starts on its own. `cut-release.yml` resolves the next bump from the release notes since the last
-tag, computes the next tag from the commits since the last one, checks that CI is green, and publishes through
-`release.yml`. The daily schedule cuts at 14:00 UTC and takes a `minor` when the range holds a breaking change,
-otherwise a `patch`. A dispatch defaults to `auto`, which applies the same rule, and can force a `patch` or a `minor` by
-hand, either to ship sooner or to override the computed bump. A person can still push a `v*` tag, and the same
-`release.yml` publishes it.
+A release normally starts on its own. `cut-release.yml` runs daily at 14:00 UTC, resolves the bump, computes the next
+tag, checks that CI is green, and publishes through `release.yml`. A dispatch can cut sooner or force the bump, and a
+person can still push a `v*` tag.
 
 ## Preconditions
 
@@ -112,11 +109,9 @@ breaking-change check, so the person pushing owns those steps:
 
 ## Breaking changes
 
-A change that breaks something a user depends on carries a `breaking` note. It ships in a `minor` release: the schedule
-and an `auto` dispatch read the release notes and resolve the bump to `minor` when the range holds one, so a break does
-not freeze releases and never slips into a `patch`. An explicit `patch` dispatch still fails when the range holds one.
-The first release is exempt: with no earlier tag every ADR is in range and the first tag is always `v0.1.0`, so the
-check is skipped and the cut writes that to its summary.
+A change that breaks something a user depends on carries a `breaking` note. It ships in a `minor` release, as the bump
+rules above resolve, and never in a `patch`. The first release is exempt: with no earlier tag every ADR is in range, so
+the check is skipped and the first tag is `v0.1.0`.
 
 - Mark the proposal with `breaking` (`good-vibes propose <slug> --breaking "..."`) and say what to do in one sentence.
   `good-vibes done` copies the note into the ADR, and release notes print it under Breaking changes.

@@ -36,9 +36,8 @@ For the report, run the skill (`/gv-analyze` in a harness) or ask an agent to fo
 skill runs `good-vibes analyze --json`, then writes `.good-vibes/analysis/<timestamp>.md` and prints its path. That
 folder is gitignored runtime state: the skill edits no config, lint file, or prompt.
 
-`--min-count` and `--min-runs` move the line for a recurring cluster; the default is three findings across two runs.
-`--full` adds every finding to each cluster and makes the digest large, so use it only when the quotes are not enough.
-The command reads the merged config for its inventory, so `--set` and the user config layer apply.
+A cluster recurs at three findings across two runs by default; `--min-count` and `--min-runs` move that line. `--full`
+adds every finding to each cluster and makes the digest large, so use it only when the quotes are not enough.
 
 ## Read coverage first
 
@@ -66,9 +65,8 @@ normalized. Its `id` is citable: `cluster-01`, then so on.
 ## Turn a cluster into a guard
 
 Read `inventory` first so you do not propose a check, lens, or guard file the repo already has. If an existing guard
-nearly covers the issue, say how to tighten it instead of adding a second one. The `gv-analyze` skill lists the guard
-types in order, from a linter rule to a prompt edit, and says which one fits each kind of cluster; run
-`good-vibes guide analyze` to read that list before you choose one.
+nearly covers the issue, say how to tighten it instead of adding a second one. `good-vibes guide analyze` lists the
+guard types in order, from a linter rule to a prompt edit, and says which one fits each kind of cluster.
 
 ## Act on a speed lever
 
@@ -93,15 +91,12 @@ Say what a move could lose before recommending it. Reviewer turn time is not rec
 
 A lens adds a section to every proposal or design in its stage and rides in every reviewer prompt. It also makes `check`
 fail every later change that leaves it empty, so a careless suggestion becomes a permanent tax. The skill's rules say
-when a lens is the right guard and how to shape its `[lenses.<name>]` table; run `good-vibes guide analyze` to read
-them. The skill only writes the suggestion. A person adds it with `gv-configure` or a normal change.
+when a lens fits. The skill only writes the suggestion; a person adds it with `gv-configure` or a normal change.
 
 ## What the report can and cannot say
 
 - Code owns the grouping, so the same runs produce the same digest and the same clusters.
 - The agent may rename, merge, or split a cluster when the quotes support it, but it keeps the original id.
-- Counts come from what the run folder saved. Older runs without `###` verify headers or role timing are weaker
-  evidence, and the report should say which numbers are partial.
-- Runs from before this change overwrote each round's final verdict, so only the last one survives. Their final findings
-  are partial, and their final repeats cannot be counted. Task and phase reviews are unaffected.
+- Counts come from what the run folder saved. A run without verify headers or role timing is weaker evidence, and the
+  report should say which numbers are partial.
 - Every suggestion cites a cluster id or lever id. Advice without an id is not grounded in the digest.

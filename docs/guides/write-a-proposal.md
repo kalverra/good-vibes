@@ -58,9 +58,8 @@ Agents and scripts pass `--no-prompt`:
 good-vibes propose rate-limit-api --no-prompt
 ```
 
-That scaffolds the file and prints the next step, exactly as earlier versions did. The `gv-propose` skill uses this
-path. Ask the agent to fill the proposal when you would rather not answer the questions yourself; the file is the same
-either way.
+That scaffolds the file and prints the next step. The `gv-propose` skill uses this path. Ask the agent to fill the
+proposal when you would rather not answer the questions yourself; the file is the same either way.
 
 ## Ask for a consult
 
