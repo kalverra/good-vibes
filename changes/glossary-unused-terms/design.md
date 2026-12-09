@@ -224,6 +224,6 @@ Complexity: low (find each flagged term's user-facing output and name it in the 
 
 Risk: low (prose edits to living docs only; no glossary edit, and lint shows the result directly)
 
-- [ ] Run `good-vibes docs lint --all`, and for each `entries-unused` warning name the term as a plain word in the
+- [x] Run `good-vibes docs lint --all`, and for each `entries-unused` warning name the term as a plain word in the
       living doc that covers what a person sees. Leave `GLOSSARY.md` untouched. List any term with no reader in the
       handoff for a later glossary change.

@@ -41,8 +41,8 @@ On a terminal, `implement` opens a start screen with the run style, each phase's
 **pair** names a worker and its reviewers for the whole run. A profile is a named set of run settings. A role is a
 harness, a harness tier, or an exact model, with an optional `#<effort>` suffix such as `claude:top#high`. Flags set the
 same choices without the screen. The [configuration reference](../reference/config.md#orchestrated-runs) owns the
-screen, pair ranking, and keys. A run saves its roster and final lineup, so a resume uses them even after config
-changes.
+screen, pair ranking, and keys. A run saves its roster and final lineup as the resume plan, so a resume uses them even
+after config changes.
 
 ## Readiness checks
 
@@ -87,7 +87,7 @@ worktree, a git ceiling at that folder, and any `[implement.verify] env` pins. A
 after its tasks are approved. `task` reviews after every task. Phase and task reviews skip the reviewer when the diff
 holds only tests and docs, and the final review still covers the phase.
 
-A new run suggests a cadence per phase from its ratings: the risk sets a base, and high complexity raises it. A person's
+A new run's suggested cadence comes from its ratings: the risk sets a base, and high complexity raises it. A person's
 edit, a risk entry, or an explicit `implement.review_cadence` outranks the suggestion. A resume keeps the saved cadence.
 
 ### Follow-ups
@@ -179,10 +179,10 @@ commands that finish the recipe. The [configuration reference](../reference/conf
 
 ## Final gate
 
-After the last phase's handoff, the gate syncs the run with its base, runs `final.verify` on the whole change, and asks
-the final reviewers to judge it against the proposal. Each reviewer keeps its own agent across rounds. A blocking issue
-or a failed verify goes to the final worker, and the gate runs again. The first round reads the whole change; later
-rounds review the fix packet and confirm each finding, as in [Follow-ups](#follow-ups).
+After the last phase's handoff, the gate runs a base sync: it syncs the run with its base, runs `final.verify` on the
+whole change, and asks the final reviewers to judge it against the proposal. Each reviewer keeps its own agent across
+rounds. A blocking issue or a failed verify goes to the final worker, and the gate runs again. The first round reads the
+whole change; later rounds review the fix packet and confirm each finding, as in [Follow-ups](#follow-ups).
 
 The final gate caches in process. A check that sets `fresh` runs its `fresh` command first, which ignores tool caches,
 and later attempts reuse that pass while its inputs stay put. A failed attempt or a resume runs `fresh` again. The

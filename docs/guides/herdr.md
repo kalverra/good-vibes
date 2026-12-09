@@ -171,10 +171,10 @@ accept the risk.
 
 ### Dashboard and logs
 
-With the Herdr runner in the desktop app, the dashboard is status-only: plan, lanes, the `COMPONENTS` table, open review
-issues, and cost. The agent panes carry the live output. `l` swaps in the full event log, and `q` stops the run. Pass
-`--ui plain` or set `implement.ui = "plain"` for a short text log instead. Each turn's recent output is saved to its
-transcript in `.good-vibes/runs/<id>/`. That is a tail, not a full log.
+With the Herdr runner in the desktop app, the hosted dashboard is status-only: plan, lanes, the `COMPONENTS` table, open
+review issues, and cost. The agent panes carry the live output. `l` swaps in the full event log, and `q` stops the run.
+Pass `--ui plain` or set `implement.ui = "plain"` for a short text log instead. Each turn's recent output is saved to
+its transcript in `.good-vibes/runs/<id>/`. That is a tail, not a full log.
 
 ### Do not remove a live run's worktree
 

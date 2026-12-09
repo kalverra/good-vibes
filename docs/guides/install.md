@@ -109,8 +109,8 @@ regular expression because a release starts either from a tag push (`refs/tags/.
 
 ## Upgrade
 
-A clean release build checks for a newer release at most once a day, then prints one line to stderr after an eligible
-command:
+A clean release build checks for a newer release at most once a day, then prints an upgrade notice to stderr after an
+eligible command:
 
 ```text
 good-vibes v0.5.0 is out (you have v0.4.2). Upgrade, then run good-vibes update in each repo.

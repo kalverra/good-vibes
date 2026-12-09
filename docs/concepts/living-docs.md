@@ -42,8 +42,9 @@ and code-span names stay true, and how docs differ from code comments and ADRs. 
 This page explains how the pieces around those rules fit together. The
 [front matter reference](../reference/doc-front-matter.md) owns every field and lint rule.
 
-Lint is the cheap half of each rule. It catches the common failure, and a writer judges the rest. A doc that trips a
-budget has two fixes: make it true, or give it a [`budget` override](../reference/doc-front-matter.md#budget-overrides)
+Lint is the cheap half of each rule. It catches the common failure, and a writer judges the rest. A doc that trips its
+doc budget has two fixes: make it true, or give it a
+[`budget` override](../reference/doc-front-matter.md#budget-overrides)
 with a reason when it genuinely needs the room. The override lifts a number, never the judgment.
 
 ## Structure
@@ -94,9 +95,10 @@ retired docs.
 
 ## The map
 
-`good-vibes docs index` writes `docs/llms.txt`, a flat map of titles, paths, and summaries grouped by type, with the
-high-level docs first. A type with `own_map = true` gets its own `<dir>/llms.txt`, and the main map holds one link to
-it. ADRs use this, so history does not bury the living docs. Decision lists sort newest first by `closed` date.
+`good-vibes docs index` writes `docs/llms.txt`, a derived file that is a flat map of titles, paths, and summaries
+grouped by type, with the high-level docs first. A type with `own_map = true` gets its own `<dir>/llms.txt`, and the
+main map holds one link to it. ADRs use this, so history does not bury the living docs. Decision lists sort newest first
+by `closed` date.
 
 When `good-vibes.toml` declares `[docs.areas.<name>]`, the ADR map has two levels. `docs/decisions/llms.txt` lists one
 line per area with its summary and live count, and each `docs/decisions/areas/<area>.txt` lists that area's ADRs, live
@@ -122,9 +124,9 @@ owns the `docs.generated` keys.
 
 ## Code fences
 
-A `[docs.fences.<lang>]` table turns on a check for one fence language: the full `good-vibes check` runs each unique
-sample through the command, and `check --fast` skips it. A fence in a generated region or an ADR never runs, and a
-`good-vibes:unchecked` marker with a reason opts one sample out. The skill owns the how-to, and
+A `[docs.fences.<lang>]` table turns on a fence check for one fence language: the full `good-vibes check` runs each
+unique sample through the command, and `check --fast` skips it. A fence in a generated region or an ADR never runs, and
+a `good-vibes:unchecked` marker with a reason opts one sample out. The skill owns the how-to, and
 [the front matter reference](../reference/doc-front-matter.md#markers) shows the marker.
 
 ## Doc impact
@@ -133,10 +135,11 @@ A doc is the system as it is now, so the question is whether the current diff ma
 it.
 
 - **In a run**, the docs pass gets the impact list every round: the docs whose `covers` hold a changed path and that the
-  diff did not edit. It opens each one and writes `still true: <why>` or `stale: <what is wrong and the fix>` under
-  `## Docs checked`. A stale doc becomes a `[Docs]` finding and starts a fix round; once the worker edits it, the doc
-  drops off the next list. An added or raised budget override is a `[Docs]` finding too, unless its reason holds. Docs
-  with no `covers` entry fall back to the docs map and the list of docs the run touched.
+  diff did not edit. It opens each one and writes a doc verdict, `still true: <why>` or
+  `stale: <what is wrong and the fix>`, under `## Docs checked`. A stale doc becomes a `[Docs]` finding and starts a fix
+  round; once the worker edits it, the doc drops off the next list. An added or raised budget override is a `[Docs]`
+  finding too, unless its reason holds. Docs with no `covers` entry fall back to the docs map and the list of docs the
+  run touched.
 - **In a session**, run `good-vibes docs impact --base <change base>` before the close-out. Open each listed doc, update
   the ones the change made wrong, and record each verdict under `Docs checked` as `updated` or `still true: <why>`.
 

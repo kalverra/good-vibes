@@ -73,9 +73,9 @@ acts on. [Change files](../reference/change-files.md#proposal-front-matter) owns
 1. **Propose.** `good-vibes propose <slug>` writes `proposal.md`. On a terminal it asks one plain question per section
    and writes each answer; rerunning it resumes the open questions. `--no-prompt` scaffolds only, for scripts and
    agents.
-2. **Accept.** A person runs `good-vibes accept <slug> --by a,b`. It records who agreed and when, and refuses a proposal
-   whose core sections still hold only the template comment. With `flow.require_accept` on, `design` and `implement`
-   refuse an unaccepted change.
+2. **Accept.** A person runs `good-vibes accept <slug> --by a,b`. It records who agreed and when, and refuses an
+   unfilled section: a proposal whose core sections still hold only the template comment. With `flow.require_accept` on,
+   `design` and `implement` refuse an unaccepted change.
 3. **Design.** `good-vibes design <slug>` writes `design.md`. On a terminal the first run asks the Key decisions
    questions: the approach and what it rules out, what it touches and must not change, and how we will know it works
    beyond the tests. An agent fills that section only when it is empty. Run it again once the sections and the TODO hold
@@ -115,8 +115,8 @@ A Docs task is optional. Put doc updates in the task that changes the behavior, 
 edits. Add a separate Docs task only when the rewrite needs its own session. `Docs: none (reason)` is valid; the binary
 approves it without an agent turn.
 
-An optional `## Reviews` section after `## TODO` holds the binary's phase and final review checkboxes. Agents never edit
-or tick them. `done` refuses to close while any `## TODO` or `## Reviews` box is open.
+An optional `## Reviews` section after `## TODO`, the reviews checklist, holds the binary's phase and final review
+checkboxes. Agents never edit or tick them. `done` refuses to close while any `## TODO` or `## Reviews` box is open.
 
 A `Parallel: <name>` line under adjacent phases lets them run at the same time; see
 [parallel groups](../reference/change-files.md#parallel-groups) and
