@@ -1,0 +1,154 @@
+---
+id: glossary-use
+title: Glossary use in living docs
+type: concept
+summary: Snapshot lines from living docs that name each glossary term.
+---
+
+# Glossary use in living docs
+
+A person and an agent move a change from a proposal to an ADR. The binary owns the structure, the checks, and the
+
+records; people write the proposal and the design's Key decisions, and agents write the design's mechanics and the later
+
+- **Planners** read the high-level docs, concepts, reference docs, and ADRs to write proposals and designs.
+
+| `ctrl+o` | Asks for a consult on this question before you answer |
+
+The `unfilled` check reports an Unfilled section.
+
+stamp when it changes the text. See [managed copy](../../GLOSSARY.md#managed-copy).
+
+managed block in `CLAUDE.md`:
+
+`good-vibes analyze` reads them together and builds one digest. The `gv-analyze` skill reads that digest and writes a
+
+## Lenses
+
+accept; agents write the design's mechanics, handoffs, close-outs, and living docs. An agent fills Key decisions only
+
+A real run marks the proposal `implementing` once pre-checks pass. `--print` changes nothing, so it is safe for reading
+
+is the truth until the work lands. After the run, `status` keeps reading it (or the run's close state, once auto-close
+
+Consequences, Alternatives considered, Implementation notes, and Follow-ups. These carry what the work taught, which the
+
+When `good-vibes.toml` declares `[docs.areas.<name>]`, the ADR map has two levels. `docs/decisions/llms.txt` lists one
+
+`HEAD` this is the first release, so the bump stays `patch` and the breaking-change check is skipped. Otherwise the
+
+- `breaking`: one sentence on what a user must do by hand. `done` copies it into the ADR that release notes read.
+
+Each release prints an Upgrade notice.
+
+- `area`: the declared ADR area the decision joins at close.
+
+[starter doc](GLOSSARY.md#starter-doc) is exempt until then. The final gate's docs pass judges the impact list, and a
+
+A Doc budget caps the lines a doc may hold.
+
+budget has two fixes: make it true, or give it a [`budget` override](../reference/doc-front-matter.md#budget-overrides)
+
+## Front matter and coverage
+
+The Doc verdict names the owner.
+
+## Generated regions
+
+A Derived file is generated from another.
+
+lane, re-ticks the phase, writes one phase checkpoint, and removes the lane. A conflict only in generated files is
+
+A Fence check runs a sample.
+
+`tui` renders and edits a draft it does not compute. `runner` changes where a turn runs, never what runs; `herdr` is a
+
+The design is the contract; a handoff carries state between phases. A guarded high-level doc changes only under an
+
+| implementing | A session started; unfinished tasks remain |
+
+[parallel groups](../reference/change-files.md#parallel-groups) and
+
+lets a person change the preset, the worker and reviewers, the review cadence, and the team count, run-wide or per
+
+The binary stages and commits only what a run owns. A lane lands before the next grouped phase continues. Before the
+
+The Lane recorder writes each lane's progress.
+
+`cli` parses arguments, calls one package, and prints, and holds no landing state; `tui` renders the landing screen over
+
+Before a start or resume claims the run, the binary runs every enabled pre-check and the built-in checks the ship recipe
+
+### Herdr integration
+
+A Base sync moves a lane to the new base.
+
+The Conflict forecast lists lanes that may conflict.
+
+An agent ends its turn by writing a done file in the lane worktree, so background work it started does not end the turn
+
+the loop, the blockers, and the holds.
+
+- `complexity` and `risk`: an initial guess that routes workers, round budgets, and reviewers until the design rates
+
+The default session is one session, one phase. It has no reviewers, no verify loop, no worktree, and no resume. A
+
+active run's final gate approving). The run worktree is the truth while a run is active.
+
+5. Run the verify gate: fixing checks first, then every reading check a changed file selects. The gate reports every
+
+`ship`'s model. `check` is read-only and `fix` is the one command that rewrites derived and mechanical files. `closing`
+
+boxes, writes checkpoints, and commits; people write the proposal and the design's Key decisions, and people alone
+
+Overview diagrams, and the consequences, and ends with the provenance trailers. `good-vibes pr` pushes finished branches
+
+stream to the turn transcript, scans it for a session id, and decodes short activity notes for the live dashboard. Each
+
+so it runs on OpenCode's own default and warns. A read-only OpenCode role stops with an error; run it headless with
+
+stale verdict becomes a `[Docs]` issue the final worker fixes.
+
+the working set, earlier notes, and the checks.
+
+**review standards**, so a fresh install needs no config. `implement.review_context` replaces or extends them, and
+
+A lens feeds the scaffold, `check`, and every code reviewer; the docs pass carries its own doc rules. No lenses leaves
+
+Reviewers get the design, a diff packet, and a one-line verify summary. Every reviewer applies the built-in
+
+On a terminal, `implement` opens a start screen. It shows the change, its progress, and the lineup the run will use, and
+
+screen, pair ranking, and keys. A run saves its roster and final lineup, so a resume uses them even after config
+
+The Suggested cadence follows a phase's risk.
+
+The Reviews checklist lists each reviewer.
+
+6. Named profile (`implement.profile` or `--profile`)
+
+choices, so a profile or flag that names one still resolves. The catalog is what the start plan and pair warnings read.
+
+discovery keeps the configured tiers, and a harness that is configured but not installed is marked `(not installed)`.
+
+orchestration calls harness adapters. A package never imports upward.
+
+The split keeps a commit quick and still catches drift before the branch leaves the machine.
+
+Each step leaves a file the next one reads, and the ADR keeps the decision after the folder is gone.
+
+A checkpoint records why it was written, its phase and task, a hidden ref, its usage, and its time. Worker notes may
+
+`good-vibes watch <slug>` draws a read-only dashboard from the same run view, and `status --json` prints the feed the
+
+The Hosted dashboard shows the run.
+
+[run state reference](../reference/run-state.md#status-feed) owns the feed fields.
+
+A Resume plan lists the next steps after a block.
+
+A check with `each_turn = true` has no effect in a session, because a session has no round loop and runs checks only at
+
+## Publish the docs site
+
+`good-vibes standards` shows the stack.

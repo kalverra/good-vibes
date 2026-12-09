@@ -97,8 +97,9 @@ package docs
 // ```
 //
 // Lint checks that terms are unique ignoring case and that each has a definition, and warns when a definition exceeds
-// `max_entry_words` words. A guard also decides which edits need an accepted change that amends the doc. See
-// [configuration](config.md#high-level-docs) for the table keys.
+// `max_entry_words` words. It also warns when a term is named in no living doc and linked from no doc, so a term that
+// lives only in code moves to a code comment. A guard also decides which edits need an accepted change that amends the
+// doc. See [configuration](config.md#high-level-docs) for the table keys.
 //
 // ## Budget overrides
 //

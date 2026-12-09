@@ -2695,9 +2695,9 @@ Another meaning.
 `,
 	})
 	cfg := highLevelConfig()
-	findings := scanWith(t, root, cfg).Lint(cfg, docs.LintOptions{
+	findings := findingsForRule(scanWith(t, root, cfg).Lint(cfg, docs.LintOptions{
 		Changed: map[string]bool{"GLOSSARY.md": true},
-	})
+	}), "entries")
 
 	require.Len(t, findings, 2)
 	assert.Equal(t, "entries", findings[0].Rule)
@@ -2727,6 +2727,17 @@ _Avoid:_ job
 ## Lane
 
 One phase's worktree.
+`,
+		"docs/concepts/lane.md": `---
+id: lane
+title: The lane
+type: concept
+summary: A lane runs one phase.
+---
+
+# The lane
+
+A run happens in one lane.
 `,
 	})
 	cfg := highLevelConfig()

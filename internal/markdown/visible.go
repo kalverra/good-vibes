@@ -44,6 +44,25 @@ func ProseSections(body string) []ProseSection {
 	return sections
 }
 
+// VisibleText returns the hand-written prose in body: HTML comments are
+// removed, and fenced code, generated regions, and indented code are dropped.
+// Visible lines are joined with a newline. Inline code spans stay, because a
+// name in a code span is still a name a reader meets in the doc.
+func VisibleText(body string) string {
+	texts, keep := visibleLines(body)
+	var text strings.Builder
+	for i, line := range texts {
+		if !keep[i] {
+			continue
+		}
+		if text.Len() > 0 {
+			text.WriteByte('\n')
+		}
+		text.WriteString(line)
+	}
+	return text.String()
+}
+
 // visibleLines returns each line of body with HTML comments removed, and a
 // keep flag that is false for a line that is code, generated output, or inside
 // a comment. Fences, generated regions, and indented code are examples, not

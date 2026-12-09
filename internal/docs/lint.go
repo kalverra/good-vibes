@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"path"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/kalverra/good-vibes/internal/config"
@@ -128,6 +130,7 @@ func (s Scan) Lint(cfg config.DocsConfig, opts LintOptions) []Finding {
 		lintDoc(doc, cfg, opts, s.ProjectDir, ids, idTypes, vocabs, add, addAt)
 	}
 	findings = append(findings, s.lintCoversOverlap(cfg)...)
+	findings = append(findings, s.lintEntriesUnused(cfg, opts)...)
 	findings = append(findings, s.lintRootDocs(cfg)...)
 	findings = append(findings, s.lintAreaSizes(cfg)...)
 	findings = append(findings, s.lintADRFolders(cfg, opts)...)
@@ -671,6 +674,123 @@ func lintEntriesLength(body string, maxWords int, addAt func(rule, message strin
 			)
 		}
 	}
+}
+
+// lintEntriesUnused reports each term in an entries-guarded doc that no living
+// doc names and no doc links to. It reads every doc, so it runs once per scan
+// rather than per doc. Skills are not docs and do not count as use: a term only
+// a skill mentions is one readers never meet in the docs.
+func (s Scan) lintEntriesUnused(cfg config.DocsConfig, opts LintOptions) []Finding {
+	guarded := make(map[*Doc]string)
+	for _, doc := range s.Docs {
+		docConfig, ok := cfg.HighLevel[doc.Meta.Type]
+		if !ok || docConfig.Guard != config.GuardEntries || docConfig.Path == "" {
+			continue
+		}
+		if doc.Rel != path.Clean(filepath.ToSlash(docConfig.Path)) {
+			continue
+		}
+		if severityFor(doc.Rel, cfg.Lint, opts.Changed) == SeverityOff {
+			continue
+		}
+		guarded[doc] = doc.Meta.Type
+	}
+	if len(guarded) == 0 {
+		return nil
+	}
+	useText := entryUseText(s.Docs, guarded)
+	var findings []Finding
+	for _, doc := range s.Docs {
+		name, ok := guarded[doc]
+		if !ok {
+			continue
+		}
+		linked := entryAnchorUses(s.Docs, doc)
+		seen := make(map[string]bool)
+		for _, entry := range Entries(doc.Body) {
+			key := strings.ToLower(entry.Term)
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			if pattern := entryUsePattern(entry.Term); pattern != nil && pattern.MatchString(useText) {
+				continue
+			}
+			if linked[strings.ToLower(markdown.Slug(entry.Term))] {
+				continue
+			}
+			findings = append(findings, Finding{
+				Path:     doc.Path,
+				Rel:      doc.Rel,
+				Rule:     "entries-unused",
+				Severity: SeverityWarn,
+				Message: fmt.Sprintf(
+					"term %q is not named in any living doc or linked from any doc; "+
+						"name it where readers meet it, or remove it in a change that amends %s",
+					entry.Term,
+					name,
+				),
+			})
+		}
+	}
+	return findings
+}
+
+// entryUseText joins the visible prose of every living doc that can name a
+// term: not a decision doc, not a fully generated doc, and not one of the
+// entries docs themselves. Whitespace is collapsed so a term wrapped across a
+// line or a doc boundary stays one phrase.
+func entryUseText(docs []*Doc, guarded map[*Doc]string) string {
+	var text strings.Builder
+	for _, doc := range docs {
+		if _, ok := guarded[doc]; ok || doc.Meta.Generated || IsADR(doc) {
+			continue
+		}
+		text.WriteString(markdown.VisibleText(doc.Body))
+		text.WriteByte('\n')
+	}
+	return strings.Join(strings.Fields(text.String()), " ")
+}
+
+// entryAnchorUses returns the lowercase fragments of links into the entries doc
+// from any doc in the scan, decision docs included. The anchor rule and this
+// rule both run anchorLink, so they resolve a destination the same way.
+func entryAnchorUses(docs []*Doc, entriesDoc *Doc) map[string]bool {
+	used := make(map[string]bool)
+	for _, doc := range docs {
+		for _, link := range markdown.Links(doc.Body) {
+			target, fragment, ok := anchorLink(doc.Rel, doc.Body[link.Start:link.End])
+			if !ok || target != entriesDoc.Rel {
+				continue
+			}
+			used[strings.ToLower(fragment)] = true
+		}
+	}
+	return used
+}
+
+// entryUsePattern builds the case-insensitive pattern that reports a term as
+// named in use text. A hyphen and a space inside the term match each other, as
+// in "Close-out" meeting "close out". The last word may take an s or es plural,
+// so "Phase" meets "phases". Neither edge may sit inside a longer word, so
+// "Run" meets neither "runner" nor "rerun".
+func entryUsePattern(term string) *regexp.Regexp {
+	words := strings.FieldsFunc(term, func(r rune) bool {
+		return r == '-' || unicode.IsSpace(r)
+	})
+	if len(words) == 0 {
+		return nil
+	}
+	var pattern strings.Builder
+	pattern.WriteString(`(?i)(?:^|[^\p{L}\p{N}])`)
+	for i, word := range words {
+		if i > 0 {
+			pattern.WriteString(`[- ]+`)
+		}
+		pattern.WriteString(regexp.QuoteMeta(word))
+	}
+	pattern.WriteString(`(?:e?s)?(?:[^\p{L}\p{N}]|$)`)
+	return regexp.MustCompile(pattern.String())
 }
 
 // containsFold reports whether list holds value, ignoring case.

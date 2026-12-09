@@ -198,7 +198,7 @@ not a failed build)
   its `docgen:keys` row, and the `entries-length` rule in `lintHighLevelDoc` as a warning that skips the `_Avoid:_`
   line. List the rule in `docs.LintRules`, regenerate the config and rule reference, and add tests for the cap, the
   zero value, and file-guarded docs.
-- [ ] Add the `entries-unused` tree-wide rule as a `Scan` method: build the use text from non-ADR, non-generated docs
+- [x] Add the `entries-unused` tree-wide rule as a `Scan` method: build the use text from non-ADR, non-generated docs
       with generated regions, comments, and fences masked; match terms case-insensitively with hyphen-space and plural
       tolerance; count anchor links from any doc, ADRs included; warn once per unused term on the entries doc. List it
       in `docs.LintRules` and cover the matcher, link, and severity cases from Verification in tests, including the

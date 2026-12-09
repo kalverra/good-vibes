@@ -37,6 +37,10 @@ var LintRules = []LintRule{
 		"entries-length",
 		"a term's definition, not counting its `_Avoid:_` line, stays within `max_entry_words`; always a warning",
 	},
+	{
+		"entries-unused",
+		"a term in a `guard = \"entries\"` doc is named in some non-ADR, non-generated doc or linked by its anchor from any doc; always a warning",
+	},
 	{"budget-lines", "a doc stays within its type's line budget"},
 	{"budget-spans", "a doc stays within its type's code-span density budget"},
 	{"budget-fences", "every fence uses a language its type allows; a bare fence counts as `text`"},
