@@ -25,7 +25,10 @@ var LintRules = []LintRule{
 	{"type", "`type` is configured and the doc lives in that type's folder"},
 	{"section", "every required section for the type exists"},
 	{"diagram", "every section in the type's `diagram_sections` holds a fenced `mermaid` block"},
-	{"prose", "no high-level doc section exceeds its `max_prose_lines` non-blank lines outside code fences"},
+	{
+		"prose",
+		"no high-level doc section exceeds its `max_prose_lines` visible prose lines under one heading; headings, fences, HTML comments, generated regions, and indented code do not count",
+	},
 	{
 		"entries",
 		"a high-level doc with `guard = \"entries\"` has one `##` heading per term, each unique ignoring case and defined",

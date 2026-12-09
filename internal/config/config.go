@@ -1039,8 +1039,9 @@ type HighLevelDoc struct {
 	RequiredSections []string `toml:"required_sections"`
 	// DiagramSections must each hold at least one Mermaid code fence.
 	DiagramSections []string `toml:"diagram_sections"`
-	// MaxProseLines caps the non-blank lines a section may hold outside code
-	// fences. Zero means no cap.
+	// MaxProseLines caps the visible prose lines under one heading. Headings,
+	// code fences, HTML comments, generated regions, and indented code do not
+	// count. Zero means no cap.
 	MaxProseLines int `toml:"max_prose_lines"`
 	// Guard is file, entries, or off. It decides what protects the doc.
 	Guard string `toml:"guard"`

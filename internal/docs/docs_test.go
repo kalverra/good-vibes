@@ -2454,6 +2454,83 @@ Three.
 			message: `section "Overview" has 3 prose lines, max 2`,
 		},
 		{
+			name: "subsections count on their own",
+			body: `---
+id: architecture
+title: Architecture
+type: architecture
+summary: How the parts fit.
+---
+
+# Architecture
+
+## Overview
+
+` + "```mermaid\nflowchart LR\n  A --> B\n```" + `
+
+### Part
+
+One.
+
+### Other
+
+Two.
+`,
+			cfg: func(_ *config.DocsConfig) {},
+		},
+		{
+			name: "a subsection over the cap is named",
+			body: `---
+id: architecture
+title: Architecture
+type: architecture
+summary: How the parts fit.
+---
+
+# Architecture
+
+## Overview
+
+` + "```mermaid\nflowchart LR\n  A --> B\n```" + `
+
+### Detail
+
+One.
+
+Two.
+
+Three.
+`,
+			cfg:     func(_ *config.DocsConfig) {},
+			rule:    "prose",
+			message: `section "Detail" has 3 prose lines, max 2`,
+		},
+		{
+			name: "text before the first heading is named",
+			body: `---
+id: architecture
+title: Architecture
+type: architecture
+summary: How the parts fit.
+---
+
+One.
+
+Two.
+
+Three.
+
+# Architecture
+
+## Overview
+
+` + "```mermaid\nflowchart LR\n  A --> B\n```" + `
+`,
+			cfg:     func(_ *config.DocsConfig) {},
+			rule:    "prose",
+			message: `section "text before the first heading" has 3 prose lines, max 2`,
+		},
+		{
 			name: "fence lines do not count",
 			body: `---
 id: architecture

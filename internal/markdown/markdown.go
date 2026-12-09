@@ -134,25 +134,6 @@ func HasFence(body, language string) bool {
 	return false
 }
 
-// ProseLines counts non-blank lines outside fenced code blocks. Fence lines
-// and code inside them do not count.
-func ProseLines(body string) int {
-	count := 0
-	inFence := false
-	for line := range strings.SplitSeq(body, "\n") {
-		trimmed := strings.TrimSpace(line)
-		if isFence(trimmed) {
-			inFence = !inFence
-			continue
-		}
-		if inFence || trimmed == "" {
-			continue
-		}
-		count++
-	}
-	return count
-}
-
 // WrittenLines counts the lines a person wrote in a body: every line counts,
 // blank ones and fence lines included, except the lines inside a
 // good-vibes:generated region body. The region's markers still count, because

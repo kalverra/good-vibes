@@ -123,8 +123,9 @@ signpost into `docs/`, and use an inverted pyramid (what it is, why it matters, 
 
 A high-level doc skips the folder rule, because its path is the file itself. Lint checks the shape from its config
 table: every `required_sections` heading exists, every `diagram_sections` section holds at least one fenced `mermaid`
-block, and no section exceeds `max_prose_lines` non-blank lines outside code fences. A missing file is not a finding; a
-`path = ""` turns the doc off.
+block, and no section exceeds `max_prose_lines` visible prose lines under one heading. Headings, code fences, HTML
+comments, generated regions, and indented code do not count. A missing file is not a finding; a `path = ""` turns the
+doc off.
 
 With `guard = "entries"`, as the glossary uses, the file is one `##` heading per term. The body is the definition, then
 an optional avoid line:
@@ -198,7 +199,8 @@ skips the doc too: the drift check already proves it true, so nobody spends a tu
 - `type`: `type` is configured and the doc lives in that type's folder
 - `section`: every required section for the type exists
 - `diagram`: every section in the type's `diagram_sections` holds a fenced `mermaid` block
-- `prose`: no high-level doc section exceeds its `max_prose_lines` non-blank lines outside code fences
+- `prose`: no high-level doc section exceeds its `max_prose_lines` visible prose lines under one heading; headings,
+  fences, HTML comments, generated regions, and indented code do not count
 - `entries`: a high-level doc with `guard = "entries"` has one `##` heading per term, each unique ignoring case and
   defined
 - `budget-lines`: a doc stays within its type's line budget

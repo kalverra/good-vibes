@@ -148,12 +148,64 @@ func TestCodeSpansDropUnclosedSpan(t *testing.T) {
 	assert.Empty(t, markdown.CodeSpans("An `open span\n\nwith a new paragraph.\n"))
 }
 
-func TestProseLines(t *testing.T) {
+func TestProseSections(t *testing.T) {
 	t.Parallel()
-
-	body := "One.\n\n```mermaid\nflowchart LR\n  A --> B\n```\n\nTwo.\n\n   \n"
-	assert.Equal(t, 2, markdown.ProseLines(body))
-	assert.Equal(t, 0, markdown.ProseLines("```\ncode\n```"))
+	tests := []struct {
+		name string
+		body string
+		want []markdown.ProseSection
+	}{
+		{name: "empty doc", body: ""},
+		{
+			name: "text before the first heading",
+			body: "Intro one two.\n\n# Title\n\nUnder.\n",
+			want: []markdown.ProseSection{
+				{Lines: 1, Words: 3},
+				{Heading: "Title", Lines: 1, Words: 1},
+			},
+		},
+		{
+			name: "every heading level splits but does not count",
+			body: "# One\n\nA.\n\n## Two\n\nB.\n\n### Three\n\nC.\n\n#### Four\n\nD.\n",
+			want: []markdown.ProseSection{
+				{Heading: "One", Lines: 1, Words: 1},
+				{Heading: "Two", Lines: 1, Words: 1},
+				{Heading: "Three", Lines: 1, Words: 1},
+				{Heading: "Four", Lines: 1, Words: 1},
+			},
+		},
+		{
+			name: "fenced code does not count",
+			body: "## Map\n\nBefore.\n\n```mermaid\nflowchart LR\n  A --> B\n```\n\nAfter.\n",
+			want: []markdown.ProseSection{{Heading: "Map", Lines: 2, Words: 2}},
+		},
+		{
+			name: "a comment spanning lines does not count",
+			body: "## Notes\n\nBefore.\n<!-- hidden\ntoo\n-->\nAfter.\n",
+			want: []markdown.ProseSection{{Heading: "Notes", Lines: 2, Words: 2}},
+		},
+		{
+			name: "a comment sharing a line keeps the words around it",
+			body: "## Notes\n\nBefore <!-- hidden --> after.\n",
+			want: []markdown.ProseSection{{Heading: "Notes", Lines: 1, Words: 2}},
+		},
+		{
+			name: "a generated region does not count",
+			body: "## Notes\n\nBefore.\n<!-- good-vibes:generated demo -->\n`one`\n<!-- good-vibes:end demo -->\nAfter.\n",
+			want: []markdown.ProseSection{{Heading: "Notes", Lines: 2, Words: 2}},
+		},
+		{
+			name: "indented code does not count",
+			body: "## Notes\n\nBefore.\n\n    code counts nothing\n\nAfter.\n",
+			want: []markdown.ProseSection{{Heading: "Notes", Lines: 2, Words: 2}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tt.want, markdown.ProseSections(tt.body))
+		})
+	}
 }
 
 func TestWrittenLines(t *testing.T) {

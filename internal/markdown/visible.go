@@ -2,6 +2,48 @@ package markdown
 
 import "strings"
 
+// ProseSection is the visible prose under one heading, up to the next heading
+// of any level. Heading lines, fences, HTML comments, generated regions, and
+// indented code do not count.
+type ProseSection struct {
+	Heading string // "" for text before the first heading
+	Lines   int    // non-blank visible lines
+	Words   int    // strings.Fields over the visible text
+}
+
+// ProseSections splits a body into visible prose sections at every heading,
+// any level. A leading section with an empty heading carries the text before
+// the first heading, and is dropped when that text is empty.
+func ProseSections(body string) []ProseSection {
+	texts, keep := visibleLines(body)
+	var sections []ProseSection
+	var current ProseSection
+	flush := func() {
+		if current.Heading == "" && current.Lines == 0 && current.Words == 0 {
+			return
+		}
+		sections = append(sections, current)
+	}
+	for i, text := range texts {
+		if !keep[i] {
+			continue
+		}
+		if _, heading, ok := ParseHeading(text); ok {
+			flush()
+			current = ProseSection{Heading: heading}
+			continue
+		}
+		trimmed := strings.TrimSpace(text)
+		if trimmed == "" {
+			continue
+		}
+		current.Lines++
+		current.Words += len(strings.Fields(trimmed))
+	}
+	flush()
+	return sections
+}
+
 // visibleLines returns each line of body with HTML comments removed, and a
 // keep flag that is false for a line that is code, generated output, or inside
 // a comment. Fences, generated regions, and indented code are examples, not

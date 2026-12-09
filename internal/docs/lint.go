@@ -592,19 +592,20 @@ func lintHighLevelDoc(doc *Doc, cfg config.HighLevelDoc, add func(rule, message 
 	lintSections(doc.Body, cfg.RequiredSections, add)
 	lintDiagrams(doc.Body, cfg.RequiredSections, cfg.DiagramSections, add)
 	if cfg.MaxProseLines > 0 {
-		for _, section := range markdown.Sections(doc.Body) {
-			body, ok := markdown.SectionBody(doc.Body, section)
-			if !ok {
+		for _, section := range markdown.ProseSections(doc.Body) {
+			if section.Lines <= cfg.MaxProseLines {
 				continue
 			}
-			if lines := markdown.ProseLines(body); lines > cfg.MaxProseLines {
-				add("prose", fmt.Sprintf(
-					`section "%s" has %d prose lines, max %d`,
-					section,
-					lines,
-					cfg.MaxProseLines,
-				))
+			name := section.Heading
+			if name == "" {
+				name = "text before the first heading"
 			}
+			add("prose", fmt.Sprintf(
+				`section "%s" has %d prose lines, max %d`,
+				name,
+				section.Lines,
+				cfg.MaxProseLines,
+			))
 		}
 	}
 	if cfg.Guard == config.GuardEntries {
