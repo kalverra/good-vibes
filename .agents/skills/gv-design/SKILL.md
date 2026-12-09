@@ -3,7 +3,7 @@ name: gv-design
 description: Write a good-vibes design in changes/<slug>/design.md, including the TODO phases. Use when a proposal is accepted and the user wants to plan the implementation.
 ---
 
-<!-- good-vibes dev -->
+<!-- good-vibes v0.0.0-20261209000031-033b7d13bfe8 -->
 # Design a change
 
 The design says how the change works. A person settles the Key decisions; you work out the mechanics and write the TODO
@@ -86,9 +86,7 @@ past ADRs, then distill what a worker needs into the design. Workers work from t
   failure path. Add one diagram per idea, not one giant diagram.
 
 - Reuse the glossary's words in the design and the code it sketches. A new term goes in the glossary in the task that
-  coins it. Add a glossary term only when a reader will meet the word in docs, command output, or config; a name that
-  lives only in code belongs in a code comment. An existing term is not reworded without an accepted change that amends
-  `glossary`.
+  coins it; an existing term is not reworded without an accepted change that amends `glossary`.
 
 - A diagram is a sketch like any code in the design: keep it small enough to stay true.
 
