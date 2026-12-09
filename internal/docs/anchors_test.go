@@ -111,6 +111,7 @@ func TestLintAnchorsSkips(t *testing.T) {
 		"outside.md":     "## Outside\n",
 		"docs/concepts/turn.md": conceptLink("[external](https://example.com#turn)\n" +
 			"[bare](#turn)\n" +
+			"[empty path](?x=1#turn)\n" +
 			"[missing](missing.md#turn)\n" +
 			"[text](../notes.txt#turn)\n" +
 			"[outside](../../../outside.md#turn)\n" +
@@ -122,6 +123,25 @@ func TestLintAnchorsSkips(t *testing.T) {
 	assert.Empty(t, findings)
 }
 
+func TestLintAnchorsOffLevel(t *testing.T) {
+	t.Parallel()
+	cfg := anchorConfig()
+	cfg.Lint.Changed = "off"
+	cfg.Lint.Existing = "off"
+	root := newProject(t, map[string]string{
+		"GLOSSARY.md":            "## Agent turn\n",
+		"docs/concepts/turn.md":  conceptLink("See [turn](../../GLOSSARY.md#turn)."),
+		"docs/decisions/turn.md": adrLink("See [turn](../../GLOSSARY.md#turn)."),
+	})
+	changed := map[string]bool{
+		"docs/concepts/turn.md":  true,
+		"docs/decisions/turn.md": true,
+	}
+
+	findings := findingsForRule(scanWith(t, root, cfg).Lint(cfg, docs.LintOptions{Changed: changed}), "anchor")
+	assert.Empty(t, findings, "the off level suppresses the rule for living and decision docs")
+}
+
 func TestLintAnchorsResolveFragments(t *testing.T) {
 	t.Parallel()
 	cfg := anchorConfig()
@@ -131,6 +151,7 @@ func TestLintAnchorsResolveFragments(t *testing.T) {
 [ampersand](../../GLOSSARY.md#cost--stats)
 [encoded](../../GLOSSARY.md#cost%2D%2Dstats)
 [case](../../GLOSSARY.md#Turn)
+[query](../../GLOSSARY.md?x=1#turn)
 [missing repeat](../../GLOSSARY.md#usage-2)
 `),
 	})

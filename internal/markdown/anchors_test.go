@@ -27,6 +27,16 @@ func TestSlug(t *testing.T) {
 		{name: "underscore emphasis dropped", text: "Use _emphasis_ here", want: "use-emphasis-here"},
 		{name: "strong dropped", text: "Use **strong** here", want: "use-strong-here"},
 		{name: "code span inline", text: "A `code` thing", want: "a-code-thing"},
+		// rumdl accepts #__init__-and-_meta, #a_b_, and #_meta for these and
+		// rejects #init-and-meta, so a code span keeps its underscores literal.
+		{name: "code span keeps edge underscores", text: "`__init__`", want: "__init__"},
+		{name: "code span keeps leading underscore", text: "`_meta`", want: "_meta"},
+		{name: "code span keeps trailing underscore", text: "`a_b_`", want: "a_b_"},
+		{
+			name: "underscores inside two code spans",
+			text: "`__init__` and `_meta`",
+			want: "__init__-and-_meta",
+		},
 		{name: "html tag dropped", text: "Inline <b>bold</b> tag", want: "inline-bold-tag"},
 		{name: "link to its text", text: "Link [text](https://example.com) here", want: "link-text-here"},
 		{

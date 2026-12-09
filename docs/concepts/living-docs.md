@@ -162,3 +162,7 @@ Map the packages worth a doc first and leave the rest. See
 Changed docs are checked harder than existing ones: `docs.lint.changed = "error"` and `docs.lint.existing = "warn"` by
 default. `docs.lint.covers_overlap` and `docs.lint.root_docs` default to `"warn"` and accept `"off"`, `"warn"`, or
 `"error"`. A full CI pass uses `good-vibes docs lint --all` to treat every doc as changed.
+
+Lint follows a `file.md#fragment` link into the target's headings and reports a fragment no heading produces. The
+finding is always a warning in a decision doc, and a non-heading anchor is linked without the fragment. The
+[front matter reference](../reference/doc-front-matter.md#lint-rules) lists the rule.

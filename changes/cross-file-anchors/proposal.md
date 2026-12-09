@@ -19,7 +19,7 @@ A link like `[Turn](../../GLOSSARY.md#turn)` breaks silently when someone rename
 MD051 checks anchors only within the same file, and MD057 checks only that the target file exists. Nothing in
 `good-vibes check` follows the fragment into the other file.
 
-This repo has 99 such links, 93 of them in living docs. They point mostly at glossary terms, concept sections, and
+This repo has 55 such links, 49 of them in living docs. They point mostly at glossary terms, concept sections, and
 reference entries: the headings that prune and trim changes edit. The
 [trim-high-level-docs](../trim-high-level-docs/proposal.md) design first assumed the link check would catch a removed
 glossary anchor. A probe showed it does not, so that design now relies on a hand-run grep. Every consuming repo that
@@ -45,7 +45,7 @@ broken links.
 - Anchors match the GitHub heading slugs `rumdl` MD051 uses, so a link both tools see gets the same verdict.
 - A broken link in a living doc follows the normal lint levels: an error when the change touched the doc, a warning
   otherwise. A broken link in a decision doc is always a warning, because ADRs are history and their links may rot.
-- This repo's 99 links pass, and a fixture with a renamed heading fails.
+- This repo's 55 links pass, and a fixture with a renamed heading fails.
 - The trim design's hand-run anchor grep can be replaced by `good-vibes check`.
 
 **Non-goals:**
@@ -87,5 +87,5 @@ This beats two alternatives:
 
 Complexity is `medium`: the slug must match GitHub's rules exactly, including punctuation, Unicode, code spans in
 headings, and the `-1` suffix on repeated headings. A mismatch either misses breaks or flags good links. Risk is `low`:
-the rule only reads docs, table tests pin the slug rules, and this repo's 99 links act as a real-world fixture. A false
+the rule only reads docs, table tests pin the slug rules, and this repo's 55 links act as a real-world fixture. A false
 positive fails lint loudly and does not reach users.

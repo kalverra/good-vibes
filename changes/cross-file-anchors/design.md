@@ -14,7 +14,7 @@ rule, its registry entry, and a scan-level pass. The generated lint-rule list in
 picks up the entry. Unchanged: `rumdl` config, link parsing in `markdown.Links`, every other lint rule, and all ADR
 files.
 
-**Done when:** `good-vibes docs lint --all` on this repo reports no `anchor` finding across its 99 cross-file anchor
+**Done when:** `good-vibes docs lint --all` on this repo reports no `anchor` finding across its 55 cross-file anchor
 links. Renaming a glossary heading in a scratch copy makes each living doc that links it fail with the link, the target,
 and the missing anchor named, and makes an ADR that links it warn.
 
@@ -141,7 +141,7 @@ long parameter list, so a scan pass is simpler.
   `rumdl check` and a link to a near miss fails. Run this once by hand while writing the cases, and record the cases in
   the test.
 - **Real repo:** `good-vibes docs lint --all` reports no `anchor` finding. Separately, a test-only count of links
-  `lintAnchors` resolved on this repo's tree confirms it saw the cross-file links (about 99, 93 in living docs) rather
+  `lintAnchors` resolved on this repo's tree confirms it saw the cross-file links (about 55, 49 in living docs) rather
   than skipping them all.
 - **Renamed heading:** a fixture tree with a glossary, a concept doc, and an ADR that each link `GLOSSARY.md#turn`.
   Renaming `## Turn` to `## Agent turn` gives one error on the concept doc when it is in `opts.Changed`, one warning
@@ -181,7 +181,7 @@ Risk: low (a new pure function with table tests; nothing calls it until phase 2)
 
 Complexity: medium (resolves links across files with a cache, a decision-doc severity exception, and several skip cases)
 
-Risk: low (lint reads docs only; fixture tests and a clean run over this repo's 99 links cover it, and a false positive
+Risk: low (lint reads docs only; fixture tests and a clean run over this repo's 55 links cover it, and a false positive
 fails loudly)
 
 - [x] Add `Scan.lintAnchors` in `internal/docs/anchors.go` and call it from `Scan.Lint`, with the resolution, skip,
@@ -189,3 +189,7 @@ fails loudly)
   `good-vibes fix` to regenerate the reference list. Cover the renamed-heading, skip, repeat, decode, and
   unscanned-target fixtures in tests, and confirm `good-vibes docs lint --all` on this repo reports no `anchor`
   finding.
+
+## Reviews
+
+- [x] Final review: claude@claude-sonnet-5-5
