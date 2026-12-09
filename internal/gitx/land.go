@@ -372,7 +372,9 @@ func (r *Repo) pathsBetween(revisionRange string) ([]string, error) {
 // dirtyPaths returns the repo-relative paths with staged, unstaged, or
 // untracked changes, and whether each one is untracked.
 func (r *Repo) dirtyPaths() (map[string]bool, error) {
-	out, err := r.run("status", "--porcelain", "-z", "--untracked-files=all")
+	// GIT_OPTIONAL_LOCKS=0 keeps the read from writing the index, so it never
+	// fights another git process over the index lock.
+	out, err := r.runEnv([]string{"GIT_OPTIONAL_LOCKS=0"}, "status", "--porcelain", "-z", "--untracked-files=all")
 	if err != nil {
 		return nil, err
 	}

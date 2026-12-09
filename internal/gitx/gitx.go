@@ -24,6 +24,15 @@ import (
 // timeout bounds one git call so a stuck git cannot hang a command.
 const timeout = 30 * time.Second
 
+// indexLockRetries bounds how many times a git call waits for another process's
+// index lock. A git status or add in the same worktree holds the lock for a
+// moment, so a short wait turns a flaky run into a normal one. The delay grows
+// linearly, and a lock still held after the last try is a real conflict.
+const (
+	indexLockRetries = 5
+	indexLockDelay   = 100 * time.Millisecond
+)
+
 // memo caches one successful lookup. A failed lookup is not remembered, so a
 // Repo created before its directory joins a work tree can still notice.
 type memo[T any] struct {
@@ -94,7 +103,10 @@ func (r *Repo) ChangedFiles() (map[string]bool, error) {
 	if err != nil {
 		return changed, err
 	}
-	out, err := r.run("status", "--porcelain", "-z", "--untracked-files=all")
+	// GIT_OPTIONAL_LOCKS=0 keeps git from refreshing and rewriting the index
+	// while it answers, so a read never collides with another git process over
+	// the index lock.
+	out, err := r.runEnv([]string{"GIT_OPTIONAL_LOCKS=0"}, "status", "--porcelain", "-z", "--untracked-files=all")
 	if err != nil {
 		return changed, err
 	}
@@ -529,32 +541,53 @@ func (r *Repo) runEnv(extra []string, args ...string) ([]byte, error) {
 }
 
 // runEnvInput executes git with extra environment entries and an optional
-// stdin, so one call can read a list such as check-attr's paths.
+// stdin, so one call can read a list such as check-attr's paths. A call whose
+// index is briefly locked by another process waits and tries again.
 func (r *Repo) runEnvInput(input []byte, extra []string, args ...string) ([]byte, error) {
-	r.calls.Add(1)
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", args...) //nolint:gosec // arguments are fixed subcommands, not shell input
-	cmd.Dir = r.Dir
-	if len(extra) > 0 {
-		cmd.Env = append(os.Environ(), extra...)
-	}
-	if input != nil {
-		cmd.Stdin = bytes.NewReader(input)
-	}
-	out, err := cmd.Output()
-	if err != nil {
+	var lastErr error
+	for attempt := range indexLockRetries {
+		if attempt > 0 {
+			time.Sleep(indexLockDelay * time.Duration(attempt))
+		}
+		r.calls.Add(1)
+		//nolint:gosec // arguments are fixed subcommands, not shell input
+		cmd := exec.CommandContext(ctx, "git", args...)
+		cmd.Dir = r.Dir
+		if len(extra) > 0 {
+			cmd.Env = append(os.Environ(), extra...)
+		}
+		if input != nil {
+			cmd.Stdin = bytes.NewReader(input)
+		}
+		out, err := cmd.Output()
+		if err == nil {
+			return out, nil
+		}
 		if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
-			return nil, fmt.Errorf(
+			lastErr = fmt.Errorf(
 				"git %s: %w: %s",
 				strings.Join(args, " "),
 				err,
 				strings.TrimSpace(string(exitErr.Stderr)),
 			)
+			if indexLocked(exitErr.Stderr) {
+				continue
+			}
+			return nil, lastErr
 		}
 		return nil, fmt.Errorf("git %s: %w", strings.Join(args, " "), err)
 	}
-	return out, nil
+	return nil, lastErr
+}
+
+// indexLocked reports whether git failed because another process holds the
+// worktree index lock. Git says "Unable to create '.../index.lock': File
+// exists" in that case.
+func indexLocked(stderr []byte) bool {
+	return bytes.Contains(stderr, []byte("index.lock")) &&
+		bytes.Contains(stderr, []byte("File exists"))
 }
 
 // runOptional runs git and reports a non-zero exit as "not found" rather than

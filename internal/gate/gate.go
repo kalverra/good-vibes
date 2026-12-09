@@ -774,6 +774,10 @@ func Snapshot(ctx context.Context, dir string) (map[string]string, error) {
 		"--untracked-files=all",
 	)
 	cmd.Dir = dir
+	// A status read must not write the index. Otherwise two checks running in
+	// parallel, or an agent reading the worktree while the run stages, can
+	// collide over index.lock.
+	cmd.Env = append(os.Environ(), "GIT_OPTIONAL_LOCKS=0")
 	output, err := cmd.Output()
 	if err != nil {
 		return nil, fmt.Errorf("snapshot worktree: %w", err)

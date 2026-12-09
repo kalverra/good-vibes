@@ -3,6 +3,7 @@ package gitx
 import (
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"os"
 	"path/filepath"
@@ -316,15 +317,25 @@ func laneNumber(prefix, name string) (int, bool) {
 
 // Snapshot stages the worktree, writes its tree, and stores a snapshot commit
 // under ref without moving the branch. It is how a checkpoint is recorded.
+//
+// Staging happens in a private copy of the index. Another process in the
+// worktree, such as an agent running git status or a person staging by hand,
+// may hold the worktree's index lock; the snapshot neither waits on it nor
+// changes what that process sees.
 func (w *Worktree) Snapshot(ref, message string) (Snapshot, error) {
 	if !strings.HasPrefix(ref, "refs/good-vibes/") {
 		return Snapshot{}, fmt.Errorf("snapshot ref %q must start with refs/good-vibes/", ref)
 	}
 	repo := w.localRepo()
-	if err := repo.StageAll(); err != nil {
+	index, err := repo.privateIndex()
+	if err != nil {
 		return Snapshot{}, err
 	}
-	tree, err := repo.trimmed("write-tree")
+	defer index.close()
+	if err := repo.stageAll(index.env); err != nil {
+		return Snapshot{}, err
+	}
+	tree, err := repo.trimmedEnv(index.env, "write-tree")
 	if err != nil {
 		return Snapshot{}, err
 	}
@@ -350,9 +361,17 @@ type Snapshot struct {
 // runDir is the folder good-vibes keeps its own state in.
 const runDir = ".good-vibes"
 
-// StageAll stages every change, including untracked files, but never the run
-// folder. Staging is the only mutation snapshots and diffs make.
+// StageAll stages every change in the worktree's own index, including untracked
+// files, but never the run folder. Snapshot, Tree, and the diff readers stage
+// into a private index instead, so they leave the real index alone.
 func (r *Repo) StageAll() error {
+	return r.stageAll(nil)
+}
+
+// stageAll stages every change into the index selected by env, including
+// untracked files, but never the run folder. An empty env selects the
+// worktree's own index.
+func (r *Repo) stageAll(env []string) error {
 	// Ask before staging: an ignored run folder that no commit tracks can only
 	// reach the index through git add -f, so a plain add never picks it up and
 	// the reset is not needed.
@@ -365,7 +384,7 @@ func (r *Repo) StageAll() error {
 	if !probe.tracked && !probe.ignored {
 		args = append(args, ":(exclude)"+runDir)
 	}
-	if _, err := r.run(args...); err != nil {
+	if _, err := r.runEnv(env, args...); err != nil {
 		return err
 	}
 	if !probe.needsReset() {
@@ -374,8 +393,133 @@ func (r *Repo) StageAll() error {
 	// An unignored run folder, or one a commit tracks, can reach the index.
 	// Reset it so a project that forgot its .gitignore never checkpoints run
 	// state.
-	_, _ = r.run("reset", "-q", "--", runDir)
+	_, _ = r.runEnv(env, "reset", "-q", "--", runDir)
 	return nil
+}
+
+// privateIndex is a throwaway copy of the worktree index. A snapshot stages
+// into it, so a git process another person or agent started can hold the real
+// index lock without failing the run, and the run never changes the staged
+// state someone else is looking at.
+type privateIndex struct {
+	dir string
+	env []string
+}
+
+// privateIndex copies the worktree's index into a temporary folder. A missing
+// index is not an error: git creates one on the first add. The caller closes
+// the index when the staging operation ends.
+func (r *Repo) privateIndex() (*privateIndex, error) {
+	dir, err := os.MkdirTemp("", "good-vibes-index-")
+	if err != nil {
+		return nil, fmt.Errorf("create a private index: %w", err)
+	}
+	index := &privateIndex{
+		dir: dir,
+		env: []string{"GIT_INDEX_FILE=" + filepath.Join(dir, "index")},
+	}
+	indexPath, err := r.indexPath()
+	if err != nil {
+		index.close()
+		return nil, err
+	}
+	src, err := os.Open(indexPath) //nolint:gosec // path is the worktree's own index file
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return index, nil
+		}
+		index.close()
+		return nil, fmt.Errorf("copy the index: %w", err)
+	}
+	defer func() { _ = src.Close() }()
+	info, err := src.Stat()
+	if err != nil {
+		index.close()
+		return nil, fmt.Errorf("copy the index: %w", err)
+	}
+	target := filepath.Join(dir, "index")
+	//nolint:gosec // temp file in a fresh private folder
+	dst, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		index.close()
+		return nil, fmt.Errorf("copy the index: %w", err)
+	}
+	if _, err := io.Copy(dst, src); err != nil {
+		_ = dst.Close()
+		index.close()
+		return nil, fmt.Errorf("copy the index: %w", err)
+	}
+	if err := dst.Close(); err != nil {
+		index.close()
+		return nil, fmt.Errorf("copy the index: %w", err)
+	}
+	// Keep the original index's timestamp. Git treats an entry whose mtime is
+	// not older than the index file as racy and re-hashes it. A fresh copy
+	// would look newer than every entry, so a file rewritten in the same second
+	// at the same size could be trusted as clean and its new content missed.
+	if err := os.Chtimes(target, info.ModTime(), info.ModTime()); err != nil {
+		index.close()
+		return nil, fmt.Errorf("copy the index: %w", err)
+	}
+	return index, nil
+}
+
+// close removes the private index and its git lock files.
+func (p *privateIndex) close() {
+	_ = os.RemoveAll(p.dir)
+}
+
+// indexPath returns the worktree's index file. A snapshot runs at a worktree
+// root, whose .git entry names the git dir, so the common case reads the file
+// layout and starts no git. A project below the root, or a git environment that
+// overrides discovery, falls back to git's own answer.
+func (r *Repo) indexPath() (string, error) {
+	if path := os.Getenv("GIT_INDEX_FILE"); path != "" {
+		if !filepath.IsAbs(path) {
+			path = filepath.Join(r.Dir, path)
+		}
+		return filepath.Clean(path), nil
+	}
+	if os.Getenv("GIT_DIR") == "" && os.Getenv("GIT_WORK_TREE") == "" {
+		if gitDir, ok := r.gitDirAtRoot(); ok {
+			return filepath.Join(gitDir, "index"), nil
+		}
+	}
+	dirs, err := r.gitDirs()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dirs.git, "index"), nil
+}
+
+// gitDirAtRoot returns the git dir named by r.Dir's .git entry. ok is false for
+// a directory that is not a worktree root or an entry this reader cannot parse,
+// which leaves the answer to git.
+func (r *Repo) gitDirAtRoot() (string, bool) {
+	entry := filepath.Join(r.Dir, ".git")
+	info, err := os.Stat(entry)
+	if err != nil {
+		return "", false
+	}
+	if info.IsDir() {
+		return entry, true
+	}
+	content, err := os.ReadFile(entry) //nolint:gosec // entry is the worktree's own .git file
+	if err != nil {
+		return "", false
+	}
+	path, ok := strings.CutPrefix(strings.TrimSpace(string(content)), "gitdir:")
+	if !ok {
+		return "", false
+	}
+	path = strings.TrimSpace(path)
+	if path == "" {
+		return "", false
+	}
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(r.Dir, path)
+	}
+	return filepath.Clean(path), true
 }
 
 // runDirProbe is what Git says about the run folder: whether an ignore rule
@@ -416,13 +560,18 @@ func (r *Repo) runDirProbe() runDirProbe {
 // changes.
 func (w *Worktree) DiffSince(base string) (string, error) {
 	repo := w.localRepo()
-	if err := repo.StageAll(); err != nil {
+	index, err := repo.privateIndex()
+	if err != nil {
+		return "", err
+	}
+	defer index.close()
+	if err := repo.stageAll(index.env); err != nil {
 		return "", err
 	}
 	if base == "" {
 		base = "HEAD"
 	}
-	out, err := repo.run("diff", "--cached", "--no-color", "--relative", base)
+	out, err := repo.runEnv(index.env, "diff", "--cached", "--no-color", "--relative", base)
 	if err != nil {
 		return "", err
 	}
@@ -479,13 +628,18 @@ func (w *Worktree) Attributes(paths, names []string) (map[string]map[string]stri
 // ChangedSince returns project-relative paths staged from base.
 func (w *Worktree) ChangedSince(base string) ([]string, error) {
 	repo := w.localRepo()
-	if err := repo.StageAll(); err != nil {
+	index, err := repo.privateIndex()
+	if err != nil {
+		return nil, err
+	}
+	defer index.close()
+	if err := repo.stageAll(index.env); err != nil {
 		return nil, err
 	}
 	if base == "" {
 		base = "HEAD"
 	}
-	out, err := repo.trimmed("diff", "--cached", "--name-only", "--relative", base)
+	out, err := repo.trimmedEnv(index.env, "diff", "--cached", "--name-only", "--relative", base)
 	if err != nil {
 		return nil, err
 	}
@@ -608,19 +762,31 @@ func (r *Repo) FileAt(rev, path string) ([]byte, error) {
 	return r.run("show", rev+":"+path)
 }
 
-// Tree stages the worktree and returns its tree hash.
+// Tree stages the worktree and returns its tree hash. Staging happens in a
+// private index, so the worktree's own index and its lock stay untouched.
 func (w *Worktree) Tree() (string, error) {
 	repo := w.localRepo()
-	if err := repo.StageAll(); err != nil {
+	index, err := repo.privateIndex()
+	if err != nil {
 		return "", err
 	}
-	return repo.trimmed("write-tree")
+	defer index.close()
+	if err := repo.stageAll(index.env); err != nil {
+		return "", err
+	}
+	return repo.trimmedEnv(index.env, "write-tree")
 }
 
 // ResetToTree restores the index and working tree to a tree without moving the
-// branch. It is how the loop undoes a reviewer's edits.
+// branch. It is how the loop undoes a reviewer's edits. Staging first puts a
+// file the turn added in the index, so the reset removes it from the worktree
+// too; read-tree alone leaves untracked files behind.
 func (w *Worktree) ResetToTree(tree string) error {
-	_, err := w.localRepo().run("read-tree", "--reset", "-u", tree)
+	repo := w.localRepo()
+	if err := repo.StageAll(); err != nil {
+		return err
+	}
+	_, err := repo.run("read-tree", "--reset", "-u", tree)
 	return err
 }
 

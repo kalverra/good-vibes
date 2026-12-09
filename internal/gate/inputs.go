@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"sort"
@@ -101,9 +102,12 @@ func isChangeNote(path string) bool {
 }
 
 // gitOutput runs one read-only git command in the worktree and returns stdout.
+// It never writes the index: checks run in parallel, and an agent may be reading
+// the same worktree, so a status call must not take the index lock.
 func gitOutput(ctx context.Context, dir string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, "git", args...) //nolint:gosec // read-only git commands with fixed arguments
 	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GIT_OPTIONAL_LOCKS=0")
 	output, err := cmd.Output()
 	if err != nil {
 		return nil, fmt.Errorf("git %s: %w", strings.Join(args, " "), err)
