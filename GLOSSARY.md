@@ -28,153 +28,119 @@ _Avoid:_ ticket, issue, item
 
 ## Key decisions
 
-The first section of `design.md`, holding the choices a person makes before an agent plans the work: the approach and
-what it ruled out, the parts of the system it touches and what must not change, and how we will know it works beyond the
-tests. People write it; an agent fills it only when it is empty, and says so. `check` reports an empty one as an
-`unfilled` error like any other required section.
+The first `design.md` section, holding the choices a person makes before an agent plans the work. People write it; an
+agent fills it only when empty, and says so.
 
 _Avoid:_ assumptions, design notes
 
 ## Planner
 
-The person or agent that writes a proposal or design. A planner reads the high-level docs, concepts, reference docs, and
-ADRs, and distills what a worker needs into the design.
+The person or agent that writes a proposal or design, distilling what a worker needs from the high-level docs, concepts,
+reference docs, and ADRs.
 
 _Avoid:_ architect, designer
 
 ## Consult
 
-One bounded planning question asked of a strong model in an interactive session, started by `good-vibes consult`. The
-answer lands under `changes/<slug>/consults/`. A critique is a consult with the critic role that lists gaps as questions
-instead of rewriting the proposal. See the [consult command](docs/reference/commands.md#good-vibes-consult) for the
-brief, the permissions, and the stray-edit warning.
+One bounded planning question asked of a strong model by `good-vibes consult`, answered under
+`changes/<slug>/consults/`. A critique is a consult with the critic role, listing gaps as questions instead of rewriting
+the proposal.
 
 _Avoid:_ review, agent turn
 
 ## Unfilled section
 
-A core proposal or design section that holds only its HTML guidance comment, or a design TODO that still holds the
-scaffold's starter phase or task text. `good-vibes check` reports it as an `unfilled` error, and `accept`, `design`, and
-`implement` refuse to advance past it. A missing section is a separate finding.
+A core proposal or design section holding only its HTML guidance comment, or a TODO that still holds scaffold text.
+`check` reports it as an `unfilled` error; a missing section is separate.
 
 _Avoid:_ empty section, blank section
 
 ## Managed copy
 
-A file or block good-vibes writes into a repo: a repo skill under `.agents/skills/gv-*/SKILL.md`, a copied harness
-skill, or the block between `<!-- good-vibes:begin -->` and `<!-- good-vibes:end -->` in `AGENTS.md` or `CLAUDE.md`.
-Each copy carries an inline stamp, an HTML comment naming the version that last changed its text, so it can be compared
-with the running binary without a separate record file. `good-vibes check` reports a repo skill or the `AGENTS.md` block
-as older, newer, missing, differing, or edited. It does not inspect the `CLAUDE.md` block, which `init` and
-`update --harness claude` refresh. `good-vibes update` rewrites stale copies.
+A file or block good-vibes writes into a repo, such as a repo skill or the [managed block](#managed-block) in
+`AGENTS.md`. Each carries an inline stamp naming its last version, so `check` compares it with the binary and `update`
+rewrites stale copies.
 
 _Avoid:_ generated file, template copy
 
 ## Managed block
 
-The text between `<!-- good-vibes:begin -->` and `<!-- good-vibes:end -->` that `init` and `update` own. `AGENTS.md`
-holds the instructions. With `--harness claude`, `CLAUDE.md` holds a block whose body is only `@AGENTS.md`, Claude
-Code's import line, so Claude reads the same instructions without a second copy. Text outside either block is never
-rewritten; a missing block is appended or the file is created, a matching block is left alone, and half a block is an
-error.
+The text between `<!-- good-vibes:begin -->` and `<!-- good-vibes:end -->` that `init` and `update` own. Text outside it
+is never rewritten; a missing block is added, and half a block is an error.
 
 _Avoid:_ marker section, injected text
 
 ## Digest
 
-`good-vibes analyze` turns finished run folders into one deterministic summary, and its JSON is the digest. It holds
-coverage of the runs it could read, clustered review findings, the timetable of verify and task time, the speed levers
-the history supports, and an inventory of the repo's existing checks, lenses, and guard files. The `gv-analyze` skill
-reads it; the command's text view shows the same facts in a short table.
+The deterministic JSON summary `good-vibes analyze` writes from finished runs: coverage, clustered review findings, the
+timetable, the speed levers, and the repo's checks, lenses, and guard files. The `gv-analyze` skill reads it.
 
 ## Lens
 
-A repo-owned section and guidance block that the flow adds to proposals and designs, and hands to reviewers. Config
-declares it under `[lenses.<name>]` with a title, a guidance file, and the stages it applies to. Adding one is free;
-removing or redefining one needs a change that amends this doc.
+A repo-owned section and guidance block that the flow adds to proposals and designs, and gives reviewers. Adding one is
+free; removing or redefining one needs a change that amends this doc.
 
 ## Handoff
 
-`changes/<slug>/handoffs/phase-<n>.md`, the Markdown note written at the end of a phase for whoever picks up the next
-one. Later prompts, checkpoints, and close-out read this note.
+`changes/<slug>/handoffs/phase-<n>.md`, the note written at the end of a phase for whoever picks up the next one. Later
+prompts, checkpoints, and close-out read it.
 
 ## Pre-check
 
-A named, read-only readiness command that must pass before `implement` starts an agent, and again before each worker
-turn when its config sets `each_turn`. Config declares it under `[implement.pre_checks.<name>]` with the `run` command
-and a `remedy` for a failure. Checks merge by name across config layers, and a project can suppress an inherited check
-with `disabled = true`.
+A named, read-only readiness command that must pass before `implement` starts, and before each worker turn when
+configured. Its `[implement.pre_checks.<name>]` table gives the `run` command and a `remedy`.
 
 ## Close-out
 
-`closeout.md`. Written when every phase is done, either by an orchestrated run after the final gate approves or by the
-`gv-close` skill. `good-vibes done` folds it into an ADR.
+`closeout.md`. Written when every phase is done, by the run after the final gate approves or by the `gv-close` skill.
+`good-vibes done` folds it into an ADR.
 
 ## Close state
 
 The saved outcome of an automatic close: `pending`, `closed`, `skipped`, or `failed`, with the ADR path when closed. A
-run keeps it as `close` in `state.json`, and `status` and the run summary report it. A closed state also carries the
-task counts read before the change folder was deleted, and lets a landing print `closed: <ADRPath>` after the folder is
-gone. It is not the [close-out](#close-out), the file the close reads.
+run keeps it as `close` in `state.json`, and `status` reports it. It is not the [close-out](#close-out) file.
 
 ## Follow-up
 
-A finding a task, phase, or final review approved with but did not fix. Once a task or phase review round passes
-`implement.blocking_after`, only categories in `implement.late_blocking` keep the review open; the rest move to the
-lane's `FollowUps`. The final gate applies the same rule with `implement.final.blocking_after` and
-`implement.final.late_blocking`, and a person can accept a spent gate's open findings with
-`good-vibes implement <slug> --accept-findings`. The close-out lists every follow-up under `## Follow-ups`, and the run
-summary names them. A follow-up is not an unfixed blocking finding: the review kept that round open until the budget or
-the person's acceptance intervened.
+A finding a task, phase, or final review approved with but did not fix. Past its `blocking_after` budget a round keeps
+open only late-blocking categories; the rest move to the lane's `FollowUps`, and the close-out lists them.
 
 _Avoid:_ nit, backlog item, tech debt
 
 ## ADR
 
-A decision record in `docs/decisions/`. The lasting record of a closed change. The change folder is deleted. An ADR
-lives in its area's folder under `docs/decisions/`, or in `unsorted/` when it has no declared area.
+A decision record in `docs/decisions/`. The lasting record of a closed change, whose folder is deleted.
 
 _Avoid:_ decision doc
 
 ## ADR map
 
-The generated map of history. `docs/decisions/llms.txt` lists one line per [area](#area), and each
-`docs/decisions/areas/<area>.txt` lists that area's ADRs, live first and replaced after. The main docs map links the top
-map instead of listing history. A project with no declared areas keeps one flat `docs/decisions/llms.txt`. A doc type
-gets its own map by setting `own_map = true`, which places it at `<dir>/llms.txt`.
+The generated map of history. `docs/decisions/llms.txt` lists one line per [area](#area), and each area file lists its
+ADRs, live first and replaced after.
 
 ## Breaking change
 
 A change users must act on by hand to upgrade. A [proposal](#proposal) sets `breaking:` to one sentence naming what
-broke and the fix, and `good-vibes done` copies it into the [ADR](#adr). The release notes list every breaking ADR under
-Breaking changes; an ADR without the field is not breaking.
+broke and the fix, which `good-vibes done` copies into the [ADR](#adr).
 
 ## Release notes
 
-The Markdown `good-vibes release notes` prints for a tag range: every [ADR](#adr) whose slug is present at `--to` and
-absent at `--from`, grouped under [Breaking changes](#breaking-change) or its [area](#area), with a link pinned to the
-tag. A moved ADR is not new, because the range compares slugs, not added paths.
+The Markdown `good-vibes release notes` prints for a tag range: every [ADR](#adr) present at `--to` and absent at
+`--from`, grouped under [Breaking changes](#breaking-change) or its [area](#area). A moved ADR is not new.
 
 _Avoid:_ changelog
 
 ## Upgrade notice
 
-The once-a-day line a clean release build prints to stderr when a newer release exists:
-
-```text
-good-vibes v0.5.0 is out (you have v0.4.2). Upgrade, then run good-vibes update in each repo.
-```
-
-See [Upgrade](docs/guides/install.md#upgrade) for when it runs and how to turn it off.
+The once-a-day line a clean release build prints to stderr when a newer release exists. See
+[Upgrade](docs/guides/install.md#upgrade) for when it runs and how to turn it off.
 
 _Avoid:_ update nudge, version warning
 
 ## Area
 
-A declared topic that groups ADRs. A decision doc carries one in its `area` front matter, and a proposal picks it from
-the list in `good-vibes.toml` under `[docs.areas.<name>]`, where each area has a one-line summary. An ADR with no
-declared area is unsorted, and lint flags it. An area is also a folder: `docs area set`, `rename`, and `sync` file each
-ADR under `docs/decisions/<area>/`.
+A declared topic that groups ADRs, listed under `[docs.areas.<name>]` in `good-vibes.toml` and filed under
+`docs/decisions/<area>/`. A decision doc carries one in its `area` front matter; an ADR without one is unsorted.
 
 ## Living docs
 
@@ -183,17 +149,15 @@ outside the tree but are living docs too.
 
 ## Starter doc
 
-A high-level doc whose committed copy is missing or still matches the template its `[docs.high_level.<name>]` table
-names. The guard skips a starter doc, so `init` can write `ARCHITECTURE.md` and the first real fill needs no accepted
-change that amends it. Whitespace is ignored, so a reflow or CRLF does not end the exemption. Once a filled copy is
-committed, the doc is guarded like any other.
+A high-level doc whose committed copy is missing or still matches its template. The guard skips it, so `init` can write
+`ARCHITECTURE.md` without an accepted change; once a filled copy is committed, it is guarded like any other.
 
 _Avoid:_ template doc, placeholder doc
 
 ## Doc budget
 
-A doc type's limits on a doc's written lines, inline code spans per 100 written lines, and fence languages. Zero and an
-empty list mean no cap. A doc over a limit gets a `budget-*` finding.
+A doc type's limits on written lines, inline code spans per 100 lines, and fence languages. Zero and an empty list mean
+no cap; a doc over a limit gets a `budget-*` finding.
 
 ## Budget override
 
@@ -202,59 +166,51 @@ a reason, and lint reports one the doc no longer needs.
 
 ## Coverage
 
-The code a doc names in its `covers` front matter: plain project-relative files or directories, where a directory covers
-every path under it. A change reads coverage to find the docs it must re-check, and the coverage report lists code
-directories that no doc covers.
+The code a doc names in its `covers` front matter: project-relative files or directories, where a directory covers every
+path under it. A change reads coverage to find the docs it must re-check.
 
 _Avoid:_ mapping, sources
 
 ## Impact list
 
 The docs a diff must re-check: docs whose `covers` entries hold a changed path and that the diff did not edit. Decision
-docs never appear. `good-vibes docs impact` prints the list in a session, and a run's docs pass judges every doc on it.
+docs never appear. `good-vibes docs impact` prints it.
 
 _Avoid:_ affected docs, touched docs
 
 ## Doc verdict
 
-The docs pass's line for one doc on the impact list: `still true: <why>` or `stale: <what is wrong and the fix>`.
-Verdicts live under `## Docs checked`. A stale verdict becomes a `[Docs]` issue. A missing one is the pass's gap: the
-binary asks the docs pass again once, then raises one `[Docs]` issue naming the docs it still skipped. A custom final
-reviewer template that renders `.ImpactDocs` is held to the same verdicts.
+The docs pass's line for one doc on the impact list: `still true: <why>` or `stale: <what is wrong and the fix>`. A
+stale verdict becomes a `[Docs]` issue, and a missing one raises an issue naming the skipped doc.
 
 _Avoid:_ doc check, doc finding
 
 ## Generated region
 
 A span of a doc between `<!-- good-vibes:generated <name> -->` and `<!-- good-vibes:end <name> -->` whose body comes
-from the `docs.generated.<name>` command. `good-vibes docs generate` rewrites it, and `check` fails when it drifts.
-Markers inside a code fence or an indented block are examples, not regions.
+from the `docs.generated.<name>` command. `check` fails when it drifts.
 
 _Avoid:_ generated block, magic block
 
 ## Derived file
 
-A whole file the docs index writes from the docs tree: `<docs root>/llms.txt`, any `llms.txt` under it, any
-`areas/*.txt` under it, and the path in `docs.nav`. `good-vibes fix` regenerates one, so a merge conflict in it costs no
-integration round.
+A whole file the docs index writes from the docs tree, such as `<docs root>/llms.txt` or the path in `docs.nav`.
+`good-vibes fix` regenerates one, so a merge conflict in it costs no integration round.
 
 _Avoid:_ generated doc, index file
 
 ## Generated file
 
-A changed file whose content a tool produces instead of a person: a lockfile, a vendored or build artifact, or a file
-whose header says a generator wrote it. A reviewer sees it marked with its reason in the [diff packet](#diff-packet)
-index and reads its patch from `generated.diff`. A different thing from a [Generated region](#generated-region), which
-is a marked span inside a living doc.
+A changed file a tool produces instead of a person: a lockfile, a build artifact, or a file whose header names a
+generator. A reviewer sees it marked with its reason in the [diff packet](#diff-packet) index and reads its patch from
+`generated.diff`.
 
 _Avoid:_ generated code, vendored file
 
 ## Fence check
 
-The command a `docs.fences.<lang>` table names for one fence language. A full `check` sends each doc fence in that
-language to the command on stdin and fails the sample on a non-zero exit. A `line N:` stderr line names the file line of
-sample line N; other stderr becomes one finding on the opening fence. Identical samples run once, and a fence in a
-generated region, an ADR, or under a `good-vibes:unchecked` marker is skipped.
+The command a `docs.fences.<lang>` table names for one fence language; a full `check` sends each such fence to it on
+stdin and fails on a non-zero exit. Identical samples run once, and generated, ADR, and unchecked fences are skipped.
 
 _Avoid:_ sample test, snippet test
 
@@ -282,14 +238,13 @@ How many phases of a parallel group run at once (`implement.teams`).
 
 ## Lane
 
-Where one phase runs. The run lane runs sequential phases, integration, and the final gate in the run's worktree. A
-group lane runs one grouped phase in its own worktree and saves its progress in its own lane record.
+Where one phase runs. The run lane runs sequential phases, integration, and the final gate in the run's worktree; a
+group lane runs one grouped phase in its own worktree.
 
 ## Lane recorder
 
 The per-lane object that owns a lane's events, display updates, usage window, saves, and stop under one lock rule. Only
-it takes the run lock to save a lane's record. It reads the lane's own cursor and budgets when it sends, so a run save,
-a group lane save, and a report all carry that lane's phase, task, round, and verify counts instead of the run's.
+it takes the run lock to save a lane's record, so a save or report carries that lane's counts, not the run's.
 
 ## Landing
 
@@ -298,32 +253,25 @@ keeps its branch by hand.
 
 ## Ship recipe
 
-The ordered steps an approved run follows to leave its branch: `ask`, `sign`, `merge`, `checkout`, `push`, or `pr`,
-configured as `implement.final.ship`. Steps run in order; a recipe picks at most one of `merge`, `checkout`, and `pr`.
-`ask` opens the landing screen and must be alone, and an empty recipe keeps the branch. A saved run keeps its recipe,
-and an older saved `land` mode reads as a one-step recipe.
+The ordered steps an approved run follows to leave its branch: `ask`, `sign`, `merge`, `checkout`, `push`, or `pr`.
+Steps run in order, and a recipe picks at most one of `merge`, `checkout`, and `pr`; an empty recipe keeps the branch.
 
 ## Integration
 
-The round that fixes a merge conflict or a failed verify after lanes land, and the same round fixes a run tree that
-conflicts with its base before the final gate. A group round ends in an `integrate-<group>` checkpoint; a base sync
-round ends in a `sync` checkpoint that folds the checkpoints which could not rebase.
+The round that fixes a merge conflict or failed verify after lanes land, or a run tree conflicting with its base before
+the final gate. A group round ends in an `integrate-<group>` checkpoint; a base sync round ends in `sync`.
 
 ## Base sync
 
-The step before the final gate that moves the run's base to the base branch's tip. The binary three-way merges the run
-tree with the new base, rebases each checkpoint tree the same way, and moves `base`. A clean sync adds no checkpoint; a
-conflict goes through an integration round and folds the checkpoints that could not rebase into one `sync` checkpoint.
-The base's changes are already reviewed, so the round keeps both sides' intent and the final reviewers see the result.
+The step before the final gate that moves the run's base to the base branch's tip, merging the run tree and rebasing
+each checkpoint. A clean sync adds no checkpoint; a conflict goes through integration and folds the unrebasable
+checkpoints into one `sync` checkpoint.
 
 ## Conflict forecast
 
-The files a checkpoint would conflict in if the run landed on the base branch's current local tip. After each checkpoint
-the runner three-way merges the checkpoint tree with that tip and saves `forecast` in `state.json`. A derived file that
-would conflict is left out, because the binary regenerates it without a worker turn, so a forecast that finds only
-derived paths stays clean. A clean forecast says nothing; a conflict forecast reads
-`⚠ conflicts with main in 2 files: a.go, b.go` in `status`, `watch`, the feed, and the panel's run card. The forecast
-reads local refs and writes no worktree; the base sync does the real merge before the final gate.
+The files a checkpoint would conflict in if the run landed on the base branch's tip. The runner merges each checkpoint
+tree with that tip and saves `forecast` in `state.json`. A conflict shows `⚠ conflicts with main in 2 files` in `status`
+and the panel.
 
 _Avoid:_ merge warning, conflict predictor
 
@@ -334,27 +282,20 @@ turns when fix rounds continue it.
 
 ## Done file
 
-The file a hosted turn writes last, at `<run folder>/turns/<turn>.done`, once all its work has finished. The desktop-app
-runner clears it before a prompt and treats the turn as finished when the file exists and one more poll still shows the
-agent idle on the same turn. Its contents are not parsed. A turn that needs a person writes the
-[Block request](#blocker) instead.
+The file a hosted turn writes last at `<run folder>/turns/<turn>.done`, once its work is finished. The runner clears it
+before a prompt and treats the turn as done once it exists and a further poll shows the agent idle.
 
 ## Hold
 
-A lane waiting in place for a person or a pause, saved on its cursor as a `kind`, `since`, and `until`. A hosted agent
-blocked on a dialog in its pane holds the run in `running` status instead of stopping it; the blocker and pending
-markers save as usual, and the lane re-runs the same turn through `pending` once the agent clears. The hold's deadline,
-the run's time limit, or another lane's stop ends it as today's stop, with the same blocker and pending markers. A
-resume clears a stale hold because the process that waited is gone. `implement.wait.timeout = "0s"` turns every hold
-back into a stop.
+A lane waiting in place for a person or a pause, saved with a kind and a deadline. A hosted agent blocked on a dialog
+holds the run in `running` instead of stopping it. The deadline, the time limit, or another lane's stop ends it as a
+stop.
 
 ## Blocker
 
-The saved reason a turn waits for a person: the role, the Herdr agent when one exists, the question, and an optional
-remedy. Every turn's prompt names an absolute request file inside its lane worktree; a valid request marks the turn
-blocked even when a headless harness exits cleanly. A repeated hosted block keeps the saved question, and a successful
-unblocked turn clears it. `pending` is separate: it says the prompt is already in flight, so a resume must settle that
-turn instead of sending the prompt again.
+The saved reason a turn waits for a person: the role, the question, and an optional remedy. A valid request file in the
+lane worktree marks it blocked even when a headless harness exits cleanly. `pending` is different: the prompt is in
+flight, so a resume settles it rather than resending.
 
 _Avoid:_ nit, issue (those are reviewer findings)
 
@@ -372,23 +313,18 @@ not changed.
 
 ## Gate
 
-One verify run: one ordered set of named checks, with every check marked `fix = true` first, then the reading checks,
-and the changed-file guard around them. A fixing check's writes count as changed files for the checks after it. The
-binary may prepend a built-in fixing check, `gv-fix`, that runs `good-vibes fix` before the project's checks; the final
-gate runs its full form. A project check named `gv-fix` keeps its own. The gate feeds its log to the worker and the
-reviewers.
+One verify run: one ordered set of named checks, with every fixing check first, then the reading checks, and the
+changed-file guard around them. A fixing check's writes count as changes for the checks after it.
 
 ## Fixing check
 
-A check configured with `fix = true`. The gate runs it before the reading checks, one at a time in config order. It may
-rewrite files, and its exit status still passes or fails the gate. Its `paths` must cover every file it reads and
-writes, because its pass is recorded against the tree it leaves.
+A check configured with `fix = true`. The gate runs it before the reading checks, in config order, and it may rewrite
+files. Its `paths` must cover every file it reads and writes.
 
 ## Fix
 
-`good-vibes fix`, and the step of the same name. It rewrites the drift that has one right answer: ADR folders, ADR
-summaries, closed dates, generated doc regions, and the docs index. It is idempotent, and it is the one command that
-writes these files; `check` only reports them.
+`good-vibes fix`, and the step of the same name. It rewrites drift that has one right answer, such as ADR folders,
+closed dates, generated regions, and the docs index. It is idempotent; `check` only reports.
 
 _Avoid:_ autoformat, repair
 
@@ -403,17 +339,15 @@ A saved record of one finished task or handoff, with its commit and usage. The b
 
 ## Provenance trailers
 
-The keyed lines at the end of a run commit that tie it back to its change: `Change`, `ADR`, `Phase`, `Task`, and
-`Ticket`. A task commit carries one `Task: <N> (<first sentence>)` line; a phase commit carries one per task it folds
-in, and a squash commit carries every task. The text is the approved task text, shortened and capped so the task
-survives after the design is deleted. `internal/provenance` owns the keys and the shared writer and reader.
+The keyed lines at the end of a run commit that tie it to its change: `Change`, `ADR`, `Phase`, `Task`, and `Ticket`. A
+task commit carries one `Task:` line, a phase commit one per task it folds in, and a squash commit every task.
 
 _Avoid:_ commit metadata, git notes
 
 ## Transcript
 
-The complete terminal output of one harness turn, saved under `.good-vibes/runs/<id>/`, for diagnosing that turn. The
-phase handoff has no transcript: the binary assembles it into the Markdown note from the task notes.
+The complete terminal output of one harness turn, saved under `.good-vibes/runs/<id>/` for diagnosing that turn. A phase
+handoff has none: the binary assembles it from the task notes.
 
 ## Worktree
 
@@ -422,13 +356,12 @@ The git worktree a run or lane works in. The main tree holds the main copy of th
 ## Complexity
 
 An author's rating of a change or phase (`low`, `medium`, or `high`) by how hard it is for an agent to implement
-correctly. The change's maximum complexity sets the run-wide round budget through `implement.complexity`.
+correctly. The change's maximum sets the run-wide round budget through `implement.complexity`.
 
 ## Risk
 
 An author's rating of a change or phase (`low`, `medium`, or `high`) by blast radius and verification coverage. The
-higher of a change's complexity and risk selects its pair, and the maximum risk sets review cadence and final-gate
-overrides through `implement.risk`.
+maximum sets review cadence and final-gate overrides through `implement.risk`.
 
 ## Role
 
@@ -441,16 +374,13 @@ The role that writes code for a task.
 ## Working set
 
 The files a run has changed through its last checkpoint, with added and removed line counts. A fresh worker session
-lists them under `## Working set`, with files changed in the current phase first and marked `this phase`. The list
-leaves out the change folder and caps at 40 files, naming the rest in a `… and N more` line. A failed git read reports a
-warning and leaves the section out.
+lists them under `## Working set`, current-phase files first and marked `this phase`, leaving out the change folder.
 
 ## Review standards
 
 The text every reviewer applies to its findings: the built-in coding-standards document, or the files
-`implement.review_context` names in its place, followed by the review-stage lenses. `@default` in `review_context` names
-the built-in document; an empty list turns the standards off. A task, phase, or handoff reviewer sees them on its first
-prompt, and a final reviewer in its run-constant system text.
+`implement.review_context` names, followed by the review-stage lenses. `@default` names the built-in; an empty list
+turns them off.
 
 ## Reviewer
 
@@ -458,9 +388,8 @@ A role that reviews a task or phase and writes a verdict.
 
 ## Diff packet
 
-The folder an orchestrated run writes for one reviewer turn. `index.md` lists every changed file, `source.diff` holds
-the source patches, `generated.diff` holds the generated ones, and `files/<repo path>.patch` holds one whole patch per
-source file. A reviewer reads the packet instead of receiving the diff in its prompt.
+The folder an orchestrated run writes for one reviewer turn. `index.md` lists every changed file, and `source.diff`,
+`generated.diff`, and per-file patches hold the diffs. A reviewer reads it instead of receiving the diff in its prompt.
 
 _Avoid:_ diff bundle, patch folder
 
@@ -479,16 +408,14 @@ reviews after every task.
 
 ## Suggested cadence
 
-The review cadence a new run proposes from a phase's ratings. A phase starts from its risk's entry in
-`implement.suggest.cadence`, high complexity raises it one step, and `implement.suggest.defer_limit` moves the
-highest-rated phases off `change` until only that many defer to the final gate. The Launchpad, `--print`, and `status`
-mark it `suggested · <reason>`. A person's edit, a risk entry, and an explicit `implement.review_cadence` all win over
-it.
+The review cadence a new run proposes from a phase's ratings, starting from `implement.suggest.cadence` and raised one
+step by high complexity. The Launchpad, `--print`, and `status` mark it `suggested`, and a person's edit or explicit
+`implement.review_cadence` wins.
 
 ## Reviews checklist
 
 The optional `## Reviews` section in `design.md`. The binary seeds, ticks, and resets its `Phase <N> review:` and
-`Final review:` checkboxes; `done`, `check`, and `implement` enforce them.
+`Final review:` checkboxes, and `done`, `check`, and `implement` enforce them.
 
 ## Profile
 
@@ -497,9 +424,7 @@ A saved set of run settings that `--profile` starts from. It changes values, not
 ## Pair
 
 A named worker-and-reviewer lineup from `[implement.pairs.<name>]`, applied to a whole run. `implement.rating_pairs`
-maps a change's rating to a pair, and a profile may name one. The pair replaces per-level workers and reviewers, so
-every phase uses its worker and reviewers. The Launchpad also offers the lineups that past runs used, labeled `used`,
-most used first.
+maps a rating to a pair, a profile may name one, and the pair replaces per-level workers and reviewers.
 
 _Avoid:_ team, combo
 
@@ -517,7 +442,7 @@ An agent CLI good-vibes drives, such as Claude, OpenCode, or agy, through a harn
 ## Machine
 
 What this computer can run: the harnesses discovery probed, each role's exact model, and the ranked candidates. The
-start plan and pair warnings read it through one port, so a test fake can stand in for the catalog.
+start plan and pair warnings read it through one port.
 
 ## Step
 
@@ -526,20 +451,18 @@ next to the role.
 
 ## Usage
 
-The spend of one or more turns: active time, cost (and whether cost is known), and input, output, and cached tokens,
-with a per-role split.
+The spend of one or more turns: active time, cost (and whether it is known), and input, output, and cached tokens, with
+a per-role split.
 
 ## Run view
 
-The one read-only answer to "what is this run doing": run record, which copy of the change to show, task and phase
-progress including lane ticks, phase state, lane rows, latest reviews, and usage. Status, watch, the status feed, and
-the TUI dashboard all render it.
+The one read-only answer to "what is this run doing": the run record, the copy of the change to show, progress including
+lane ticks, phase state, latest reviews, and usage. Status, watch, the feed, and the dashboard render it.
 
 ## Hosted dashboard
 
-The status-only dashboard a desktop Herdr run draws when the Herdr runner puts each agent in its own native pane. It
-shows the plan, lanes, the `COMPONENTS` table (agent and verify rows), any open `REVIEW ISSUES`, and the Cost & Stats
-band, with no Live Inspector. The full Event Log sits behind the `l` toggle.
+The status-only dashboard a desktop Herdr run draws when each agent has its own pane. It shows the plan, lanes, the
+`COMPONENTS` table, open `REVIEW ISSUES`, and the Cost & Stats band, with no Live Inspector.
 
 ## Status feed
 
@@ -548,22 +471,22 @@ The JSON from `good-vibes status --json`. A wire shape over the run view for the
 ## Start plan
 
 What a new run can start with: single session, each resolved pair (flag, profile, rating config, used, or suggested),
-the current config, and each named profile, plus the initial choice and the `--no-pick` and `--print` default.
+the current config, and each named profile, plus the `--no-pick` and `--print` default.
 
 ## Resume plan
 
-What a resume will run: roles, roster, final gate lineup, and team count. The saved run sets its defaults. The preview
-shows it, the person can change any of it, and the run starts from it.
+What a resume will run: roles, roster, final gate lineup, and team count. The saved run sets its defaults, and the run
+starts from the preview the person can change.
 
 ## Round loop
 
 The shared `work -> verify -> review -> approve` cycle used by tasks, phase reviews, group integration, and the final
-gate. Each round loop tracks its own round counter, attempt and verify-failure budgets, stage store, and feedback sink.
+gate. Each round loop tracks its own round counter, budgets, stage store, and feedback sink.
 
 ## Publish
 
-Pushing a finished run branch safely (checking that the remote tip matches the last pushed commit before any
-force-with-lease update) and opening or updating its pull request with the ADR or proposal title and rendered `pr-body`.
+Pushing a finished run branch safely, checking the remote tip before any force-with-lease update, and opening or
+updating its pull request with the ADR or proposal title and rendered `pr-body`.
 
 ## Stack
 

@@ -164,7 +164,7 @@ target)
       plan). Before each removal, make sure the code comment beside its type or function holds the fact, using the table
       in the design, and add comment lines where it does not. Re-search each term in living docs first; keep and shorten
       any term that turns out to be in use, and say so in the handoff.
-- [ ] Shorten every remaining glossary definition to at most three sentences plus its `_Avoid:_` line, longest entries
+- [x] Shorten every remaining glossary definition to at most three sentences plus its `_Avoid:_` line, longest entries
   first, following the shortening rules in the design. Keep every heading and `_Avoid:_` line unchanged. Leave
   `GLOSSARY.md` under 3,000 words.
 
