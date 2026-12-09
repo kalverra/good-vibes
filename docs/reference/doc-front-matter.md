@@ -124,8 +124,8 @@ signpost into `docs/`, and use an inverted pyramid (what it is, why it matters, 
 A high-level doc skips the folder rule, because its path is the file itself. Lint checks the shape from its config
 table: every `required_sections` heading exists, every `diagram_sections` section holds at least one fenced `mermaid`
 block, no section exceeds `max_prose_lines` visible prose lines under one heading, and the doc stays within
-`max_prose_words` visible prose words. Headings, code fences, HTML comments, generated regions, and indented code do not
-count. A missing file is not a finding; a `path = ""` turns the doc off.
+`max_prose_words` visible prose words. Headings, code fences, HTML comments, generated regions, and indented code do
+not count. A missing file is not a finding; a `path = ""` turns the doc off.
 
 With `guard = "entries"`, as the glossary uses, the file is one `##` heading per term. The body is the definition, then
 an optional avoid line:
@@ -247,7 +247,7 @@ skips the doc too: the drift check already proves it true, so nobody spends a tu
 The built-in types set these budgets; a new type starts with them off until it sets `max_lines`,
 `max_spans_per_100_lines`, or `allowed_fences`; see [configuration](config.md#doc-types). A doc can loosen them with a
 [`budget` override](#budget-overrides). The diagram rule follows `diagram_sections`, which the `concept` default sets.
-High-level docs use their own `max_prose_lines` and `diagram_sections` instead.
+High-level docs use their own `max_prose_lines`, `max_prose_words`, and `diagram_sections` instead.
 
 See [code fences](../concepts/living-docs.md#code-fences) for the fence checks a marker opts out of.
 

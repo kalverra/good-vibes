@@ -187,3 +187,7 @@ Risk: low (defaults change lint results only; a fresh-init test and this repo's 
       of `internal/templates/files/architecture.md`. Add a test that a freshly initialized repo's architecture doc
       passes `docs lint` with no `prose` finding. Run `good-vibes fix` so the generated references pick up the new
       defaults, and confirm this repo's `ARCHITECTURE.md` passes.
+
+## Reviews
+
+- [x] Final review: claude@claude-sonnet-5-5

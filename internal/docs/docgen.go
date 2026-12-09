@@ -155,7 +155,7 @@ package docs
 // The built-in types set these budgets; a new type starts with them off until it sets `max_lines`,
 // `max_spans_per_100_lines`, or `allowed_fences`; see [configuration](config.md#doc-types). A doc can loosen them with a
 // [`budget` override](#budget-overrides). The diagram rule follows `diagram_sections`, which the `concept` default sets.
-// High-level docs use their own `max_prose_lines` and `diagram_sections` instead.
+// High-level docs use their own `max_prose_lines`, `max_prose_words`, and `diagram_sections` instead.
 //
 // See [code fences](../concepts/living-docs.md#code-fences) for the fence checks a marker opts out of.
 //
