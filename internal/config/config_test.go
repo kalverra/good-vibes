@@ -111,7 +111,7 @@ func TestLoadDefaults(t *testing.T) {
 	architecture := got.Config.Docs.HighLevel["architecture"]
 	assert.Equal(t, "ARCHITECTURE.md", architecture.Path)
 	assert.Equal(t, config.GuardFile, architecture.Guard)
-	assert.Equal(t, 25, architecture.MaxProseLines)
+	assert.Equal(t, 12, architecture.MaxProseLines)
 	assert.Equal(t, 700, architecture.MaxProseWords)
 	assert.Equal(t,
 		[]string{"Overview", "Code map", "Invariants", "Cross-cutting concerns"},

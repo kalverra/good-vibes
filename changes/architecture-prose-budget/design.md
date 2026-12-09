@@ -182,7 +182,7 @@ Complexity: low (config values and one template comment, following the pattern P
 
 Risk: low (defaults change lint results only; a fresh-init test and this repo's lint prove the new numbers fit)
 
-- [ ] Set the embedded architecture default to `max_prose_lines = 12` and `max_prose_words = 700` in the live table and
+- [x] Set the embedded architecture default to `max_prose_lines = 12` and `max_prose_words = 700` in the live table and
       the commented example, with a comment saying the doc is a map. Add the two caps to the guidance comment at the top
       of `internal/templates/files/architecture.md`. Add a test that a freshly initialized repo's architecture doc
       passes `docs lint` with no `prose` finding. Run `good-vibes fix` so the generated references pick up the new

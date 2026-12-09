@@ -11,7 +11,8 @@ tags: [architecture]
 <!--
   The whole system on one page, as diagrams. Keep each diagram to one idea and label nodes with modules, not files or
   functions, so a rename inside a package does not break the doc. Each section opens with a diagram. Prose only adds
-  what a diagram cannot carry: the reason behind a boundary, or a link down to a concept doc.
+  what a diagram cannot carry: the reason behind a boundary, or a link down to a concept doc. Prose stays under 12 lines
+  a section and 700 words in all; raise the caps in config only with a reason.
 -->
 
 ## Overview

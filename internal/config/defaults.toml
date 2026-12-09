@@ -463,8 +463,8 @@ path = "ARCHITECTURE.md"
 template = "architecture.md"
 required_sections = ["Overview", "Code map", "Invariants", "Cross-cutting concerns"]
 diagram_sections = ["Overview", "Code map", "Invariants", "Cross-cutting concerns"]
-# Wrapped prose needs room for the module map and its cross-cutting rules.
-max_prose_lines = 25
+# A map, not an essay: each section earns its prose, and the whole doc stays short.
+max_prose_lines = 12
 max_prose_words = 700
 guard = "file"
 
@@ -1512,7 +1512,7 @@ own_map = true
 # # Sections that must contain at least one Mermaid diagram.
 # diagram_sections = ["Overview", "Code map", "Invariants", "Cross-cutting concerns"]
 # # Visible prose lines under one heading. 0 means no cap.
-# max_prose_lines = 10
+# max_prose_lines = 12
 # # Visible prose words across the whole doc. 0 means no cap.
 # max_prose_words = 700
 # # file: any edit needs an accepted change that amends it.

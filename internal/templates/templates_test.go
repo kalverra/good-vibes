@@ -403,6 +403,33 @@ func TestDocTemplatesLoad(t *testing.T) {
 	}
 }
 
+func TestArchitectureTemplateFitsTheEmbeddedProseCaps(t *testing.T) {
+	t.Parallel()
+	doc := data
+	doc.ID = "architecture"
+	doc.Title = "Architecture"
+	doc.Type = "architecture"
+	content, err := templates.Render("architecture.md", doc)
+	require.NoError(t, err)
+
+	root := t.TempDir()
+	require.NoError(t, fsx.WriteFile(filepath.Join(root, "ARCHITECTURE.md"), content))
+	loaded, err := config.Load(config.Options{
+		Dir:            root,
+		UserConfigPath: filepath.Join(root, "absent.toml"),
+	})
+	require.NoError(t, err)
+
+	scan, err := docs.NewTree(root, loaded.Config.Docs).Scan()
+	require.NoError(t, err)
+	findings := scan.Lint(loaded.Config.Docs, docs.LintOptions{
+		Changed: map[string]bool{"ARCHITECTURE.md": true},
+	})
+	for _, finding := range findings {
+		assert.NotEqual(t, "prose", finding.Rule, finding.String())
+	}
+}
+
 func TestSkillsHaveFrontMatter(t *testing.T) {
 	t.Parallel()
 	for _, skill := range templates.SkillNames() {

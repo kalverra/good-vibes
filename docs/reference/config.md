@@ -1051,7 +1051,7 @@ required_sections = ["Overview", "Code map", "Invariants", "Cross-cutting concer
 # Sections that must contain at least one Mermaid diagram.
 diagram_sections = ["Overview", "Code map", "Invariants", "Cross-cutting concerns"]
 # Visible prose lines under one heading. 0 means no cap.
-max_prose_lines = 10
+max_prose_lines = 12
 # Visible prose words across the whole doc. 0 means no cap.
 max_prose_words = 700
 # file: any edit needs an accepted change that amends it.
