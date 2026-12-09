@@ -173,7 +173,7 @@ Complexity: medium (GitHub slug rules have edge cases in punctuation, Unicode, m
 
 Risk: low (a new pure function with table tests; nothing calls it until phase 2)
 
-- [ ] Add `markdown.Slug` and `markdown.Anchors` in `internal/markdown/anchors.go`, following the slug rules and fence
+- [x] Add `markdown.Slug` and `markdown.Anchors` in `internal/markdown/anchors.go`, following the slug rules and fence
   handling in the design, with table tests built from this repo's real headings, repeats, a fenced heading, and the
   `rumdl` parity cases.
 

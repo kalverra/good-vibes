@@ -188,6 +188,10 @@ flowchart LR
 
 ## Docs checked
 
-- docs/concepts/configuration.md — still true: it covers config layers, env names, and profiles. The fix only rewords a comment in `defaults.toml` that renders into the config reference; the concept doc names no high-level cap and is not affected. (docs:claude@claude-sonnet-5-5)
+- docs/concepts/configuration.md — still true: it covers config layers, env names, and profiles. The fix only rewords a
+  comment in `defaults.toml` that renders into the config reference; the concept doc names no high-level cap and is not
+  affected. (docs:claude@claude-sonnet-5-5)
 - docs/concepts/living-docs.md — updated
-- docs/guides/markdown.md — still true: it covers the rumdl rules, how to run the linter, and where linting runs. The diff swaps `markdown.ProseLines` for `markdown.ProseSections`, which are lint-rule counters, not rumdl behavior, and the guide never mentions either one. (docs:claude@claude-sonnet-5-5)
+- docs/guides/markdown.md — still true: it covers the rumdl rules, how to run the linter, and where linting runs. The
+  diff swaps `markdown.ProseLines` for `markdown.ProseSections`, which are lint-rule counters, not rumdl behavior, and
+  the guide never mentions either one. (docs:claude@claude-sonnet-5-5)

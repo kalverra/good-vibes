@@ -1,6 +1,6 @@
 ---
 slug: cross-file-anchors
-status: designed
+status: implementing
 created: "2026-12-09"
 summary: Docs lint checks that a link into another Markdown file's heading names a heading that exists there.
 accepted_by:
