@@ -172,7 +172,7 @@ func lintDoc(
 	docType, hasType := cfg.Types[doc.Meta.Type]
 	switch {
 	case isHighLevel:
-		lintHighLevelDoc(doc, highLevel, add)
+		lintHighLevelDoc(doc, highLevel, add, addAt)
 	case hasType:
 		if want := typePrefix(cfg, docType.Dir); !strings.HasPrefix(doc.Rel, want) {
 			// The printer adds the file's path, so the message stays path-free
@@ -573,7 +573,12 @@ func fenceAllowed(allowed []string, lang string) bool {
 
 // lintHighLevelDoc applies the per-doc shape rules from docs.high_level.<name>.
 // There is no folder rule: the file lives at its configured path.
-func lintHighLevelDoc(doc *Doc, cfg config.HighLevelDoc, add func(rule, message string)) {
+func lintHighLevelDoc(
+	doc *Doc,
+	cfg config.HighLevelDoc,
+	add func(rule, message string),
+	addAt func(rule, message string, severity Severity),
+) {
 	if cfg.Path == "" {
 		add(
 			"type",
@@ -625,6 +630,7 @@ func lintHighLevelDoc(doc *Doc, cfg config.HighLevelDoc, add func(rule, message 
 	}
 	if cfg.Guard == config.GuardEntries {
 		lintEntries(doc.Body, add)
+		lintEntriesLength(doc.Body, cfg.MaxEntryWords, addAt)
 	}
 }
 
@@ -642,6 +648,27 @@ func lintEntries(body string, add func(rule, message string)) {
 		}
 		if entry.Body == "" {
 			add("entries", fmt.Sprintf("term %q has no definition", entry.Term))
+		}
+	}
+}
+
+// lintEntriesLength warns once for each entry whose definition exceeds
+// maxWords. The _Avoid:_ line is not part of the definition, and a maxWords of
+// zero turns the rule off. It always warns: a long definition is advice, not a
+// build failure.
+func lintEntriesLength(body string, maxWords int, addAt func(rule, message string, severity Severity)) {
+	if maxWords <= 0 {
+		return
+	}
+	for _, entry := range Entries(body) {
+		definition, _, _ := strings.Cut(entry.Body, "_Avoid:_")
+		words := len(strings.Fields(definition))
+		if words > maxWords {
+			addAt(
+				"entries-length",
+				fmt.Sprintf("term %q has %d words, max %d", entry.Term, words, maxWords),
+				SeverityWarn,
+			)
 		}
 	}
 }

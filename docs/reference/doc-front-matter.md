@@ -124,8 +124,8 @@ signpost into `docs/`, and use an inverted pyramid (what it is, why it matters, 
 A high-level doc skips the folder rule, because its path is the file itself. Lint checks the shape from its config
 table: every `required_sections` heading exists, every `diagram_sections` section holds at least one fenced `mermaid`
 block, no section exceeds `max_prose_lines` visible prose lines under one heading, and the doc stays within
-`max_prose_words` visible prose words. Headings, code fences, HTML comments, generated regions, and indented code do
-not count. A missing file is not a finding; a `path = ""` turns the doc off.
+`max_prose_words` visible prose words. Headings, code fences, HTML comments, generated regions, and indented code do not
+count. A missing file is not a finding; a `path = ""` turns the doc off.
 
 With `guard = "entries"`, as the glossary uses, the file is one `##` heading per term. The body is the definition, then
 an optional avoid line:
@@ -138,8 +138,9 @@ One orchestrated execution of a change's TODO in its own worktree.
 _Avoid:_ job, session
 ```
 
-Lint checks that terms are unique ignoring case and that each has a definition. A guard also decides which edits need an
-accepted change that amends the doc. See [configuration](config.md#high-level-docs) for the table keys.
+Lint checks that terms are unique ignoring case and that each has a definition, and warns when a definition exceeds
+`max_entry_words` words. A guard also decides which edits need an accepted change that amends the doc. See
+[configuration](config.md#high-level-docs) for the table keys.
 
 ## Budget overrides
 
@@ -204,6 +205,8 @@ skips the doc too: the drift check already proves it true, so nobody spends a tu
   not count
 - `entries`: a high-level doc with `guard = "entries"` has one `##` heading per term, each unique ignoring case and
   defined
+- `entries-length`: a term's definition, not counting its `_Avoid:_` line, stays within `max_entry_words`; always a
+  warning
 - `budget-lines`: a doc stays within its type's line budget
 - `budget-spans`: a doc stays within its type's code-span density budget
 - `budget-fences`: every fence uses a language its type allows; a bare fence counts as `text`

@@ -1048,6 +1048,9 @@ type HighLevelDoc struct {
 	// comments, generated regions, and indented code do not count. Zero means
 	// no cap.
 	MaxProseWords int `toml:"max_prose_words"`
+	// MaxEntryWords caps the words in one entry's definition when Guard is
+	// entries. The _Avoid:_ line does not count. Zero means no cap.
+	MaxEntryWords int `toml:"max_entry_words"`
 	// Guard is file, entries, or off. It decides what protects the doc.
 	Guard string `toml:"guard"`
 }
@@ -3372,6 +3375,9 @@ func (c Config) validateHighLevelDocs() error {
 		}
 		if doc.MaxProseWords < 0 {
 			return fmt.Errorf("%s.max_prose_words must not be negative", key)
+		}
+		if doc.MaxEntryWords < 0 {
+			return fmt.Errorf("%s.max_entry_words must not be negative", key)
 		}
 		if doc.Path == "" {
 			continue

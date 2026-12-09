@@ -1,6 +1,6 @@
 ---
 slug: glossary-unused-terms
-status: designed
+status: implementing
 created: "2026-12-09"
 summary: Lint warns on a glossary term no living doc names or links and on a definition over a word cap, and the skills add only terms a reader will meet.
 accepted_by:
@@ -19,9 +19,9 @@ risk: low
 ## Context
 
 Glossaries in repos that use good-vibes fill up with code names. This repo's reached 99 terms and 4,786 words, and
-[trim-high-level-docs](../trim-high-level-docs/proposal.md) found twelve terms that no living doc used, nothing linked,
-and no command printed. The [concise docs ADR](../../docs/decisions/docs/concise-docs.md) reports the same failure in
-`pr-triage`, whose glossary reached 737 lines of internal helper names.
+[trim-high-level-docs](../../docs/decisions/docs/trim-high-level-docs.md) found twelve terms that no living doc used,
+nothing linked, and no command printed. The [concise docs ADR](../../docs/decisions/docs/concise-docs.md) reports the
+same failure in `pr-triage`, whose glossary reached 737 lines of internal helper names.
 
 Three things drive it:
 

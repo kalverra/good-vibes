@@ -29,8 +29,7 @@ builds_on:
 A sweep of the living docs on 2026-12-09 cut the concept and guide docs by about half: the Herdr guide went from 6,989
 to 1,907 words, and `implement-sessions` from 2,992 to 1,217. It skipped the two high-level docs a planner reads first,
 because the guard blocks any edit to them without an accepted change that lists them in `amends`. That is step 8 of the
-`gv-docs-prune` skill, left undone. Both docs have the bloat [concise docs](../../docs/decisions/docs/concise-docs.md)
-set out to stop.
+`gv-docs-prune` skill, left undone. Both docs have the bloat [concise docs](concise-docs.md) set out to stop.
 
 `GLOSSARY.md` has 99 terms and 4,786 words, nearly twice the README and `ARCHITECTURE.md` together (2,482). Two problems
 drive that:
@@ -73,8 +72,8 @@ must read in full. The prune skill already names this step, and only the guard k
   doc, or code comment owns are linked or dropped, not retold.
 - `GLOSSARY.md` falls under 3,000 words, from 4,786.
 - `ARCHITECTURE.md` prose falls under 550 words, from 907, and no heading holds more than 10 prose lines, counted per
-  heading as [architecture-prose-budget](../../docs/decisions/docs/architecture-prose-budget.md) makes lint count them.
-  This repo's config sets the cap to 10 so it holds the trim.
+  heading as [architecture-prose-budget](architecture-prose-budget.md) makes lint count them. This repo's config sets
+  the cap to 10 so it holds the trim.
 - Each cut term's fact lives in a code comment beside its code, which mostly means checking that the existing comment
   says it.
 - No link points at a removed anchor, and `good-vibes check` passes.
@@ -228,5 +227,11 @@ flowchart LR
 
 ## Docs checked
 
-- docs/concepts/orchestrated-runs.md — still true: the fix only extends the `Result.Fingerprint` doc comment in `internal/gate/gate.go` to name the dropped durations, `ok <pkg> 0.3s` timing lines, and `(cached)` markers. No behavior changed. The concept still says a run stops on three identical verify failures, and it does not describe how the fingerprint is normalized. (docs:claude@claude-sonnet-5-5)
-- docs/guides/herdr.md — still true: the only change under its `internal/runview` coverage is a comment on `PhaseState` that names its three values (done, active, queued). No behavior changed. The guide's panel, banner, **Open**, **Resume**, and dashboard text still matches the code, and it still owns the banner detail that ARCHITECTURE.md now drops and links to. (docs:claude@claude-sonnet-5-5)
+- docs/concepts/orchestrated-runs.md — still true: the fix only extends the `Result.Fingerprint` doc comment in
+  `internal/gate/gate.go` to name the dropped durations, `ok <pkg> 0.3s` timing lines, and `(cached)` markers. No
+  behavior changed. The concept still says a run stops on three identical verify failures, and it does not describe how
+  the fingerprint is normalized. (docs:claude@claude-sonnet-5-5)
+- docs/guides/herdr.md — still true: the only change under its `internal/runview` coverage is a comment on `PhaseState`
+  that names its three values (done, active, queued). No behavior changed. The guide's panel, banner, **Open**,
+  **Resume**, and dashboard text still matches the code, and it still owns the banner detail that ARCHITECTURE.md now
+  drops and links to. (docs:claude@claude-sonnet-5-5)

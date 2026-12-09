@@ -85,8 +85,9 @@ func highLevelConfig() config.DocsConfig {
 			Guard:            config.GuardFile,
 		},
 		"glossary": {
-			Path:  "GLOSSARY.md",
-			Guard: config.GuardEntries,
+			Path:          "GLOSSARY.md",
+			Guard:         config.GuardEntries,
+			MaxEntryWords: 60,
 		},
 	}
 	return cfg
@@ -2732,6 +2733,122 @@ One phase's worktree.
 	assert.Empty(t, scanWith(t, root, cfg).Lint(cfg, docs.LintOptions{
 		Changed: map[string]bool{"GLOSSARY.md": true},
 	}))
+}
+
+func TestLintHighLevelEntriesLength(t *testing.T) {
+	t.Parallel()
+	glossaryDoc := func(definition, avoid string) string {
+		return `---
+id: glossary
+title: Glossary
+type: glossary
+summary: The words.
+---
+
+# Glossary
+
+## Hold
+
+` + definition + `
+
+_Avoid:_ ` + avoid + `
+`
+	}
+	longDefinition := strings.Repeat("word ", 61)
+	longAvoid := "grip handle grasp clasp hold fast"
+
+	tests := []struct {
+		name         string
+		path         string
+		body         string
+		changed      string
+		setup        func(*config.DocsConfig)
+		want         int
+		wantSeverity docs.Severity
+		wantMessage  string
+	}{
+		{
+			name:         "a definition over the cap warns once",
+			path:         "GLOSSARY.md",
+			body:         glossaryDoc(longDefinition, "grip"),
+			want:         1,
+			wantSeverity: docs.SeverityWarn,
+			wantMessage:  `term "Hold" has 61 words, max 60`,
+		},
+		{
+			name: "a definition at the cap passes",
+			path: "GLOSSARY.md",
+			body: glossaryDoc(strings.Repeat("word ", 60), "grip"),
+		},
+		{
+			name: "the avoid line does not count",
+			path: "GLOSSARY.md",
+			body: glossaryDoc(strings.Repeat("word ", 60), longAvoid),
+		},
+		{
+			name: "a zero cap turns the rule off",
+			path: "GLOSSARY.md",
+			body: glossaryDoc(longDefinition, "grip"),
+			setup: func(cfg *config.DocsConfig) {
+				doc := cfg.HighLevel["glossary"]
+				doc.MaxEntryWords = 0
+				cfg.HighLevel["glossary"] = doc
+			},
+		},
+		{
+			name: "a file-guarded doc never gets the rule",
+			path: "ARCHITECTURE.md",
+			body: strings.Replace(architectureDoc, "One caption.", longDefinition, 1),
+			setup: func(cfg *config.DocsConfig) {
+				doc := cfg.HighLevel["architecture"]
+				doc.MaxEntryWords = 1
+				cfg.HighLevel["architecture"] = doc
+			},
+		},
+		{
+			name:         "a changed doc still gets a warning, not an error",
+			path:         "GLOSSARY.md",
+			body:         glossaryDoc(longDefinition, "grip"),
+			changed:      "error",
+			want:         1,
+			wantSeverity: docs.SeverityWarn,
+			wantMessage:  `term "Hold" has 61 words, max 60`,
+		},
+		{
+			name:    "a doc level of off skips the rule",
+			path:    "GLOSSARY.md",
+			body:    glossaryDoc(longDefinition, "grip"),
+			changed: "off",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			root := newProject(t, map[string]string{tt.path: tt.body})
+			cfg := highLevelConfig()
+			if tt.setup != nil {
+				tt.setup(&cfg)
+			}
+			if tt.changed != "" {
+				cfg.Lint.Changed = tt.changed
+			}
+			findings := scanWith(t, root, cfg).Lint(cfg, docs.LintOptions{
+				Changed: map[string]bool{tt.path: true},
+			})
+			var got []docs.Finding
+			for _, finding := range findings {
+				if finding.Rule == "entries-length" {
+					got = append(got, finding)
+				}
+			}
+			require.Len(t, got, tt.want)
+			if tt.want == 0 {
+				return
+			}
+			assert.Equal(t, tt.wantSeverity, got[0].Severity)
+			assert.Contains(t, got[0].Message, tt.wantMessage)
+		})
+	}
 }
 
 func TestLoadHighLevelOptionalFrontMatter(t *testing.T) {

@@ -113,6 +113,7 @@ func TestLoadDefaults(t *testing.T) {
 	assert.Equal(t, config.GuardFile, architecture.Guard)
 	assert.Equal(t, 12, architecture.MaxProseLines)
 	assert.Equal(t, 700, architecture.MaxProseWords)
+	assert.Zero(t, architecture.MaxEntryWords)
 	assert.Equal(t,
 		[]string{"Overview", "Code map", "Invariants", "Cross-cutting concerns"},
 		architecture.DiagramSections)
@@ -121,6 +122,7 @@ func TestLoadDefaults(t *testing.T) {
 	assert.Equal(t, config.GuardEntries, glossary.Guard)
 	assert.Zero(t, glossary.MaxProseLines)
 	assert.Zero(t, glossary.MaxProseWords)
+	assert.Equal(t, 60, glossary.MaxEntryWords)
 	readme := got.Config.Docs.HighLevel["readme"]
 	assert.Equal(t, "README.md", readme.Path)
 	assert.Empty(t, readme.Template)
@@ -128,6 +130,7 @@ func TestLoadDefaults(t *testing.T) {
 	assert.Empty(t, readme.DiagramSections)
 	assert.Zero(t, readme.MaxProseLines)
 	assert.Zero(t, readme.MaxProseWords)
+	assert.Zero(t, readme.MaxEntryWords)
 	assert.Equal(t, config.GuardFile, readme.Guard)
 	assert.Equal(t, config.LayerDefault, got.Origins["change.dir"].Layer)
 }
@@ -960,6 +963,7 @@ path = ""
 guard = "off"
 max_prose_lines = 4
 max_prose_words = 650
+max_entry_words = 55
 `)
 
 	got := load(t, config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
@@ -971,6 +975,7 @@ max_prose_words = 650
 	assert.Equal(t, config.GuardOff, got.Config.Docs.HighLevel["glossary"].Guard)
 	assert.Equal(t, 4, got.Config.Docs.HighLevel["glossary"].MaxProseLines)
 	assert.Equal(t, 650, got.Config.Docs.HighLevel["glossary"].MaxProseWords)
+	assert.Equal(t, 55, got.Config.Docs.HighLevel["glossary"].MaxEntryWords)
 	assert.Equal(t, config.LayerProject, got.Origins["docs.high_level.architecture.path"].Layer)
 }
 
@@ -1011,6 +1016,11 @@ func TestLoadRejectsBadHighLevelDocs(t *testing.T) {
 			name:    "negative prose word cap",
 			content: "[docs.high_level.architecture]\npath = \"ARCHITECTURE.md\"\nmax_prose_words = -1\n",
 			want:    "docs.high_level.architecture.max_prose_words must not be negative",
+		},
+		{
+			name:    "negative entry word cap",
+			content: "[docs.high_level.architecture]\npath = \"ARCHITECTURE.md\"\nmax_entry_words = -1\n",
+			want:    "docs.high_level.architecture.max_entry_words must not be negative",
 		},
 	}
 	for _, tt := range tests {

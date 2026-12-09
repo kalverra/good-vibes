@@ -194,7 +194,7 @@ whole tree, and the rule must hook into lint's per-doc and tree-wide paths witho
 Risk: low (both rules only warn, table tests pin matching and severity, and a bad match shows up as a visible warning,
 not a failed build)
 
-- [ ] Add `max_entry_words` to the high-level doc config (default 60 for the glossary, 0 elsewhere, negative rejected),
+- [x] Add `max_entry_words` to the high-level doc config (default 60 for the glossary, 0 elsewhere, negative rejected),
   its `docgen:keys` row, and the `entries-length` rule in `lintHighLevelDoc` as a warning that skips the `_Avoid:_`
   line. List the rule in `docs.LintRules`, regenerate the config and rule reference, and add tests for the cap, the
   zero value, and file-guarded docs.

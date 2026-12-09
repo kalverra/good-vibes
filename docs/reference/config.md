@@ -68,6 +68,7 @@ environment names, and profile rules.
 | `docs.high_level.<name>.diagram_sections` | per doc | Sections that must each hold at least one Mermaid fence |
 | `docs.high_level.<name>.max_prose_lines` | per doc | Visible prose lines under one heading; `0` means no cap |
 | `docs.high_level.<name>.max_prose_words` | per doc | Visible prose words across the whole doc; `0` means no cap |
+| `docs.high_level.<name>.max_entry_words` | per doc | Words one term's definition may hold, not counting its `_Avoid:_` line, when `guard = "entries"`; `0` means no cap |
 | `docs.high_level.<name>.guard` | per doc | `file`, `entries`, or `off`; see [high-level docs](#high-level-docs) |
 | `docs.generated.<name>.run` | `[]` | Argv, run from the project root, whose stdout replaces the marked region body |
 | `docs.generated.<name>.timeout` | `60s` | Limit for one generator run |
@@ -904,8 +905,8 @@ that is missing is a `section` finding; one with no Mermaid fence is a `diagram`
 Overview; empty requires none. A budget override does not lift this rule: a doc that cannot draw its parts belongs in
 another type.
 
-Budgets and diagrams apply to docs in the tree; high-level docs keep their own `max_prose_lines`,
-`max_prose_words`, and `diagram_sections`.
+Budgets and diagrams apply to docs in the tree; high-level docs keep their own `max_prose_lines`, `max_prose_words`,
+`max_entry_words`, and `diagram_sections`.
 
 `own_map` moves a type out of the main docs map and into `<dir>/llms.txt`, with one link in its place in
 `docs/llms.txt`. The default sets it on `decision`, so ADRs live in `docs/decisions/llms.txt` while the main map keeps
@@ -1043,6 +1044,7 @@ required_sections = []
 diagram_sections = []
 max_prose_lines = 0
 max_prose_words = 0
+max_entry_words = 0
 guard = "file"
 
 [docs.high_level.architecture]
@@ -1067,6 +1069,8 @@ required_sections = []
 diagram_sections = []
 max_prose_lines = 0
 max_prose_words = 0
+# Words one term's definition may hold. The _Avoid:_ line does not count.
+max_entry_words = 60
 guard = "entries"
 ```
 
@@ -1083,8 +1087,9 @@ uses, so `check` and the final gate cannot disagree.
 YAML front matter is optional on high-level docs. When present, lint checks front matter fields as usual; when omitted,
 lint skips front-matter checks and `llms.txt` / `docs list` omit the doc, while `required_sections`, `diagram_sections`,
 `max_prose_lines`, `max_prose_words`, and body checks still run. A missing file is not a finding. With
-`guard = "entries"`, lint also checks that each `##` term is unique ignoring case and has a definition. `llms.txt` lists
-high-level docs with front matter first, under `## High-level`.
+`guard = "entries"`, lint also checks that each `##` term is unique ignoring case and has a definition, and warns when a
+definition exceeds `max_entry_words` words. `llms.txt` lists high-level docs with front matter first, under
+`## High-level`.
 
 Two names must not share a path. Paths must be relative and stay inside the project, and `guard` must be one of the
 three values; a bad table fails to load. See [doc front matter](doc-front-matter.md#high-level-docs) for the file shape.

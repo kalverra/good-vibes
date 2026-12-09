@@ -33,6 +33,10 @@ var LintRules = []LintRule{
 		"entries",
 		"a high-level doc with `guard = \"entries\"` has one `##` heading per term, each unique ignoring case and defined",
 	},
+	{
+		"entries-length",
+		"a term's definition, not counting its `_Avoid:_` line, stays within `max_entry_words`; always a warning",
+	},
 	{"budget-lines", "a doc stays within its type's line budget"},
 	{"budget-spans", "a doc stays within its type's code-span density budget"},
 	{"budget-fences", "every fence uses a language its type allows; a bare fence counts as `text`"},
