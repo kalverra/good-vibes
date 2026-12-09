@@ -189,25 +189,31 @@ func TestLintEntriesUnusedAnchorLinks(t *testing.T) {
 		{
 			name: "a link from a living doc counts",
 			files: map[string]string{
-				"docs/concepts/use.md": useDoc("use", "See [the note](../../GLOSSARY.md#lane%2Drecorder)."),
+				"docs/concepts/use.md": useDoc("use", "See [the note](../../GLOSSARY.md#lane-recorder)."),
 			},
 		},
 		{
 			name: "a link from a decision doc counts",
 			files: map[string]string{
-				"docs/decisions/use.md": decisionUseDoc("use", "See [the note](../../GLOSSARY.md#lane%2Drecorder)."),
+				"docs/decisions/use.md": decisionUseDoc("use", "See [the note](../../GLOSSARY.md#lane-recorder)."),
 			},
 		},
 		{
 			name: "a link fragment ignores case",
 			files: map[string]string{
-				"docs/concepts/use.md": useDoc("use", "See [the note](../../GLOSSARY.md#Lane%2DRecorder)."),
+				"docs/concepts/use.md": useDoc("use", "See [the note](../../GLOSSARY.md#Lane-Recorder)."),
+			},
+		},
+		{
+			name: "a percent-encoded fragment decodes",
+			files: map[string]string{
+				"docs/concepts/use.md": useDoc("use", "See [the note](../../GLOSSARY.md#lane%2Drecorder)."),
 			},
 		},
 		{
 			name: "a link to another file does not count",
 			files: map[string]string{
-				"docs/concepts/use.md":   useDoc("use", "See [the note](other.md#lane%2Drecorder)."),
+				"docs/concepts/use.md":   useDoc("use", "See [the note](other.md#lane-recorder)."),
 				"docs/concepts/other.md": useDoc("other", "Another doc."),
 			},
 			wantUnused: true,

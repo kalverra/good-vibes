@@ -739,17 +739,39 @@ func (s Scan) lintEntriesUnused(cfg config.DocsConfig, opts LintOptions) []Findi
 // entryUseText joins the visible prose of every living doc that can name a
 // term: not a decision doc, not a fully generated doc, and not one of the
 // entries docs themselves. Whitespace is collapsed so a term wrapped across a
-// line or a doc boundary stays one phrase.
+// line or a doc boundary stays one phrase. Link destinations are masked, so a
+// term named in a link's text counts but a path or fragment into another file
+// does not; only the anchor-link rule may count a destination.
 func entryUseText(docs []*Doc, guarded map[*Doc]string) string {
 	var text strings.Builder
 	for _, doc := range docs {
 		if _, ok := guarded[doc]; ok || doc.Meta.Generated || IsADR(doc) {
 			continue
 		}
-		text.WriteString(markdown.VisibleText(doc.Body))
+		text.WriteString(markdown.VisibleText(maskLinkDestinations(doc.Body)))
 		text.WriteByte('\n')
 	}
 	return strings.Join(strings.Fields(text.String()), " ")
+}
+
+// maskLinkDestinations replaces each link destination in body with spaces. The
+// span comes from markdown.Links, so code, comments, and generated regions stay
+// masked the same way the anchor rule reads them, and the link's visible text
+// is left in place.
+func maskLinkDestinations(body string) string {
+	links := markdown.Links(body)
+	if len(links) == 0 {
+		return body
+	}
+	masked := []byte(body)
+	for _, link := range links {
+		for i := link.Start; i < link.End && i < len(masked); i++ {
+			if masked[i] != '\n' {
+				masked[i] = ' '
+			}
+		}
+	}
+	return string(masked)
 }
 
 // entryAnchorUses returns the lowercase fragments of links into the entries doc

@@ -47,7 +47,7 @@ Each release prints an Upgrade notice.
 
 A Doc budget caps the lines a doc may hold.
 
-budget has two fixes: make it true, or give it a [`budget` override](../reference/doc-front-matter.md#budget-overrides)
+budget has two fixes: make it true, or give it a [budget override](../reference/doc-front-matter.md#budget-overrides)
 
 ## Front matter and coverage
 
@@ -143,7 +143,7 @@ A checkpoint records why it was written, its phase and task, a hidden ref, its u
 
 The Hosted dashboard shows the run.
 
-[run state reference](../reference/run-state.md#status-feed) owns the feed fields.
+[status feed](../reference/run-state.md#status-feed) owns the feed fields.
 
 A Resume plan lists the next steps after a block.
 
