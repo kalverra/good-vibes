@@ -175,7 +175,7 @@ Complexity: low (prose cuts guided by a per-section keep and drop table; diagram
 Risk: low (one doc and one config value; docs lint enforces the new cap and the three new links point at files, which
 the markdown check verifies)
 
-- [ ] Rewrite the prose under each `ARCHITECTURE.md` section to the keep column of the design's table, linking the
+- [x] Rewrite the prose under each `ARCHITECTURE.md` section to the keep column of the design's table, linking the
   orchestrated runs concept, the change lifecycle concept, and the Herdr guide where the table says. Leave every
   diagram and heading unchanged and total prose under 550 words.
 - [ ] Set `max_prose_lines = 10` in the `[docs.high_level.architecture]` table of `good-vibes.toml` and rewrite the

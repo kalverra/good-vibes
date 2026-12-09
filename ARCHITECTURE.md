@@ -63,17 +63,10 @@ flowchart TD
   CLOSING --> DOCS
 ```
 
-`cli` parses arguments, calls one package, and prints; `check` and `implement` hold shared judgments; `check` reports
-and stays read-only while `fix` is the one command that rewrites derived and mechanical files; `orchestrate` owns start
-and resume plans; `publish` pushes branches and opens pull requests, and answers forge link questions (repo URL,
-permalinks). `ship` owns the Ship recipe and the landing: it resyncs a done run with its base, replays the branch, runs
-the policy recipe, lands a branch by hand for `commit --merge` and `--checkout`, recovers from a stale change, a dirty
-tree, or a merge conflict, and saves ship state. `tui` renders the landing screen over `ship`'s model; `cli` holds no
-landing state and only builds the adapters. `implement` runs the merged readiness pre-checks before it marks a change
-implementing or resolves a harness, and `orchestrate` repeats the pre-checks opted into `each_turn` before each worker
-turn. `closing` owns a change's close: the check table, the ADR, the docs index refresh, and the close state. `cli` and
-`orchestrate` both call it, so `good-vibes done` and auto-close follow one recipe. `docs` owns the ADR record that
-`check`, `change`, and `cli` ask for. `upgrade` is the one unasked network read: opt-out, background, fails closed.
+`cli` parses arguments, calls one package, and prints, and holds no landing state; `tui` renders the landing screen over
+`ship`'s model. `check` is read-only and `fix` is the one command that rewrites derived and mechanical files. `closing`
+owns a change's close, so `good-vibes done` and auto-close follow one recipe. `upgrade` is the one unasked network read:
+opt-out, background, fails closed.
 
 ### Orchestration and adapters
 
@@ -91,13 +84,9 @@ flowchart TD
   TUI[tui: render and edit drafts, dashboard] --> ORCH
 ```
 
-`orchestrate` owns the start plan, resume plan, draft rules, and blockers; `tui` renders and edits a draft it does not
-compute. `runner` changes where a turn runs, never what runs; `herdr` is a display whose absence never changes a result.
-Auto-close calls `closing`, so it follows the same recipe as `good-vibes done`.
-
-Every prompt names an absolute request path, and `orchestrate` reads a valid request into a saved `Blocker` beside
-`Pending`. A blocked hosted turn is classified: a Herdr dialog is held until a person answers or the wait deadline
-passes, while a headless request stops at once. The lane recorder alone writes, so a view never parses stop text.
+`tui` renders and edits a draft it does not compute. `runner` changes where a turn runs, never what runs; `herdr` is a
+display whose absence never changes a result. The [orchestrated runs](docs/concepts/orchestrated-runs.md) concept owns
+the loop, the blockers, and the holds.
 
 ### Storage and read models
 
@@ -125,8 +114,7 @@ flowchart LR
 ```
 
 `runview` assembles the one read model every view and the feed render, including the resolved blocker; an older run
-keeps the stop-reason fallback. `docshape` names the flow's headings and one hint rule. `interview` holds the plain
-questions the scaffold and the guided flow ask, and turns an answer into document text; `templates` renders its hints.
+keeps the stop-reason fallback.
 
 ## Invariants
 
@@ -159,9 +147,8 @@ flowchart TD
 
 The design is the contract; a handoff carries state between phases. A guarded high-level doc changes only under an
 accepted proposal that lists it in `amends`, once its first real fill is committed; a
-[starter doc](GLOSSARY.md#starter-doc) is exempt until then. The final gate's docs pass judges the impact list; a code
-reviewer does not judge docs unless a custom template renders `.ImpactDocs`. A stale doc verdict becomes a `[Docs]`
-issue the final worker fixes.
+[starter doc](GLOSSARY.md#starter-doc) is exempt until then. The final gate's docs pass judges the impact list, and a
+stale verdict becomes a `[Docs]` issue the final worker fixes.
 
 ## Cross-cutting concerns
 
@@ -192,11 +179,8 @@ flowchart LR
   LENS -->|"what guidance do reviewers get?"| REVIEW[reviewer, handoff-reviewer, final-reviewer:<br/>stable standards and root REVIEW.md, then a Lens block in Context;<br/>nested REVIEW.md in Rules on every turn; final-docs: the embedded doc rules]
 ```
 
-The stable review standards are the built-in coding-standards document, or the files `implement.review_context` names,
-plus the root `REVIEW.md` read at the run base, and a lens adds its guidance after them. A nested `REVIEW.md` covers the
-changed paths under its folder and travels in `.Rules` on every reviewer turn, still read from the base. A lens feeds
-the scaffold, `check`, and every code reviewer; the docs pass carries its own doc rules. No lenses leaves all three
-unchanged.
+A lens feeds the scaffold, `check`, and every code reviewer; the docs pass carries its own doc rules. No lenses leaves
+all three unchanged. [Change lifecycle](docs/concepts/change-lifecycle.md#lenses) owns how a lens adds a section.
 
 ### Harness adapters
 
@@ -214,8 +198,8 @@ flowchart LR
 ```
 
 One request shape; each adapter hides prompt, model, permission, session, and folder-access flags. Folder access is
-derived from the request's directory, not carried in the request: when that directory is a linked worktree, the adapter
-reads its git metadata and grants read-only reach into the main tree.
+derived from the request's directory, not carried in it: when that directory is a linked worktree, the adapter grants
+read-only reach into the main tree.
 
 ### Git and worktree safety
 
@@ -231,8 +215,7 @@ flowchart TD
 ```
 
 The binary stages and commits only what a run owns. A lane lands before the next grouped phase continues. Before the
-final gate, the run base moves to the base branch's tip through a three-way tree merge and a checkpoint rebase, with one
-integration round and a `sync` checkpoint when they conflict; the base branch itself moves only after the gate approves.
+final gate, the run base moves to the base branch's tip; the base branch itself moves only after the gate approves.
 
 ### Herdr integration
 
@@ -248,8 +231,5 @@ flowchart LR
   PANEL -->|Resume: exact feed command| ORCH
 ```
 
-The panel only reads status and cannot mutate a run. A hold or a stop carries the saved blocker in the feed, and the
-banner reads it before any live-agent fallback: it matches the agent by name and lane-qualified role, then offers
-**Open** (a native pane with `terminal.show`, or `terminal.peek` for a sub-agent) and, once the run has stopped,
-**Resume** (the exact feed command to an idle run shell or a new tab) as explicit person actions. A display or
-navigation failure never changes the run; see [Herdr](docs/guides/herdr.md) for the split and failures.
+The panel only reads status and cannot mutate a run. A display or navigation failure never changes the run; see
+[Herdr](docs/guides/herdr.md) for the split and the failures.
