@@ -6,6 +6,7 @@
 
 - [Give the architecture doc a whole-doc prose budget](../docs/architecture-prose-budget.md) (2026-12-09): Cap a high-level doc's total prose words and tighten the architecture doc's per-section line cap, so its prose cannot spread across sections.
 - [Check links into another doc's headings](../docs/cross-file-anchors.md) (2026-12-09): Docs lint checks that a link into another Markdown file's heading names a heading that exists there.
+- [Trim the glossary and architecture to what planners need](../docs/trim-high-level-docs.md) (2026-12-09): Cut the glossary to words a reader meets outside the code and shrink the architecture prose to what its diagrams cannot say.
 - [Adopt good-vibes in an existing repo without a failing first check](../docs/adopt-existing-repo.md) (2026-12-05): Treat a high-level doc that still matches its starter template as unguarded, so the first fill is free.
 - [Write docs for the readers who use them](../docs/docs-for-their-readers.md) (2026-12-04): Living docs serve people and planning agents, so good-vibes generates what code can produce and moves the rest of doc upkeep from every worker task into one docs pass per change.
 - [File ADRs in area folders](../docs/adr-area-folders.md) (2026-12-03): Add one ADR resolver that maps slugs to files by scanning the decisions tree, and route every command through it.
